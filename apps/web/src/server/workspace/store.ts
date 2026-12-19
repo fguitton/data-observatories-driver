@@ -24,6 +24,8 @@ export type Activity = {
     version: number;
     commit: string;
     path?: string;
+    /** The experiment merged into main by this change. */
+    merged?: string;
 };
 export type Head = {
     moves?: { from: string; to: string }[];
@@ -161,7 +163,8 @@ export function repository(
         next: Head,
         by: string,
         path: string | undefined,
-        session: ClientSession
+        session: ClientSession,
+        merged?: string
     ) {
         if (!db.activity) throw Error('Missing workspace activity storage');
         await db.activity.insertOne(
@@ -171,10 +174,31 @@ export function repository(
                 by,
                 version: next.version,
                 commit: next.commit,
-                path
+                path,
+                ...(merged ? { merged } : {})
             },
             { session }
         );
+    }
+    /**
+     * Writes a new head version inside the caller's transaction, with who did it in the
+     * activity, so it lands together with the caller's other writes or not at all.
+     */
+    async function stage(
+        base: Head,
+        patch: Partial<Pick<Head, 'files' | 'pack' | 'commit' | 'dirty' | 'lastPush' | 'moves'>>,
+        session: ClientSession,
+        event: { by: string; path?: string; merged?: string }
+    ) {
+        const next = { ...base, ...patch, version: base.version + 1 };
+        validateTree(next.files);
+        const result = await db.heads.replaceOne({ _id: headId, version: base.version }, next, {
+            session,
+            upsert: base.version === 0
+        });
+        if (!result.matchedCount && !result.upsertedCount) throw conflict();
+        await record(next, event.by, event.path, session, event.merged);
+        return next;
     }
     async function save(
         base: Head,
@@ -216,16 +240,7 @@ export function repository(
             if (by) {
                 return await db.client.withSession((session) =>
                     session.withTransaction(
-                        async () => {
-                            const result = await db.heads.replaceOne(
-                                { _id: headId, version: base.version },
-                                next,
-                                { session, upsert: base.version === 0 }
-                            );
-                            if (!result.matchedCount && !result.upsertedCount) throw conflict();
-                            await record(next, by, resolution?.path, session);
-                            return next;
-                        },
+                        () => stage(base, patch, session, { by, path: resolution?.path }),
                         { ...majority, readConcern: { level: 'snapshot' } }
                     )
                 );
@@ -377,6 +392,7 @@ export function repository(
         head,
         activity,
         save,
+        stage,
         put,
         read,
         entry,

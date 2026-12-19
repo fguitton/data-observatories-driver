@@ -1,5 +1,6 @@
 import type { PublicDoc } from '@repo/db/collections';
 import type { CommitDocument } from '@repo/db/documents';
+import type { ClientSession } from 'mongodb';
 
 import type { ObjectStore } from '~/lib/assetStorage';
 import { checkPrograms, requiresPrograms, type ProgramInfo } from '~/lib/releaseChecks';
@@ -9,6 +10,7 @@ import { divergence, tipOf, type Divergence, type GraphNode } from '~/lib/versio
 
 import { Canvas } from '../yjs/canvas';
 import { fingerprint } from '../yjs/canvasFingerprint';
+import { editIndex } from '../yjs/slideIndex';
 import { divergence as codeDivergence, mergeSource } from './git';
 import { repository, WorkspaceError, type Head, type WorkspaceDB } from './store';
 
@@ -35,12 +37,27 @@ export type MergeDeps = {
     storage: ObjectStore | null;
     commits: {
         findByProjectStage(project: string, stage: string): Promise<Commit[]>;
-        readCanvasHead(id: string): Promise<(Commit & { checkpoints: Checkpoint[] }) | null>;
+        readCanvasHead(
+            id: string
+        ): Promise<
+            (Commit & { checkpoints: Checkpoint[]; indexUpdate?: string }) | null
+        >;
         saveHeadSnapshot(
             id: string,
             expected: number,
             snapshot: Snapshot,
             checkpoints?: Checkpoint[]
+        ): Promise<string>;
+        stageHeadSnapshot(
+            session: ClientSession,
+            id: string,
+            expected: number,
+            snapshot: Snapshot,
+            extra: {
+                canvasCheckpoints?: Checkpoint[];
+                canvasIndex?: string;
+                canvasHistory?: string;
+            }
         ): Promise<string>;
     };
     /** Confirms every gateway has stored its open editors' slide edits for a working copy. */
@@ -51,6 +68,21 @@ export type MergeDeps = {
     relay(delta: CanvasDelta): void;
     /** Builds code and returns its programs; throws with the first problem when it fails. */
     build(repo: ReturnType<typeof repository>, head: Head): Promise<ProgramInfo[]>;
+    /**
+     * Tells everyone showing main what the merge changed, as a slide or code save does: editors
+     * and controllers get the slide list, displays get changed slide programs and the new code.
+     */
+    announce(change: MergeChange): Promise<void>;
+};
+export type MergeChange = {
+    project: string;
+    slides: {
+        commitId: string;
+        revision: number;
+        slides: { id: string; name: string; order: number; program?: unknown }[];
+        changedPrograms: string[];
+    }[];
+    code: Head | null;
 };
 
 /** A merge refused before anything changed; `conflicts` lists what both sides changed. */
@@ -170,78 +202,90 @@ async function saveUnsaved(deps: MergeDeps, id: string, message: string, actor: 
     });
 }
 
+type Plan = {
+    stage: Project['stages'][number];
+    head: string;
+    mainTip: string | null;
+    branchTip: string;
+    main: Slides;
+    merged: Slides;
+};
+
+/** Runs `task` while holding every working copy's save queue, in one order to avoid deadlock. */
+function holding<T>(deps: MergeDeps, ids: string[], task: () => Promise<T>): Promise<T> {
+    const [first, ...rest] = [...new Set(ids)].sort();
+    return first ? deps.serialize(first, () => holding(deps, rest, task)) : task();
+}
+
 /**
- * Writes merged slides into main's working copy (keeping the document, so displays showing it
- * stay bound) as a merge version, and sends each changed slide's change to the editors that have
- * it open. Edits made on main while merging are merged in once more; if they touch the same thing,
- * nothing is written.
+ * Main's working copy with the merged slides, ready to save: canvas records rebuilt for changed
+ * slides (and the changes to send to their open editors) and the slide index. Edits made on main while merging are merged in once more; if they
+ * touch the same thing, the merge is refused.
  */
-async function writeSlides(
-    deps: MergeDeps,
-    plan: { head: string; project: string; stage: string; main: Slides; merged: Slides },
-    version: Omit<Snapshot, 'content' | 'projectId' | 'stageId'>
-) {
-    const deltas: CanvasDelta[] = [];
-    const id = await deps.serialize(plan.head, async () => {
-        const head = await deps.commits.readCanvasHead(plan.head);
-        if (!head?.isMutableHead) throw new WorkspaceError('Main’s working copy no longer exists.');
-        let merged = plan.merged;
-        if (!same(head.content.slides, plan.main)) {
-            const again = mergeSlides(plan.main, head.content.slides, plan.merged);
-            if (again.conflicts.length)
-                throw new MergeRefused(
-                    'Someone changed the same thing on main while you merged. Nothing changed. Try again.'
-                );
-            merged = again.slides;
-        }
-        const records = new Map(head.checkpoints.map((c) => [c.slideId, c]));
-        const current = new Map(head.content.slides.map((s) => [s.id, s]));
-        const checkpoints: Checkpoint[] = [];
-        const slides = merged.map((slide) => {
-            const stored = current.get(slide.id);
-            const record = records.get(slide.id);
-            if (stored && same(stored.layers, slide.layers)) {
-                if (record) checkpoints.push(record);
-                return { ...slide, layers: stored.layers };
-            }
-            if (!stored) return slide;
-            // The slide's canvas as stored, then the merge applied to it as one change.
-            const canvas = new Canvas(
-                makeScopeLabel(plan.project, plan.head, slide.id),
-                stored.layers as unknown as Layer[],
-                record?.update
+async function prepareSlides(deps: MergeDeps, plan: Plan, project: string) {
+    const head = await deps.commits.readCanvasHead(plan.head);
+    if (!head?.isMutableHead) throw new WorkspaceError('Main’s working copy no longer exists.');
+    let merged = plan.merged;
+    if (!same(head.content.slides, plan.main)) {
+        const again = mergeSlides(plan.main, head.content.slides, plan.merged);
+        if (again.conflicts.length)
+            throw new MergeRefused(
+                'Someone changed the same thing on main while you merged. Nothing changed. Try again.'
             );
-            const bytes: Uint8Array[] = [];
-            canvas.onDelta((delta) => bytes.push(delta));
-            const next = slide.layers as unknown as Layer[];
-            canvas.replace(next);
-            const layers = canvas.project(new Map(next.map((l) => [l.numericId, l])));
-            checkpoints.push({
-                slideId: slide.id,
-                update: canvas.checkpoint(),
-                fingerprint: fingerprint(layers)
-            });
-            for (const delta of bytes)
-                deltas.push({
-                    kind: 'canvas',
-                    projectId: plan.project,
-                    commitId: plan.head,
-                    slideId: slide.id,
-                    snapshot: false,
-                    bytes: Buffer.from(delta).toString('base64')
-                });
-            canvas.doc.destroy();
-            return { ...slide, layers: layers as unknown as Slides[number]['layers'] };
-        });
-        return deps.commits.saveHeadSnapshot(
-            plan.head,
-            head.contentRevision ?? 0,
-            { ...version, projectId: plan.project, stageId: plan.stage, content: { slides } },
-            checkpoints
+        merged = again.slides;
+    }
+    const deltas: CanvasDelta[] = [];
+    const records = new Map(head.checkpoints.map((c) => [c.slideId, c]));
+    const current = new Map(head.content.slides.map((s) => [s.id, s]));
+    const checkpoints: Checkpoint[] = [];
+    const slides = merged.map((slide) => {
+        const stored = current.get(slide.id);
+        const record = records.get(slide.id);
+        if (stored && same(stored.layers, slide.layers)) {
+            if (record) checkpoints.push(record);
+            return { ...slide, layers: stored.layers };
+        }
+        if (!stored) return slide;
+        // The slide's canvas as stored, then the merge applied to it as one change.
+        const canvas = new Canvas(
+            makeScopeLabel(project, plan.head, slide.id),
+            stored.layers as unknown as Layer[],
+            record?.update
         );
+        const bytes: Uint8Array[] = [];
+        canvas.onDelta((delta) => bytes.push(delta));
+        const next = slide.layers as unknown as Layer[];
+        canvas.replace(next);
+        const layers = canvas.project(new Map(next.map((l) => [l.numericId, l])));
+        checkpoints.push({
+            slideId: slide.id,
+            update: canvas.checkpoint(),
+            fingerprint: fingerprint(layers)
+        });
+        for (const delta of bytes)
+            deltas.push({
+                kind: 'canvas',
+                projectId: project,
+                commitId: plan.head,
+                slideId: slide.id,
+                snapshot: false,
+                bytes: Buffer.from(delta).toString('base64')
+            });
+        canvas.doc.destroy();
+        return { ...slide, layers: layers as unknown as Slides[number]['layers'] };
     });
-    for (const delta of deltas) deps.relay(delta);
-    return id;
+    const index = editIndex(slides, slides, new Set(), head.indexUpdate);
+    return {
+        plan,
+        revision: head.contentRevision ?? 0,
+        slides,
+        checkpoints,
+        deltas,
+        index,
+        changedPrograms: slides
+            .filter((s) => current.has(s.id) && !same(current.get(s.id)!.program, s.program))
+            .map((s) => s.id)
+    };
 }
 
 /**
@@ -250,7 +294,7 @@ async function writeSlides(
  * versions first. If main has moved since the branch split, slides merge field by field (VER-21)
  * and code merges in Git (VER-23); anything both sides changed differently refuses the merge with
  * the list, and main is untouched. The merged code must build and carry every program its slides
- * use (VER-12). The branch is archived afterwards when `archive` is set.
+ * use (VER-12). The experiment is archived as part of the merge.
  */
 export async function mergeIntoMain(
     deps: MergeDeps,
@@ -259,6 +303,8 @@ export async function mergeIntoMain(
         branch: string;
         expected: { main: number; branch: number };
         actor: string;
+        /** Records the merge in the audit log, in the merge's transaction. */
+        record?: (session: ClientSession) => Promise<void>;
     }
 ) {
     const { project, actor } = input;
@@ -302,7 +348,7 @@ export async function mergeIntoMain(
     }
 
     const conflicts: string[] = [];
-    const plans = [];
+    const plans: Plan[] = [];
     for (const { stage, head, own } of formats) {
         const commits = await deps.commits.findByProjectStage(project.id, stage.id);
         const byId = new Map(commits.map((c) => [c.id, c]));
@@ -379,37 +425,85 @@ export async function mergeIntoMain(
             }
     }
 
+    // Everything main gets lands in one transaction: the merged slides in every format, the
+    // merged code, the record of who merged, and the experiment archived. A failure anywhere
+    // leaves main and the experiment as they were.
+    const { ids, moved, prepared } = await holding(
+        deps,
+        plans.map((p) => p.head),
+        async () => {
+            const prepared: Awaited<ReturnType<typeof prepareSlides>>[] = [];
+            for (const plan of plans) prepared.push(await prepareSlides(deps, plan, project.id));
+            return deps.workspace.client.withSession((session) =>
+                session.withTransaction(
+                    async () => {
+                        const ids = [];
+                        for (const p of prepared)
+                            ids.push(
+                                await deps.commits.stageHeadSnapshot(
+                                    session,
+                                    p.plan.head,
+                                    p.revision,
+                                    {
+                                        projectId: project.id,
+                                        stageId: p.plan.stage.id,
+                                        content: { slides: p.slides },
+                                        parentId: p.plan.mainTip,
+                                        mergeParentId: p.plan.branchTip,
+                                        authorEmail: actor,
+                                        message: 'Merged ' + name,
+                                        isAutoSave: false,
+                                        isMutableHead: false
+                                    },
+                                    {
+                                        canvasCheckpoints: p.checkpoints,
+                                        canvasIndex: p.index.update
+                                    }
+                                )
+                            );
+                        const moved =
+                            source.kind === 'fast-forward' || source.kind === 'merge'
+                                ? await main.stage(
+                                      mainCode,
+                                      {
+                                          commit: source.commit,
+                                          pack: source.pack,
+                                          files: source.files,
+                                          moves: source.moves,
+                                          dirty: false
+                                      },
+                                      session,
+                                      { by: actor, merged: name }
+                                  )
+                                : null;
+                        // Merged experiments are archived, not deleted (decision 15), whoever
+                        // merged; Show archived brings them back.
+                        await branch.changeRef(branchCode, { hidden: true }, session);
+                        await input.record?.(session);
+                        return { ids, moved, prepared };
+                    },
+                    { writeConcern: { w: 'majority' } }
+                )
+            );
+        }
+    );
+    for (const p of prepared) for (const delta of p.deltas) deps.relay(delta);
+    await deps
+        .announce({
+            project: project.id,
+            slides: prepared.map((p) => ({
+                commitId: p.plan.head,
+                revision: p.revision + 1,
+                slides: p.index.slides,
+                changedPrograms: p.changedPrograms
+            })),
+            code: moved
+        })
+        .catch((error) => console.error('[Merge] Could not tell displays about the merge', error));
     const versions = [];
-    for (const plan of plans) {
-        const id = await writeSlides(
-            deps,
-            {
-                head: plan.head,
-                project: project.id,
-                stage: plan.stage.id,
-                main: plan.main,
-                merged: plan.merged
-            },
-            {
-                parentId: plan.mainTip,
-                mergeParentId: plan.branchTip,
-                authorEmail: actor,
-                message: 'Merged ' + name,
-                isAutoSave: false,
-                isMutableHead: false
-            }
-        );
+    for (const [i, plan] of plans.entries()) {
         const number = numbers(await deps.commits.findByProjectStage(project.id, plan.stage.id));
-        versions.push({ stage: plan.stage.id, id, number: number.get(id) ?? null });
+        versions.push({ stage: plan.stage.id, id: ids[i]!, number: number.get(ids[i]!) ?? null });
     }
-    const moved =
-        code !== mainCode
-            ? await main.save(mainCode, {
-                  commit: code.commit,
-                  pack: code.pack,
-                  files: code.files,
-                  dirty: false
-              })
-            : null;
     return { name, versions, code: moved ? source.kind : null, head: moved };
 }

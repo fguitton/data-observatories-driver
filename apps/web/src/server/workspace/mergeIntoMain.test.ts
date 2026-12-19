@@ -15,6 +15,7 @@ import {
     mergeIntoMain,
     saveMainSlides,
     type CanvasDelta,
+    type MergeChange,
     type MergeDeps
 } from './mergeIntoMain';
 import { repository, type Head } from './store';
@@ -35,11 +36,26 @@ const lines = (...rows: string[]) => rows.join('\n') + '\n';
 
 async function setUp(db: ReturnType<MongoClient['db']>) {
     const commits = new CommitsCollection(db);
-    const ws = workspaceCollections<WorkspaceDocuments>(db);
+    const stored = workspaceCollections<WorkspaceDocuments>(db);
+    // A fault to inject: main's code write fails, after the merged slides were written.
+    const fault = { codeWrite: false };
+    const heads = new Proxy(stored.heads, {
+        get(target, key, receiver) {
+            if (key === 'replaceOne' && fault.codeWrite)
+                return (...args: Parameters<typeof target.replaceOne>) => {
+                    if (!String(args[0]._id).includes(':')) throw Error('The server stopped.');
+                    return target.replaceOne(...args);
+                };
+            const value = Reflect.get(target, key, receiver) as unknown;
+            return typeof value === 'function' ? value.bind(target) : value;
+        }
+    });
+    const ws = { ...stored, heads };
     const project = String(new ObjectId());
     const main = repository(ws, null, project);
     const relayed: CanvasDelta[] = [];
-    const build = { fails: '' };
+    const announced: MergeChange[] = [];
+    const build = { fails: '', programs: [] as { kind: string; name: string }[] };
     const deps: MergeDeps = {
         workspace: ws,
         storage: null,
@@ -49,8 +65,9 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
         relay: (delta) => void relayed.push(delta),
         build: async () => {
             if (build.fails) throw Error(build.fails);
-            return [];
-        }
+            return build.programs;
+        },
+        announce: async (change) => void announced.push(change)
     };
     async function code(repo: ReturnType<typeof repository>, files: Record<string, string>) {
         const head = await repo.head();
@@ -126,6 +143,8 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
         info,
         deps,
         relayed,
+        announced,
+        fault,
         build,
         code,
         edit,
@@ -217,10 +236,9 @@ test.skipIf(!uri)(
             const mainCode = await t.main.head();
             expect(await text(t.main, mainCode, 'src/a.ts')).toBe(lines('A', 'b', 'c', 'D'));
 
-            // Afterwards the branch has nothing main does not.
-            const [after] = await branchDivergence(t.deps, t.info, 'wide');
-            expect(after!.slides).toMatchObject({ ahead: 0, base: branchVersion });
-            expect(after!.code).toEqual({ ahead: 0, behind: 2 });
+            // Afterwards the experiment is archived, so it is no longer compared with main.
+            expect((await t.main.at(t.key).head()).gitHidden).toBe(true);
+            expect(await branchDivergence(t.deps, t.info, 'wide')).toEqual([]);
         })
 );
 
@@ -352,5 +370,135 @@ test.skipIf(!uri)(
             expect(version.content.slides).toEqual(edited);
             // Nothing unsaved: nothing more is saved.
             expect(await saveMainSlides(t.deps, t.info, 'Again', 'amira@example.test')).toBe(0);
+        })
+);
+
+test.skipIf(!uri)(
+    'a merge that fails part way leaves main and the experiment exactly as they were',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            await t.edit(t.branchHead, [
+                { id: 'intro', order: 0, name: 'Intro', layers: [shape(1, { cx: 7 }), shape(2)] },
+                { id: 'map', order: 1, name: 'Map', layers: [shape(1)] }
+            ]);
+            await t.save(t.branchHead, 'Move');
+            await t.code(t.main.at(t.key), { 'src/a.ts': lines('a', 'b', 'c', 'D') });
+            const head = (await t.commits.findById(t.mainHead))!;
+            const code = await t.main.head();
+            const expected = await t.expected();
+            // The merged slides are written, then main's code write fails.
+            t.fault.codeWrite = true;
+            await expect(
+                mergeIntoMain(t.deps, {
+                    project: t.info,
+                    branch: t.key,
+                    expected,
+                    actor: 'amira@example.test'
+                })
+            ).rejects.toThrow('The server stopped.');
+            t.fault.codeWrite = false;
+            const after = (await t.commits.findById(t.mainHead))!;
+            expect(after.parentId).toBe(head.parentId);
+            expect(after.content.slides).toEqual(head.content.slides);
+            expect(
+                (await t.commits.findByProjectStage(t.info.id, 'wide')).some(
+                    (c) => c.message === 'Merged lena/rework'
+                )
+            ).toBe(false);
+            expect((await t.main.head()).version).toBe(code.version);
+            expect((await t.main.at(t.key).head()).gitHidden).toBeFalsy();
+            expect(t.announced).toEqual([]);
+            expect(t.relayed).toEqual([]);
+
+            // Merging again works, with nothing left over from the failed attempt.
+            const merged = await mergeIntoMain(t.deps, {
+                project: t.info,
+                branch: t.key,
+                expected: await t.expected(),
+                actor: 'amira@example.test'
+            });
+            expect(merged.versions).toHaveLength(1);
+            expect(await text(t.main, await t.main.head(), 'src/a.ts')).toBe(
+                lines('a', 'b', 'c', 'D')
+            );
+        })
+);
+
+test.skipIf(!uri)(
+    'an editor’s merge archives the experiment, which Show archived can bring back (decision 15)',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            await t.edit(t.branchHead, [
+                { id: 'intro', order: 0, name: 'Intro', layers: [shape(1, { cx: 7 }), shape(2)] },
+                { id: 'map', order: 1, name: 'Map', layers: [shape(1)] }
+            ]);
+            await t.save(t.branchHead, 'Move');
+            // An editor who may not publish, so may not archive by hand.
+            await mergeIntoMain(t.deps, {
+                project: t.info,
+                branch: t.key,
+                expected: await t.expected(),
+                actor: 'editor@example.test'
+            });
+            const archived = await t.main.at(t.key).head();
+            expect(archived.gitHidden).toBe(true);
+            // Show archived lists it, with its name, and Restore brings it back.
+            const listed = (await t.main.refs()).find((r) => r.key === t.key)!;
+            expect(listed).toMatchObject({ name: 'lena/rework', gitHidden: true });
+            await db.client.withSession((session) =>
+                session.withTransaction(() =>
+                    t.main.at(t.key).changeRef(archived, { hidden: false }, session)
+                )
+            );
+            expect((await t.main.at(t.key).head()).gitHidden).toBe(false);
+        })
+);
+
+test.skipIf(!uri)(
+    'displays and editors showing main get the merged slide programs and code, and the merge is recorded',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            const program = { kind: 'slide' as const, name: 'Chart' };
+            await t.edit(t.branchHead, [
+                { id: 'intro', order: 0, name: 'Intro', layers: [shape(1), shape(2)], program },
+                { id: 'map', order: 1, name: 'Map', layers: [shape(1)] }
+            ]);
+            await t.save(t.branchHead, 'Chart');
+            await t.code(t.main.at(t.key), { 'src/a.ts': lines('a', 'b', 'c', 'D') });
+            t.build.programs = [{ kind: 'slide', name: 'Chart' }];
+            const before = (await t.commits.findById(t.mainHead))!;
+            const merged = await mergeIntoMain(t.deps, {
+                project: t.info,
+                branch: t.key,
+                expected: await t.expected(),
+                actor: 'amira@example.test'
+            });
+            expect(t.announced).toEqual([
+                {
+                    project: t.info.id,
+                    slides: [
+                        {
+                            commitId: t.mainHead,
+                            revision: (before.contentRevision ?? 0) + 1,
+                            slides: [
+                                { id: 'intro', name: 'Intro', order: 0, program },
+                                { id: 'map', name: 'Map', order: 1 }
+                            ],
+                            changedPrograms: ['intro']
+                        }
+                    ],
+                    code: merged.head
+                }
+            ]);
+            expect(merged.head!.commit).toBe((await t.main.at(t.key).head()).commit);
+            expect((await t.commits.findById(t.mainHead))!.contentRevision).toBe(
+                (before.contentRevision ?? 0) + 1
+            );
+            // Code activity says who merged what.
+            const [event] = await t.main.activity(Number.MAX_SAFE_INTEGER);
+            expect(event).toMatchObject({ by: 'amira@example.test', merged: 'lena/rework' });
         })
 );

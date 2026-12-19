@@ -164,8 +164,12 @@ function History({ projectId }: { projectId: string }) {
         retry: false
     });
     const against = new Map((divergence.data ?? []).map((d) => [d.key, d]));
-    const rows = branches.data ?? [];
-    const current = rows.find((b) => b.key === (branch ?? '')) ?? rows[0];
+    const all = branches.data ?? [];
+    const [showArchived, setShowArchived] = useState(false);
+    const current = all.find((b) => b.key === (branch ?? '')) ?? all[0];
+    // Merged and archived experiments stay out of the way until asked for (decision 15).
+    const rows = all.filter((b) => showArchived || !b.archived || b.key === current?.key);
+    const archivedCount = all.filter((b) => b.archived).length;
     const choose = (key: string) =>
         void navigate({
             to: '.',
@@ -251,6 +255,16 @@ function History({ projectId }: { projectId: string }) {
                                 </li>
                             ))}
                         </ul>
+                    )}
+                    {archivedCount > 0 && (
+                        <label className="mt-2 flex items-center gap-2 px-3 text-text-2">
+                            <input
+                                type="checkbox"
+                                checked={showArchived}
+                                onChange={(e) => setShowArchived(e.target.checked)}
+                            />
+                            Show archived ({archivedCount})
+                        </label>
                     )}
                 </div>
                 <div className="min-w-0">
@@ -899,7 +913,6 @@ function MergeIntoMain({
     onClose: (merged?: boolean) => void;
 }) {
     const queryClient = useQueryClient();
-    const mayArchive = useMayPublish();
     const main = useQuery({
         queryKey: ['workspace-tree', projectId],
         queryFn: () => workspace<Tree>(projectId, 'tree')
@@ -909,17 +922,14 @@ function MergeIntoMain({
             workspace<{
                 name: string;
                 versions: { stage: string; number: number | null }[];
-                archived: boolean;
             }>(projectId + ':' + branch.key, 'merge', 'POST', {
                 main: main.data!.version,
                 branch: branchVersion
             }),
         onSuccess: (merged) => {
             const number = merged.versions[0]?.number;
-            toast.success(merged.name + ' is merged into main', {
-                description:
-                    (number ? 'Saved as version ' + number + '. ' : '') +
-                    (merged.archived ? 'The experiment is archived.' : '')
+            toast.success('Merged into main and archived. Restore it from Show archived.', {
+                description: number ? 'Main’s new version is version ' + number + '.' : undefined
             });
             void queryClient.invalidateQueries({ queryKey: ['projects', projectId] });
             void queryClient.invalidateQueries({ queryKey: ['workspace-branches', projectId] });
@@ -947,10 +957,7 @@ function MergeIntoMain({
                     <p className="text-text-2">
                         Unsaved slide edits on main and on{' '}
                         <span className="font-mono">{branch.name}</span> are saved as versions
-                        first.{' '}
-                        {mayArchive
-                            ? 'The experiment is then archived.'
-                            : 'The experiment stays in the list; someone who can publish can archive it.'}{' '}
+                        first. The experiment is then archived; Show archived brings it back.
                         Nothing is published until you publish.
                     </p>
                     {error && (

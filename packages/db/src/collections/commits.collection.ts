@@ -396,38 +396,65 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         canvasCheckpoints?: CanvasCheckpoint[],
         snapshotId?: string
     ) {
+        return this.database.client.withSession((session) =>
+            session.withTransaction(
+                () =>
+                    this.stageHeadSnapshot(session, commitId, expected, snapshot, {
+                        canvasCheckpoints,
+                        snapshotId
+                    }),
+                { writeConcern: { w: 'majority' } }
+            )
+        );
+    }
+
+    /**
+     * Saves a working copy as a version inside the caller's transaction, so it lands together
+     * with the caller's other writes or not at all. The working copy then holds `snapshot`'s
+     * slides, with its canvas records, slide index and slide history when given.
+     */
+    async stageHeadSnapshot(
+        session: ClientSession,
+        commitId: string,
+        expected: number,
+        snapshot: CommitInsertData,
+        extra: {
+            canvasCheckpoints?: CanvasCheckpoint[];
+            canvasIndex?: string;
+            canvasHistory?: string;
+            snapshotId?: string;
+        } = {}
+    ) {
         const now = Date.now();
         const row = {
             ...this.toRaw(snapshot),
-            _id: new OID(snapshotId),
+            _id: new OID(extra.snapshotId),
             _version: this.currentVersion,
             createdAt: now,
             updatedAt: now
         };
-        await this.database.client.withSession((session) =>
-            session.withTransaction(
-                async () => {
-                    await this.raw.insertOne(row, { session });
-                    const result = await this.raw.updateOne(
-                        this.head(commitId, expected),
-                        {
-                            $set: {
-                                parentId: row._id,
-                                'content.slides': snapshot.content.slides,
-                                ...(canvasCheckpoints ? { canvasCheckpoints } : {}),
-                                contentRevision: expected + 1,
-                                updatedAt: now,
-                                _version: this.currentVersion
-                            }
-                        },
-                        { session }
-                    );
-                    if (!result.matchedCount)
-                        throw Error('Working copy changed during save. Retry the save.');
-                },
-                { writeConcern: { w: 'majority' } }
-            )
+        await this.raw.insertOne(row, { session });
+        const result = await this.raw.updateOne(
+            this.head(commitId, expected),
+            {
+                $set: {
+                    parentId: row._id,
+                    'content.slides': snapshot.content.slides,
+                    ...(extra.canvasCheckpoints
+                        ? { canvasCheckpoints: extra.canvasCheckpoints }
+                        : {}),
+                    ...(extra.canvasIndex ? { canvasIndex: extra.canvasIndex } : {}),
+                    ...(extra.canvasHistory !== undefined
+                        ? { canvasHistory: extra.canvasHistory }
+                        : {}),
+                    contentRevision: expected + 1,
+                    updatedAt: now,
+                    _version: this.currentVersion
+                }
+            },
+            { session }
         );
+        if (!result.matchedCount) throw Error('Working copy changed during save. Retry the save.');
         return row._id.toHexString();
     }
 

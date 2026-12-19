@@ -34,6 +34,7 @@ import {
     MergeRefused,
     mergeIntoMain,
     saveMainSlides,
+    type MergeChange,
     type MergeDeps
 } from './mergeIntoMain';
 import { parameters } from './parameters';
@@ -60,7 +61,9 @@ async function mergeDeps(): Promise<MergeDeps> {
                 dbCol.commits.findByProjectStage(project, stage),
             readCanvasHead: (id) => dbCol.commits.readCanvasHead(id),
             saveHeadSnapshot: (id, expected, snapshot, checkpoints) =>
-                dbCol.commits.saveHeadSnapshot(id, expected, snapshot, checkpoints)
+                dbCol.commits.saveHeadSnapshot(id, expected, snapshot, checkpoints),
+            stageHeadSnapshot: (session, id, expected, snapshot, extra) =>
+                dbCol.commits.stageHeadSnapshot(session, id, expected, snapshot, extra)
         },
         flush: async (id) => (await flushPeers(id)) && (await flushLocal(id)),
         serialize: runCommitPersistenceTask,
@@ -69,8 +72,41 @@ async function mergeDeps(): Promise<MergeDeps> {
             receiveCanvas(delta);
         },
         build: async (repo, head) =>
-            (await buildRevision(repo, head, await settings(repo))).programs
+            (await buildRevision(repo, head, await settings(repo))).programs,
+        announce: announceMerge
     };
+}
+
+/** What a slide or code save does for people showing main, done once for a merge. */
+async function announceMerge(change: MergeChange) {
+    const { broadcastToEditorsByCommit, notifyControllersByCommit } =
+        await import('~/lib/busState.broadcast');
+    const { applySlideList } = await import('~/lib/busState.persistence');
+    const { refreshLivePrograms } = await import('../bus/bus.binding');
+    const { getCluster } = await import('../cluster/access');
+    for (const list of change.slides) {
+        const payload = JSON.stringify({
+            type: 'slides_updated',
+            commitId: list.commitId,
+            slides: list.slides,
+            revision: list.revision
+        });
+        broadcastToEditorsByCommit(list.commitId, payload);
+        notifyControllersByCommit(list.commitId, payload);
+        getCluster()?.relay({ kind: 'slides', commitId: list.commitId, payload });
+        applySlideList(list.commitId, list.slides as never, list.revision);
+        await refreshLivePrograms(list.commitId, list.changedPrograms);
+    }
+    if (change.code) {
+        const { compileDraft } = await import('./live');
+        await compileDraft(
+            repository(collections.workspace, objectStore(), change.project),
+            change.code
+        );
+    }
+    const { announce } = await import('./studioBus');
+    if (change.code)
+        announce(change.code._id, { type: 'change', path: '', version: change.code.version });
 }
 export function summary(head: Head) {
     const files = head.files
@@ -723,33 +759,15 @@ async function handleRequest(
                         project,
                         branch: branch[1],
                         expected,
-                        actor: actor.email
+                        actor: actor.email,
+                        record: (session) =>
+                            audit.record(session, { branch: branch[1], merged: true })
                     });
-                    const { announce } = await import('./studioBus');
-                    if (merged.head)
-                        announce(merged.head._id, {
-                            type: 'change',
-                            path: '',
-                            version: merged.head.version
-                        });
-                    // Archiving stays with the people who may archive (VER-16); for others the
-                    // merged branch stays listed, level with main, until one of them archives it.
-                    let archived = false;
-                    if (canPublishProject(actor) && !auth.user?.impersonatedBy) {
-                        const current = await repo.head();
-                        archived = await mutate({ branch: branch[1], merged: true }, (session) =>
-                            repo.changeRef(current, { hidden: true }, session)
-                        ).then(
-                            () => true,
-                            () => false
-                        );
-                    } else await mutate({ branch: branch[1], merged: true }, async () => undefined);
                     process.__BROADCAST_PROJECTS_CHANGED__?.(id);
                     return json({
                         name: merged.name,
                         versions: merged.versions,
-                        code: merged.code,
-                        archived
+                        code: merged.code
                     });
                 } catch (error) {
                     if (error instanceof MergeRefused)

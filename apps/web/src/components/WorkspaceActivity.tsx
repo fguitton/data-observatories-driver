@@ -3,7 +3,14 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 
 import { workspace } from '~/lib/workspaceClient';
 
-type Event = { at: string; version: number; by: string; commit: string; path?: string };
+type Event = {
+    at: string;
+    version: number;
+    by: string;
+    commit: string;
+    path?: string;
+    merged?: string;
+};
 
 export function WorkspaceActivity({ id, version }: { id: string; version: number }) {
     const activity = useInfiniteQuery({
@@ -26,12 +33,16 @@ export function WorkspaceActivity({ id, version }: { id: string; version: number
     if (!activity.data?.pages[0].length) return null;
     return (
         <section className="space-y-2">
-            <h4 className="font-semibold">Git pushes and resolved edits</h4>
+            <h4 className="font-semibold">Git pushes, merges and resolved edits</h4>
             <ol className="max-h-64 divide-y overflow-auto">
                 {activity.data.pages.flat().map((event) => (
                     <li key={event.version} className="py-2 break-all">
                         {event.by}{' '}
-                        {event.path ? (
+                        {event.merged ? (
+                            <>
+                                merged <span className="font-mono">{event.merged}</span> into main
+                            </>
+                        ) : event.path ? (
                             <>
                                 resolved edits in <code>{event.path}</code>
                             </>

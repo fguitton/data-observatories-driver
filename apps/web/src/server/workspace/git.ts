@@ -100,6 +100,30 @@ async function withRepo<T>(repo: Repository, base: Head, work: (git: Git) => Pro
     }
 }
 
+/** Files renamed from `base` to `commit`, so a review of a moved file can follow it. */
+async function renames(git: Git, base: Head, commit: string, files: Head['files']) {
+    const previous = new Set(base.files.map((file) => file.path));
+    const moves: NonNullable<Head['moves']> = [];
+    // Valid workspace paths exclude tabs, newlines and Git quoting characters.
+    const changes = await git([
+        'diff-tree',
+        '--no-commit-id',
+        '-r',
+        '--name-status',
+        '--diff-filter=R',
+        '-M60%',
+        '-l200',
+        base.commit,
+        commit
+    ]);
+    for (const line of changes.toString().trimEnd().split('\n')) {
+        const [kind, from, to] = line.split('\t');
+        if (kind.startsWith('R') && previous.has(from) && files.some((f) => f.path === to))
+            moves.push({ from, to });
+    }
+    return moves;
+}
+
 async function advance(
     repo: Repository,
     base: Head,
@@ -109,27 +133,7 @@ async function advance(
     initialize?: InitialCommit,
     lastPush?: Head['lastPush']
 ) {
-    const previous = new Map(base.files.map((file) => [file.path, file]));
-    const moves: NonNullable<Head['moves']> = [];
-    if (lastPush && base.commit) {
-        // Valid workspace paths exclude tabs, newlines and Git quoting characters.
-        const changes = await git([
-            'diff-tree',
-            '--no-commit-id',
-            '-r',
-            '--name-status',
-            '--diff-filter=R',
-            '-M60%',
-            '-l200',
-            base.commit,
-            commit
-        ]);
-        for (const line of changes.toString().trimEnd().split('\n')) {
-            const [kind, from, to] = line.split('\t');
-            if (kind.startsWith('R') && previous.has(from) && files.some((f) => f.path === to))
-                moves.push({ from, to });
-        }
-    }
+    const moves = lastPush && base.commit ? await renames(git, base, commit, files) : [];
     const pack = await repo.put(await git(['pack-objects', '--stdout', '--revs'], commit + '\n'));
     return repo.save(
         base,
@@ -556,7 +560,13 @@ export function divergence(
 
 export type SourceMerge =
     | { kind: 'in-main' }
-    | { kind: 'fast-forward' | 'merge'; commit: string; pack: string; files: Head['files'] }
+    | {
+          kind: 'fast-forward' | 'merge';
+          commit: string;
+          pack: string;
+          files: Head['files'];
+          moves: NonNullable<Head['moves']>;
+      }
     | { kind: 'conflict'; paths: string[] };
 
 /**
@@ -619,6 +629,7 @@ export async function mergeSource(
         const pack = await main.put(
             await git(['pack-objects', '--stdout', '--revs'], commit + '\n')
         );
-        return { kind, commit, pack, files: revised(mainHead, files) };
+        const moves = mainHead.commit ? await renames(git, mainHead, commit, files) : [];
+        return { kind, commit, pack, files: revised(mainHead, files), moves };
     });
 }
