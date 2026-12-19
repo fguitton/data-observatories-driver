@@ -817,7 +817,11 @@ test('Try on the display asks the room before replacing a Gallery presentation (
         await expect
             .poll(async () => (await walls.findOne({ wallId: ownershipWallId }))?.boundSource)
             .toBe('gallery');
-        await endGalleryPresentation(gallery);
+        // Leave the wall idle for the specs that follow.
+        await clearWall(gallery, ownershipWallId);
+        await expect
+            .poll(async () => (await walls.findOne({ wallId: ownershipWallId }))?.boundProjectId)
+            .toBeFalsy();
     } finally {
         await version.remove();
         await galleryContext.close();
