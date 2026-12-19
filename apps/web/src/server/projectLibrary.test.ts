@@ -330,7 +330,7 @@ test.skipIf(!uri)('content scope, mutable heads, metadata and conditional undo',
         expect((await staffPage(db, { filters: { q: 'Changed' }, limit: 10 }, actor)).total).toBe(
             0
         );
-        expect((await run(change))[0]?.reason).toBe('Editor required');
+        expect((await run(change))[0]?.reason).toBe('You need to be an editor');
         expect(await matchingIds(db, { q: 'Changed' }, { ...actor, role: 'admin' })).toEqual([id]);
     } finally {
         await db.dropDatabase();

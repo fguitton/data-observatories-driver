@@ -440,7 +440,7 @@ export async function applyBatch(
         const result: BatchResult = { id, name: p?.name ?? id };
         results.push(result);
         if (!p) {
-            result.reason = 'Project missing';
+            result.reason = 'Project no longer exists';
             continue;
         }
         const _id = p._id;
@@ -457,7 +457,7 @@ export async function applyBatch(
                         (c) => c.email === actor.email && ['owner', 'editor'].includes(c.role)
                     )
                 ) {
-                    result.reason = 'Editor required';
+                    result.reason = 'You need to be an editor';
                     continue;
                 }
                 const value =
@@ -472,7 +472,7 @@ export async function applyBatch(
                           ]
                         : a.value;
                 if (JSON.stringify(p[a.field]) === JSON.stringify(value)) {
-                    result.reason = 'Already in target state';
+                    result.reason = 'Already done';
                     continue;
                 }
                 if (preview) continue;
@@ -498,7 +498,7 @@ export async function applyBatch(
                     })
                 )?.undo;
                 if (!undo) {
-                    result.reason = 'Change expired or superseded';
+                    result.reason = 'Out of date. Check changes again.';
                     continue;
                 }
                 const existing = await definitions(db).countDocuments({
@@ -506,7 +506,7 @@ export async function applyBatch(
                     kind: undo.field === 'labels' ? 'label' : 'collection'
                 });
                 if (existing !== undo.before.length) {
-                    result.reason = 'Definition removed';
+                    result.reason = 'The label or collection was deleted';
                     continue;
                 }
                 if (preview) continue;
@@ -515,7 +515,7 @@ export async function applyBatch(
                     { $set: { [undo.field]: undo.before }, $unset: { undo: '' } }
                 );
                 if (!change.modifiedCount) {
-                    result.reason = 'Membership changed';
+                    result.reason = 'Its people changed meanwhile';
                     continue;
                 }
             } else if (a.type === 'archive' || a.type === 'restore') {
@@ -528,7 +528,7 @@ export async function applyBatch(
                         (c: Collaborator) => c.role === 'owner' && c.email === actor.email
                     )
                 ) {
-                    result.reason = 'Owner required';
+                    result.reason = 'You need to be an owner';
                     continue;
                 }
                 if (referenced.includes(id)) {
@@ -536,7 +536,7 @@ export async function applyBatch(
                     continue;
                 }
                 if (!!p.deletedAt === (a.type === 'archive')) {
-                    result.reason = 'Already in target state';
+                    result.reason = 'Already done';
                     continue;
                 }
                 if (preview) continue;
@@ -574,7 +574,7 @@ export async function applyBatch(
                 }
             } else {
                 if (preview) {
-                    if (assigned.has(id) !== a.remove) result.reason = 'Already in target state';
+                    if (assigned.has(id) !== a.remove) result.reason = 'Already done';
                     continue;
                 }
                 const field = a.type === 'label' ? 'labels' : 'collections';
@@ -585,7 +585,7 @@ export async function applyBatch(
                     ? before.filter((i) => !assignments.includes(i))
                     : [...new Set([...before, ...assignments])];
                 if (after.length === before.length) {
-                    result.reason = 'Already in target state';
+                    result.reason = 'Already done';
                     continue;
                 }
                 const updated = await metadata(db).updateOne(
@@ -606,7 +606,7 @@ export async function applyBatch(
                     { upsert: !previous }
                 );
                 if (!updated.modifiedCount && !updated.upsertedCount) {
-                    result.reason = 'Already in target state';
+                    result.reason = 'Already done';
                     continue;
                 }
             }

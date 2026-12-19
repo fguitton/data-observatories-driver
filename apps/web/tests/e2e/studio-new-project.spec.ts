@@ -25,7 +25,7 @@ test('a new project shows its missing fields, opens in the editor and can branch
     await start.getByRole('radio', { name: 'Push from your computer' }).check();
     await expect(page.getByText('Versions shows the commands.', { exact: false })).toBeVisible();
 
-    // Not "new project": the editor's list would name its menu "More for … new project …".
+    // Not "new project": the editor's list would name its menu "More actions for … new project …".
     const title = 'flow-check created ' + Date.now();
     await name.fill(title);
 

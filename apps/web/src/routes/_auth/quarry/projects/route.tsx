@@ -2,7 +2,7 @@ import { createFileRoute, Outlet } from '@tanstack/react-router';
 
 export const Route = createFileRoute('/_auth/quarry/projects')({
     head: () => ({
-        meta: [{ title: 'Projects · Quarry · Vizzy Studio' }]
+        meta: [{ title: 'Projects · Vizzy Studio' }]
     }),
     component: AppLayout
 });

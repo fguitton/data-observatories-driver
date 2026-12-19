@@ -163,7 +163,7 @@ function ProjectList() {
                         <Button
                             variant={onArt ? 'secondary' : 'ghost'}
                             size="icon-sm"
-                            aria-label={`More for ${project.name}`}
+                            aria-label={`More actions for ${project.name}`}
                         />
                     }
                 >
@@ -380,7 +380,7 @@ function ProjectList() {
                 ) : (
                     <EmptyState
                         title="No projects shared with you yet"
-                        body="Projects appear here when their owner adds you. Creating projects needs the Editor role; ask an administrator."
+                        body="Projects appear here when their owner adds you. To create your own, ask an administrator to make you an Editor."
                     />
                 )
             ) : projects.length === 0 ? (
@@ -443,7 +443,7 @@ function ProjectList() {
                                     </span>
                                     <span
                                         className="inline-flex shrink-0 items-center gap-1"
-                                        title={`${project.collaborators.length} people`}
+                                        title={`${project.collaborators.length} ${project.collaborators.length === 1 ? 'person' : 'people'}`}
                                     >
                                         <UsersIcon aria-hidden />
                                         <span className="sr-only">People: </span>

@@ -124,7 +124,7 @@ test('create, publish, rename, and archive transitions update the public gallery
         await expect(galleryPage.getByText(originalName, { exact: true })).toBeHidden();
 
         await adminPage.goto('/quarry');
-        const more = adminPage.getByRole('button', { name: 'More for ' + renamedName });
+        const more = adminPage.getByRole('button', { name: 'More actions for ' + renamedName });
         await expect(more).toBeVisible();
         await more.click();
         await adminPage.getByRole('menuitem', { name: 'Archive' }).click();
