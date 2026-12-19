@@ -47,6 +47,9 @@ export interface AuditGlobalQueryInput {
     toCreatedAt?: number;
 }
 
+/** The 90-day expiry index audits once had; the index setup removes it (decision 62). */
+const EXPIRY_INDEX = 'audits_expireAt_ttl';
+
 export class AuditsCollection extends BaseCollection<AuditLogDocument> {
     readonly collectionName = 'audits';
     readonly currentVersion = 2;
@@ -102,13 +105,16 @@ export class AuditsCollection extends BaseCollection<AuditLogDocument> {
                     {
                         key: { 'executionContext.surface': 1, createdAt: -1 },
                         name: 'audits_surface_createdAt_desc'
-                    },
-                    {
-                        key: { expireAt: 1 },
-                        name: 'audits_expireAt_ttl',
-                        expireAfterSeconds: 0
                     }
                 ])
+                // Audits keep their whole history (decision 62): no entry expires. The expiry
+                // index an earlier setup created goes, so stored entries stop expiring too.
+                .then(() =>
+                    this.raw.dropIndex(EXPIRY_INDEX).catch((error) => {
+                        if ((error as { codeName?: string }).codeName !== 'IndexNotFound')
+                            throw error;
+                    })
+                )
                 .then(() => {})
                 .catch((error) => {
                     this.indexesReady = null;
@@ -116,14 +122,6 @@ export class AuditsCollection extends BaseCollection<AuditLogDocument> {
                 });
         }
         return this.indexesReady;
-    }
-
-    protected override toRaw(data: any): Record<string, any> {
-        const raw = super.toRaw(data);
-        return {
-            ...raw,
-            expireAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000)
-        };
     }
 
     protected fromDB(doc: Document): AuditLogDocument {
