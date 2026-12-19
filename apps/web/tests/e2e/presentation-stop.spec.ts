@@ -43,7 +43,7 @@ async function latestStop(admin: Page) {
         .filter({ hasText: 'Wall Presentation Stopped' })
         .first();
     await expect(entry).toBeVisible({ timeout: 15_000 });
-    await entry.getByText('View payload').click();
+    await entry.getByText('Show technical details').click();
     return entry;
 }
 

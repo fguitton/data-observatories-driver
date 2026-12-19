@@ -64,16 +64,16 @@ const NON_SUCCESS_AUDIT_OUTCOMES: Array<'denied' | 'failure' | 'error'> = [
 ];
 
 const RESOURCE_FILTERS = [
-    { value: 'all', label: 'All resources' },
+    { value: 'all', label: 'Everything' },
     { value: 'project', label: 'Project' },
-    { value: 'commit', label: 'Commit' },
-    { value: 'asset', label: 'Asset' },
-    { value: 'upload_token', label: 'Upload token' },
+    { value: 'commit', label: 'Version' },
+    { value: 'asset', label: 'Media' },
+    { value: 'upload_token', label: 'Upload link' },
     { value: 'user', label: 'User' },
     { value: 'device', label: 'Device' },
     { value: 'wall', label: 'Wall' },
     { value: 'signage_slideshow', label: 'Signage loop' },
-    { value: 'bootstrap', label: 'Bootstrap' },
+    { value: 'bootstrap', label: 'First-run setup' },
     { value: 'config', label: 'Settings' },
     { value: 'smtp', label: 'Mail' }
 ] as const;
@@ -219,6 +219,7 @@ function AdminAudits() {
         <>
             <PageHead
                 title="Activity"
+                description="Who did what in Vizzy, and when. Problems are shown first."
                 actions={
                     <Button
                         variant="outline"
@@ -246,8 +247,8 @@ function AdminAudits() {
                         }
                     />
                     <FilterSelect
-                        label="Resource"
-                        all="All resources"
+                        label="Affects"
+                        all="Everything"
                         value={resourceFilter === 'all' ? '' : resourceFilter}
                         options={RESOURCE_FILTERS.filter((o) => o.value !== 'all').map(
                             (o) => [o.value, o.label] as const
@@ -333,7 +334,11 @@ function AdminAudits() {
                                 <span className="font-medium">{labelize(event.action)}</span>
                                 <Outcome outcome={event.outcome} />
                                 {event.resourceType && (
-                                    <Badge variant="outline">{labelize(event.resourceType)}</Badge>
+                                    <Badge variant="outline">
+                                        {RESOURCE_FILTERS.find(
+                                            (r) => r.value === event.resourceType
+                                        )?.label ?? labelize(event.resourceType)}
+                                    </Badge>
                                 )}
                                 {deviceKind && (
                                     <Badge variant="outline">{labelize(deviceKind)}</Badge>
@@ -377,7 +382,7 @@ function AdminAudits() {
                             {hasPayload(event) && (
                                 <details>
                                     <summary className="cursor-pointer text-ui text-text-2 hover:text-text">
-                                        View payload
+                                        Show technical details
                                     </summary>
                                     <pre className="mt-2 max-h-56 max-w-full overflow-auto rounded-ctl bg-hover p-3 font-mono text-xs break-words whitespace-pre-wrap select-text">
                                         {JSON.stringify(
@@ -448,7 +453,7 @@ function AdminAudits() {
                                                     {(repeatEvent.changes || repeatEvent.error) && (
                                                         <details className="mt-1">
                                                             <summary className="cursor-pointer text-xs text-text-2">
-                                                                View payload
+                                                                Show technical details
                                                             </summary>
                                                             <pre className="mt-1 max-h-32 max-w-full overflow-auto rounded-ctl bg-hover p-2 font-mono text-xs break-words whitespace-pre-wrap select-text">
                                                                 {JSON.stringify(
