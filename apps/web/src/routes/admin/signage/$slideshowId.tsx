@@ -177,7 +177,8 @@ function SignageEditor({
                 title={draft.name || 'Untitled loop'}
                 description={
                     <>
-                        Owned by {initial.createdBy}.
+                        Choose the slides this loop plays, how long each one shows and which
+                        displays it plays on. Owned by {initial.createdBy}.
                         {canEdit ? null : ' You can see this loop but not change it.'}
                     </>
                 }
@@ -199,7 +200,9 @@ function SignageEditor({
                             variant="destructive"
                             disabled={!canDelete || deleteMutation.isPending}
                             title={
-                                canManage && initial.enabled ? 'Disable the loop first' : undefined
+                                canManage && initial.enabled
+                                    ? 'Turn off “Play this loop on its walls” before deleting it.'
+                                    : undefined
                             }
                             onClick={() => setDeleteConfirmOpen(true)}
                         >
@@ -244,7 +247,7 @@ function SignageEditor({
                 </div>
                 <div className="grid gap-3 md:grid-cols-3">
                     <div className="flex flex-col gap-1.5">
-                        <Label htmlFor="display-duration">Default display (seconds)</Label>
+                        <Label htmlFor="display-duration">Time on each slide (seconds)</Label>
                         <Input
                             id="display-duration"
                             type="number"
@@ -262,7 +265,7 @@ function SignageEditor({
                         />
                     </div>
                     <div className="flex flex-col gap-1.5">
-                        <Label htmlFor="gap-duration">Default gap (seconds)</Label>
+                        <Label htmlFor="gap-duration">Pause between slides (seconds)</Label>
                         <Input
                             id="gap-duration"
                             type="number"
@@ -276,7 +279,7 @@ function SignageEditor({
                         />
                     </div>
                     <div className="flex flex-col gap-1.5">
-                        <Label htmlFor="gap-mode">Gap mode</Label>
+                        <Label htmlFor="gap-mode">During the pause</Label>
                         <select
                             id="gap-mode"
                             className={field + ' w-full disabled:opacity-45'}
@@ -289,8 +292,8 @@ function SignageEditor({
                                 }))
                             }
                         >
-                            <option value="hold">Hold current slide</option>
-                            <option value="blank">Black frame</option>
+                            <option value="hold">Keep the last slide</option>
+                            <option value="blank">Show black</option>
                         </select>
                     </div>
                 </div>
@@ -310,13 +313,13 @@ function SignageEditor({
                         }
                     >
                         {runtimeQuery.isLoading
-                            ? 'Loading'
+                            ? 'Checking playback…'
                             : runtime?.state === 'running'
                               ? runtime.phase === 'gap'
-                                  ? 'Gap'
+                                  ? 'Between slides'
                                   : 'Playing'
                               : runtime?.state === 'waiting'
-                                ? 'Waiting for a valid entry'
+                                ? 'Waiting for a slide it can play'
                                 : runtime?.state === 'starting'
                                   ? 'Starting'
                                   : 'Disabled'}
@@ -332,7 +335,7 @@ function SignageEditor({
                             {runtimeEntry?.projectName}
                             {runtimeEntry?.stageName ? ` · ${runtimeEntry.stageName}` : ''}
                             {secondsToTransition !== null
-                                ? ` · Next transition in ${secondsToTransition}s`
+                                ? ` · Next slide in ${secondsToTransition} s`
                                 : ''}
                         </div>
                     </div>
@@ -362,7 +365,7 @@ function SignageEditor({
                         ))}
                     </div>
                 ) : (
-                    <p className="text-ui text-text-2">No target walls assigned.</p>
+                    <p className="text-ui text-text-2">Not set to play on any display yet.</p>
                 )}
             </section>
 
@@ -425,7 +428,8 @@ function SignageEditor({
                     </div>
                 ) : (
                     <p className="text-ui text-text-2">
-                        No accessible published stage matches this layout.
+                        Only released slides for this loop’s display size appear here. None of the
+                        presentations you can open have any yet.
                     </p>
                 )}
             </section>
@@ -439,7 +443,8 @@ function SignageEditor({
                 </div>
                 {draft.entries.length === 0 ? (
                     <p className="text-ui text-text-2">
-                        Import a project or add individual published slides.
+                        No slides yet. Add a whole presentation or single slides from the list
+                        above.
                     </p>
                 ) : (
                     <SignageEntryList
@@ -600,10 +605,10 @@ function SignageEditor({
                                     }
                                 >
                                     {!template
-                                        ? 'No layout template'
+                                        ? 'Display size not set'
                                         : layoutMatches
-                                          ? 'Layout matches'
-                                          : `${template.columns}×${template.rows} · ${template.screenWidth}×${template.screenHeight}px`}
+                                          ? 'Same size'
+                                          : `Different size · ${template.columns} × ${template.rows} · ${template.screenWidth} × ${template.screenHeight}`}
                                 </Badge>
                             </label>
                         );
