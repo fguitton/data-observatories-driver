@@ -43,6 +43,7 @@ import { runsProjectCode, startsTestRuns } from './runAccess';
 import { controlTask } from './runs';
 import { openWorkspace, settings, updateSettings } from './settings';
 import { repository, WorkspaceError, conflict, digest, editorLimit, type Head } from './store';
+import { workspaceWriteRefusal } from './writeAccess';
 
 const json = (value: unknown, status = 200) =>
     Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -267,14 +268,15 @@ async function handleRequest(
             return json({ error: 'Missing workspace header' }, 403);
         if ((path === 'program' && method === 'GET') || (path === 'call' && method === 'POST'))
             return json(await program(repo, request, auth, path === 'call', audit));
-        if (!actor || !(await canEditProject(actor, id)))
-            return json({ error: 'You need edit access to this project.' }, 403);
-        if (
-            method === 'POST' &&
-            ['freeze', 'wall-preview', 'releases'].includes(path) &&
-            (!canPublishProject(actor) || auth.user?.impersonatedBy)
-        )
-            return json({ error: 'Only people who can publish this project can do this.' }, 403);
+        const refusal = workspaceWriteRefusal({
+            mayEdit: !!actor && (await canEditProject(actor, id)),
+            mayPublish: !!actor && canPublishProject(actor),
+            impersonating: !!auth.user?.impersonatedBy,
+            path,
+            method
+        });
+        if (!actor || refusal)
+            return json({ error: refusal ?? 'You need edit access to this project.' }, 403);
         if (branch && !(await repo.head()).version)
             return json(
                 {
