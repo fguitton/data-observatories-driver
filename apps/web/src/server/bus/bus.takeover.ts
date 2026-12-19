@@ -74,6 +74,8 @@ export interface PendingBindOverride {
     loopName?: string | null;
     /** The requester's name as the room sees it, never an email (GAL-40). */
     requesterName?: string | null;
+    /** A relaunch of the presentation on its newer release, from slide 1 (GAL-60). */
+    relaunch?: { from: number | null; to: number | null };
     /** Runs once when the request settles, however it settles. */
     onClose?: () => void;
     /** What the approver's yes does: show the request on the wall. */
@@ -297,6 +299,18 @@ export function askTheRoomAndWait(
     });
 }
 
+/** Why a requester waiting over HTTP did not get the display, as that person reads it. */
+export function roomRefusal(
+    reason: Extract<GSMessage, { type: 'bind_override_result' }>['reason']
+) {
+    if (reason === 'denied') return 'The room kept the display. Nothing changed.';
+    if (reason === 'timeout')
+        return `Nobody in the room answered within ${BIND_OVERRIDE_TIMEOUT_MS / 1000} seconds. Nothing changed.`;
+    if (reason === 'withdrawn')
+        return 'A newer request for this display replaced yours. Nothing changed.';
+    return 'Someone else changed what this display shows. Try again.';
+}
+
 function roomPrompt(
     pending: PendingBindOverride,
     now = Date.now()
@@ -310,7 +324,8 @@ function roomPrompt(
         slideId: pending.slideId,
         remainingMs: Math.max(0, pending.expiresAt - now),
         source: pending.source,
-        ...(pending.requesterName ? { requesterName: pending.requesterName } : {})
+        ...(pending.requesterName ? { requesterName: pending.requesterName } : {}),
+        ...(pending.relaunch ? { relaunch: pending.relaunch } : {})
     };
 }
 

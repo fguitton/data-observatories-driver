@@ -705,7 +705,11 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
         remainingMs: z.number().int().nonnegative(),
         /** What would replace the presentation: Studio's live draft or another Gallery's choice. */
         source: z.enum(['live', 'gallery']),
-        requesterName: z.string().min(1).optional()
+        requesterName: z.string().min(1).optional(),
+        /** The presentation restarts at slide 1 on its newer release (GAL-60). */
+        relaunch: z
+            .object({ from: z.number().int().nullable(), to: z.number().int().nullable() })
+            .optional()
     }),
     z.object({
         type: z.literal('bind_override_pending'),

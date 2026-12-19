@@ -397,3 +397,145 @@ run('Stop live gives back the Gallery presentation it replaced', async () => {
         );
     }
 });
+
+// GAL-60: Switch now restarts a Gallery presentation at slide 1 on its newer release, as a new
+// launch, and goes the way of every route to a busy display: the room is asked while its Gallery
+// is there (GAL-47, decision 5).
+run('Switch now relaunches a presentation on its newer release, asking the room', async () => {
+    const { binding, db, state } = modules;
+    const { relaunchWall, earlierReleases } = await import('~/server/workspace/relaunch');
+    const wallId = 'relaunch';
+    await wall(wallId);
+    const project = new ObjectId();
+    const [older, newer] = [new ObjectId(), new ObjectId()];
+    const now = new Date();
+    // oxlint-disable-next-line repo/no-direct-db-collection -- Fixtures in the disposable database.
+    await db.collection('commits').insertMany(
+        [older, newer].map((_id, i) => ({
+            _id,
+            projectId: project,
+            stageId: 'main',
+            parentId: null,
+            message: 'release',
+            releaseNumber: 7 + i,
+            content: {
+                slides: [
+                    { id: 'second', order: 1, name: 'Second', layers: [] },
+                    { id: 'first', order: 0, name: 'First', layers: [] }
+                ]
+            },
+            isAutoSave: false,
+            isMutableHead: false,
+            createdAt: now,
+            _version: 3
+        }))
+    );
+    const publish = (commit: ObjectId) =>
+        // oxlint-disable-next-line repo/no-direct-db-collection -- Fixtures in the disposable database.
+        db.collection('projects').updateOne(
+            { _id: project },
+            {
+                $set: {
+                    name: 'Relaunch',
+                    visibility: 'public',
+                    collaborators: [],
+                    defaultStageId: 'main',
+                    stages: [
+                        {
+                            id: 'main',
+                            name: 'Main',
+                            order: 0,
+                            layout,
+                            headCommitId: newer,
+                            publishedCommitId: commit
+                        }
+                    ],
+                    createdBy: 'owner@example.test',
+                    createdAt: now,
+                    updatedAt: now,
+                    _version: 2
+                }
+            },
+            { upsert: true }
+        );
+    await publish(older);
+    const id = project.toHexString();
+    const present = () =>
+        binding.performLiveBind(wallId, id, older.toHexString(), 'second', 'gallery');
+    expect((await present()).ok).toBe(true);
+    expect(await earlierReleases(id)).toEqual([]);
+    await publish(newer);
+    const [listed] = await earlierReleases(id);
+    expect(listed).toMatchObject({ wallId, from: 7, to: 8, slide: 2, slides: 2 });
+    const request = { wall: wallId, revision: listed.revision, commit: newer.toHexString() };
+    const refusal = (relaunch: Promise<unknown>) =>
+        relaunch.then(
+            () => null,
+            (error: Error) => error.message
+        );
+    const requester = { email: 'publisher@example.test' };
+
+    // The room's Gallery is there: it is asked, and nothing changes until it hands over.
+    const sent: { type: string; requestId?: string; relaunch?: unknown }[] = [];
+    const gallery = {
+        peer: { id: 'room', send: (raw: string) => sent.push(JSON.parse(raw)) },
+        meta: { specimen: 'gallery', wallId }
+    };
+    state.galleriesByWallId.set(wallId, new Set([gallery as never]));
+    try {
+        const kept = relaunchWall(id, request, requester);
+        await Bun.sleep(200);
+        const prompt = sent.find((m) => m.type === 'bind_override_requested');
+        expect(prompt?.relaunch).toEqual({ from: 7, to: 8 });
+        expect((await stored(wallId))?.boundCommitId).toBe(older.toHexString());
+        binding.applyDecision({
+            wallId,
+            requestId: prompt!.requestId!,
+            allow: false,
+            approver: 'room'
+        });
+        expect(await refusal(kept)).toBe('The room kept the display. Nothing changed.');
+        expect((await stored(wallId))?.boundCommitId).toBe(older.toHexString());
+
+        const launch = (await stored(wallId))?.launchId;
+        const handed = relaunchWall(id, request, requester);
+        await Bun.sleep(200);
+        const again = sent.filter((m) => m.type === 'bind_override_requested').at(-1);
+        binding.applyDecision({
+            wallId,
+            requestId: again!.requestId!,
+            allow: true,
+            approver: 'room'
+        });
+        expect(await handed).toEqual({ relaunched: true });
+        const relaunched = await stored(wallId);
+        expect(relaunched).toMatchObject({
+            boundSource: 'gallery',
+            boundCommitId: newer.toHexString(),
+            boundSlideId: 'first'
+        });
+        expect(relaunched?.launchId).not.toBe(launch);
+    } finally {
+        state.galleriesByWallId.delete(wallId);
+        state.galleryLeftAt.delete(wallId);
+    }
+    expect(await earlierReleases(id)).toEqual([]);
+
+    // With no Gallery in the room it switches at once.
+    await publish(older);
+    expect((await present()).ok).toBe(true);
+    await publish(newer);
+    const [unattended] = await earlierReleases(id);
+    expect(
+        await relaunchWall(
+            id,
+            { wall: wallId, revision: unattended.revision, commit: newer.toHexString() },
+            requester
+        )
+    ).toEqual({ relaunched: true });
+    expect((await stored(wallId))?.boundCommitId).toBe(newer.toHexString());
+    // A request read before a change is refused, and nothing changes.
+    expect(await refusal(relaunchWall(id, request, requester))).toBe(
+        'Someone else changed what this display shows. Try again.'
+    );
+});

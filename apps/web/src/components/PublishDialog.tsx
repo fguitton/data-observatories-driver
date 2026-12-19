@@ -32,6 +32,7 @@ import {
 } from '~/server/projects.fns';
 import { commitsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 
+import { RelaunchNow } from './RelaunchNow';
 import { ReleaseReview } from './ReleaseReview';
 
 /** Whether the signed-in person may publish now (publisher, not acting as someone else). */
@@ -152,6 +153,13 @@ export function PublishDialog({
                                 </Button>
                             )}
                         </p>
+                        {!custom && (
+                            <RelaunchNow
+                                projectId={projectId}
+                                stageId={stage.id}
+                                mayPublish={mayPublish}
+                            />
+                        )}
                         {!mayPublish && (
                             <p className="text-text-2">
                                 {acting

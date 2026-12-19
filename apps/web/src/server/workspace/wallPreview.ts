@@ -168,16 +168,6 @@ export async function previewWall(
         name && !name.includes('@') ? name : null,
         requester.signal
     );
-    if (!answer.allow)
-        throw new WorkspaceError(
-            answer.reason === 'denied'
-                ? 'The room kept the display. Nothing changed.'
-                : answer.reason === 'timeout'
-                  ? `Nobody in the room answered within ${takeover.BIND_OVERRIDE_TIMEOUT_MS / 1000} seconds. Nothing changed.`
-                  : answer.reason === 'withdrawn'
-                    ? 'A newer request for this display replaced yours. Nothing changed.'
-                    : 'Someone else changed what this display shows. Try again.',
-            409
-        );
+    if (!answer.allow) throw new WorkspaceError(takeover.roomRefusal(answer.reason), 409);
     return { token: id, until };
 }
