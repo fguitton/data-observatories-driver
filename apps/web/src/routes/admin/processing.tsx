@@ -10,6 +10,7 @@ import { Fragment, useState } from 'react';
 import { Notice, EmptyList, ConfirmTask } from '~/components/library/AdminFeedback';
 import { useAdminState } from '~/components/library/AdminMemory';
 import { Metric, Pages, RequestStatus, dateTime } from '~/components/operations/parts';
+import { ProcessingSkeleton } from '~/components/operations/ProcessingSkeleton';
 import { FilterSelect, ResourceTable } from '~/components/ResourceTable';
 import { libraryId } from '~/lib/projectLibrary';
 import { $reencodeVideo, $processing, $retryJob, $refreshIndex } from '~/server/operations.fns';
@@ -91,11 +92,15 @@ function JobList() {
         return (
             <>
                 {head}
-                <RequestStatus
-                    loading={report.isPending}
-                    error={report.error}
-                    retry={() => void report.refetch()}
-                />
+                {report.isPending ? (
+                    <ProcessingSkeleton />
+                ) : (
+                    <RequestStatus
+                        loading={false}
+                        error={report.error}
+                        retry={() => void report.refetch()}
+                    />
+                )}
             </>
         );
     const waiting = data.jobs.some((j) => j.status === 'queued' && !j.available);
