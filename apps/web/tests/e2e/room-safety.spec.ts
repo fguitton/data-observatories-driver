@@ -619,6 +619,14 @@ test('Studio is told it cannot reach the room when a gateway’s presence is unk
             seen: new Date(),
             expires: new Date(Date.now() + 120_000)
         } as never);
+        // Gateways learn of members on their heartbeat: wait until this one counts that gateway
+        // as not reporting, as Facility tells an administrator, before Studio asks.
+        const facility = await contexts[1].newPage();
+        await facility.goto(`/admin/walls/${ownershipWallId}`);
+        await expect(
+            facility.getByText('a server has not reported, so some may be missing')
+        ).toBeVisible({ timeout: 15_000 });
+        await facility.close();
 
         const studio = await contexts[2].newPage();
         await studio.goto(
