@@ -1,6 +1,12 @@
 import { expect, test } from 'bun:test';
 
-import { impactLines, programSummary, type Impact } from '../../src/lib/publicationImpact';
+import {
+    consequences,
+    impactLines,
+    programSummary,
+    publishChecks,
+    type Impact
+} from '../../src/lib/publicationImpact';
 
 const impact = (change: Partial<Impact>): Impact => ({
     primary: false,
@@ -58,4 +64,37 @@ test('code in a release is named in words, not by its path (row 9)', () => {
     expect(programSummary({ kind: 'controller', name: 'Project', uses: [] })).toBe(
         'Project controller · runs for the whole presentation'
     );
+});
+
+test('the Preview step lists the checks a version passed and what it warns about (row 7)', () => {
+    expect(publishChecks({ slides: 1, programs: null })).toEqual([
+        { ok: true, text: '1 slide' },
+        { ok: true, text: 'No code to build' }
+    ]);
+    expect(publishChecks({ slides: 10, programs: 3, incompatible: ['scores'] })).toEqual([
+        { ok: true, text: '10 slides' },
+        { ok: true, text: 'The code builds: 3 programs' },
+        { ok: true, text: 'Every slide has the code it uses' },
+        {
+            ok: false,
+            text: 'scores starts with empty saved state: the new code can’t read the old one.'
+        }
+    ]);
+});
+
+test('the Preview step says what changes for Gallery visitors, displays and services (row 7)', () => {
+    expect(consequences({ version: 'Version 4', current: null, impact: null })).toEqual([
+        'Gallery visitors get Version 4. It isn’t in the Gallery yet.',
+        'Displays showing it now keep what they show until it ends.',
+        'No services or scheduled tasks change.'
+    ]);
+    const services = impactLines(impact({ primary: true, started: ['scores'] }));
+    expect(
+        consequences({ version: 'Version 6', current: 'Version 5 (release 2)', impact: services })
+    ).toEqual([
+        'Gallery visitors get Version 6 instead of Version 5 (release 2).',
+        'Displays showing it now keep what they show until it ends.',
+        'This presentation’s release decides which services run for every display.',
+        'Services that start: scores'
+    ]);
 });

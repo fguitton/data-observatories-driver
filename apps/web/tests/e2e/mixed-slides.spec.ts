@@ -25,7 +25,7 @@ function fixtureCollection<T extends Document = Document>(db: import('mongodb').
 async function reviewVersion(page: Page, project: string, version: RegExp) {
     await page.goto('/quarry/projects/' + project + '/versions');
     const chooser = page.getByRole('dialog', { name: /^Publish / });
-    const reviewing = page.getByRole('dialog', { name: /^Review and publish/ });
+    const reviewing = page.getByRole('dialog', { name: /· Preview of / });
     // The server-rendered button can precede hydration. Retry only opening the dialogs.
     await expect(async () => {
         if (!(await reviewing.isVisible())) {
@@ -36,9 +36,7 @@ async function reviewVersion(page: Page, project: string, version: RegExp) {
                     .first()
                     .click({ timeout: 1500 });
             await chooser.getByRole('radio', { name: version }).first().check({ timeout: 1500 });
-            await chooser
-                .getByRole('button', { name: 'Review and publish…' })
-                .click({ timeout: 1500 });
+            await chooser.getByRole('button', { name: 'Preview…' }).click({ timeout: 1500 });
         }
         await expect(reviewing).toBeVisible({ timeout: 1500 });
     }).toPass({ timeout: 12000 });

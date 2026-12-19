@@ -140,7 +140,7 @@ if (app)
             const restored = process.env.VIZZY_PORT_RESTORED === '1';
             if (!restored) await git('push', 'origin', 'FETCH_HEAD:refs/heads/main');
             const chooser = page.getByRole('dialog', { name: /^Publish / });
-            const reviewing = page.getByRole('dialog', { name: /^Review and publish/ });
+            const reviewing = page.getByRole('dialog', { name: /· Preview of / });
             // Only saved versions are published (decision 91): save the canvas as the newest
             // version. Its release review pins the code at the branch head.
             const saveCanvasVersion = async () => {
@@ -167,7 +167,7 @@ if (app)
                             .first()
                             .check({ timeout: 1500 });
                         await chooser
-                            .getByRole('button', { name: 'Review and publish…' })
+                            .getByRole('button', { name: 'Preview…' })
                             .click({ timeout: 1500 });
                     }
                     await expect(reviewing).toBeVisible({ timeout: 1500 });

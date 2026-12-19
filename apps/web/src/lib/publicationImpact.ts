@@ -87,3 +87,51 @@ export function programSummary(p: {
         : '';
     return name + ' ' + p.kind + ' · ' + where + files;
 }
+
+/** The checks a release passed, or warns about, in the order a person reads them (row 7). */
+export function publishChecks(input: {
+    slides: number;
+    /** Programs in the release's code; null when the version has no code. */
+    programs: number | null;
+    incompatible?: string[];
+}) {
+    const checks: { ok: boolean; text: string }[] = [
+        { ok: true, text: input.slides === 1 ? '1 slide' : input.slides + ' slides' }
+    ];
+    if (input.programs === null) checks.push({ ok: true, text: 'No code to build' });
+    else
+        checks.push(
+            {
+                ok: true,
+                text:
+                    'The code builds: ' +
+                    input.programs +
+                    (input.programs === 1 ? ' program' : ' programs')
+            },
+            { ok: true, text: 'Every slide has the code it uses' }
+        );
+    for (const name of input.incompatible ?? [])
+        checks.push({
+            ok: false,
+            text: name + ' starts with empty saved state: the new code can’t read the old one.'
+        });
+    return checks;
+}
+
+/**
+ * What publishing changes, and for whom (row 7): Gallery visitors first, then displays, then
+ * services and scheduled tasks. `impact` is null when no service, task or display changes.
+ */
+export function consequences(input: {
+    version: string;
+    current: string | null;
+    impact: string[] | null;
+}) {
+    return [
+        input.current
+            ? 'Gallery visitors get ' + input.version + ' instead of ' + input.current + '.'
+            : 'Gallery visitors get ' + input.version + '. It isn’t in the Gallery yet.',
+        'Displays showing it now keep what they show until it ends.',
+        ...(input.impact ?? ['No services or scheduled tasks change.'])
+    ];
+}

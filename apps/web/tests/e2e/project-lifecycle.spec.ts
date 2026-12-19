@@ -76,6 +76,16 @@ test('create, publish, rename, and archive transitions update the public gallery
         const publish = async () => {
             await releases.getByRole('button', { name: 'Publish…', exact: true }).click();
             const dialog = adminPage.getByRole('dialog', { name: /^Publish / });
+            // Preview first, in the same dialog: the checks and what changes for whom (rows 7, 8).
+            await dialog.getByRole('button', { name: 'Preview…' }).click();
+            await expect(dialog).toHaveAccessibleName(/· Preview of Version \d+/);
+            await expect(dialog.getByRole('list', { name: 'Checks' })).toContainText(
+                'No code to build'
+            );
+            await expect(dialog.getByRole('region', { name: 'What changes' })).toContainText(
+                'Gallery visitors get Version'
+            );
+            await expect(adminPage.getByRole('dialog')).toHaveCount(1);
             await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
             await expect(dialog).toHaveCount(0);
             await expect(

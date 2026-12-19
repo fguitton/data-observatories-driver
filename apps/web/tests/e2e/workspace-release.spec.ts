@@ -321,7 +321,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             // Publish… lists every saved version; a feat/chart version with code opens the
             // release review, which pins it.
             const chooser = page.getByRole('dialog', { name: /^Publish / });
-            const reviewing = page.getByRole('dialog', { name: /^Review and publish/ });
+            const reviewing = page.getByRole('dialog', { name: /· Preview of / });
             // The server-rendered button can precede hydration. Retry only
             // opening the read-only dialogs, never the publication itself.
             await expect(async () => {
@@ -337,7 +337,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
                         .first()
                         .check({ timeout: 1500 });
                     await chooser
-                        .getByRole('button', { name: 'Review and publish…' })
+                        .getByRole('button', { name: 'Preview…' })
                         .click({ timeout: 1500 });
                 }
                 await expect(reviewing).toBeVisible({ timeout: 1500 });
@@ -569,8 +569,8 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         await chooser
             .getByRole('radio', { name: /^Version \d+ · made on experiment feat\/chart/ })
             .check();
-        await chooser.getByRole('button', { name: 'Review and publish…' }).click();
-        const restoring = page.getByRole('dialog', { name: /^Review and publish/ });
+        await chooser.getByRole('button', { name: 'Preview…' }).click();
+        const restoring = page.getByRole('dialog', { name: /· Preview of / });
         await expect(restoring).toContainText('Changes since the current release');
         await restoring.getByRole('button', { name: 'Go back to this release' }).click();
         await expect(restoring).toBeHidden();

@@ -1,5 +1,6 @@
 import { CircleNotchIcon, GlobeXIcon } from '@phosphor-icons/react';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
+import type { ProjectStage } from '@repo/db/documents';
 import { Button } from '@repo/ui/components/button';
 import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
 import { DateDisplay } from '@repo/ui/components/date-display';
@@ -20,7 +21,7 @@ import { toast } from 'sonner';
 
 import { canPublishProject } from '~/lib/authz';
 import { formatLabel } from '~/lib/projectRole';
-import { loadPublicationImpact } from '~/lib/publicationImpact';
+import { consequences, loadPublicationImpact, publishChecks } from '~/lib/publicationImpact';
 import { publishStep, requiresPrograms } from '~/lib/releaseChecks';
 import { useActingAs } from '~/lib/signOut';
 import { publishChoices, releaseName, versionName, versionsOf, type Version } from '~/lib/versions';
@@ -33,7 +34,7 @@ import {
 import { commitsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 
 import { showPublished } from './publishedToast';
-import { ReleaseReview } from './ReleaseReview';
+import { ChangeList, CheckList, ComposedPreview, ReleaseReview } from './ReleaseReview';
 
 /** Whether the signed-in person may publish now (publisher, not acting as someone else). */
 export function useMayPublish() {
@@ -84,7 +85,9 @@ export function PublishDialog({
     });
     const [chosen, setChosen] = useState<string | undefined>(request?.versionId ?? undefined);
     const [showAll, setShowAll] = useState(false);
-    const [review, setReview] = useState<Version>();
+    // The Preview step, in this same dialog (rows 7 and 8).
+    const [previewing, setPreviewing] = useState<Version>();
+    const [busy, setBusy] = useState(false);
     const [unpublishing, setUnpublishing] = useState(false);
     const publish = usePublish(projectId, stageId);
     const versions = commits && stage ? versionsOf(commits, stage) : [];
@@ -116,190 +119,221 @@ export function PublishDialog({
         : undefined;
     const reviewed = step === 'review';
 
-    if (review)
-        return (
-            <ReleaseReview
-                project={projectId}
-                stage={stage}
-                branch={review.workspaceBranch}
-                commit={review.id}
-                onClose={onClose}
-            />
-        );
+    const current = stage.publishedCommitId
+        ? custom || !published
+            ? 'the published version'
+            : releaseName(published)
+        : null;
+    const previewName = (v: Version) => (v.working ? 'the current slides' : versionName(v));
 
     return (
         <>
-            <Dialog open onOpenChange={(open) => !open && onClose()}>
-                <DialogContent size="md">
+            <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+                <DialogContent
+                    size="md"
+                    className={previewing ? 'max-h-[94vh] sm:max-w-6xl' : undefined}
+                >
                     <DialogHeader>
                         <DialogTitle>
                             Publish {stage.name}{' '}
                             <span className="font-mono text-text-2">
                                 {formatLabel(stage.layout)}
                             </span>
+                            {previewing && (
+                                <span className="font-normal text-text-2">
+                                    {' · Preview of ' + previewName(previewing)}
+                                </span>
+                            )}
                         </DialogTitle>
                     </DialogHeader>
-                    <DialogBody>
-                        <DialogDescription>
-                            {custom
-                                ? 'The Gallery opens this project’s own page on the display.'
-                                : 'Choose which version visitors get in the Gallery. Displays showing it now keep the current one until it ends.'}
-                        </DialogDescription>
-                        <p className="flex items-center justify-between gap-3 rounded-ctl border border-line px-3 py-2">
-                            <span>
-                                {stage.publishedCommitId
-                                    ? 'In the Gallery: ' +
-                                      (custom || !published ? 'published' : releaseName(published))
-                                    : 'Not in the Gallery yet'}
-                            </span>
-                            {stage.publishedCommitId && mayPublish && (
-                                <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => setUnpublishing(true)}
-                                >
-                                    <GlobeXIcon /> Withdraw from Gallery…
-                                </Button>
-                            )}
-                        </p>
-                        {request && (
-                            <output className="block">
-                                {request.from} asked you to publish{' '}
-                                {request.version ?? 'this format'}.
-                            </output>
-                        )}
-                        {!mayPublish && (
-                            <p className="text-text-2">
-                                {acting
-                                    ? 'Stop acting as someone else to publish.'
-                                    : 'You can’t publish this yourself. Choose a version and ask someone who can.'}
-                            </p>
-                        )}
-                        {!custom &&
-                            (commits === undefined ? (
-                                <p className="text-text-2">Loading saved versions…</p>
-                            ) : candidates.length === 0 ? (
-                                <EmptyState
-                                    title="Nothing new to publish"
-                                    body="Only saved versions are published. Save one in the editor first (⌘S)."
-                                    bare
-                                />
-                            ) : (
-                                <fieldset className="flex flex-col gap-1" disabled={acting}>
-                                    <legend className="mb-1 font-medium">Version</legend>
-                                    {shown.map((v) => (
-                                        <label
-                                            key={v.id}
-                                            className={cn(
-                                                'flex cursor-pointer items-start gap-3 rounded-ctl px-3 py-2 hover:bg-hover',
-                                                selected?.id === v.id && 'bg-press'
-                                            )}
-                                        >
-                                            <input
-                                                type="radio"
-                                                name="publish-version"
-                                                className="mt-1 accent-(--accent)"
-                                                checked={selected?.id === v.id}
-                                                onChange={() => setChosen(v.id)}
-                                            />
-                                            <span className="min-w-0 flex-1">
-                                                <span className="block font-medium">
-                                                    {v.working
-                                                        ? 'Current slides with the latest code'
-                                                        : versionName(v)}
-                                                    {v.number && v.branchName !== 'main' && (
-                                                        <span className="font-normal text-text-2">
-                                                            {' · made on experiment '}
-                                                            <span className="font-mono">
-                                                                {v.branchName}
-                                                            </span>
-                                                        </span>
-                                                    )}
-                                                </span>
-                                                <span className="block truncate text-text-2">
-                                                    {v.working
-                                                        ? 'Saved as a new version when you publish'
-                                                        : v.message}
-                                                    {' · '}
-                                                    <DateDisplay
-                                                        value={v.updatedAt ?? v.createdAt}
-                                                        fallback="-"
-                                                    />
-                                                </span>
-                                            </span>
-                                        </label>
-                                    ))}
-                                    {candidates.length > shown.length && (
+                    {previewing && reviewed ? (
+                        <ReleaseReview
+                            project={projectId}
+                            stage={stage}
+                            branch={previewing.workspaceBranch}
+                            commit={previewing.id}
+                            versionName={previewName(previewing)}
+                            current={current}
+                            onBack={() => setPreviewing(undefined)}
+                            onBusy={setBusy}
+                            onClose={onClose}
+                        />
+                    ) : previewing ? (
+                        <SlidesPreview
+                            projectId={projectId}
+                            stage={stage}
+                            version={previewing}
+                            current={current}
+                            primary={stage.id === project.defaultStageId}
+                            publish={publish}
+                            onBack={() => setPreviewing(undefined)}
+                            onClose={onClose}
+                        />
+                    ) : (
+                        <>
+                            <DialogBody>
+                                <DialogDescription>
+                                    {custom
+                                        ? 'The Gallery opens this project’s own page on the display.'
+                                        : 'Choose which version visitors get in the Gallery. Displays showing it now keep the current one until it ends.'}
+                                </DialogDescription>
+                                <p className="flex items-center justify-between gap-3 rounded-ctl border border-line px-3 py-2">
+                                    <span>
+                                        {stage.publishedCommitId
+                                            ? 'In the Gallery: ' +
+                                              (custom || !published
+                                                  ? 'published'
+                                                  : releaseName(published))
+                                            : 'Not in the Gallery yet'}
+                                    </span>
+                                    {stage.publishedCommitId && mayPublish && (
                                         <Button
-                                            variant="link"
-                                            className="self-start"
-                                            onClick={() => setShowAll(true)}
+                                            variant="ghost"
+                                            size="sm"
+                                            onClick={() => setUnpublishing(true)}
                                         >
-                                            View all {candidates.length}
+                                            <GlobeXIcon /> Withdraw from Gallery…
                                         </Button>
                                     )}
-                                </fieldset>
-                            ))}
-                        {!custom && step === 'unchecked' && (
-                            <ErrorNotice
-                                title="Couldn’t check this version’s code. Nothing was published. Try again."
-                                onRetry={() => void code.refetch()}
-                                retrying={code.isFetching}
-                            />
-                        )}
-                    </DialogBody>
-                    <DialogFooter>
-                        <Button variant="outline" onClick={onClose}>
-                            Cancel
-                        </Button>
-                        {!mayPublish && !acting ? (
-                            <Button
-                                disabled={ask.isPending || (!custom && !selected)}
-                                onClick={() => ask.mutate(custom || !selected ? null : selected.id)}
-                            >
-                                {ask.isPending ? (
-                                    <CircleNotchIcon className="animate-spin" />
-                                ) : null}
-                                Ask to publish
-                            </Button>
-                        ) : (
-                            <Button
-                                disabled={
-                                    !mayPublish ||
-                                    publish.isPending ||
-                                    (custom
-                                        ? !!stage.publishedCommitId
-                                        : step !== 'review' && step !== 'publish')
-                                }
-                                onClick={() => {
-                                    if (custom)
-                                        return publish.mutate(
-                                            {
-                                                custom: true,
-                                                primary: stage.id === project.defaultStageId
-                                            },
-                                            { onSuccess: onClose }
-                                        );
-                                    if (!selected || (step !== 'review' && step !== 'publish'))
-                                        return;
-                                    if (reviewed) return setReview(selected);
-                                    publish.mutate(
-                                        {
-                                            commitId: selected.id,
-                                            primary: stage.id === project.defaultStageId,
-                                            expected: stage.publishedCommitId ?? null
-                                        },
-                                        { onSuccess: onClose }
-                                    );
-                                }}
-                            >
-                                {publish.isPending ? (
-                                    <CircleNotchIcon className="animate-spin" />
-                                ) : null}
-                                {reviewed ? 'Review and publish…' : 'Publish'}
-                            </Button>
-                        )}
-                    </DialogFooter>
+                                </p>
+                                {request && (
+                                    <output className="block">
+                                        {request.from} asked you to publish{' '}
+                                        {request.version ?? 'this format'}.
+                                    </output>
+                                )}
+                                {!mayPublish && (
+                                    <p className="text-text-2">
+                                        {acting
+                                            ? 'Stop acting as someone else to publish.'
+                                            : 'You can’t publish this yourself. Choose a version and ask someone who can.'}
+                                    </p>
+                                )}
+                                {!custom &&
+                                    (commits === undefined ? (
+                                        <p className="text-text-2">Loading saved versions…</p>
+                                    ) : candidates.length === 0 ? (
+                                        <EmptyState
+                                            title="Nothing new to publish"
+                                            body="Only saved versions are published. Save one in the editor first (⌘S)."
+                                            bare
+                                        />
+                                    ) : (
+                                        <fieldset className="flex flex-col gap-1" disabled={acting}>
+                                            <legend className="mb-1 font-medium">Version</legend>
+                                            {shown.map((v) => (
+                                                <label
+                                                    key={v.id}
+                                                    className={cn(
+                                                        'flex cursor-pointer items-start gap-3 rounded-ctl px-3 py-2 hover:bg-hover',
+                                                        selected?.id === v.id && 'bg-press'
+                                                    )}
+                                                >
+                                                    <input
+                                                        type="radio"
+                                                        name="publish-version"
+                                                        className="mt-1 accent-(--accent)"
+                                                        checked={selected?.id === v.id}
+                                                        onChange={() => setChosen(v.id)}
+                                                    />
+                                                    <span className="min-w-0 flex-1">
+                                                        <span className="block font-medium">
+                                                            {v.working
+                                                                ? 'Current slides with the latest code'
+                                                                : versionName(v)}
+                                                            {v.number &&
+                                                                v.branchName !== 'main' && (
+                                                                    <span className="font-normal text-text-2">
+                                                                        {' · made on experiment '}
+                                                                        <span className="font-mono">
+                                                                            {v.branchName}
+                                                                        </span>
+                                                                    </span>
+                                                                )}
+                                                        </span>
+                                                        <span className="block truncate text-text-2">
+                                                            {v.working
+                                                                ? 'Saved as a new version when you publish'
+                                                                : v.message}
+                                                            {' · '}
+                                                            <DateDisplay
+                                                                value={v.updatedAt ?? v.createdAt}
+                                                                fallback="-"
+                                                            />
+                                                        </span>
+                                                    </span>
+                                                </label>
+                                            ))}
+                                            {candidates.length > shown.length && (
+                                                <Button
+                                                    variant="link"
+                                                    className="self-start"
+                                                    onClick={() => setShowAll(true)}
+                                                >
+                                                    View all {candidates.length}
+                                                </Button>
+                                            )}
+                                        </fieldset>
+                                    ))}
+                                {!custom && step === 'unchecked' && (
+                                    <ErrorNotice
+                                        title="Couldn’t check this version’s code. Nothing was published. Try again."
+                                        onRetry={() => void code.refetch()}
+                                        retrying={code.isFetching}
+                                    />
+                                )}
+                            </DialogBody>
+                            <DialogFooter>
+                                <Button variant="outline" onClick={onClose}>
+                                    Cancel
+                                </Button>
+                                {!mayPublish && !acting ? (
+                                    <Button
+                                        disabled={ask.isPending || (!custom && !selected)}
+                                        onClick={() =>
+                                            ask.mutate(custom || !selected ? null : selected.id)
+                                        }
+                                    >
+                                        {ask.isPending ? (
+                                            <CircleNotchIcon className="animate-spin" />
+                                        ) : null}
+                                        Ask to publish
+                                    </Button>
+                                ) : (
+                                    <Button
+                                        disabled={
+                                            !mayPublish ||
+                                            publish.isPending ||
+                                            (custom
+                                                ? !!stage.publishedCommitId
+                                                : step !== 'review' && step !== 'publish')
+                                        }
+                                        onClick={() => {
+                                            if (custom)
+                                                return publish.mutate(
+                                                    {
+                                                        custom: true,
+                                                        primary: stage.id === project.defaultStageId
+                                                    },
+                                                    { onSuccess: onClose }
+                                                );
+                                            if (
+                                                !selected ||
+                                                (step !== 'review' && step !== 'publish')
+                                            )
+                                                return;
+                                            setPreviewing(selected);
+                                        }}
+                                    >
+                                        {publish.isPending ? (
+                                            <CircleNotchIcon className="animate-spin" />
+                                        ) : null}
+                                        {custom ? 'Publish' : 'Preview…'}
+                                    </Button>
+                                )}
+                            </DialogFooter>
+                        </>
+                    )}
                 </DialogContent>
             </Dialog>
             {publish.confirm}
@@ -327,7 +361,13 @@ function usePublish(projectId: string, stageId: string) {
         mutationFn: async (
             input:
                 | { custom: true; primary: boolean }
-                | { commitId: string; primary: boolean; expected: string | null }
+                | {
+                      commitId: string;
+                      primary: boolean;
+                      expected: string | null;
+                      /** What the Preview step showed would change; asked again only if it differs. */
+                      shown?: string[] | null;
+                  }
         ) => {
             // A custom-render project is published only when nothing is, so it expects none.
             const lines = await loadPublicationImpact(
@@ -337,7 +377,13 @@ function usePublish(projectId: string, stageId: string) {
                 'custom' in input ? null : input.expected,
                 input.primary
             );
-            if (lines && !(await new Promise<boolean>((resolve) => setAsk({ lines, resolve }))))
+            const seen =
+                'shown' in input && JSON.stringify(input.shown ?? null) === JSON.stringify(lines);
+            if (
+                lines &&
+                !seen &&
+                !(await new Promise<boolean>((resolve) => setAsk({ lines, resolve })))
+            )
                 throw Object.assign(Error('cancelled'), { cancelled: true });
             if ('custom' in input)
                 return $publishCustomRenderProject({ data: { projectId, stageId } });
@@ -461,5 +507,100 @@ export function UnpublishDialog({
                 <ImpactList lines={impact.data} />
             ) : null}
         </ConfirmDialog>
+    );
+}
+
+/**
+ * The Preview step of Publish for a slides-only version (rows 7 and 8): the whole display and
+ * each screen, the checks, and what changes for whom, then Publish, in the same dialog.
+ */
+function SlidesPreview({
+    projectId,
+    stage,
+    version,
+    current,
+    primary,
+    publish,
+    onBack,
+    onClose
+}: {
+    projectId: string;
+    stage: ProjectStage;
+    version: Version;
+    current: string | null;
+    primary: boolean;
+    publish: ReturnType<typeof usePublish>;
+    onBack: () => void;
+    onClose: () => void;
+}) {
+    const expected = stage.publishedCommitId ?? null;
+    const impact = useQuery({
+        queryKey: ['publication-impact', projectId, stage.id, 'publish', expected, primary],
+        queryFn: () => loadPublicationImpact(projectId, stage.id, 'publish', expected, primary),
+        retry: false
+    });
+    const name = versionName(version);
+    return (
+        <>
+            <DialogBody className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+                <div className="flex min-w-0 flex-col gap-3">
+                    <p className="text-text-2">Preview · only you see it.</p>
+                    <ComposedPreview
+                        select={() => {}}
+                        plan={{
+                            content: version.content,
+                            commit: version.id,
+                            artifact: '',
+                            programs: []
+                        }}
+                        project={projectId}
+                        stage={stage}
+                    />
+                </div>
+                <div className="flex min-w-0 flex-col gap-3 text-sm">
+                    <CheckList
+                        checks={publishChecks({
+                            slides: version.content.slides.length,
+                            programs: null
+                        })}
+                    />
+                    {impact.isPending ? (
+                        <p className="text-text-2">Checking what changes…</p>
+                    ) : impact.isError ? (
+                        <ErrorNotice
+                            title={impact.error.message}
+                            onRetry={() => void impact.refetch()}
+                            retrying={impact.isFetching}
+                        />
+                    ) : (
+                        <ChangeList
+                            lines={consequences({ version: name, current, impact: impact.data })}
+                        />
+                    )}
+                </div>
+            </DialogBody>
+            <DialogFooter>
+                <Button variant="outline" disabled={publish.isPending} onClick={onBack}>
+                    Back
+                </Button>
+                <Button
+                    disabled={publish.isPending || !impact.isSuccess}
+                    onClick={() =>
+                        publish.mutate(
+                            {
+                                commitId: version.id,
+                                primary,
+                                expected,
+                                shown: impact.data
+                            },
+                            { onSuccess: onClose }
+                        )
+                    }
+                >
+                    {publish.isPending ? <CircleNotchIcon className="animate-spin" /> : null}
+                    Publish
+                </Button>
+            </DialogFooter>
+        </>
     );
 }

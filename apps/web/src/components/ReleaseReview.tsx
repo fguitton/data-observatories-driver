@@ -1,11 +1,18 @@
+import { CheckIcon, WarningIcon } from '@phosphor-icons/react';
 import type { ProjectStage } from '@repo/db/documents';
 import { Button } from '@repo/ui/components/button';
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@repo/ui/components/dialog';
+import { DialogBody, DialogFooter } from '@repo/ui/components/dialog';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, useRef, useEffect } from 'react';
 
 import { toCssFilterString } from '~/lib/layerFilters';
-import { impactLines, programSummary, type Impact } from '~/lib/publicationImpact';
+import {
+    consequences,
+    impactLines,
+    programSummary,
+    publishChecks,
+    type Impact
+} from '~/lib/publicationImpact';
 import { type ProgramInfo, type StageContent } from '~/lib/releaseChecks';
 import { navigateSlide, type Placement } from '~/lib/slideNavigation';
 import { TEXT_BASE_STYLE } from '~/lib/textRenderConfig';
@@ -40,14 +47,14 @@ type Plan = {
     services?: import('~/lib/workspace').Settings['services'];
     boundTasks?: string[];
 };
-function ComposedPreview({
+export function ComposedPreview({
     plan,
     project,
     stage,
     select
 }: {
     select: (id: string) => void;
-    plan: Plan;
+    plan: Pick<Plan, 'content' | 'commit' | 'artifact' | 'programs'>;
     project: string;
     stage: ProjectStage;
 }) {
@@ -271,17 +278,32 @@ function ComposedPreview({
         </>
     );
 }
+/**
+ * The Preview step of Publish for a version with code (rows 7 and 8): the whole display and each
+ * screen on the left, and beside it the checks, what changes for whom and the code in the release.
+ * It fills the Publish dialog's body and footer, so publishing stays in one dialog.
+ */
 export function ReleaseReview({
     project,
     stage,
     commit,
     branch,
+    versionName,
+    current,
+    onBack,
+    onBusy,
     onClose
 }: {
     branch?: string;
     project: string;
     stage: ProjectStage;
     commit: string;
+    /** The version as people name it, and the release in the Gallery now, if any. */
+    versionName: string;
+    current: string | null;
+    onBack: () => void;
+    /** Whether a step is running, so the dialog isn't closed in the middle of it. */
+    onBusy: (busy: boolean) => void;
     onClose: () => void;
 }) {
     const source = branch ? project + ':' + branch : project;
@@ -322,6 +344,7 @@ export function ReleaseReview({
     useEffect(() => {
         void load();
     }, []);
+    useEffect(() => onBusy(!!step), [step, onBusy]);
     async function snapshot(plan: Plan) {
         if (saved) return saved;
         setStep('Saving this version');
@@ -423,29 +446,92 @@ export function ReleaseReview({
             setStep('');
         }
     }
+    const checks = plan
+        ? publishChecks({
+              slides: plan.content.slides.length,
+              programs: plan.programs.length,
+              incompatible: plan.impact?.incompatible
+          })
+        : [];
+    const changes = plan
+        ? consequences({
+              version: versionName,
+              current,
+              impact: plan.impact ? impactLines(plan.impact) : null
+          })
+        : [];
     return (
-        <Dialog
-            open
-            onOpenChange={(open) => {
-                if (!open && !step) onClose();
-            }}
-        >
-            <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
-                <DialogTitle>Review and publish · {stage.name}</DialogTitle>
-                <DialogDescription>
-                    Displays showing it now keep the current release. This preview has no live data,
-                    so live data doesn’t appear and controller buttons don’t work.
-                </DialogDescription>
-                {plan && (
-                    <>
-                        {plan.impact && (
-                            <section className="rounded-md border p-3 text-sm">
-                                <h3 className="font-medium">What changes when you publish</h3>
-                                {impactLines(plan.impact).map((line) => (
-                                    <p key={line}>{line}</p>
+        <>
+            <DialogBody className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+                <div className="flex min-w-0 flex-col gap-3">
+                    <p className="text-text-2">
+                        Preview · only you see it. It has no live data, so live data doesn’t appear
+                        and controller buttons don’t work.
+                    </p>
+                    {plan && (
+                        <ComposedPreview
+                            select={setActive}
+                            plan={plan}
+                            project={project}
+                            stage={stage}
+                        />
+                    )}
+                    {plan && targets.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2">
+                            <select
+                                className="rounded border bg-bg p-1 text-sm"
+                                aria-label="Display to try it on"
+                                disabled={!!step || !!token}
+                                value={wall}
+                                onChange={(e) => setWall(e.target.value)}
+                            >
+                                <option value="">Choose a display</option>
+                                {targets.map((t) => (
+                                    <option key={t.wall} value={t.wall}>
+                                        {t.name}
+                                        {t.occupied ? ' (in use)' : ''}
+                                    </option>
                                 ))}
-                            </section>
-                        )}
+                            </select>
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={!wall || !!step || !active}
+                                onClick={preview}
+                            >
+                                {token
+                                    ? 'Stop trying on the display'
+                                    : 'Try this slide on the display'}
+                            </Button>
+                            {token && (
+                                <small>
+                                    If you close this, the display keeps showing it for up to 5
+                                    minutes.
+                                </small>
+                            )}
+                        </div>
+                    )}
+                    {step && (
+                        <div role="status">
+                            <progress className="mr-3" />
+                            {step}…
+                        </div>
+                    )}
+                    {error && (
+                        <p role="alert" className="text-sm text-err">
+                            {error}
+                        </p>
+                    )}
+                </div>
+                {plan && (
+                    <div className="flex min-w-0 flex-col gap-3 text-sm">
+                        <CheckList checks={checks} />
+                        <ChangeList lines={changes} />
+                        <p>
+                            {pinned
+                                ? 'This release is already published.'
+                                : 'Publishing makes this a new release.'}
+                        </p>
                         {plan.comparison && (
                             <section className="space-y-1 rounded-md border p-3 text-sm">
                                 <h3 className="font-medium">Changes since the current release</h3>
@@ -486,60 +572,7 @@ export function ReleaseReview({
                                 )}
                             </section>
                         )}
-                        <ComposedPreview
-                            select={setActive}
-                            plan={plan}
-                            project={project}
-                            stage={stage}
-                        />
-                        {targets.length > 0 && (
-                            <div className="flex flex-wrap items-center gap-2">
-                                <select
-                                    className="rounded border bg-bg p-1 text-sm"
-                                    aria-label="Display to try it on"
-                                    disabled={!!step || !!token}
-                                    value={wall}
-                                    onChange={(e) => setWall(e.target.value)}
-                                >
-                                    <option value="">Choose a display</option>
-                                    {targets.map((t) => (
-                                        <option key={t.wall} value={t.wall}>
-                                            {t.name}
-                                            {t.occupied ? ' (in use)' : ''}
-                                        </option>
-                                    ))}
-                                </select>
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={!wall || !!step || !active}
-                                    onClick={preview}
-                                >
-                                    {token
-                                        ? 'Stop trying on the display'
-                                        : 'Try this slide on the display'}
-                                </Button>
-                                {token && (
-                                    <small>
-                                        If you close this, the display keeps showing it for up to 5
-                                        minutes.
-                                    </small>
-                                )}
-                            </div>
-                        )}
-                        <div className="rounded-md border p-3 text-sm">
-                            <p>
-                                {pinned
-                                    ? 'This release is already published.'
-                                    : 'Publishing makes this a new release.'}
-                            </p>
-                            <details className="text-xs text-text-2">
-                                <summary className="cursor-pointer">Technical details</summary>
-                                <span className="font-mono">
-                                    Source {plan.source.slice(0, 10)} · Build{' '}
-                                    {plan.artifact.slice(0, 12)}
-                                </span>
-                            </details>
+                        <div className="rounded-md border p-3">
                             {!!plan.media?.length && (
                                 <section aria-label="Media available to code" className="mt-3">
                                     <h3 className="font-medium">Media available to code</h3>
@@ -605,40 +638,68 @@ export function ReleaseReview({
                                         .join(', ')}
                                 </p>
                             )}
+                            <details className="mt-3 text-xs text-text-2">
+                                <summary className="cursor-pointer">Technical details</summary>
+                                <span className="font-mono">
+                                    Source {plan.source.slice(0, 10)} · Build{' '}
+                                    {plan.artifact.slice(0, 12)}
+                                </span>
+                            </details>
                         </div>
-                    </>
-                )}
-                {step && (
-                    <div role="status">
-                        <progress className="mr-3" />
-                        {step}…
                     </div>
                 )}
+            </DialogBody>
+            <DialogFooter>
+                <Button variant="outline" disabled={!!step || !!token} onClick={onBack}>
+                    Back
+                </Button>
                 {error && (
-                    <p role="alert" className="text-sm text-err">
-                        {error}
-                    </p>
-                )}
-                <div className="flex justify-end gap-2">
-                    <Button variant="outline" disabled={!!step} onClick={onClose}>
-                        Close
+                    <Button variant="outline" disabled={!!step || !!token} onClick={load}>
+                        Check again
                     </Button>
-                    {error && (
-                        <Button variant="outline" disabled={!!step || !!token} onClick={load}>
-                            Check again
-                        </Button>
+                )}
+                {plan && (
+                    <Button disabled={!!step || !!token} onClick={publish}>
+                        {plan.pinned && plan.published
+                            ? 'Go back to this release'
+                            : pinned
+                              ? 'Publish this version'
+                              : 'Publish'}
+                    </Button>
+                )}
+            </DialogFooter>
+        </>
+    );
+}
+
+/** What a release passed, with a tick, and what it warns about (row 7). */
+export function CheckList({ checks }: { checks: { ok: boolean; text: string }[] }) {
+    return (
+        <ul aria-label="Checks" className="flex flex-col gap-1">
+            {checks.map((c) => (
+                <li key={c.text} className={c.ok ? 'flex gap-2' : 'flex gap-2 text-warn'}>
+                    {c.ok ? (
+                        <CheckIcon aria-label="Passed" className="mt-0.5 shrink-0" />
+                    ) : (
+                        <WarningIcon aria-label="Warning" className="mt-0.5 shrink-0" />
                     )}
-                    {plan && (
-                        <Button disabled={!!step || !!token} onClick={publish}>
-                            {plan.pinned && plan.published
-                                ? 'Go back to this release'
-                                : pinned
-                                  ? 'Publish this version'
-                                  : 'Publish'}
-                        </Button>
-                    )}
-                </div>
-            </DialogContent>
-        </Dialog>
+                    {c.text}
+                </li>
+            ))}
+        </ul>
+    );
+}
+
+/** What publishing changes, and for whom (row 7). */
+export function ChangeList({ lines }: { lines: string[] }) {
+    return (
+        <section aria-label="What changes" className="rounded-md border p-3">
+            <h3 className="font-medium">What changes, and for whom</h3>
+            <ul className="mt-1 flex list-disc flex-col gap-1 pl-5">
+                {lines.map((line) => (
+                    <li key={line}>{line}</li>
+                ))}
+            </ul>
+        </section>
     );
 }
