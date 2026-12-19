@@ -14,7 +14,9 @@ test.skipIf(!uri)('audit entries never expire, and the old expiry index goes', a
     try {
         await db
             .collection('audits')
-            .createIndex({ expireAt: 1 }, { name: 'audits_expireAt_ttl', expireAfterSeconds: 0 });
+            .createIndexes([
+                { key: { expireAt: 1 }, name: 'audits_expireAt_ttl', expireAfterSeconds: 0 }
+            ]);
         const audits = new AuditsCollection(db);
         const entry = await audits.insertLog({
             projectId: null,
