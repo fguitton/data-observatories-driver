@@ -117,12 +117,37 @@ test.describe('project library pilot', () => {
         expect(body).toContain('Harness Public Project');
         expect(body).not.toContain('Harness Private Project');
         await button('Reset filters').click();
+        // Two quick changes on a slow connection, then an immediate reload: the second must not
+        // wait behind the first, and the reloaded page must not show what the account held before
+        // the save landed. Repeated, since the page leaving, its last save and the reloaded page's
+        // read can land in any order.
+        const slowSaves = '**/_serverFn/**';
+        await page.route(slowSaves, async (route) => {
+            if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 400));
+            await route.fallback();
+        });
+        const owners = page.getByRole('columnheader', { name: 'Owners' });
+        for (const [layout, shown] of [
+            ['compact', false],
+            ['table', true],
+            ['compact', false],
+            ['table', true],
+            ['compact', false]
+        ] as const) {
+            await page.getByText('Columns', { exact: true }).click();
+            await page.getByRole('checkbox', { name: 'Owners', exact: true }).setChecked(shown);
+            await button(layout + ' view').click();
+            await page.reload();
+            await expect(button(layout + ' view')).toHaveAttribute('aria-pressed', 'true', {
+                timeout: 15000
+            });
+            await expect(owners).toHaveCount(shown ? 1 : 0);
+        }
+        await page.unroute(slowSaves);
         await button('grid view').click();
         await page.reload();
         await expect(page.getByRole('article').first()).toBeVisible({ timeout: 15000 });
         await button('compact view').click();
-        await page.getByText('Columns', { exact: true }).click();
-        await page.getByRole('checkbox', { name: 'Owners', exact: true }).uncheck();
         await page.reload();
         await expect(button('compact view')).toHaveAttribute('aria-pressed', 'true', {
             timeout: 15000

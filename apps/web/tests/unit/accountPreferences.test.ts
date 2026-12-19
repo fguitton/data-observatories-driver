@@ -33,15 +33,15 @@ describe('window size classes', () => {
 describe('the preference record', () => {
     test('each size class keeps its own panel sizes', () => {
         const laptop = applyPreferenceChange(NO_PREFERENCES, {
-            pane: { sizeClass: 'wide', group: 'studio-split', layout: { a: 30, b: 70 } }
+            panes: [{ sizeClass: 'wide', group: 'studio-split', layout: { a: 30, b: 70 } }]
         });
         const both = applyPreferenceChange(laptop, {
-            pane: { sizeClass: 'large', group: 'studio-split', layout: { a: 60, b: 40 } }
+            panes: [{ sizeClass: 'large', group: 'studio-split', layout: { a: 60, b: 40 } }]
         });
         expect(both.panes.wide?.['studio-split']).toEqual({ a: 30, b: 70 });
         expect(both.panes.large?.['studio-split']).toEqual({ a: 60, b: 40 });
         const forgotten = applyPreferenceChange(both, {
-            pane: { sizeClass: 'large', group: 'studio-split', layout: null }
+            panes: [{ sizeClass: 'large', group: 'studio-split', layout: null }]
         });
         expect(forgotten.panes.large).toEqual({});
         expect(forgotten.panes.wide?.['studio-split']).toEqual({ a: 30, b: 70 });
@@ -75,7 +75,7 @@ describe('the preference record', () => {
         );
         expect(
             PreferenceChange.safeParse({
-                pane: { sizeClass: 'wide', group: 'g', layout: panels }
+                panes: [{ sizeClass: 'wide', group: 'g', layout: panels }]
             }).success
         ).toBe(false);
     });
@@ -109,7 +109,7 @@ describe('the account store', () => {
         const { docs, store } = memoryStore();
         await changePreferences(store, 'ada', { theme: 'dark' });
         await changePreferences(store, 'ada', {
-            pane: { sizeClass: 'wide', group: 'studio-split', layout: { a: 25, b: 75 } }
+            panes: [{ sizeClass: 'wide', group: 'studio-split', layout: { a: 25, b: 75 } }]
         });
         await changePreferences(store, 'grace', { choices: { 'media-view': 'list' } });
         expect(await readPreferences(store, 'ada')).toEqual({

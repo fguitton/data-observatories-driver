@@ -1,27 +1,29 @@
 import { useAuth } from '@repo/auth/tanstack/hooks';
 import { PaneMemoryProvider, type PaneMemory } from '@repo/ui/components/resizable';
-import { browserState } from '@repo/ui/lib/browser-storage';
+import { browserState, tabState } from '@repo/ui/lib/browser-storage';
 import { ThemeProvider } from '@repo/ui/lib/theme-provider';
-import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { type QueryClient, queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import {
     applyPreferenceChange,
-    type AccountPreferences,
+    mergePreferenceChanges,
     NO_PREFERENCES,
     sizeClassOf,
     type PreferenceChange,
     type SizeClass,
     type Theme
 } from '~/lib/accountPreferences';
+import { preferenceOutbox, type PreferenceOutbox } from '~/lib/preferenceOutbox';
 import { PreferenceContext, type PreferenceStore } from '~/lib/preferenceStore';
 import { $changePreferences, $getPreferences } from '~/server/accountPreferences.fns';
 
 /**
  * The signed-in person's preferences (decision 105), read with the page and changed in place.
- * Every change is sent to their account at once, in order; a page closing mid-change still
- * delivers it. Signed out there is no account: choices last for the page, and the theme stays in
- * this browser (the only local copy, for signed-out screens such as sign-in and the Gallery).
+ * Every change is sent to their account (see `preferenceOutbox`): leaving or reloading the page
+ * mid-change still delivers it. Signed out there is no account: choices last for the page, and the
+ * theme stays in this browser (the only local copy, for signed-out screens such as sign-in and the
+ * Gallery).
  */
 export const preferencesQueryOptions = (owner: string | null | undefined) =>
     queryOptions({
@@ -30,35 +32,74 @@ export const preferencesQueryOptions = (owner: string | null | undefined) =>
         staleTime: Infinity
     });
 
-const delivered = (input: RequestInfo | URL, init?: RequestInit) =>
-    fetch(input, { ...init, keepalive: true });
-let sending: Promise<unknown> = Promise.resolve();
+// One outbox per account for the page's lifetime, shared by every provider on it.
+const outboxes = new Map<string, PreferenceOutbox>();
+
+function outboxOf(owner: string, queryClient: QueryClient) {
+    let outbox = outboxes.get(owner);
+    if (outbox) return outbox;
+    const { queryKey } = preferencesQueryOptions(owner);
+    outbox = preferenceOutbox(owner, {
+        send: (data, leaving) =>
+            $changePreferences({
+                data,
+                // A change sent on leaving outlives the page (keepalive), like a beacon.
+                ...(leaving
+                    ? { fetch: (input, init) => fetch(input, { ...init, keepalive: true }) }
+                    : {})
+            }),
+        keep: tabState,
+        stored: (preferences) => queryClient.setQueryData(queryKey, preferences),
+        failed: () => void queryClient.invalidateQueries({ queryKey })
+    });
+    outboxes.set(owner, outbox);
+    return outbox;
+}
+
+const NOTHING_PENDING = () => null;
+const IDLE = () => () => undefined;
 
 function useAccountStore(): PreferenceStore {
     const { user } = useAuth();
     const owner = user?.id ?? null;
     const queryClient = useQueryClient();
     const { data } = useQuery(preferencesQueryOptions(owner));
-    // Held in state too, so a change shows in the same render as the event that made it (a
-    // controlled checkbox, for one); a newer stored record from the server replaces it.
-    const [held, setHeld] = useState({ owner, data, preferences: data ?? NO_PREFERENCES });
-    if (held.owner !== owner || held.data !== data)
-        setHeld({ owner, data, preferences: data ?? NO_PREFERENCES });
+    const outbox = owner && typeof window !== 'undefined' ? outboxOf(owner, queryClient) : null;
+    // Pending changes show over the account's record until it has stored them; the server render
+    // and hydration see none, then this tab's kept change applies.
+    const pending = useSyncExternalStore(
+        outbox?.subscribe ?? IDLE,
+        outbox?.pending ?? NOTHING_PENDING,
+        NOTHING_PENDING
+    );
+    // Signed out, choices last for the page.
+    const [local, setLocal] = useState<PreferenceChange | null>(null);
+    useEffect(() => {
+        if (!outbox) return;
+        outbox.deliver();
+        const hidden = () => document.visibilityState === 'hidden' && outbox.leave();
+        window.addEventListener('pagehide', outbox.leave);
+        document.addEventListener('visibilitychange', hidden);
+        return () => {
+            window.removeEventListener('pagehide', outbox.leave);
+            document.removeEventListener('visibilitychange', hidden);
+        };
+    }, [outbox]);
     const change = useCallback(
         (next: PreferenceChange) => {
-            const { queryKey } = preferencesQueryOptions(owner);
-            const apply = (prev: AccountPreferences | undefined) =>
-                applyPreferenceChange(prev ?? NO_PREFERENCES, next);
-            setHeld((prev) => ({ ...prev, preferences: apply(prev.preferences) }));
-            queryClient.setQueryData(queryKey, apply);
-            if (!owner) return;
-            sending = sending
-                .then(() => $changePreferences({ data: next, fetch: delivered }))
-                .catch(() => queryClient.invalidateQueries({ queryKey }));
+            if (outbox) outbox.change(next);
+            else setLocal((prev) => (prev ? mergePreferenceChanges(prev, next) : next));
         },
-        [owner, queryClient]
+        [outbox]
     );
-    const preferences = held.owner === owner ? held.preferences : (data ?? NO_PREFERENCES);
+    const unsaved = outbox ? pending : local;
+    const preferences = useMemo(
+        () =>
+            unsaved
+                ? applyPreferenceChange(data ?? NO_PREFERENCES, unsaved)
+                : (data ?? NO_PREFERENCES),
+        [data, unsaved]
+    );
     return useMemo(() => ({ owner, preferences, change }), [owner, preferences, change]);
 }
 
@@ -104,7 +145,8 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
     const memory = useMemo<PaneMemory>(
         () => ({
             layoutOf: (group) => panes?.[group],
-            remember: (group, layout) => sizeClass && change({ pane: { sizeClass, group, layout } })
+            remember: (group, layout) =>
+                sizeClass && change({ panes: [{ sizeClass, group, layout }] })
         }),
         [panes, sizeClass, change]
     );

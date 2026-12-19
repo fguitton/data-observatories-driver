@@ -85,15 +85,33 @@ export const AccountPreferences = z
 export type AccountPreferences = z.infer<typeof AccountPreferences>;
 export const NO_PREFERENCES: AccountPreferences = { theme: 'system', choices: {}, panes: {} };
 
-/** One change: a theme, choices to set (or clear with null), or one panel group's layout. */
+const paneChange = z.object({ sizeClass, group: name, layout: layout.nullable() }).strict();
+type PaneChange = z.infer<typeof paneChange>;
+
+/**
+ * One change: a theme, choices to set (or clear with null), and panel group layouts to set (or
+ * forget with null). Changes merge, so a page sends everything it has not yet delivered as one; at
+ * most one layout per group and size class.
+ */
 export const PreferenceChange = z
     .object({
         theme: z.enum(THEMES).optional(),
         choices: z.record(name, z.string().max(PREFERENCE_LIMITS.valueChars).nullable()).optional(),
-        pane: z.object({ sizeClass, group: name, layout: layout.nullable() }).strict().optional()
+        panes: z
+            .array(paneChange)
+            .max(SIZE_CLASSES.length * PREFERENCE_LIMITS.groups)
+            .refine(
+                (panes) => new Set(panes.map(paneKey)).size === panes.length,
+                'One layout per panel group'
+            )
+            .optional()
     })
     .strict();
 export type PreferenceChange = z.infer<typeof PreferenceChange>;
+
+function paneKey(pane: Pick<PaneChange, 'sizeClass' | 'group'>) {
+    return pane.sizeClass + ' ' + pane.group;
+}
 
 /** Applies a change; the caller validates the result against `AccountPreferences`. */
 export function applyPreferenceChange(
@@ -105,11 +123,52 @@ export function applyPreferenceChange(
         if (value === null) delete choices[key];
         else choices[key] = value;
     const panes = { ...current.panes };
-    if (change.pane) {
-        const groups = { ...panes[change.pane.sizeClass] };
-        if (change.pane.layout) groups[change.pane.group] = change.pane.layout;
-        else delete groups[change.pane.group];
-        panes[change.pane.sizeClass] = groups;
+    for (const pane of change.panes ?? []) {
+        const groups = { ...panes[pane.sizeClass] };
+        if (pane.layout) groups[pane.group] = pane.layout;
+        else delete groups[pane.group];
+        panes[pane.sizeClass] = groups;
     }
     return { theme: change.theme ?? current.theme, choices, panes };
+}
+
+/** `earlier` followed by `later`, as one change: the later value wins for each setting. */
+export function mergePreferenceChanges(
+    earlier: PreferenceChange,
+    later: PreferenceChange
+): PreferenceChange {
+    const merged: PreferenceChange = {};
+    const theme = later.theme ?? earlier.theme;
+    if (theme) merged.theme = theme;
+    if (earlier.choices || later.choices) merged.choices = { ...earlier.choices, ...later.choices };
+    if (earlier.panes || later.panes) {
+        const panes = new Map<string, PaneChange>();
+        for (const pane of [...(earlier.panes ?? []), ...(later.panes ?? [])])
+            panes.set(paneKey(pane), pane);
+        merged.panes = [...panes.values()];
+    }
+    return merged;
+}
+
+/**
+ * What remains of `pending` once `delivered` is stored: every setting changed again since. A
+ * setting is delivered when the stored value equals the pending one.
+ */
+export function undeliveredPart(
+    pending: PreferenceChange,
+    delivered: PreferenceChange
+): PreferenceChange | null {
+    const rest: PreferenceChange = {};
+    if (pending.theme && pending.theme !== delivered.theme) rest.theme = pending.theme;
+    const choices = Object.entries(pending.choices ?? {}).filter(
+        ([key, value]) => delivered.choices?.[key] !== value
+    );
+    if (choices.length) rest.choices = Object.fromEntries(choices);
+    const sent = new Map((delivered.panes ?? []).map((pane) => [paneKey(pane), pane]));
+    const panes = (pending.panes ?? []).filter((pane) => {
+        const stored = sent.get(paneKey(pane));
+        return !stored || JSON.stringify(stored.layout) !== JSON.stringify(pane.layout);
+    });
+    if (panes.length) rest.panes = panes;
+    return Object.keys(rest).length ? rest : null;
 }
