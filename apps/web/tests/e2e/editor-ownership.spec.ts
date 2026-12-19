@@ -155,12 +155,7 @@ test('editor takeover approval and last-editor disconnect hand ownership back to
         contexts.splice(contexts.indexOf(editorContext), 1);
         editorContext = null;
 
-        await waitForWallCleared(wallPage);
-        await expect(controllerPage.getByText('This display is free')).toBeVisible({
-            timeout: 20_000
-        });
-
-        await loadPublicProject(galleryPage);
+        // The display goes back to the Gallery presentation it had before (AUT-47).
         await waitForWallHydrated(wallPage, { source: 'gallery', foregroundLayerCount: 6 });
         await expect(
             controllerPage.getByRole('button', { name: 'Rendering baseline' })

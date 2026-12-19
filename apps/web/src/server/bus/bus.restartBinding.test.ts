@@ -398,6 +398,93 @@ run('Stop live gives back the Gallery presentation it replaced', async () => {
     }
 });
 
+/** Binds the wall live for one person over what it shows now, as a granted request does. */
+async function goLiveAs(wallId: string, email: string) {
+    const { binding } = modules;
+    const revision = (await stored(wallId))?.bindingRevision ?? 0;
+    const bound = await binding.performLiveBind(
+        wallId,
+        projectId.toHexString(),
+        commitId.toHexString(),
+        'one',
+        'live',
+        false,
+        revision,
+        email
+    );
+    expect(bound.ok).toBe(true);
+}
+
+/** The wall once the release has landed in the database and in this gateway's memory. */
+async function settled(wallId: string, source: string | null) {
+    const landed = async () =>
+        (await stored(wallId))?.boundSource === source &&
+        (modules.state.wallBindingSources.get(wallId) ?? null) === source;
+    for (let i = 0; i < 50 && !(await landed()); i++) await Bun.sleep(20);
+    return stored(wallId);
+}
+
+// AUT-47: the author leaving ends the live session like Stop live does. The display goes back to
+// the Gallery presentation it showed before; one that showed nothing is cleared.
+run('an editor leaving gives the display back to what it showed before', async () => {
+    const { binding, state } = modules;
+    const presented = 'leave-presented';
+    const idle = 'leave-idle';
+    await wall(presented);
+    await wall(idle);
+    const project = projectId.toHexString();
+    expect(
+        (
+            await binding.performLiveBind(
+                presented,
+                project,
+                commitId.toHexString(),
+                'one',
+                'gallery'
+            )
+        ).ok
+    ).toBe(true);
+    for (const wallId of [presented, idle]) {
+        await goLiveAs(wallId, 'author@example.test');
+        binding.releaseIfVacant(wallId, state.wallRevisions.get(wallId)!);
+    }
+    expect(await settled(presented, 'gallery')).toMatchObject({
+        boundSource: 'gallery',
+        boundProjectId: project,
+        boundSlideId: 'one',
+        previousBinding: null
+    });
+    expect(state.wallBindingSources.get(presented)).toBe('gallery');
+    expect(await settled(idle, null)).toMatchObject({ boundSource: null, boundProjectId: null });
+    expect(state.wallBindings.has(idle)).toBe(false);
+});
+
+// AUT-47: a live session handed to another person keeps what the room had before it started, so
+// their Stop live returns there, never to the first person's draft.
+run('a live session handed to another person gives back what the room had before', async () => {
+    const { binding, state } = modules;
+    const wallId = 'handover';
+    await wall(wallId);
+    const project = projectId.toHexString();
+    const commit = commitId.toHexString();
+    expect((await binding.performLiveBind(wallId, project, commit, 'one', 'gallery')).ok).toBe(
+        true
+    );
+    await goLiveAs(wallId, 'first@example.test');
+    await goLiveAs(wallId, 'second@example.test');
+    const gallery = { projectId: project, commitId: commit, slideId: 'one', source: 'gallery' };
+    expect(await stored(wallId)).toMatchObject({ boundSource: 'live', previousBinding: gallery });
+    expect(
+        await modules.collections.dbCol.walls.liveOwner(wallId, state.wallRevisions.get(wallId)!)
+    ).toBe('second@example.test');
+    expect(await binding.releaseWallBinding(wallId, { giveBack: true })).toBe(true);
+    expect(await stored(wallId)).toMatchObject({
+        boundSource: 'gallery',
+        boundProjectId: project,
+        boundSlideId: 'one'
+    });
+});
+
 // GAL-60: Switch now restarts a Gallery presentation at slide 1 on its newer release, as a new
 // launch, and goes the way of every route to a busy display: the room is asked while its Gallery
 // is there (GAL-47, decision 5).

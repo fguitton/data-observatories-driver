@@ -693,8 +693,9 @@ export function releaseIfVacant(wallId: string, revision: number, attempt = 0) {
         return;
     }
     if (remote?.some((p) => p.editors.includes(scopeLabel(scopeId)))) return settle();
-    // Releasing changes the binding, which clears the flag with it.
-    void releaseBinding(wallId, revision).catch((e) =>
+    // Releasing changes the binding, which clears the flag with it. The author has left: the
+    // display goes back to what it showed before the live session (AUT-47).
+    void releaseBinding(wallId, revision, true).catch((e) =>
         console.error('[Cluster] Release failed', e)
     );
 }

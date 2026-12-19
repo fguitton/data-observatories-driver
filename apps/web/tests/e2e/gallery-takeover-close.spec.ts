@@ -145,9 +145,10 @@ test('a Gallery that loses its wall to Studio returns its card to the feed and s
         await galleryPage.waitForTimeout(2_000);
         expect((await readWallRuntimeState(wallPage)).source).toBe('live');
 
+        // The editor leaves: the display goes back to the presentation it had before (AUT-47).
         await editorContext.close();
         contexts.splice(contexts.indexOf(editorContext), 1);
-        await waitForWallCleared(wallPage);
+        await waitForWallHydrated(wallPage, { source: 'gallery', foregroundLayerCount: 6 });
     } finally {
         await Promise.all(contexts.map((context) => context.close()));
     }
