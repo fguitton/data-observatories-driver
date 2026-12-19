@@ -271,7 +271,10 @@ type Deployment = ReturnType<typeof deploymentOverview<Awaited<ReturnType<typeof
 /** Releases on top (decision 61): each format's release, with Preview, Publish and Unpublish. */
 function Releases({ projectId }: { projectId: string }) {
     const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
+    const { data: user } = useSuspenseQuery(authQueryOptions());
     const mayPublish = useMayPublish();
+    const editor = canEditIn(project, user);
+    const [fixing, setFixing] = useState<Version>();
     const [publishing, setPublishing] = useState<string>();
     const [unpublishing, setUnpublishing] = useState<string>();
     const runtime = useQuery({
@@ -359,6 +362,11 @@ function Releases({ projectId }: { projectId: string }) {
                                         <EyeIcon /> Preview
                                     </Button>
                                 )}
+                                {editor && version?.releaseNumber && (
+                                    <Button variant="ghost" onClick={() => setFixing(version)}>
+                                        <GitBranchIcon /> Fix this release…
+                                    </Button>
+                                )}
                                 {published && mayPublish && (
                                     <Button
                                         variant="ghost"
@@ -387,6 +395,13 @@ function Releases({ projectId }: { projectId: string }) {
                     onClose={() => setPublishing(undefined)}
                 />
             )}
+            {fixing && (
+                <FixRelease
+                    projectId={projectId}
+                    version={fixing}
+                    onClose={() => setFixing(undefined)}
+                />
+            )}
             {unpublishing && (
                 <UnpublishDialog
                     projectId={projectId}
@@ -395,6 +410,99 @@ function Releases({ projectId }: { projectId: string }) {
                 />
             )}
         </section>
+    );
+}
+
+/**
+ * Fix this release (VER-59): a named experiment from the released version, `fix/release-<n>` unless
+ * renamed, which says "Release n is not in main" in the list until it is merged.
+ */
+function FixRelease({
+    projectId,
+    version,
+    onClose
+}: {
+    projectId: string;
+    version: Version;
+    onClose: () => void;
+}) {
+    const queryClient = useQueryClient();
+    const navigate = useNavigate();
+    const [name, setName] = useState('fix/release-' + version.releaseNumber);
+    const create = useMutation({
+        mutationFn: () =>
+            $createBranchHead({
+                data: { projectId, sourceCommitId: version.id, name: name.trim() }
+            }),
+        onSuccess: (commitId) => {
+            toast.success(
+                'Experiment ' +
+                    name.trim() +
+                    ' started from release ' +
+                    version.releaseNumber +
+                    '. Main is unchanged.'
+            );
+            void queryClient.invalidateQueries({ queryKey: ['workspace-branches', projectId] });
+            void queryClient.invalidateQueries({ queryKey: ['workspace-divergence', projectId] });
+            void navigate({
+                to: '/quarry/editor/$projectId/$commitId/$slideId',
+                params: {
+                    projectId,
+                    commitId,
+                    slideId: version.content.slides[0]?.id ?? 'default'
+                },
+                search: { mode: 'slides' }
+            });
+        }
+    });
+    return (
+        <Dialog open onOpenChange={(open) => !open && onClose()}>
+            <DialogContent size="sm">
+                <DialogHeader>
+                    <DialogTitle>Fix release {version.releaseNumber}</DialogTitle>
+                </DialogHeader>
+                <DialogBody className="flex flex-col gap-3">
+                    <form
+                        id="fix-release"
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            create.mutate();
+                        }}
+                    >
+                        <Field
+                            id="fix-release-name"
+                            label="Experiment name"
+                            help={
+                                'Starts from ' +
+                                releaseName(version) +
+                                ', with its slides and code. Main is unchanged. Merge it into main so the next release keeps the fix.'
+                            }
+                        >
+                            <Input
+                                id="fix-release-name"
+                                aria-describedby={fieldDescription('fix-release-name')}
+                                className="font-mono"
+                                value={name}
+                                onChange={(e) => setName(e.target.value)}
+                            />
+                        </Field>
+                    </form>
+                    {create.error && <ErrorNotice title={create.error.message} />}
+                </DialogBody>
+                <DialogFooter>
+                    <Button variant="outline" onClick={onClose}>
+                        Cancel
+                    </Button>
+                    <Button
+                        type="submit"
+                        form="fix-release"
+                        disabled={!name.trim() || create.isPending}
+                    >
+                        Start the fix
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     );
 }
 
