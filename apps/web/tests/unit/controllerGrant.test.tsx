@@ -41,7 +41,7 @@ test('resuming from the orb mounts the controller with the newest grant, not the
     const request = async () => grants.shift() ?? null;
     const renewals: unknown[] = [];
     const frame = { contentWindow: { postMessage: (data: unknown) => renewals.push(data) } };
-    let token: string | null = null;
+    let token = null as string | null;
     function Card() {
         const ref = useRef(frame as unknown as HTMLIFrameElement);
         token = useControllerGrant('lab', request, false, ref).token;

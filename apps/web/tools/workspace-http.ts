@@ -429,14 +429,16 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
     await command('pull', '--ff-only');
     assert.equal(await command('rev-parse', 'HEAD'), saved.commit);
     assert.equal((await request('settings')).value.schedules.refresh, 60);
-    const branch = randomUUID().replaceAll('-', '');
-    const fork = repository(fixtures, null, String(project), branch);
     const original = await repo.head();
-    const restored = await forkSource(repo, fork, { source: original.commit, pack: original.pack });
+    const restored = await forkSource(repo, 'experiment/globe', {
+        source: original.commit,
+        pack: original.pack
+    });
+    const branch = restored._id.split(':')[1];
     assert.equal(restored.commit, original.commit);
     const forkPath = 'branches/' + branch + '/';
     const branchClone = Bun.spawn(
-        ['git', 'clone', '--quiet', '--branch', 'stage-' + branch, projectGit, join(root, 'fork')],
+        ['git', 'clone', '--quiet', '--branch', 'experiment/globe', projectGit, join(root, 'fork')],
         { env: gitEnv, stdout: 'ignore', stderr: 'pipe' }
     );
     assert.equal(await branchClone.exited, 0, 'Branch Git clone failed');

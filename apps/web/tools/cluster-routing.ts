@@ -94,11 +94,12 @@ async function gateway() {
             specimen: 'wall',
             wallId: wall,
             col: 0,
-            row: 0
+            row: 0,
+            since: Date.now()
         });
         bus.registerPeer(
             peer('unrelated', () => state.foreign++),
-            { specimen: 'wall', wallId: other, col: 0, row: 0 }
+            { specimen: 'wall', wallId: other, col: 0, row: 0, since: Date.now() }
         );
     }
     if (node === 'b')

@@ -128,8 +128,8 @@ export async function smokeWorkspace(store: ObjectStore | null = null) {
         assert.equal(await readFile(join(dir, 'demo.ts'), 'utf8'), 'studio change');
         assert.equal((await history(b, await b.head())).length, 3);
         const initial = await a.head();
-        const stage = 'a'.repeat(32);
-        await forkSource(a, b.at(stage));
+        const experiment = 'experiment/one';
+        const stage = (await forkSource(a, experiment))._id.split(':')[1];
         const draft = await editFile(a, initial, 'demo.ts', 'pending');
         await git('switch', '-c', 'feat/chart');
         await writeFile(join(dir, 'demo.ts'), 'chart');
@@ -140,7 +140,7 @@ export async function smokeWorkspace(store: ObjectStore | null = null) {
         assert.equal(chart.commit, (await git('rev-parse', 'HEAD')).trim());
         assert.equal((await b.head()).version, draft.version);
         const refs = await git('ls-remote', '--heads', 'origin');
-        for (const name of ['main', 'stage-' + stage, 'feat/chart'])
+        for (const name of ['main', experiment, 'feat/chart'])
             assert.ok(refs.includes('refs/heads/' + name));
         await assert.rejects(git('push', 'origin', 'HEAD:main'), /shared draft/);
         await assert.rejects(
@@ -173,7 +173,7 @@ export async function smokeWorkspace(store: ObjectStore | null = null) {
                 /Main and the version a display uses can’t be changed here/
             );
             await assert.rejects(
-                change(a.at(stage), await a.at(stage).head(), { name: 'feat/invalid' }),
+                change(a.at(stage), await a.head(), { name: 'feat/invalid' }),
                 /Main and the version a display uses can’t be changed here/
             );
             const renamed = await change(source, initial, { name: 'feat/moved' });
@@ -217,11 +217,11 @@ export async function smokeWorkspace(store: ObjectStore | null = null) {
             (await source.head()).commit,
             (await git('-C', 'second', 'rev-parse', 'HEAD')).trim()
         );
-        await git('push', 'origin', 'HEAD:refs/heads/stage-' + stage);
+        await git('push', 'origin', 'HEAD:refs/heads/' + experiment);
         assert.equal((await b.at(stage).head()).commit, (await git('rev-parse', 'HEAD')).trim());
         assert.equal((await b.head()).commit, initial.commit);
         console.log(
-            'Shared origin, two clones, stage refs, Studio edits, local merge and protected refs passed'
+            'Shared origin, two clones, experiment refs, Studio edits, local merge and protected refs passed'
         );
 
         await git('pull', '--ff-only');
