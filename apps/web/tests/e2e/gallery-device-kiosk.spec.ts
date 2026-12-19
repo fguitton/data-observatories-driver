@@ -177,9 +177,15 @@ test('a tag filter keeps the running presentation and its orb', async ({ browser
         await expect(orb.locator('textPath')).toHaveText(
             new RegExp(`^(RESUME ${PROJECT.toUpperCase()} • )+$`)
         );
-        const pill = (await orb.getByText('Presenting', { exact: true }).boundingBox())!;
-        const footer = (await page.locator('footer').last().boundingBox())!;
-        expect(pill.y + pill.height).toBeLessThanOrEqual(footer.y);
+        // Measured once the minimise morph has settled.
+        const pill = orb.getByText('Presenting', { exact: true });
+        const footer = page.locator('footer').last();
+        await expect
+            .poll(async () => {
+                const [p, f] = [(await pill.boundingBox())!, (await footer.boundingBox())!];
+                return f.y - (p.y + p.height);
+            })
+            .toBeGreaterThanOrEqual(0);
 
         await page.getByRole('button', { name: 'alpha', exact: true }).click();
         await expect(page.getByRole('button', { name: 'Gallery Alpha 2' })).toBeVisible();
