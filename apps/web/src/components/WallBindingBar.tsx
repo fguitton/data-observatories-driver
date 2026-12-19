@@ -22,6 +22,7 @@ import { useWalls, WallPickerPopover } from '~/components/WallPicker';
 import type { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 import { takeoverDeadline } from '~/lib/takeoverClock';
+import { screensConnected } from '~/lib/wallScreens';
 import type { listWalls } from '~/server/walls';
 import { wallsQueryOptions } from '~/server/walls.queries';
 
@@ -64,6 +65,7 @@ export function stopLiveDescription(returnsTo: ReturnsTo) {
 export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarProps) {
     const { walls, isLoading: wallsLoading } = useWalls();
     const queryClient = useQueryClient();
+    const stageLayout = useEditorStore((s) => s.stageLayout);
     /** The request sent; `clock` arrives once the server has asked the room (decision 93). */
     const [bindPending, setBindPending] = useState<{
         requestId: string;
@@ -249,9 +251,18 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
     // appear and then vanish on every reconnect.
     if (wallsLoading || walls.length === 0) return null;
     const wallName = (id: string) => walls.find((w) => w.wallId === id)?.name ?? id;
+    /** The display's screens joining, from their real presence on every gateway (AUT-43). */
+    const screens = (id: string) => {
+        const wall = walls.find((w) => w.wallId === id);
+        return screensConnected(
+            wall?.connectedNodes,
+            wall?.layoutTemplate ?? target?.layout ?? stageLayout
+        );
+    };
     const announcer = <BindAnnouncer message={announcement} />;
 
     if (boundWallId) {
+        const liveScreens = screens(boundWallId);
         return (
             <>
                 {announcer}
@@ -262,6 +273,9 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                     <BroadcastIcon className="size-4 shrink-0" aria-hidden />
                     <span className="truncate font-semibold">LIVE on {wallName(boundWallId)}</span>
                     <span className="truncate max-xl:hidden">The room sees your edits</span>
+                    {liveScreens && liveScreens.connected < liveScreens.total ? (
+                        <span className="truncate">Connecting · {liveScreens.text}</span>
+                    ) : null}
                     <Button
                         variant="signal"
                         size="sm"
@@ -295,6 +309,7 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
     }
 
     if (bindPending) {
+        const pendingScreens = screens(bindPending.wallId);
         return (
             <>
                 {announcer}
@@ -303,7 +318,9 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                     onCancel={cancelPendingBind}
                     label={
                         !bindPending.clock
-                            ? 'Connecting to ' + wallName(bindPending.wallId) + '…'
+                            ? 'Connecting to ' +
+                              wallName(bindPending.wallId) +
+                              (pendingScreens ? ' · ' + pendingScreens.text : '…')
                             : bindPending.approver === 'operator'
                               ? 'Waiting for an operator to approve ' + wallName(bindPending.wallId)
                               : 'Asking the room on ' + wallName(bindPending.wallId)

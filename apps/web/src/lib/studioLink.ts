@@ -4,6 +4,7 @@ import { BusClient } from './busClient';
 import { getDeterministicCursorColor } from './cursorColor';
 import type { EditorEngine } from './editorEngine';
 import { editFrame } from './studioWire';
+import { applyWallScreenCount } from './wallScreens';
 import { workspace, type Tree } from './workspaceClient';
 import { acceptSnapshot, clearSnapshot } from './workspaceSnapshots';
 
@@ -89,6 +90,7 @@ export class StudioLink {
                     this.onSessions?.();
                 }
                 if (data.type === 'wall_binding_status') this.onSessions?.();
+                if (data.type === 'wall_node_count') applyWallScreenCount(data);
                 if (data.type !== 'studio' || data.source !== source) return;
                 const ev = data.event;
                 if (ev.type === 'preview') this.onPreview?.();
