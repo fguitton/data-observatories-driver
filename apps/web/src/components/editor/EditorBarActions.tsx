@@ -136,8 +136,8 @@ function SaveVersionDialog({ onClose }: { onClose: () => void }) {
                     </DialogHeader>
                     <DialogBody>
                         <DialogDescription>
-                            Keeps the slides and settings as they are now, as a version on this
-                            branch. Code is not committed.
+                            Saves the slides and settings as they are now, as a version of this
+                            experiment. Code is saved separately, in Source.
                         </DialogDescription>
                         <Field
                             id="version-note"
@@ -145,7 +145,7 @@ function SaveVersionDialog({ onClose }: { onClose: () => void }) {
                             optional
                             error={
                                 failed
-                                    ? 'Saving did not reach the server. Your draft is safe on this device; try again.'
+                                    ? 'Couldn’t save the version. Your draft is safe on this device. Try again.'
                                     : undefined
                             }
                         >

@@ -207,7 +207,7 @@ test('author a background, review a Linux build and publish a frozen stage', asy
     await page.getByRole('combobox', { name: 'Slide background' }).click();
     await page.getByRole('option', { name, exact: true }).click();
     const settings = page.getByRole('group', { name: 'Background settings' });
-    await settings.getByLabel('Slide cue').fill('London');
+    await settings.getByLabel('Cue for the code on this slide').fill('London');
     await settings.getByLabel('Destination').fill('Visit');
     const dialog = page.getByRole('dialog');
     const client = await MongoClient.connect(uri.href);

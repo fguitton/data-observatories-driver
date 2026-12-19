@@ -134,7 +134,7 @@ export async function placeAssetInEditor(input: {
             await withPlacementAbort(readAvailableAssets(session.projectId), session.signal)
         ).find((a) => a.id === input.assetId);
         session.assertCurrent();
-        if (!asset) throw new Error('This asset is no longer available in Media.');
+        if (!asset) throw new Error('This file is no longer in Media.');
         if (isFontAsset(asset)) return;
         if (isAssetProcessing(asset) && canPlaceAsset(asset, { allowProcessing: true })) {
             const placement = startImagePlacement(session, {
@@ -379,7 +379,10 @@ export async function uploadImageForPlacement(
         const result = await withPlacementAbort(uppy.upload(), session.signal);
         if (result?.failed?.length) throw new Error('Image upload failed.');
         const uploaded = result?.successful?.[0];
-        if (!uploaded?.uploadURL) throw new Error('The upload did not return an image reference.');
+        if (!uploaded?.uploadURL)
+            throw new Error(
+                'The image uploaded but couldn’t be added. Find it in Media and add it from there.'
+            );
         accepted = true;
         session.assertCurrent();
         const uploadId = new URL(uploaded.uploadURL, window.location.origin).pathname
@@ -388,7 +391,7 @@ export async function uploadImageForPlacement(
         const filename = `${uploadId}${file.name.slice(file.name.lastIndexOf('.')).toLowerCase()}`;
         toast.loading(`Preparing ${file.name}`, {
             id: toastId,
-            action: { label: 'Cancel placement', onClick: session.cancel }
+            action: { label: 'Don’t add to slide', onClick: session.cancel }
         });
         await finishImagePlacement(placement, session, 'editor:handle_upload', async () =>
             (await readAvailableAssets(session.projectId)).find((asset) => asset.url === filename)
@@ -398,16 +401,18 @@ export async function uploadImageForPlacement(
         if (session.signal.aborted) {
             toast.dismiss(toastId);
         } else if (error instanceof Error && error.name === 'TimeoutError') {
-            toast.info('Still processing. Check Media.', {
+            toast.info('Still being prepared. Find it in Media when it’s ready.', {
                 id: toastId,
                 action: undefined,
                 description: undefined
             });
         } else {
-            toast.error(error instanceof Error ? error.message : 'Unable to add the image', {
+            toast.error(error instanceof Error ? error.message : 'Couldn’t add the image', {
                 id: toastId,
                 action: undefined,
-                description: accepted ? 'Upload saved. Check Media.' : undefined
+                description: accepted
+                    ? 'Uploaded to Media. Add it to the slide from there.'
+                    : undefined
             });
         }
     } finally {

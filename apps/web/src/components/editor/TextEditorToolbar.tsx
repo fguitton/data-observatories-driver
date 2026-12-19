@@ -57,9 +57,9 @@ const DEFAULT_FONT_OPTION_ID = 'system-sans';
 const TOOLBAR_SELECTION_HIGHLIGHT = 'lexical-toolbar-selection';
 
 const SYSTEM_FONT_OPTIONS = [
-    { id: 'system-sans', label: 'System Sans', css: 'system-ui, sans-serif' },
-    { id: 'system-serif', label: 'System Serif', css: 'ui-serif, serif' },
-    { id: 'system-mono', label: 'System Mono', css: 'ui-monospace, monospace' }
+    { id: 'system-sans', label: 'Standard sans serif', css: 'system-ui, sans-serif' },
+    { id: 'system-serif', label: 'Standard serif', css: 'ui-serif, serif' },
+    { id: 'system-mono', label: 'Standard monospace', css: 'ui-monospace, monospace' }
 ];
 
 function clampFontSize(px: number): number {
@@ -396,7 +396,7 @@ export default function TextEditorToolbar() {
                     editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'bold');
                 }}
                 className={'toolbar-item spaced ' + (isBold ? 'active' : '')}
-                aria-label="Format Bold"
+                aria-label="Bold"
             >
                 <TextBIcon size={32} />
             </TipButton>
@@ -406,7 +406,7 @@ export default function TextEditorToolbar() {
                     editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'italic');
                 }}
                 className={'toolbar-item spaced ' + (isItalic ? 'active' : '')}
-                aria-label="Format Italics"
+                aria-label="Italic"
             >
                 <TextItalicIcon size={32} />
             </TipButton>
@@ -416,7 +416,7 @@ export default function TextEditorToolbar() {
                     editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'underline');
                 }}
                 className={'toolbar-item spaced ' + (isUnderline ? 'active' : '')}
-                aria-label="Format Underline"
+                aria-label="Underline"
             >
                 <TextUnderlineIcon size={32} />
             </TipButton>
@@ -426,54 +426,54 @@ export default function TextEditorToolbar() {
                     editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'strikethrough');
                 }}
                 className={'toolbar-item spaced ' + (isStrikethrough ? 'active' : '')}
-                aria-label="Format Strikethrough"
+                aria-label="Strikethrough"
             >
                 <TextStrikethroughIcon size={32} />
             </TipButton>
             <Separator orientation="vertical" className="mx-1 my-1 h-6" />
             <TipButton
-                tip="Left Align"
+                tip="Align left"
                 onClick={() => {
                     editor.dispatchCommand(FORMAT_ELEMENT_COMMAND, 'left');
                 }}
                 className="toolbar-item spaced"
-                aria-label="Left Align"
+                aria-label="Align left"
             >
                 <TextAlignLeftIcon size={32} />
             </TipButton>
             <TipButton
-                tip="Center Align"
+                tip="Centre"
                 onClick={() => {
                     editor.dispatchCommand(FORMAT_ELEMENT_COMMAND, 'center');
                 }}
                 className="toolbar-item spaced"
-                aria-label="Center Align"
+                aria-label="Centre"
             >
                 <TextAlignCenterIcon size={32} />
             </TipButton>
             <TipButton
-                tip="Right Align"
+                tip="Align right"
                 onClick={() => {
                     editor.dispatchCommand(FORMAT_ELEMENT_COMMAND, 'right');
                 }}
                 className="toolbar-item spaced"
-                aria-label="Right Align"
+                aria-label="Align right"
             >
                 <TextAlignRightIcon size={32} />
             </TipButton>
             <TipButton
-                tip="Justify Align"
+                tip="Justify"
                 onClick={() => {
                     editor.dispatchCommand(FORMAT_ELEMENT_COMMAND, 'justify');
                 }}
                 className="toolbar-item"
-                aria-label="Justify Align"
+                aria-label="Justify"
             >
                 <TextAlignJustifyIcon size={32} />
             </TipButton>
             <Separator orientation="vertical" className="mx-1 my-1 h-6" />
             <ColorPickerPopover
-                tip="Text Colour"
+                tip="Text colour"
                 variant={'ghost'}
                 value={color}
                 onChange={applyColor}
@@ -485,7 +485,7 @@ export default function TextEditorToolbar() {
                 <TextAUnderlineIcon size={32} style={{ color }} weight="fill" />
             </ColorPickerPopover>
             <ColorPickerPopover
-                tip="Background Colour"
+                tip="Highlight colour"
                 variant={'ghost'}
                 value={bgColor}
                 onChange={applyBgColor}
@@ -573,7 +573,7 @@ export default function TextEditorToolbar() {
                             applyFontSizePx(parsed);
                         }
                     }}
-                    aria-label="Font Size (virtual px)"
+                    aria-label="Font size, in display pixels"
                 />
                 <div
                     className="w-28"
@@ -616,7 +616,7 @@ export default function TextEditorToolbar() {
                     <SelectContent align="start">
                         {projectFonts.length > 0 ? (
                             <SelectGroup>
-                                <SelectLabel>Custom Fonts</SelectLabel>
+                                <SelectLabel>Project fonts</SelectLabel>
                                 {projectFonts.map((font) => (
                                     <SelectItem
                                         key={`project:${font.family}`}

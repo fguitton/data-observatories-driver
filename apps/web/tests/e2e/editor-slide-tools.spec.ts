@@ -106,11 +106,13 @@ test('a slide has one background, built-in or from the project (decision 88)', a
 
     const name = 'Tides' + Date.now();
     await field.click();
-    await page.getByRole('option', { name: 'Create a new screen file…' }).click();
-    await page.getByRole('textbox', { name: 'New screen name' }).fill(name);
+    await page.getByRole('option', { name: 'New live background…' }).click();
+    await page.getByRole('textbox', { name: 'Name of the new live background' }).fill(name);
     await page.getByRole('button', { name: 'Create file' }).click();
     await expect(field).toHaveText(name, { timeout: 15_000 });
-    await expect(settings.getByRole('textbox', { name: 'Slide cue' })).toBeVisible();
+    await expect(
+        settings.getByRole('textbox', { name: 'Cue for the code on this slide' })
+    ).toBeVisible();
 
     const { background, layerTypes } = await readBackground(page);
     expect(background).toEqual({ kind: 'slide', name });

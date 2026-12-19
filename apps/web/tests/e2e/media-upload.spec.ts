@@ -118,7 +118,7 @@ test('uploads image and video assets, persists metadata, and renders media on a 
             mimeType: 'image/png',
             buffer: readFileSync(resolve(process.cwd(), 'apps/web/public/favicon-96x96.png'))
         });
-        await expect(upload.getByText(/^(Ready|Transferred.*)$/)).toBeVisible({ timeout: 45_000 });
+        await expect(upload.getByText(/^(Ready|Uploaded.*)$/)).toBeVisible({ timeout: 45_000 });
         await editorPage.keyboard.press('Escape');
         await media.getByTitle(imageName, { exact: true }).click();
         await expect

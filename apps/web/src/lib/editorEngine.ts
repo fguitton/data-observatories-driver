@@ -204,7 +204,9 @@ export class EditorEngine {
                             : rebaseDraft(draft.base, draft.local, this.projected.get(id));
                     this.drafts.delete(id);
                     if (!merged) {
-                        toast.error('Skipped an offline edit because the layer changed.');
+                        toast.error(
+                            'One edit you made offline wasn’t applied, because someone else changed that item.'
+                        );
                         continue;
                     }
                     if (
@@ -263,7 +265,7 @@ export class EditorEngine {
                 toast.error(
                     data.reason === 'editing_held'
                         ? 'Editing is paused while stored slides are updated. Try again shortly.'
-                        : 'Session expired. Reconnect after signing in again.'
+                        : 'You’ve been signed out. Sign in again to keep editing.'
                 );
                 return;
             }
@@ -271,8 +273,8 @@ export class EditorEngine {
             if (data.type === 'transform_history_notice') {
                 toast.info(
                     data.reason === 'empty'
-                        ? 'No more saved changes in this history.'
-                        : 'Skipped this change because its target changed, was removed or is locked.'
+                        ? 'Nothing more to undo or redo.'
+                        : 'Couldn’t undo or redo this step: the item has changed, been deleted or been locked.'
                 );
                 return;
             }
@@ -317,7 +319,7 @@ export class EditorEngine {
 
         toast.error(
             response.error ??
-                `Layer ${response.numericId} was not saved. Reloading the slide to avoid losing work.`
+                'An item on this slide wasn’t saved. Reloading the slide so nothing is lost.'
         );
         this.sendJSON({ type: 'rehydrate_please' });
     }
@@ -327,7 +329,7 @@ export class EditorEngine {
         const timer = setTimeout(() => {
             this.failLayerCreate(
                 createRequestId,
-                `Layer ${numericId} was not confirmed as saved. Reloading the slide to avoid losing work.`
+                'An item on this slide may not have saved. Reloading the slide so nothing is lost.'
             );
         }, LAYER_CREATE_ACK_TIMEOUT_MS);
         this.pendingLayerCreates.set(createRequestId, { numericId, timer });
@@ -573,7 +575,7 @@ export class EditorEngine {
                 cb({
                     type: 'stage_save_response',
                     success: false,
-                    error: 'Reconnect and revisit slides with offline edits before saving.'
+                    error: 'Some edits you made offline haven’t been sent. Reconnect and open those slides again before you save a version.'
                 })
             );
             return;
@@ -699,7 +701,7 @@ export class EditorEngine {
             if (ready && this.sendJSON(message)) return;
             this.failLayerCreate(
                 createRequestId,
-                `Layer ${layer.numericId} could not be sent. Reloading the slide to avoid losing work.`
+                'An item on this slide couldn’t be saved. Reloading the slide so nothing is lost.'
             );
         });
     };
@@ -774,7 +776,7 @@ export class EditorEngine {
                         entityId: this.identities.get(id),
                         local: structuredClone(data.layer)
                     });
-                else toast.error('Offline edit could not be queued.');
+                else toast.error('Couldn’t keep this edit while offline. Reconnect to carry on.');
             }
             if (sent) {
                 if (data.type === 'upsert_layer') {

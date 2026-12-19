@@ -48,6 +48,9 @@ export const Route = createFileRoute('/_auth/quarry/editor/$projectId/')({
 async function $ensureMutableHeadStage(projectId: string) {
     const head = await $ensureMutableHead({ data: { projectId } });
     const commit = await $getCommit({ data: { id: head } });
-    if (!commit) throw new Error('Project has no working copy');
+    if (!commit)
+        throw new Error(
+            'Couldn’t open this project’s slides. Reload the page, or open the project from Studio.'
+        );
     return commit.stageId;
 }

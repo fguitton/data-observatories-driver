@@ -236,7 +236,7 @@ test.describe('media asset persistence', () => {
             mimeType: 'image/png',
             buffer: image
         });
-        await expect(dialog.getByText(/^(Ready|Transferred.*)$/)).toBeVisible({ timeout: 45_000 });
+        await expect(dialog.getByText(/^(Ready|Uploaded.*)$/)).toBeVisible({ timeout: 45_000 });
         await page.keyboard.press('Escape');
         const tile = media.getByTitle(originalFilename, { exact: true });
         await expect(tile).toBeVisible({ timeout: 45_000 });
@@ -326,7 +326,7 @@ test.describe('media asset persistence', () => {
             releaseKeep();
         }
 
-        await expect(dialog.getByText(/^(Ready|Transferred.*)$/)).toBeVisible({ timeout: 45_000 });
+        await expect(dialog.getByText(/^(Ready|Uploaded.*)$/)).toBeVisible({ timeout: 45_000 });
         await page.keyboard.press('Escape');
         await expect(page.locator('[data-asset-id]').filter({ hasText: keepName })).toBeVisible();
         await expect(page.locator('[data-asset-id]').filter({ hasText: cancelName })).toHaveCount(

@@ -90,7 +90,9 @@ export function WebLayerPanel({ activeLayer, projectId }: WebLayerPanelProps) {
             });
             if (!res.ok) {
                 const payload = (await res.json().catch(() => null)) as { error?: string } | null;
-                throw new Error(payload?.error || `Screenshot capture failed (${res.status})`);
+                throw new Error(
+                    payload?.error || 'Couldn’t capture a still image of this page. Try again.'
+                );
             }
             const { filename, blurhash, sizes } = await res.json();
             const updatedLayer = {
@@ -107,9 +109,13 @@ export function WebLayerPanel({ activeLayer, projectId }: WebLayerPanelProps) {
                 layer: updatedLayer
             });
             useEditorStore.getState().markDirty();
-            toast.success('Screenshot captured');
+            toast.success('Still image captured');
         } catch (err: unknown) {
-            toast.error(err instanceof Error ? err.message : 'Failed to capture screenshot');
+            toast.error(
+                err instanceof Error
+                    ? err.message
+                    : 'Couldn’t capture a still image of this page. Try again.'
+            );
         } finally {
             setIsCapturing(false);
         }
@@ -149,17 +155,19 @@ export function WebLayerPanel({ activeLayer, projectId }: WebLayerPanelProps) {
                     className="font-mono"
                 />
             </Row>
-            <Row label="Through Vizzy">
+            <Row label="Load via Vizzy">
                 <Switch
                     aria-label="Load through Vizzy"
                     checked={!!activeLayer.proxy}
                     onCheckedChange={handleWebProxyToggle}
                 />
                 <span className="text-text-2">
-                    {activeLayer.proxy ? 'For pages that refuse to be framed' : 'Off'}
+                    {activeLayer.proxy
+                        ? 'On: for sites that won’t show inside another page'
+                        : 'Off'}
                 </span>
             </Row>
-            <Row label="Still">
+            <Row label="Still image">
                 <Button
                     variant="outline"
                     onClick={captureScreenshot}

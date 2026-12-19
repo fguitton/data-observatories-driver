@@ -43,11 +43,17 @@ export const Route = createFileRoute('/_auth/quarry/editor/$projectId/$commitId/
             context.queryClient.ensureQueryData(commitQueryOptions(params.commitId))
         ]);
         if (!project || commit.projectId !== params.projectId) {
-            throw new Error('Commit does not belong to this project');
+            throw new Error(
+                'This link points to a slide in another project. Open the project from Studio instead.'
+            );
         }
         const stage = project.stages.find(({ id }) => id === commit.stageId);
-        if (!stage) throw new Error('Commit stage not found');
-        if (stage.archivedAt) throw new Error('Archived stages cannot be edited');
+        if (!stage)
+            throw new Error(
+                'This presentation no longer exists. Open the project to choose another one.'
+            );
+        if (stage.archivedAt)
+            throw new Error('This presentation is archived, so its slides can’t be edited.');
         return {
             projectName: project.name,
             stageName: stage.name
@@ -56,7 +62,7 @@ export const Route = createFileRoute('/_auth/quarry/editor/$projectId/$commitId/
     head: ({ loaderData }) => ({
         meta: [
             {
-                title: `Editor · ${loaderData?.stageName ? `${loaderData.stageName} / ` : ''}${
+                title: `Slides · ${loaderData?.stageName ? `${loaderData.stageName} · ` : ''}${
                     loaderData?.projectName ?? 'Project'
                 } · Vizzy Studio`
             }
@@ -77,12 +83,12 @@ function SlideEditor() {
             <div className="flex h-full items-center justify-center p-6">
                 <EmptyState
                     icon={LockIcon}
-                    title="Slide editor unavailable"
+                    title="These slides are made outside Vizzy"
                     body={
                         <>
-                            This project draws its slides at its own address,{' '}
-                            <span className="font-mono">{project.customRenderUrl}</span>. Walls show
-                            it; Vizzy cannot edit it.
+                            Displays show the web page at{' '}
+                            <span className="font-mono">{project.customRenderUrl}</span>. Change the
+                            slides there; they can’t be edited in Vizzy.
                         </>
                     }
                     action={
@@ -120,7 +126,7 @@ function SlideEditorFontsGate(props: { projectId: string; commitId: string; slid
                     {failed ? (
                         <ErrorNotice
                             title="Could not load project fonts"
-                            body="Text would show in another font."
+                            body="Until they load, text shows in a standard font. Try again, or check the fonts in Media."
                             onRetry={retry}
                             action={
                                 <Button
@@ -138,7 +144,7 @@ function SlideEditorFontsGate(props: { projectId: string; commitId: string; slid
                             }
                         />
                     ) : (
-                        <LoadingNotice>Loading project fonts</LoadingNotice>
+                        <LoadingNotice>Loading this project’s fonts…</LoadingNotice>
                     )}
                 </div>
             )}

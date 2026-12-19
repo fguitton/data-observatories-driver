@@ -181,7 +181,7 @@ export function SlideList() {
                         )}
                         multiDragLabel={(count) => (
                             <div className="rounded-ctl border border-line bg-raised p-2 shadow-pop">
-                                {count} slides
+                                {count} {count === 1 ? 'slide' : 'slides'}
                             </div>
                         )}
                     />

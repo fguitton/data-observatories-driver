@@ -334,7 +334,7 @@ test('⌘S in Split saves the pane that has focus', async ({ page }) => {
 
     await page.locator('#slate').click({ position: { x: 5, y: 5 } });
     await page.keyboard.press('ControlOrMeta+s');
-    await expect(dialog).toContainText('Keeps the slides and settings');
+    await expect(dialog).toContainText('Saves the slides and settings');
 });
 
 test('the Split divider lets the code take most of the height', async ({ page }) => {

@@ -141,7 +141,9 @@ export function SlideBackground({ projectId, slide }: { projectId: string; slide
                         <SelectLabel>From this project</SelectLabel>
                         {!catalog && (
                             <SelectItem value="loading" disabled>
-                                {error ? 'Source unavailable' : 'Loading screen files…'}
+                                {error
+                                    ? 'Couldn’t load this project’s live backgrounds'
+                                    : 'Loading live backgrounds…'}
                             </SelectItem>
                         )}
                         {entries.map((e) => (
@@ -155,7 +157,7 @@ export function SlideBackground({ projectId, slide }: { projectId: string; slide
                             </SelectItem>
                         )}
                         <SelectItem value={CREATE} disabled={!catalog}>
-                            Create a new screen file…
+                            New live background…
                         </SelectItem>
                     </SelectGroup>
                 </SelectContent>
@@ -178,8 +180,8 @@ export function SlideBackground({ projectId, slide }: { projectId: string; slide
             <div role="group" aria-label="Background settings" className="flex flex-col gap-2">
                 {!draft && (
                     <p className="text-text-2">
-                        Nothing behind the layers. A built-in pattern or a screen program from this
-                        project can run here; the editor shows it as a still.
+                        Nothing behind the layers. Choose a built-in pattern or a live background
+                        from this project. The editor shows it as a still image.
                     </p>
                 )}
                 {draft?.kind === 'builtin' && (

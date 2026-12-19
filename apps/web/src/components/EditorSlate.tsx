@@ -316,7 +316,9 @@ export function EditorSlate() {
                 });
             } catch (error) {
                 if (error instanceof Error && error.name === 'AbortError') return;
-                toast.error(error instanceof Error ? error.message : 'Unable to add this asset');
+                toast.error(
+                    error instanceof Error ? error.message : 'Couldn’t add this file to the slide.'
+                );
             }
         },
         [engine]
@@ -782,7 +784,9 @@ export function EditorSlate() {
             }
             // A scope switch while requesting authorization must not start an upload elsewhere.
             if (!(error instanceof Error && error.name === 'AbortError'))
-                toast.error(error instanceof Error ? error.message : 'Upload failed to initialize');
+                toast.error(
+                    error instanceof Error ? error.message : 'Couldn’t start the upload. Try again.'
+                );
             return;
         }
         if (isImage && tokenResult.deferImagePlacement) {
@@ -916,7 +920,7 @@ export function EditorSlate() {
         const currentProjectId = useEditorStore.getState().projectId;
         if (!currentProjectId) {
             useEditorStore.getState().removeLayer(numericId);
-            toast.error('Upload failed: project context is missing');
+            toast.error('Couldn’t upload. Reload the page and try again.');
             if (fileInputRef.current) fileInputRef.current.value = '';
             return;
         }
@@ -1009,7 +1013,7 @@ export function EditorSlate() {
                         toast.error(
                             error instanceof Error && error.name !== 'TimeoutError'
                                 ? error.message
-                                : 'Still processing. Check Media.'
+                                : 'Still being prepared. Find it in Media when it’s ready.'
                         );
                     }
                     URL.revokeObjectURL(localUrl);

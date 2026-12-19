@@ -40,8 +40,8 @@ export function MotionEditor({
                 ) : (
                     <>
                         <p>
-                            Time from slide start in ms. Offsets in wall pixels, rotation in
-                            degrees.
+                            Time is in milliseconds from when the slide opens. Movement is in
+                            display pixels and rotation in degrees.
                         </p>
                         <div className="flex gap-2">
                             <label>

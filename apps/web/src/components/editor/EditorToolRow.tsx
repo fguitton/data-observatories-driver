@@ -402,7 +402,9 @@ function LiveElementMenu({
             })
             .catch(() => {
                 if (live) setItems([]);
-                toast.error('Cannot load the project’s code');
+                toast.error(
+                    'Couldn’t load this project’s live elements. Close the menu and try again.'
+                );
             });
         return () => {
             live = false;
@@ -440,11 +442,13 @@ function LiveElementMenu({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="min-w-64">
                 <DropdownMenuGroup>
-                    <DropdownMenuLabel>Elements in this project</DropdownMenuLabel>
+                    <DropdownMenuLabel>Live elements in this project</DropdownMenuLabel>
                     {items === null ? (
-                        <DropdownMenuItem disabled>Loading…</DropdownMenuItem>
+                        <DropdownMenuItem disabled>Loading live elements…</DropdownMenuItem>
                     ) : items.length === 0 ? (
-                        <DropdownMenuItem disabled>No elements yet</DropdownMenuItem>
+                        <DropdownMenuItem disabled>
+                            No live elements yet. Add one in Source.
+                        </DropdownMenuItem>
                     ) : (
                         items.map((e) => (
                             <DropdownMenuItem

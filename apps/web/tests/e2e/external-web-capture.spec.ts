@@ -107,7 +107,7 @@ test('captures an iframe-blocked external page and renders the saved still image
     expect(payload.baseId).toBe(payload.filename.replace(/\.png$/, ''));
     expect(payload.blurhash).toEqual(expect.any(String));
     expect(payload.sizes).toContain(640);
-    await expect(page.getByText('Screenshot captured').last()).toBeVisible();
+    await expect(page.getByText('Still image captured').last()).toBeVisible();
 
     await expect
         .poll(

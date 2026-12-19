@@ -34,8 +34,9 @@ export function useScreenCatalog(project: string, load = true) {
 
     /** Writes a new screen file from the template, then reads the catalogue again. */
     const create = async (name: string) => {
-        if (!catalog) throw Error('The project source is not loaded yet');
-        if (catalog.entries.some((e) => e.name === name)) throw Error('Choose a new name');
+        if (!catalog) throw Error('This project’s code hasn’t loaded yet. Try again in a moment.');
+        if (catalog.entries.some((e) => e.name === name))
+            throw Error('A live background with that name already exists. Choose another name.');
         const file = scaffold('slide', name);
         await workspace(source, 'files/' + file.path, 'PUT', {
             version: catalog.version,
@@ -99,17 +100,19 @@ export function ScreenProgramFields({
     return (
         <>
             <div className="flex justify-between gap-3 text-text-2">
-                <span className="min-w-0 truncate">Used on {used.join(', ') || 'no slides'}</span>
+                <span className="min-w-0 truncate">
+                    {used.length ? `Used on ${used.join(', ')}` : 'Not used on any slide'}
+                </span>
                 <NewTabAnchor
                     className="shrink-0 underline"
                     href={sourceHref(project, branch, entry.path)}
                 >
-                    Open source
+                    Open in Source
                 </NewTabAnchor>
             </div>
-            <Row label="Slide cue">
+            <Row label="Cue for the code on this slide">
                 <Input
-                    aria-label="Slide cue"
+                    aria-label="Cue for the code on this slide"
                     maxLength={256}
                     value={value.cue ?? ''}
                     onChange={(e) => onChange({ ...value, cue: e.target.value })}
@@ -120,7 +123,7 @@ export function ScreenProgramFields({
                     checked={!!value.restart}
                     onCheckedChange={(restart) => onChange({ ...value, restart })}
                 />
-                Restart on entry
+                Restart when this slide opens
             </label>
             <p className="text-text-2">
                 By default the same background keeps running between slides.
@@ -167,7 +170,7 @@ export function ScreenProgramFields({
                     className="self-start"
                     onClick={() => onChange({ ...value, parameters: {} })}
                 >
-                    Reset parameters
+                    Reset to defaults
                 </Button>
             )}
         </>
@@ -199,7 +202,7 @@ export function NewScreenFile({
             }}
         >
             <Input
-                aria-label="New screen name"
+                aria-label="Name of the new live background"
                 autoFocus={!!onCancel}
                 value={name}
                 onKeyDown={(e) => {

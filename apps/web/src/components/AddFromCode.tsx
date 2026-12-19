@@ -36,7 +36,8 @@ export function AddFromCode({ project, id }: { project: string; id: string }) {
 
     function insert() {
         try {
-            if (!draft || !entry || entry.error) throw Error('Choose a valid screen program.');
+            if (!draft || !entry || entry.error)
+                throw Error('Choose a full-screen app from the list.');
             valuesFor(entry.fields, draft.parameters);
             useEditorStore.getState().addSlide(draft);
             setOpen(false);
@@ -48,7 +49,7 @@ export function AddFromCode({ project, id }: { project: string; id: string }) {
     return (
         <>
             <TipButton
-                tip="Add a slide that runs a screen program"
+                tip="Add a slide drawn entirely by your project’s code"
                 aria-label="Add from Code"
                 onClick={() => {
                     setDraft(undefined);
@@ -61,12 +62,12 @@ export function AddFromCode({ project, id }: { project: string; id: string }) {
             <Dialog open={open} onOpenChange={setOpen}>
                 <DialogContent className="flex max-h-[85dvh] w-[calc(100vw-2rem)] max-w-md flex-col gap-4 overflow-y-auto p-5 wrap-anywhere sm:p-6">
                     <div className="space-y-1">
-                        <DialogTitle>Add slide from Code</DialogTitle>
+                        <DialogTitle>Add a full-screen app slide</DialogTitle>
                         <DialogDescription>
                             Insert a new slide after {slide.name}.
                         </DialogDescription>
                     </div>
-                    <Row label="Screen program">
+                    <Row label="Full-screen app">
                         <Select
                             items={(catalog?.entries ?? []).map((e) => ({
                                 value: e.name,
@@ -102,7 +103,7 @@ export function AddFromCode({ project, id }: { project: string; id: string }) {
                         />
                     )}
                     <details>
-                        <summary className="cursor-pointer">Create a new screen file</summary>
+                        <summary className="cursor-pointer">Write a new full-screen app</summary>
                         <div className="mt-2">
                             <NewScreenFile
                                 disabled={busy || !catalog}

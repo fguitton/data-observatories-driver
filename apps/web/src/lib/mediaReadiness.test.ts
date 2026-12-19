@@ -10,9 +10,9 @@ import {
 const base = { id: '1', name: 'clip', url: 'clip.mp4', mimeType: 'video/mp4' };
 test('video transfer, processing, failure and placement are distinct', () => {
     const processing = toLibraryAsset({ ...base, mediaProcessing: true });
-    expect(assetProcessingLabel(processing)).toBe('Transcoding video');
+    expect(assetProcessingLabel(processing)).toBe('Preparing video');
     expect(assetProcessingLabel(toLibraryAsset({ ...processing, mediaProgress: 42 }))).toBe(
-        'Transcoding video 42%'
+        'Preparing video 42%'
     );
     expect(isAssetProcessing(processing)).toBe(true);
     expect(canPlaceAsset(processing, { allowProcessing: true })).toBe(false);
@@ -28,8 +28,8 @@ test('video transfer, processing, failure and placement are distinct', () => {
     ).toBe('Preparing image');
 });
 test('missing transfer metadata never implies ready', () => {
-    expect(transferLabel({})).toBe('Transferred');
+    expect(transferLabel({})).toBe('Uploaded');
     expect(transferLabel({ xhr: { getResponseHeader: () => 'processing' } })).toContain(
-        'processing'
+        'being prepared'
     );
 });

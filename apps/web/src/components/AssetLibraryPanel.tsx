@@ -23,7 +23,9 @@ export function AssetLibraryPanel({ projectId }: { projectId: string }) {
                 });
             } catch (error) {
                 if (error instanceof Error && error.name === 'AbortError') return;
-                toast.error(error instanceof Error ? error.message : 'Unable to add this asset');
+                toast.error(
+                    error instanceof Error ? error.message : 'Couldn’t add this file to the slide.'
+                );
             }
         },
         [projectId]

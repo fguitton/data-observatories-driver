@@ -78,7 +78,7 @@ export function LayerList() {
                 )}
                 multiDragLabel={(count) => (
                     <div className="rounded-ctl border border-line bg-raised p-2 shadow-pop">
-                        {count} layers
+                        {count} {count === 1 ? 'layer' : 'layers'}
                     </div>
                 )}
             />

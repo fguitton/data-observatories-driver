@@ -99,8 +99,8 @@ export function SelectionTagButton({
         return (
             <Link
                 {...split}
-                aria-label={`Open ${content.label} in Split`}
-                title={`Open ${content.label} in Split`}
+                aria-label={`Open ${content.label} side by side with the slides`}
+                title={`Open ${content.label} side by side with the slides`}
                 className={
                     base + ' hover:bg-surround focus-visible:outline-2 focus-visible:outline-accent'
                 }

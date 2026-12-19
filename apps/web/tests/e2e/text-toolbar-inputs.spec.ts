@@ -91,7 +91,7 @@ test('colour and size inputs keep focus until an explicit valid commit @visual',
     await editor.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A');
     await waitForLiveEditorSelection(page, editor, 'Harness focus text');
 
-    await dialog.locator('button[aria-label="Text Colour"]').click();
+    await dialog.locator('button[aria-label="Text colour"]').click();
     const colourInput = page.getByRole('textbox', { name: 'Hex colour' });
     await colourInput.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A');
     await colourInput.pressSequentially('#abcdef', { delay: 160 });
@@ -115,7 +115,7 @@ test('colour and size inputs keep focus until an explicit valid commit @visual',
     await expect(editor).toContainText('Harness focus text');
     await expect.poll(() => hasToolbarSelectionHighlight(page)).toBe(false);
 
-    const sizeInput = dialog.getByRole('spinbutton', { name: 'Font Size (virtual px)' });
+    const sizeInput = dialog.getByRole('spinbutton', { name: 'Font size, in display pixels' });
     await sizeInput.fill('48');
     await expect(sizeInput).toBeFocused();
     await expect(editor).toContainText('Harness focus text');

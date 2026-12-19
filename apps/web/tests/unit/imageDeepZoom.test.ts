@@ -107,14 +107,14 @@ describe('Deep Zoom resource contract', () => {
                     ...asset,
                     deepZoom: { ...dimensions, status }
                 })
-            ).toThrow('not ready');
+            ).toThrow('still being prepared');
         }
         expect(() =>
             createImageDeepZoomLayerDescriptor({
                 ...asset,
                 deepZoom: { ...dimensions, status: 'failed', error: 'decode failed' }
             })
-        ).toThrow('not ready');
+        ).toThrow('couldn’t be prepared');
         expect(() =>
             createImageDeepZoomLayerDescriptor({ ...asset, previewUrl: undefined })
         ).toThrow();

@@ -276,10 +276,10 @@ export function ColorPicker({
                         size="icon"
                         className="h-8 shrink-0"
                         onClick={handleEyeDropper}
-                        title="Pick color from screen"
+                        title="Pick a colour from the screen"
                     >
                         <EyedropperIcon className="h-4 w-4" />
-                        <span className="sr-only">Pick color from screen</span>
+                        <span className="sr-only">Pick a colour from the screen</span>
                     </Button>
                 )}
             </div>
@@ -318,8 +318,8 @@ export function ColorPickerPopover({
         >
             <PopoverTrigger nativeButton={false} render={<span className="inline-flex" />}>
                 <TipButton
-                    tip={tip ?? 'Color'}
-                    aria-label={tip ?? 'Color'}
+                    tip={tip ?? 'Colour'}
+                    aria-label={tip ?? 'Colour'}
                     variant={variant ?? 'outline'}
                     className="h-8 w-8 p-0"
                 >

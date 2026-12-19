@@ -25,7 +25,7 @@ const assets = [
 ];
 
 describe('selection name tag (decision 85)', () => {
-    test('a live element shows its file name and opens it in Split', () => {
+    test('a live element shows its file name and opens it side by side', () => {
         expect(
             selectionTagOf(layer({ type: 'web', url: 'vizzy:element/Welcome' }), files, [])
         ).toEqual({ kind: 'source', label: 'Welcome.tsx', entry: 'element/Welcome' });

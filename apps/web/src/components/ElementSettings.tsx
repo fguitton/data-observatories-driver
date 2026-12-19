@@ -38,7 +38,7 @@ export function ElementSettings({
         try {
             const catalog = await workspace<{ entries: Entry[] }>(workspaceId, 'elements');
             const selected = catalog.entries.find((e) => e.name === name);
-            if (!selected) throw Error('This element is missing from the workspace.');
+            if (!selected) throw Error('This live element’s code has been removed from Source.');
             setEntry(selected);
         } catch (e) {
             setError((e as Error).message);
@@ -78,12 +78,12 @@ export function ElementSettings({
                 <DialogContent className="max-h-[85vh] overflow-y-auto">
                     <DialogTitle>{name} settings</DialogTitle>
                     <DialogDescription>
-                        Changes apply to this placement. Unchanged fields follow the defaults in
-                        each build.
+                        Changes apply only here. Settings you leave alone follow the element’s own
+                        defaults.
                     </DialogDescription>
-                    {!entry && !error && <p>Loading fields…</p>}
+                    {!entry && !error && <p>Reading the element’s settings…</p>}
                     {entry && !entry.error && !Object.keys(entry.fields).length && (
-                        <p>This element declares no settings.</p>
+                        <p>This live element has no settings.</p>
                     )}
                     {Object.entries(entry?.fields ?? {}).map(([key, field]) => {
                         const value = values[key] ?? field.default;

@@ -130,7 +130,7 @@ export function assetProcessingLabel(asset: AssetLibraryAsset) {
     if (asset.mediaFailed) return 'Processing failed';
     if (asset.mediaProcessing)
         return asset.mimeType?.startsWith('video/')
-            ? 'Transcoding video' +
+            ? 'Preparing video' +
                   (asset.mediaProgress == null ? '' : ' ' + asset.mediaProgress + '%')
             : 'Preparing image';
     switch (asset.deepZoom?.status) {
@@ -255,7 +255,10 @@ export function createImageDeepZoomLayerDescriptor(asset: {
 }): ImageDeepZoomLayer | undefined {
     const image = asset.deepZoom;
     if (!image) return undefined;
-    if (image.status !== 'ready') throw new Error('Deep Zoom image is not ready for placement.');
+    if (image.status === 'failed')
+        throw new Error('This zoomable image couldn’t be prepared. Upload it again.');
+    if (image.status !== 'ready')
+        throw new Error('This zoomable image is still being prepared. Add it when it’s ready.');
     return ImageDeepZoomLayer.parse({
         schemaVersion: image.schemaVersion,
         assetId: asset.id,
@@ -322,8 +325,8 @@ export function transferLabel(body: unknown) {
     const xhr = (body as { xhr?: XMLHttpRequest } | undefined)?.xhr;
     const state = xhr?.getResponseHeader?.('X-Vizzy-Media-State');
     return state === 'processing'
-        ? 'Transferred · sent for processing'
+        ? 'Uploaded · being prepared'
         : state === 'ready'
           ? 'Ready'
-          : 'Transferred';
+          : 'Uploaded';
 }

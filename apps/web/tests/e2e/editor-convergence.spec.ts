@@ -177,7 +177,7 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
         );
         expect(saved).toBe(true);
         await firstPage.getByRole('button', { name: 'Undo', exact: true }).click();
-        await expect(firstPage.getByText(/Skipped this change/)).toBeVisible();
+        await expect(firstPage.getByText(/Couldn’t undo or redo this step/)).toBeVisible();
         await expect(first.x).toHaveValue('770');
         await expect(second.x).toHaveValue('770');
 
