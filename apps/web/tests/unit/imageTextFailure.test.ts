@@ -125,7 +125,8 @@ test('the Processing page shows why an image was skipped', async () => {
     );
     // Other stored text is not echoed.
     expect(jobDetail({ ...done, result: { ocr: 'skipped', reason: '/srv/private.png' } })).toBe(
-        'skipped'
+        'Skipped'
     );
-    expect(jobDetail({ ...done, result: { ocr: 'indexed' } })).toBe('indexed');
+    // Flow review 19: the result reads as words, not a stored code.
+    expect(jobDetail({ ...done, result: { ocr: 'indexed' } })).toBe('Text read');
 });
