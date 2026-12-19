@@ -1,5 +1,6 @@
 import {
     actorStorageState,
+    endGalleryPresentation,
     installDeviceIdentity,
     readHarnessManifest,
     waitForCanvasReady,
@@ -184,6 +185,109 @@ test('an operator approves, then declines, Studio on a signage wall (GAL-66, OPS
         await studioContext.close();
         await wallContext.close();
         // Leave the wall without signage for the specs that follow.
+        if (loop)
+            await removeLoop(operator, loop).catch((error) =>
+                console.warn('Could not remove the takeover loop', error)
+            );
+        await operatorContext.close();
+    }
+});
+
+// Decision 112: the Gallery waits for an operator on a signage wall too, as Studio does.
+test('an operator declines, then approves, the Gallery on a signage wall (GAL-66)', async ({
+    browser
+}) => {
+    test.setTimeout(120_000);
+    const manifest = readHarnessManifest();
+    const { ownershipWallId } = manifest.fixtures;
+    const PROJECT = 'Harness Public Project';
+    const operatorContext = await context(browser, manifest, 'user_operator');
+    const galleryContext = await browser.newContext({
+        baseURL: manifest.baseUrl,
+        storageState: actorStorageState('user_admin'),
+        viewport: { width: 1440, height: 900 },
+        locale: 'en-GB',
+        timezoneId: 'Europe/London',
+        reducedMotion: 'reduce'
+    });
+    const wallContext = await browser.newContext({ baseURL: manifest.baseUrl });
+    await installDeviceIdentity(wallContext, {
+        kind: 'wall',
+        device: manifest.devices.dev_wall_ownership,
+        wallId: ownershipWallId
+    });
+    const operator = await operatorContext.newPage();
+    const gallery = await galleryContext.newPage();
+    let loop: string | null = null;
+    let presenting = false;
+    const loopName = `Gallery takeover loop ${Date.now()}`;
+    const waiting = gallery.getByText(
+        `Waiting for an operator to approve. The ${loopName} loop keeps playing until then; your request waits up to 30 minutes.`
+    );
+    const requests = operator.getByRole('region', {
+        name: 'Requests to present on signage displays'
+    });
+    const show = async (button: 'Show on display' | 'Try again') => {
+        await gallery.getByRole('button', { name: button }).click();
+        await expect(waiting).toBeVisible({ timeout: 15_000 });
+        await operator.goto('/admin/signage');
+        const row = requests.getByRole('listitem').filter({ hasText: `asks to take over ${WALL}` });
+        await expect(row).toBeVisible({ timeout: 15_000 });
+        await expect(row).not.toContainText('@');
+        return row;
+    };
+    try {
+        const screen = await wallContext.newPage();
+        await screen.goto(`/wall?w=${ownershipWallId}&c=0&r=0`);
+        await waitForWallBusReady(screen);
+        loop = await playLoopOnWall(operator, ownershipWallId, loopName);
+
+        await gallery.goto(`/gallery?w=${ownershipWallId}&c=0&r=0`);
+        await expect
+            .poll(() =>
+                gallery.evaluate(() =>
+                    Boolean((window as Window & { __GALLERY_STORE__?: unknown }).__GALLERY_STORE__)
+                )
+            )
+            .toBe(true);
+        await gallery.getByRole('button', { name: PROJECT, exact: true }).click();
+
+        // Decline: nothing changes, and the Gallery says an operator decided.
+        let row = await show('Show on display');
+        await row.getByRole('button', { name: 'Decline' }).click();
+        await expect(
+            gallery.getByText(
+                'Nothing changed, because an operator declined. The loop keeps playing.'
+            )
+        ).toBeVisible({ timeout: 15_000 });
+        await expect(waiting).toBeHidden();
+
+        // Approve: asked again from the refusal, the Gallery presents on the display.
+        row = await show('Try again');
+        await row.getByRole('button', { name: 'Approve' }).click();
+        await expect(
+            operator.getByText('Approved. They are now presenting on the display.')
+        ).toBeVisible();
+        presenting = true;
+        await expect(gallery.locator(`iframe[title="Controller for ${PROJECT}"]`)).toBeVisible({
+            timeout: 20_000
+        });
+        await expect(waiting).toBeHidden();
+        await endGalleryPresentation(gallery);
+        presenting = false;
+    } finally {
+        if (presenting)
+            await gallery
+                .evaluate((wallId) => {
+                    (
+                        window as Window & {
+                            __GALLERY_ENGINE__?: { unbindWall: (id: string) => void };
+                        }
+                    ).__GALLERY_ENGINE__?.unbindWall(wallId);
+                }, ownershipWallId)
+                .catch(() => undefined);
+        await galleryContext.close();
+        await wallContext.close();
         if (loop)
             await removeLoop(operator, loop).catch((error) =>
                 console.warn('Could not remove the takeover loop', error)

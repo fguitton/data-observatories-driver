@@ -33,14 +33,14 @@ export function requiresRoomApproval(
     from: 'studio' | 'gallery'
 ): RoomApproval {
     if (wall.ownedByRequester) return { route: 'direct', reason: 'own' };
+    // Signage has nobody in the room to ask: an operator approves, whoever asks (GAL-66, 112).
+    if (wall.signage) return { route: 'approve-by-operator' };
     if (from === 'gallery') {
         // The wall's own Gallery is the room. Another Gallery's presentation is still that
         // Gallery's to give away while it is there (flow review #12).
         if (wall.holder === 'gallery') return askTheRoom(wall.otherGalleries, 'room');
         return { route: 'direct', reason: 'room' };
     }
-    // Signage has nobody in the room to ask; an operator approves (GAL-66).
-    if (wall.signage) return { route: 'approve-by-operator' };
     if (wall.holder === null) return { route: 'direct', reason: 'idle' };
     // Someone else holds the wall: the room gives it away. With no Gallery in the room, past the
     // reconnect grace and on every gateway, there is nobody to ask (GAL-47).

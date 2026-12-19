@@ -95,3 +95,19 @@ test('a second Gallery asks the Gallery presenting on the wall', () => {
         );
     expect(requiresRoomApproval(wall({ holder: 'gallery' }), 'gallery').route).toBe('direct');
 });
+
+// GAL-66, decision 112: the Gallery waits for an operator on a signage wall too.
+test('the Gallery on a signage wall always waits for an operator', () => {
+    for (const holder of ['signage', null, 'live', 'gallery'] as const)
+        for (const otherGalleries of [true, false, null])
+            expect(
+                requiresRoomApproval(wall({ signage: true, holder, otherGalleries }), 'gallery')
+            ).toEqual({ route: 'approve-by-operator' });
+    // Its own approved presentation follows its slides without asking again.
+    expect(
+        requiresRoomApproval(
+            wall({ signage: true, holder: 'gallery', ownedByRequester: true }),
+            'gallery'
+        )
+    ).toEqual({ route: 'direct', reason: 'own' });
+});

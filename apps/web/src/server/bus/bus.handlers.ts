@@ -758,6 +758,51 @@ handlers.set('stage_save', ({ entry, data, scopeId }) => {
     });
 });
 
+/** Room devices and operators see the requester's name, never their email (GAL-40, GAL-45). */
+async function requesterRoomName(email: string | undefined) {
+    const name = email
+        ? (await collections.users.findOne({ email }, { projection: { name: 1 } }))?.name?.trim()
+        : undefined;
+    return name && !name.includes('@') ? name : null;
+}
+
+/**
+ * Ask the operators for a display a signage loop plays on, whoever asks, Studio or the Gallery
+ * (GAL-66, decision 112): the request waits in Operations → Signage for 30 minutes, and in the
+ * database so every gateway's operators see it.
+ */
+async function askOperatorsForSignageWall(
+    requesterPeerId: string,
+    request: Omit<Parameters<typeof askOperators>[1], 'grant'> & {
+        requesterEmail?: string;
+        loopName: string | null;
+    },
+    requesterName: string | null,
+    grant: Parameters<typeof askOperators>[1]['grant']
+) {
+    const expiresAt = askOperators(requesterPeerId, { ...request, grant }, () => {
+        void dbCol.walls
+            .closeTakeoverRequest(request.wallId, request.requestId)
+            .catch((error) => console.warn('[WS] Could not close a takeover request', error));
+    });
+    if (expiresAt === null) return;
+    await dbCol.walls.openTakeoverRequest(request.wallId, {
+        requestId: request.requestId,
+        requesterEmail: request.requesterEmail ?? null,
+        requesterName,
+        projectId: request.projectId,
+        commitId: request.commitId,
+        slideId: request.slideId,
+        loopName: request.loopName,
+        requestedAt: Date.now(),
+        expiresAt,
+        gateway: gatewayBoot()
+    });
+    // Settled while it was being written: take it out of the queue again.
+    if (!pendingBindOverrides.has(request.requestId))
+        await dbCol.walls.closeTakeoverRequest(request.wallId, request.requestId);
+}
+
 handlers.set('bind_wall', ({ entry, data }) => {
     // Controllers and the wall's own Gallery bind directly; Studio asks via request_bind_wall.
     // The sender hears the outcome (GAL-20); wall_binding_changed confirms it to everyone.
@@ -801,16 +846,18 @@ handlers.set('bind_wall', ({ entry, data }) => {
             // Another Gallery's presentation is the room's to give away (flow review #12).
             const boundScope = wallBindings.get(data.wallId);
             const current = scopedState.get(boundScope ?? -1);
+            const signage = await isWallTargetedBySignage(data.wallId);
+            const holder =
+                boundScope === undefined ? null : (wallBindingSources.get(data.wallId) ?? null);
             const approval = requiresRoomApproval(
                 {
-                    signage: false,
-                    holder:
-                        boundScope === undefined
-                            ? null
-                            : (wallBindingSources.get(data.wallId) ?? null),
+                    signage,
+                    holder,
+                    // A loop showing the same project is not this Gallery's presentation.
                     ownedByRequester:
                         galleryPresenters.get(data.wallId) === entry.peer.id ||
-                        (current?.projectId === data.projectId &&
+                        (holder !== 'signage' &&
+                            current?.projectId === data.projectId &&
                             current?.commitId === data.commitId),
                     otherGalleries: roomPresence(data.wallId, entry.peer.id)
                 },
@@ -819,6 +866,44 @@ handlers.set('bind_wall', ({ entry, data }) => {
             // The Gallery presenting there may be on a gateway nobody can reach (AUT-45).
             if (approval.route === 'unreachable')
                 return reply({ ok: false, error: 'room_unreachable' });
+            if (approval.route === 'approve-by-operator') {
+                const slideId = await resolveBoundSlideId(
+                    data.projectId,
+                    data.commitId,
+                    data.slideId
+                );
+                if (!slideId) return reply({ ok: false, error: 'invalid_slide' });
+                const loop = await dbCol.signageSlideshows.findEnabledByTargetWall(data.wallId);
+                const userEmail = entry.meta.authContext?.user?.email;
+                await askOperatorsForSignageWall(
+                    entry.peer.id,
+                    {
+                        requestId: data.requestId,
+                        revision: wallRevisions.get(data.wallId) ?? 0,
+                        requesterEmail: userEmail,
+                        wallId: data.wallId,
+                        projectId: data.projectId,
+                        commitId: data.commitId,
+                        slideId,
+                        source: 'gallery',
+                        loopName: loop?.name ?? null
+                    },
+                    (await requesterRoomName(userEmail)) ?? 'The Gallery',
+                    async () => {
+                        const outcome = await performLiveBind(
+                            data.wallId,
+                            data.projectId,
+                            data.commitId,
+                            slideId,
+                            'gallery',
+                            true
+                        );
+                        if (outcome.ok) galleryPresenters.set(data.wallId, entry.peer.id);
+                        return outcome;
+                    }
+                );
+                return;
+            }
             if (approval.route === 'approve-in-room') {
                 const slideId = await resolveBoundSlideId(
                     data.projectId,
@@ -1014,13 +1099,7 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
             return;
         }
 
-        // Room devices see the requester's name, never their email (GAL-40, GAL-45).
-        const requesterName = userEmail
-            ? (
-                  await collections.users.findOne({ email: userEmail }, { projection: { name: 1 } })
-              )?.name?.trim()
-            : undefined;
-        const roomName = requesterName && !requesterName.includes('@') ? requesterName : null;
+        const roomName = await requesterRoomName(userEmail);
         const request = {
             requestId: data.requestId,
             revision,
@@ -1055,49 +1134,20 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
         }
 
         // A signage wall: an operator approves within 30 minutes (GAL-66, GAL-88, OPS-77).
-        const expiresAt = askOperators(
-            entry.peer.id,
-            {
-                ...request,
-                loopName,
-                // An approved signage takeover suspends the loop; the loop advances the wall's
-                // revision while the request waits, so the operator's answer is the fence.
-                grant: () =>
-                    performLiveBind(
-                        data.wallId,
-                        data.projectId,
-                        data.commitId,
-                        resolvedSlideId,
-                        'live',
-                        true,
-                        undefined,
-                        userEmail
-                    )
-            },
-            () => {
-                void dbCol.walls
-                    .closeTakeoverRequest(data.wallId, data.requestId)
-                    .catch((error) =>
-                        console.warn('[WS] Could not close a takeover request', error)
-                    );
-            }
+        await askOperatorsForSignageWall(entry.peer.id, { ...request, loopName }, roomName, () =>
+            // An approved signage takeover suspends the loop; the loop advances the wall's
+            // revision while the request waits, so the operator's answer is the fence.
+            performLiveBind(
+                data.wallId,
+                data.projectId,
+                data.commitId,
+                resolvedSlideId,
+                'live',
+                true,
+                undefined,
+                userEmail
+            )
         );
-        if (expiresAt === null) return;
-        await dbCol.walls.openTakeoverRequest(data.wallId, {
-            requestId: data.requestId,
-            requesterEmail: userEmail ?? null,
-            requesterName: roomName,
-            projectId: data.projectId,
-            commitId: data.commitId,
-            slideId: resolvedSlideId,
-            loopName,
-            requestedAt: Date.now(),
-            expiresAt,
-            gateway: gatewayBoot()
-        });
-        // Settled while it was being written: take it out of the queue again.
-        if (!pendingBindOverrides.has(data.requestId))
-            await dbCol.walls.closeTakeoverRequest(data.wallId, data.requestId);
     })().finally(() => closeBindRequest(data.requestId));
 });
 

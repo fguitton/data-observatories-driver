@@ -26,7 +26,13 @@ interface BindWallMessage {
 
 /** The room was asked for the wall, or answered (flow review #12). */
 type BindOverride =
-    | { type: 'bind_override_pending'; requestId: string; remainingMs: number }
+    | {
+          type: 'bind_override_pending';
+          requestId: string;
+          remainingMs: number;
+          approver: 'room' | 'operator';
+          loopName?: string;
+      }
     | {
           type: 'bind_override_result';
           requestId: string;
@@ -68,7 +74,9 @@ export function bindFailureMessage(reason: BindWallFailure | null, wall?: WallSh
         no_answer: 'nobody at the other Gallery answered',
         replaced: 'a newer request for this display replaced yours',
         room_unreachable:
-            'the Gallery presenting on this display can’t be reached. Try again in a moment'
+            'the Gallery presenting on this display can’t be reached. Try again in a moment',
+        operator_declined: 'an operator declined. The loop keeps playing',
+        operator_no_answer: 'no operator answered within 30 minutes. The loop keeps playing'
     } satisfies Record<BindWallFailure, string>;
     return `Nothing changed, because ${reason ? because[reason] : because.bind_failed}.`;
 }
@@ -88,12 +96,27 @@ function newRequestId() {
  * Confirm the requested binding before reporting success or issuing a controller grant. A refusal
  * rejects at once with the server's reason; silence rejects at the timeout with no reason.
  */
+/** A request that waits for someone to answer: the room's Galleries, or an operator. */
+export interface BindWait {
+    approver: 'room' | 'operator';
+    remainingMs: number;
+    loopName?: string;
+}
+
+/** What the Gallery says while an operator decides (GAL-66, decision 112). */
+export function operatorWaitMessage(wait: BindWait) {
+    const loop = wait.loopName ? `The ${wait.loopName} loop` : 'The loop';
+    return `Waiting for an operator to approve. ${loop} keeps playing until then; your request waits up to 30 minutes.`;
+}
+
 export function bindGalleryWallAndWait(
     client: GalleryBindingClient,
     input: { wallId: string; projectId: string; commitId: string; slideId?: string },
-    timeoutMs = 15_000
+    timeoutMs = 15_000,
+    onWait?: (wait: BindWait) => void
 ): Promise<void> {
     const requestId = newRequestId();
+    let approver: BindWait['approver'] = 'room';
     return new Promise((resolve, reject) => {
         let timeoutId: ReturnType<typeof setTimeout> | undefined;
         const stop = () => {
@@ -130,17 +153,28 @@ export function bindGalleryWallAndWait(
         const unsubscribeOverride = client.onBindOverride((message) => {
             if (message.requestId !== requestId) return;
             if (message.type === 'bind_override_pending') {
+                approver = message.approver;
                 lapse(Math.max(0, message.remainingMs) + timeoutMs);
+                onWait?.({
+                    approver,
+                    remainingMs: message.remainingMs,
+                    ...(message.loopName ? { loopName: message.loopName } : {})
+                });
                 return;
             }
             stop();
             if (message.allow) return resolve();
+            const operator = approver === 'operator';
             reject(
                 new BindWallRefused(
                     message.reason === 'denied'
-                        ? 'room_kept'
+                        ? operator
+                            ? 'operator_declined'
+                            : 'room_kept'
                         : message.reason === 'timeout'
-                          ? 'no_answer'
+                          ? operator
+                              ? 'operator_no_answer'
+                              : 'no_answer'
                           : message.reason === 'withdrawn'
                             ? 'replaced'
                             : 'bind_failed'

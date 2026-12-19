@@ -363,7 +363,10 @@ export const BindWallFailureSchema = z.enum([
     'no_answer',
     'replaced',
     // Nobody can tell whether that Gallery is there, so it cannot answer (AUT-45).
-    'room_unreachable'
+    'room_unreachable',
+    // An operator answers for a display a signage loop plays on (GAL-66, decision 112).
+    'operator_declined',
+    'operator_no_answer'
 ]);
 export type BindWallFailure = z.infer<typeof BindWallFailureSchema>;
 

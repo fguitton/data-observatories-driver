@@ -255,8 +255,8 @@ export class WallsCollection extends BaseCollection<WallDocument> {
         return result.matchedCount === 1;
     }
 
-    // An editor takeover is durable across planner changes. Only write walls
-    // whose desired presentation changed, including transitions into blank gaps.
+    // An approved takeover, from Studio or the Gallery, is durable across planner changes. Only
+    // write walls whose desired presentation changed, including transitions into blank gaps.
     async publishSignage(
         ids: string[],
         current: { projectId: string; commitId: string; slideId: string } | null,
@@ -269,7 +269,7 @@ export class WallsCollection extends BaseCollection<WallDocument> {
             boundSlideId: current?.slideId ?? null
         };
         const result = await this.raw.updateMany(
-            { wallId: { $in: ids }, boundSource: { $ne: 'live' }, $nor: [desired] },
+            { wallId: { $in: ids }, boundSource: { $nin: ['live', 'gallery'] }, $nor: [desired] },
             {
                 $set: {
                     ...desired,

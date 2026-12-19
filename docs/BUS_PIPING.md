@@ -149,7 +149,7 @@ One policy, `requiresRoomApproval` (`server/bus/bus.approval.ts`, GAL-47), decid
 
 - **direct**: the wall is idle, the requester already holds it (its own live session, or the Gallery that started the presentation), or no Gallery of the wall is in the room on any gateway. Studio then hears `bind_override_result` with `no_gallery` and says "No Gallery in the room. You go live directly"; nothing waits for a timeout
 - **approve-in-room**: someone else holds the wall and a Gallery of it is in the room. A Gallery counts as in the room while connected and for `GALLERY_RECONNECT_GRACE_MS` (15 s, `server/bus/bus.takeover.ts`) after the last one leaves, so a kiosk reload or a network blip is still asked; each gateway reports such walls in its cluster presence. A Gallery that joins while its room is asked is prompted with the time left. Unknown or incomplete presence from any gateway counts as a Gallery present (GAL-48). A second Gallery of the same wall asks the Gallery presenting there (flow review #12); with no other Gallery in the room, it is the room and binds directly
-- **approve-by-operator**: a signage loop targets the wall (GAL-66, OPS-89). No role, and no absent Gallery, skips it
+- **approve-by-operator**: a signage loop targets the wall (GAL-66, OPS-89). Studio and the Gallery both wait, up to 30 minutes, for an operator in Operations → Signage (decision 112). No role, and no absent Gallery, skips it. Only that approval leases the wall away from the loop: the binding check refuses any other bind with `signage_owned`, and the planner leaves an approved `live` or `gallery` binding until it ends
 
 Steps:
 

@@ -300,7 +300,8 @@ async function performLiveBindNow(
 ): Promise<BindOutcome> {
     try {
         if (await isWallTargetedBySignage(wallId)) {
-            if (source !== 'live' || !signageLease) return { ok: false, error: 'signage_owned' };
+            // Only an operator's approval leases a signage wall, to Studio or the Gallery (GAL-66).
+            if (!signageLease) return { ok: false, error: 'signage_owned' };
         }
         const [resolvedSlideId, project, commit, wallExists] = await Promise.all([
             resolveBoundSlideId(projectId, commitId, requestedSlideId),

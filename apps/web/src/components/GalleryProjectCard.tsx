@@ -6,7 +6,12 @@ import { useLocation } from '@tanstack/react-router';
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { toast } from 'sonner';
 
-import { BindWallRefused, bindFailureMessage, bindGalleryWallAndWait } from '~/lib/galleryBindAck';
+import {
+    BindWallRefused,
+    bindFailureMessage,
+    bindGalleryWallAndWait,
+    operatorWaitMessage
+} from '~/lib/galleryBindAck';
 import { GalleryEngine } from '~/lib/galleryEngine';
 import { useGalleryStore } from '~/lib/galleryStore';
 import { signInPath } from '~/lib/returnTo';
@@ -80,14 +85,24 @@ export function GalleryProjectCard({
                     'This Gallery has lost its connection. Wait until it reconnects, then try again.'
                 );
             }
+            const waiting = `bind-wait-${wallId}`;
             try {
                 await bindGalleryWallAndWait(
                     engine,
                     { wallId, projectId: project.id, commitId, slideId },
-                    BIND_ACK_TIMEOUT_MS
+                    BIND_ACK_TIMEOUT_MS,
+                    (wait) => {
+                        if (wait.approver === 'operator')
+                            toast.loading(operatorWaitMessage(wait), {
+                                id: waiting,
+                                duration: Infinity
+                            });
+                    }
                 );
+                toast.dismiss(waiting);
             } catch (error) {
                 // GAL-20: say why nothing changed, from the server's reason where it gave one.
+                toast.dismiss(waiting);
                 throw new Error(
                     bindFailureMessage(
                         error instanceof BindWallRefused ? error.reason : null,

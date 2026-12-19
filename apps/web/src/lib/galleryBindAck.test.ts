@@ -1,13 +1,25 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { BindWallRefused, bindFailureMessage, bindGalleryWallAndWait } from './galleryBindAck';
+import {
+    BindWallRefused,
+    bindFailureMessage,
+    bindGalleryWallAndWait,
+    operatorWaitMessage,
+    type BindWait
+} from './galleryBindAck';
 import type { BindWallFailure } from './types';
 
 type Change = { wallId: string; bound: boolean; projectId?: string; commitId?: string };
 type Result = { requestId: string; wallId: string; ok: boolean; reason?: BindWallFailure };
 type Override =
-    | { type: 'bind_override_pending'; requestId: string; remainingMs: number }
+    | {
+          type: 'bind_override_pending';
+          requestId: string;
+          remainingMs: number;
+          approver: 'room' | 'operator';
+          loopName?: string;
+      }
     | { type: 'bind_override_result'; requestId: string; allow: boolean; reason?: string };
 
 /** A Gallery socket stand-in: records what was sent and lets the test answer. */
@@ -139,7 +151,12 @@ test('a Gallery waits through the room’s window and says when it kept the wall
         return true;
     });
     const pending = bindGalleryWallAndWait(client, target, 5);
-    state.onOverride!({ type: 'bind_override_pending', requestId, remainingMs: 50 });
+    state.onOverride!({
+        type: 'bind_override_pending',
+        requestId,
+        remainingMs: 50,
+        approver: 'room'
+    });
     // Past the plain acknowledgement timeout, it is still waiting for the room.
     await new Promise((resolve) => setTimeout(resolve, 20));
     state.onOverride!({ type: 'bind_override_result', requestId, allow: false, reason: 'denied' });
@@ -152,4 +169,44 @@ test('a Gallery waits through the room’s window and says when it kept the wall
         bindFailureMessage('room_kept'),
         'Nothing changed, because the Gallery presenting on this display kept it.'
     );
+});
+
+// GAL-66, decision 112: on a signage display the Gallery waits for an operator, and says so.
+test('a Gallery waits for an operator on a signage display and says how it ended', async () => {
+    for (const [reason, failure, message] of [
+        ['denied', 'operator_declined', 'an operator declined. The loop keeps playing'],
+        [
+            'timeout',
+            'operator_no_answer',
+            'no operator answered within 30 minutes. The loop keeps playing'
+        ]
+    ] as const) {
+        let requestId = '';
+        const { client, state } = fakeClient((sent) => {
+            requestId = sent.requestId;
+            return true;
+        });
+        const waits: BindWait[] = [];
+        const pending = bindGalleryWallAndWait(client, target, 5, (wait) => waits.push(wait));
+        state.onOverride!({
+            type: 'bind_override_pending',
+            requestId,
+            remainingMs: 50,
+            approver: 'operator',
+            loopName: 'Lobby'
+        });
+        assert.deepEqual(waits, [{ approver: 'operator', remainingMs: 50, loopName: 'Lobby' }]);
+        assert.equal(
+            operatorWaitMessage(waits[0]),
+            'Waiting for an operator to approve. The Lobby loop keeps playing until then; your request waits up to 30 minutes.'
+        );
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        state.onOverride!({ type: 'bind_override_result', requestId, allow: false, reason });
+        await assert.rejects(
+            pending,
+            (error) => error instanceof BindWallRefused && error.reason === failure
+        );
+        assert.equal(bindFailureMessage(failure), `Nothing changed, because ${message}.`);
+        assert.equal(state.subscribed, 0);
+    }
 });

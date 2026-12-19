@@ -176,7 +176,9 @@ export async function getSignageRuntimeStatus(show: Slideshow): Promise<SignageR
             const wall = walls.find((w) => w.wallId === wallId);
             return {
                 wallId,
-                suppressed: show.enabled && wall?.boundSource === 'live',
+                suppressed:
+                    show.enabled &&
+                    (wall?.boundSource === 'live' || wall?.boundSource === 'gallery'),
                 lastBindError: wall ? null : 'unknown_wall'
             };
         })
