@@ -4,6 +4,10 @@ import { useEffect, useState } from 'react';
 
 import { takeoverLeft } from '~/lib/takeoverClock';
 
+/** A release by its number, or what it is when it has none. */
+const release = (number: number | null, otherwise: string) =>
+    number ? `Release ${number}` : otherwise;
+
 /** The time left is announced once, at this many seconds (GAL-45). */
 const ANNOUNCE_AT_SECONDS = 10;
 
@@ -16,6 +20,7 @@ export function TakeoverRequest({
     requester,
     replaces,
     incoming,
+    relaunch = null,
     clock,
     onDecide
 }: {
@@ -24,6 +29,8 @@ export function TakeoverRequest({
     replaces: string | null;
     /** Studio's live draft, or another Gallery's choice. */
     incoming: 'live' | 'gallery';
+    /** The presentation restarts at slide 1 on its newer release (GAL-60). */
+    relaunch?: { from: number | null; to: number | null } | null;
     /** The server's window on this device's clock (decision 93), from `takeoverDeadline`. */
     clock: { deadline: number; window: number };
     onDecide: (allow: boolean) => void;
@@ -106,11 +113,14 @@ export function TakeoverRequest({
                         >
                             <BroadcastIcon className="mt-0.5 size-4 shrink-0" />
                             <span>
-                                {incoming === 'gallery'
-                                    ? 'They want to show a different project.'
-                                    : 'They want to show their work in progress from Studio.'}{' '}
-                                It would replace {replaces ?? 'what is showing now'}. If you don’t
-                                answer within {seconds} s, you keep the display.
+                                {relaunch
+                                    ? `${release(relaunch.to, 'The new release')} replaces ${release(relaunch.from, 'the release showing now')}, restarting at slide 1.`
+                                    : `${
+                                          incoming === 'gallery'
+                                              ? 'They want to show a different project.'
+                                              : 'They want to show their work in progress from Studio.'
+                                      } It would replace ${replaces ?? 'what is showing now'}.`}{' '}
+                                If you don’t answer within {seconds} s, you keep the display.
                             </span>
                         </p>
                     </div>

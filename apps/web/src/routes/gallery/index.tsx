@@ -107,6 +107,7 @@ function HomePage() {
         slideId: string;
         source: 'live' | 'gallery';
         requesterName?: string;
+        relaunch?: { from: number | null; to: number | null };
         /** This device's deadline for the server's window (decision 93, GAL-45). */
         clock: { deadline: number; window: number };
     } | null>(null);
@@ -718,6 +719,7 @@ function HomePage() {
                     requester={pendingOverride.requesterName ?? null}
                     replaces={boundProjectName}
                     incoming={pendingOverride.source}
+                    relaunch={pendingOverride.relaunch ?? null}
                     clock={pendingOverride.clock}
                     onDecide={decideOverride}
                 />

@@ -408,6 +408,8 @@ async function handleRequest(
             const action = z.enum(['publish', 'unpublish']).parse(params.get('action'));
             return json(await publicationImpact(id, stage, action));
         }
+        if (method === 'GET' && path === 'relaunch')
+            return json(await (await import('./relaunch')).earlierReleases(id));
         if (method === 'GET' && path === 'runtime')
             return json(deploymentOverview(await deployment(id, 'overview')));
         if (
@@ -737,6 +739,20 @@ async function handleRequest(
                     await (
                         await import('./wallPreview')
                     ).previewWall(repo, base, input, { email: actor.email, signal: request.signal })
+                );
+            }
+            if (path === 'relaunch' && method === 'POST') {
+                const input = z
+                    .object({
+                        wall: z.string(),
+                        revision: z.number().int().nonnegative(),
+                        commit: z.string().regex(/^[a-f0-9]{24}$/)
+                    })
+                    .parse(JSON.parse(raw));
+                return json(
+                    await (
+                        await import('./relaunch')
+                    ).relaunchWall(id, input, { email: actor.email, signal: request.signal })
                 );
             }
             if (path === 'settings' && method === 'PUT') {

@@ -34,6 +34,7 @@ import {
 import { commitsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 
 import { showPublished } from './publishedToast';
+import { RelaunchNow } from './RelaunchNow';
 import { ChangeList, CheckList, ComposedPreview, ReleaseReview } from './ReleaseReview';
 
 /** Whether the signed-in person may publish now (publisher, not acting as someone else). */
@@ -196,6 +197,13 @@ export function PublishDialog({
                                         </Button>
                                     )}
                                 </p>
+                                {!custom && (
+                                    <RelaunchNow
+                                        projectId={projectId}
+                                        stageId={stage.id}
+                                        mayPublish={mayPublish}
+                                    />
+                                )}
                                 {request && (
                                     <output className="block">
                                         {request.from} asked you to publish{' '}

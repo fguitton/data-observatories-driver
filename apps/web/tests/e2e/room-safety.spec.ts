@@ -645,6 +645,136 @@ test('Studio is told it cannot reach the room when a gateway’s presence is unk
     }
 });
 
+// GAL-60: a display keeps the release it presents until its session ends. Switch now restarts it
+// on the newer release at slide 1, and asks the room first, as every route to a busy display does.
+test('Switch now asks the room, then relaunches the display on the newer release (GAL-60)', async ({
+    browser,
+    harnessDatabase
+}) => {
+    test.setTimeout(120_000);
+    const manifest = readHarnessManifest();
+    const { ownershipWallId, publicProjectId, publicCommitId } = manifest.fixtures;
+    const wallName = 'Test Ownership Wall';
+    // oxlint-disable-next-line repo/no-direct-db-collection -- Playwright has no in-process gateway.
+    const commits = harnessDatabase.collection<Document>('commits');
+    // oxlint-disable-next-line repo/no-direct-db-collection -- Playwright has no in-process gateway.
+    const projects = harnessDatabase.collection<Document>('projects');
+    // oxlint-disable-next-line repo/no-direct-db-collection -- Playwright has no in-process gateway.
+    const walls = harnessDatabase.collection<{ wallId: string; boundCommitId?: string | null }>(
+        'walls'
+    );
+    const galleryContext = await newContext(browser, manifest);
+    await installDeviceIdentity(galleryContext, {
+        kind: 'gallery',
+        device: manifest.devices.dev_gallery_ownership,
+        wallId: ownershipWallId
+    });
+    const wallContext = await newContext(browser, manifest);
+    await installDeviceIdentity(wallContext, {
+        kind: 'wall',
+        device: manifest.devices.dev_wall_ownership,
+        wallId: ownershipWallId
+    });
+    const authorContext = await newContext(browser, manifest, {
+        storageState: actorStorageState('user_admin')
+    });
+    const shown = await commits.findOne({ _id: new ObjectId(publicCommitId) });
+    const project = await projects.findOne({ _id: new ObjectId(publicProjectId) });
+    const stage = project!.stages.find(
+        (s: { publishedCommitId?: unknown }) => String(s.publishedCommitId) === publicCommitId
+    );
+    const newer = new ObjectId();
+    const from = (shown!.releaseNumber as number | undefined) ?? null;
+    const to = (from ?? 0) + 1;
+    const publish = (commit: ObjectId) =>
+        projects.updateOne(
+            { _id: project!._id, 'stages.id': stage.id },
+            { $set: { 'stages.$.publishedCommitId': commit } }
+        );
+    try {
+        const screen = await wallContext.newPage();
+        await screen.goto(`/wall?w=${ownershipWallId}&c=0&r=0`);
+        await waitForWallBusReady(screen);
+        const gallery = await galleryContext.newPage();
+        await openGallery(gallery, ownershipWallId);
+        await clearWall(gallery, ownershipWallId);
+        await gallery.reload();
+        await openGallery(gallery, ownershipWallId);
+        await showProject(gallery, { hasText: PUBLIC_PROJECT });
+        await expect(gallery.getByText('Presenting', { exact: true }).first()).toBeVisible({
+            timeout: 20_000
+        });
+        await expect
+            .poll(async () => (await walls.findOne({ wallId: ownershipWallId }))?.boundCommitId)
+            .toBe(publicCommitId);
+
+        // A newer release of the same format is published; the display keeps its own.
+        const { _id: _shown, releaseNumber: _number, ...copy } = shown!;
+        await commits.insertOne({
+            ...copy,
+            _id: newer,
+            message: 'Relaunch ' + newer.toHexString(),
+            releaseNumber: to,
+            isMutableHead: false,
+            isAutoSave: false
+        });
+        await publish(newer);
+
+        const author = await authorContext.newPage();
+        await author.goto('/quarry/projects/' + publicProjectId + '/versions');
+        const chooser = author.getByRole('dialog', { name: /^Publish / });
+        await expect(async () => {
+            if (!(await chooser.isVisible()))
+                await author
+                    .getByRole('region', { name: 'Releases' })
+                    .getByRole('button', { name: 'Publish…', exact: true })
+                    .first()
+                    .click({ timeout: 1500 });
+            await expect(chooser).toBeVisible({ timeout: 1500 });
+        }).toPass({ timeout: 12000 });
+        const earlier = chooser
+            .getByRole('region', { name: 'Displays on an earlier release' })
+            .getByRole('listitem')
+            .filter({ hasText: wallName });
+        await expect(earlier).toContainText(
+            `Presenting ${from ? 'Release ' + from : 'an earlier release'} to a session`
+        );
+        await earlier.getByRole('button', { name: 'Switch now…' }).click();
+        const confirm = author.getByRole('alertdialog', { name: 'Interrupt the session?' });
+        await expect(confirm).toContainText(
+            `Switching restarts it on Release ${to} at slide 1, as a new session.`
+        );
+        await confirm.getByRole('button', { name: 'Switch now', exact: true }).click();
+
+        // The room is asked, and nothing changes before it answers.
+        const card = gallery.getByRole('alertdialog', { name: 'Admin Test wants the display' });
+        await expect(card).toBeVisible({ timeout: 15_000 });
+        await expect(card).toContainText(
+            `Release ${to} replaces ${from ? 'Release ' + from : 'the release showing now'}, restarting at slide 1.`
+        );
+        expect((await walls.findOne({ wallId: ownershipWallId }))?.boundCommitId).toBe(
+            publicCommitId
+        );
+        await card.getByRole('button', { name: 'Hand over the display' }).click();
+        await expect(author.getByText(`${wallName} switched to Release ${to}.`)).toBeVisible({
+            timeout: 15_000
+        });
+        await expect
+            .poll(async () => (await walls.findOne({ wallId: ownershipWallId }))?.boundCommitId)
+            .toBe(newer.toHexString());
+        await expect(earlier).toHaveCount(0);
+
+        // Leave the wall idle for the specs that follow.
+        await clearWall(gallery, ownershipWallId);
+    } finally {
+        await publish(new ObjectId(publicCommitId));
+        await commits.deleteOne({ _id: newer });
+        await galleryContext.close();
+        await wallContext.close();
+        await authorContext.close();
+    }
+});
+
 /**
  * A saved version of a project with its pinned release, as Publish leaves them, so it can be tried
  * on a display. Returns the version's id, the release's build and a cleanup.

@@ -14,7 +14,7 @@ export function workspaceWriteRefusal(input: {
     if (!input.mayEdit) return 'You need edit access to this project.';
     if (
         input.method === 'POST' &&
-        ['freeze', 'wall-preview', 'releases'].includes(input.path) &&
+        ['freeze', 'wall-preview', 'relaunch', 'releases'].includes(input.path) &&
         (!input.mayPublish || input.impersonating)
     )
         return 'Only people who can publish this project can do this.';
