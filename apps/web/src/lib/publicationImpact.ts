@@ -3,19 +3,26 @@ import type { publicationImpact } from '~/server/workspace/impact';
 import { workspace } from './workspaceClient';
 export type Impact = Awaited<ReturnType<typeof publicationImpact>>;
 
+/** How the code changes, in words: version ids belong in the technical details. */
+function codeChange(i: Impact) {
+    if (!i.before && !i.after) return null;
+    if (!i.before) return 'Adds code to this presentation.';
+    if (!i.after) return 'Removes this presentation’s code.';
+    if (i.before !== i.after) return 'Changes the code.';
+    return i.settingsBefore === i.settingsAfter
+        ? 'The code stays the same.'
+        : 'Changes the code’s settings.';
+}
+
 /** What a publication changes for services, tasks, walls and checkpoints, one line each. */
 export function impactLines(i: Impact) {
-    const source = (sha: string | null, settings?: number) =>
-        sha ? sha.slice(0, 10) + ' · settings ' + (settings ?? '—') : 'no code';
     const lines = [
         i.primary
             ? 'This presentation’s release decides which services run for every display.'
             : 'Services keep running from the Gallery presentation’s release.'
     ];
-    if (i.before || i.after)
-        lines.push(
-            'Code: ' + source(i.before, i.settingsBefore) + ' → ' + source(i.after, i.settingsAfter)
-        );
+    const code = codeChange(i);
+    if (code) lines.push(code);
     for (const [label, items] of [
         ['Services that start', i.started],
         ['Services that stop', i.stopped],
@@ -58,4 +65,25 @@ export async function loadPublicationImpact(
         throw Error('Someone else published meanwhile. Choose Check again before publishing.');
     if (!impact.before && !impact.after && !impact.walls) return null;
     return impactLines(impact);
+}
+
+/** One program of a release in words, such as “Welcome element · not on any slide yet”. */
+export function programSummary(p: {
+    kind: string;
+    name: string;
+    uses: string[];
+    dependencies?: string[];
+}) {
+    const name = p.kind === 'controller' && p.name === 'Project' ? 'Project' : p.name;
+    const where = p.uses.length
+        ? 'on ' + p.uses.length + (p.uses.length === 1 ? ' slide' : ' slides')
+        : p.kind === 'element' || p.kind === 'slide'
+          ? 'not on any slide yet'
+          : 'runs for the whole presentation';
+    const files = p.dependencies?.length
+        ? ' · uses ' +
+          p.dependencies.length +
+          (p.dependencies.length === 1 ? ' other file' : ' other files')
+        : '';
+    return name + ' ' + p.kind + ' · ' + where + files;
 }

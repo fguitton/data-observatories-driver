@@ -353,7 +353,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             await expect(
                 reviewing.getByRole('region', { name: 'Media available to code' })
             ).toContainText('library/charts/logo');
-            await reviewing.locator('summary').filter({ hasText: 'element/Chart' }).click();
+            await reviewing.locator('summary').filter({ hasText: 'Chart element' }).click();
             await expect(reviewing).toContainText('elements/Chart.tsx');
             await reviewing.getByRole('button', { name: 'Publish', exact: true }).click();
             await expect(reviewing).toBeHidden({ timeout: 20000 });

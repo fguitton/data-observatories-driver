@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState, useRef, useEffect } from 'react';
 
 import { toCssFilterString } from '~/lib/layerFilters';
-import { impactLines, type Impact } from '~/lib/publicationImpact';
+import { impactLines, programSummary, type Impact } from '~/lib/publicationImpact';
 import { type ProgramInfo, type StageContent } from '~/lib/releaseChecks';
 import { navigateSlide, type Placement } from '~/lib/slideNavigation';
 import { TEXT_BASE_STYLE } from '~/lib/textRenderConfig';
@@ -433,8 +433,8 @@ export function ReleaseReview({
             <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
                 <DialogTitle>Review and publish · {stage.name}</DialogTitle>
                 <DialogDescription>
-                    Displays showing it now keep the current release. This preview uses sample data,
-                    so live data and controller buttons don’t work.
+                    Displays showing it now keep the current release. This preview has no live data,
+                    so live data doesn’t appear and controller buttons don’t work.
                 </DialogDescription>
                 {plan && (
                     <>
@@ -528,11 +528,18 @@ export function ReleaseReview({
                             </div>
                         )}
                         <div className="rounded-md border p-3 text-sm">
-                            <p className="font-mono text-xs">
-                                Source {plan.source.slice(0, 10)} · Build{' '}
-                                {plan.artifact.slice(0, 12)} ·{' '}
-                                {pinned ? 'Already published' : 'New release'}
+                            <p>
+                                {pinned
+                                    ? 'This release is already published.'
+                                    : 'Publishing makes this a new release.'}
                             </p>
+                            <details className="text-xs text-text-2">
+                                <summary className="cursor-pointer">Technical details</summary>
+                                <span className="font-mono">
+                                    Source {plan.source.slice(0, 10)} · Build{' '}
+                                    {plan.artifact.slice(0, 12)}
+                                </span>
+                            </details>
                             {!!plan.media?.length && (
                                 <section aria-label="Media available to code" className="mt-3">
                                     <h3 className="font-medium">Media available to code</h3>
@@ -556,21 +563,7 @@ export function ReleaseReview({
                             {plan.programs.map((p) => (
                                 <details key={p.kind + '/' + p.name} className="border-b py-1">
                                     <summary className="cursor-pointer">
-                                        {p.kind}/{p.name} ·{' '}
-                                        {p.uses.length
-                                            ? 'On ' +
-                                              p.uses.length +
-                                              (p.uses.length === 1 ? ' slide' : ' slides')
-                                            : p.kind === 'element' || p.kind === 'slide'
-                                              ? 'Not on any slide'
-                                              : 'Project'}
-                                        {p.dependencies?.length
-                                            ? ' · Uses ' +
-                                              p.dependencies.length +
-                                              (p.dependencies.length === 1
-                                                  ? ' other file'
-                                                  : ' other files')
-                                            : ''}
+                                        {programSummary(p)}
                                     </summary>
                                     <div className="pl-4 text-xs">
                                         <code>{p.path}</code>
