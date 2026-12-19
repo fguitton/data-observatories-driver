@@ -114,6 +114,35 @@ test('a signed-in person sent to sign in goes straight back to the Gallery scree
     }
 });
 
+// Flow review 11: the room Gallery is public. A Studio sign-in that carries over in the same
+// browser stays in the device menu and is never shown on the room surface.
+test('a room Gallery never shows who is signed in on its surface', async ({ browser }) => {
+    const manifest = readHarnessManifest();
+    const context = await browser.newContext({
+        baseURL: manifest.baseUrl,
+        storageState: actorStorageState('user_editor')
+    });
+    try {
+        await installDeviceIdentity(context, {
+            kind: 'gallery',
+            device: manifest.devices.dev_gallery_active,
+            wallId: manifest.fixtures.galleryWallId
+        });
+        const page = await context.newPage();
+        await page.goto(`/gallery?l=gallery&w=${manifest.fixtures.galleryWallId}&c=0&r=0`);
+        const wallName = page.getByRole('button', { name: /Press and hold for the screen menu/ });
+        await expect(wallName).toBeVisible();
+        await wallName.focus();
+        await page.keyboard.press('Enter');
+        // The device menu still knows the session, so it can be ended from here.
+        await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('img', { name: /^Signed in as/ })).toHaveCount(0);
+    } finally {
+        await context.close();
+    }
+});
+
 // Final review C (decision 75): a tag filter keeps the running presentation's orb.
 test('a tag filter keeps the running presentation and its orb', async ({ browser }) => {
     test.setTimeout(90_000);

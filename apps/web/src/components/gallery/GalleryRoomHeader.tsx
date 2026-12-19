@@ -37,8 +37,9 @@ import { useSignOut } from '~/lib/signOut';
 import { useLongPress } from './useLongPress';
 
 /**
- * The Gallery's room header (decision 81): the logo, the wall's name and, when someone is signed
- * in, their avatar. Long-pressing the wall name opens the device menu with the kiosk tools
+ * The Gallery's room header (decision 81): the logo and the wall's name. The room surface is
+ * public, so it never shows who is signed in on this browser; that stays in the device menu,
+ * which only a long press opens. Long-pressing the wall name opens the device menu with the kiosk tools
  * (decision 75), *Reload display screens* for this Gallery's own wall (decision 94), About this screen,
  * and sign-in or sign-out (which asks first, decision 74).
  */
@@ -196,17 +197,6 @@ export function GalleryRoomHeader({
                 </DropdownMenuContent>
             </DropdownMenu>
             <span className="flex-1" />
-            {user && name ? (
-                <span
-                    role="img"
-                    aria-label={`Signed in as ${name}`}
-                    className="grid size-touch place-items-center"
-                >
-                    <span className="grid size-9 place-items-center rounded-full border border-line-2 bg-hover text-ui font-semibold text-text-2">
-                        {initials(name)}
-                    </span>
-                </span>
-            ) : null}
             {user ? (
                 <ConfirmDialog
                     open={confirmingSignOut}
