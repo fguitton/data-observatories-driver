@@ -204,6 +204,15 @@ test('a Gallery that gives the wall to another Gallery says so and takes nothing
             .frameLocator('iframe[title^="Controller for "]')
             .getByRole('button', { name, exact: true });
 
+    // One tap sets the presentation aside. A person taps the button where they see it; the
+    // automation clicks where it will rest, so it waits until the opening morph has settled.
+    const hideControls = async (page: Page) => {
+        await page.locator('iframe[title^="Controller for "]').click({ trial: true });
+        await inController(page, 'Hide controls').click();
+        await expect(inController(page, 'Hide controls')).toBeHidden();
+        await expect(presenting(page)).toBeVisible();
+    };
+
     try {
         const galleryContext = await createContext();
         await installDeviceIdentity(galleryContext, {
@@ -232,11 +241,7 @@ test('a Gallery that gives the wall to another Gallery says so and takes nothing
             .getByRole('button', { name: 'Show on display' })
             .click();
         await expect(presenting(b)).toBeVisible({ timeout: 20_000 });
-        await expect(async () => {
-            await inController(b, 'Hide controls').click({ timeout: 2_000 });
-            // The tap is taken once the presentation is set aside, controller and all.
-            await expect(inController(b, 'Hide controls')).toBeHidden({ timeout: 2_000 });
-        }).toPass({ timeout: 20_000 });
+        await hideControls(b);
         await (
             await openCard(b, { hasNotText: PROJECT })
         )
@@ -271,11 +276,7 @@ test('a Gallery that gives the wall to another Gallery says so and takes nothing
         await expect(inController(a, 'End presentation now')).toBeVisible({ timeout: 20_000 });
         // B opens A's presentation full screen too; minimised, its feed is in reach again.
         await expect(presenting(b)).toBeVisible({ timeout: 20_000 });
-        await expect(async () => {
-            await inController(b, 'Hide controls').click({ timeout: 2_000 });
-            // The tap is taken once the presentation is set aside, controller and all.
-            await expect(inController(b, 'Hide controls')).toBeHidden({ timeout: 2_000 });
-        }).toPass({ timeout: 20_000 });
+        await hideControls(b);
         const next = await openCard(b, { hasNotText: PROJECT });
         await inController(a, 'End presentation now').press('Enter');
         await inController(a, 'End presentation now').press('Enter');

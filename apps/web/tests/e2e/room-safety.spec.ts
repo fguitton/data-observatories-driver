@@ -72,6 +72,21 @@ async function inController(gallery: Page, name: string) {
     return framed;
 }
 
+/**
+ * One tap sets the presentation aside. A person taps the button where they see it; the
+ * automation clicks where it will rest, so it waits until the opening morph has settled.
+ */
+async function hideControls(gallery: Page) {
+    await gallery.locator('iframe[title^="Controller for "]').click({ trial: true });
+    await (await inController(gallery, 'Hide controls')).click();
+    await expect(
+        gallery
+            .frameLocator('iframe[title^="Controller for "]')
+            .getByRole('button', { name: 'Hide controls', exact: true })
+    ).toBeHidden();
+    await expect(gallery.getByText('Presenting', { exact: true }).first()).toBeVisible();
+}
+
 test('a presentation stays on the wall while its screens reload (GAL-56)', async ({ browser }) => {
     test.setTimeout(90_000);
     const manifest = readHarnessManifest();
@@ -305,15 +320,7 @@ test('a second Gallery asks the room, and the hold and its alternative behave as
         await expect(b.getByText('Presenting', { exact: true }).first()).toBeVisible({
             timeout: 20_000
         });
-        await expect(async () => {
-            await (await inController(b, 'Hide controls')).click({ timeout: 2_000 });
-            // The tap is taken once the presentation is set aside, controller and all.
-            await expect(
-                b
-                    .frameLocator('iframe[title^="Controller for "]')
-                    .getByRole('button', { name: 'Hide controls', exact: true })
-            ).toBeHidden({ timeout: 2_000 });
-        }).toPass({ timeout: 20_000 });
+        await hideControls(b);
         await showProject(b, { hasNotText: PUBLIC_PROJECT });
         const card = a.getByRole('alertdialog', { name: 'Another Gallery wants the display' });
         await expect(card).toBeVisible({ timeout: 10_000 });
@@ -414,15 +421,7 @@ test('the takeover card counts down the time left, even on a kiosk clock running
         await expect(b.getByText('Presenting', { exact: true }).first()).toBeVisible({
             timeout: 20_000
         });
-        await expect(async () => {
-            await (await inController(b, 'Hide controls')).click({ timeout: 2_000 });
-            // The tap is taken once the presentation is set aside, controller and all.
-            await expect(
-                b
-                    .frameLocator('iframe[title^="Controller for "]')
-                    .getByRole('button', { name: 'Hide controls', exact: true })
-            ).toBeHidden({ timeout: 2_000 });
-        }).toPass({ timeout: 20_000 });
+        await hideControls(b);
         await showProject(b, { hasNotText: PUBLIC_PROJECT });
 
         const card = a.getByRole('alertdialog', { name: 'Another Gallery wants the display' });
