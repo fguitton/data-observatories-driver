@@ -107,6 +107,7 @@ import { $createUploadToken } from '~/server/projects.fns';
 import { DraftStills, type Capture } from './DraftStills';
 import { SelectionTag } from './editor/SelectionTag';
 import { SnapGridLines } from './editor/SnapGridLines';
+import { TextEditorInPlace } from './editor/TextEditorInPlace';
 import { SlatePreview } from './SlatePreview';
 import { useImagePinch } from './useImagePinch';
 
@@ -2646,7 +2647,12 @@ export function EditorSlate() {
                                                 isDrawing={props.isDrawing}
                                                 isPinching={props.isPinching}
                                                 isLocked={props.isLocked}
-                                                opacity={hiddenOpacity}
+                                                // Edited in place: the document stands in for it.
+                                                opacity={
+                                                    editingTextLayerId === layer.numericId
+                                                        ? 0
+                                                        : hiddenOpacity
+                                                }
                                                 onSelect={props.onSelect}
                                                 onDblClick={() => {
                                                     if (!props.isLocked)
@@ -2897,6 +2903,7 @@ export function EditorSlate() {
                             </KonvaLayer>
                             <PeerCursors key={slideScopeKey} stageScaleFactor={stageScaleFactor} />
                         </Stage>
+                        {readOnly ? null : <TextEditorInPlace scale={stageScaleFactor} />}
                         {singleSelectedLayer &&
                             !manipulating &&
                             editingTextLayerId === null &&

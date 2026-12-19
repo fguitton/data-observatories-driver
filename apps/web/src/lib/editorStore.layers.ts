@@ -676,7 +676,14 @@ export function createLayerSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
             set((s) => {
                 const newLayers = new Map(s.layers);
                 newLayers.set(numericId, newLayer);
-                return { layers: newLayers, selectedLayerIds: [numericId.toString()] };
+                // Placed with the Text tool, it opens for typing in place; pasted text does not.
+                return {
+                    layers: newLayers,
+                    selectedLayerIds: [numericId.toString()],
+                    ...(text === undefined
+                        ? { editingTextLayerId: numericId, editingTextNew: true }
+                        : {})
+                };
             });
             const engine = EditorEngine.getInstance();
             engine.createLayer('editor:add_text_layer', newLayer);

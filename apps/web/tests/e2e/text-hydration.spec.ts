@@ -58,12 +58,11 @@ test('a newly created text layer hydrates without waiting for autosave', async (
     const { editorProjectId, editorCommitId, editorSlideId } = readHarnessManifest().fixtures;
     await openSlide(page, `/quarry/editor/${editorProjectId}/${editorCommitId}/${editorSlideId}`);
 
-    // Clicking the slide with the Text tool creates a layer and selects it,
-    // so the toolbar acts on the new layer.
+    // Clicking the slide with the Text tool places a layer and opens it for typing in place
+    // (flow review 6): no double-click and no dialog over the editor.
     await page.getByRole('button', { name: 'Text', exact: true }).click();
     const at = await stagePoint(page, 1600, 1200);
     await page.mouse.click(at.x, at.y);
-    await page.getByRole('button', { name: 'Edit text' }).click();
 
     const dialog = textEditorDialog(page);
     await expect(dialog).toBeVisible();
@@ -72,7 +71,13 @@ test('a newly created text layer hydrates without waiting for autosave', async (
     // autosave tick, so the Yjs session could not find it and this overlay
     // stayed up until it timed out into its error state.
     await expectHydrated(dialog);
-    await expect(dialog.locator('[contenteditable="true"]')).toContainText('New Text');
+    const text = dialog.locator('[contenteditable="true"]');
+    await expect(text).toBeFocused();
+    // The placeholder is selected, so what is typed replaces it.
+    await page.keyboard.type('Tides at Brest');
+    await expect(text).toHaveText('Tides at Brest');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
 });
 
 test('two editors share one text document', async ({ browser }) => {

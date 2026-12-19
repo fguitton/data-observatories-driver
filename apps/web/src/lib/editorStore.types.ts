@@ -64,6 +64,8 @@ export interface EditorState {
     shapeStroke: string;
     rectangleCornerRadius: number;
     editingTextLayerId: number | null;
+    /** The edited text was just placed: its placeholder is selected, so typing replaces it. */
+    editingTextNew: boolean;
     inspectorTab: InspectorTab;
 
     // ── Wall binding ──

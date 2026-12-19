@@ -36,7 +36,9 @@ async function waitForLiveEditorSelection(page: Page, editor: Locator, expectedT
 
 async function hasToolbarSelectionHighlight(page: Page) {
     return page.evaluate((name) => {
-        const editor = document.querySelector('[role="dialog"] [contenteditable="true"]');
+        const editor = document.querySelector(
+            'dialog[aria-label="Edit text"] [contenteditable="true"]'
+        );
         const highlight = CSS.highlights?.get(name);
         if (!editor || !highlight) return false;
 
@@ -82,9 +84,10 @@ test('colour and size inputs keep focus until an explicit valid commit @visual',
     await openLayer(page, 'Harness focus text');
     await page.getByRole('button', { name: 'Edit text' }).click();
 
+    // Edited in place on the slide, with the text bar under it (flow review 6).
     const dialog = page.getByRole('dialog', { name: 'Edit text' });
-    await expect(dialog.getByText('Edit text')).toBeVisible();
-    await expect(dialog.getByRole('button', { name: 'Done' })).toBeVisible();
+    const bar = dialog.getByRole('group', { name: 'Text formatting' });
+    await expect(bar.getByRole('button', { name: 'Done' })).toBeVisible();
     const editor = dialog.locator('[contenteditable="true"]');
     await expect(editor).toContainText('Harness focus text');
     await editor.click();
@@ -102,8 +105,8 @@ test('colour and size inputs keep focus until an explicit valid commit @visual',
     await expect.poll(() => hasToolbarSelectionHighlight(page)).toBe(true);
     await waitForFonts(page);
     await resetEditorViewportScroll(page, editor);
-    const dialogBox = await dialog.boundingBox();
-    if (!dialogBox) throw new Error('Text editor dialog was not measurable');
+    const dialogBox = await bar.boundingBox();
+    if (!dialogBox) throw new Error('The text bar was not measurable');
     await expect(page).toHaveScreenshot('text-colour-input-selection.png', {
         clip: dialogBox,
         stylePath: screenshotStyle

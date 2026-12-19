@@ -4,7 +4,10 @@ import { ContentEditable } from '@lexical/react/LexicalContentEditable';
 import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary';
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin';
 import { CircleNotchIcon } from '@phosphor-icons/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Button } from '@repo/ui/components/button';
+import { cn } from '@repo/ui/lib/utils';
+import { $selectAll } from 'lexical';
+import { useEffect, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
 import { useEditorStore } from '~/lib/editorStore';
@@ -14,73 +17,52 @@ import { TEXT_BASE_STYLE } from '~/lib/textRenderConfig';
 import TextEditorToolbar from './TextEditorToolbar';
 import type { TextHydrationState } from './textHydrationState';
 
+/**
+ * The text being edited, in place on the slide (S05 text-selected): the document sits over the
+ * layer at the stage's scale with the caret in it, and the text bar floats under the frame, or
+ * above it where the slide ends.
+ */
 export function TextEditor({
     layerId,
+    scale,
+    barAbove,
+    onDone,
     onMeasuredHeight,
     hydrationState,
     onRetryHydration
 }: {
     layerId: number;
+    /** Stage pixels per wall pixel. */
+    scale: number;
+    barAbove: boolean;
+    onDone: () => void;
     onMeasuredHeight?: (height: number) => void;
     hydrationState: TextHydrationState;
     onRetryHydration: () => void;
 }) {
     const rootRef = useRef<HTMLDivElement | null>(null);
     const [editor] = useLexicalComposerContext();
+    const fresh = useEditorStore((s) => s.editingTextNew);
     const layerMetrics = useEditorStore(
         useShallow((s) => {
             const layer = s.layers.get(layerId);
             if (!layer || layer.type !== 'text') {
-                return { logicalWidth: 800, logicalHeight: 400, scaleX: 1, scaleY: 1 };
+                return { logicalWidth: 800, logicalHeight: 400, scaleX: 1, scaleY: 1, rotation: 0 };
             }
             return {
                 logicalWidth: layer.config.width,
                 logicalHeight: layer.config.height,
                 scaleX: layer.config.scaleX,
-                scaleY: layer.config.scaleY
+                scaleY: layer.config.scaleY,
+                rotation: layer.config.rotation
             };
         })
     );
-    const [windowSize, setWindowSize] = useState({
-        width: typeof window === 'undefined' ? 1920 : window.innerWidth,
-        height: typeof window === 'undefined' ? 1080 : window.innerHeight
-    });
-    const logicalWidth = layerMetrics.logicalWidth;
-    const logicalHeight = layerMetrics.logicalHeight;
-    const layerScaleX = layerMetrics.scaleX;
-    const layerScaleY = layerMetrics.scaleY;
-    const safeWidth = Math.max(100, Math.round(logicalWidth));
-    const safeHeight = Math.max(80, Math.round(logicalHeight));
-    const safeScaleX = Math.max(0.05, layerScaleX);
-    const safeScaleY = Math.max(0.05, layerScaleY);
-    const maxUsableWidth = Math.max(320, windowSize.width - 160);
-    const maxUsableHeight = Math.max(220, windowSize.height - 260);
-    const fitScale = Math.min(
-        1,
-        maxUsableWidth / Math.max(1, safeWidth * safeScaleX),
-        maxUsableHeight / Math.max(1, safeHeight * safeScaleY)
-    );
-    const effectiveScaleX = safeScaleX * fitScale;
-    const effectiveScaleY = safeScaleY * fitScale;
-    const viewportWidth = useMemo(
-        () => Math.max(320, Math.ceil(safeWidth * effectiveScaleX)),
-        [safeWidth, effectiveScaleX]
-    );
-    const viewportHeight = useMemo(
-        () => Math.max(220, Math.ceil(safeHeight * effectiveScaleY)),
-        [safeHeight, effectiveScaleY]
-    );
-
-    useEffect(() => {
-        const onResize = () => {
-            setWindowSize({
-                width: window.innerWidth,
-                height: window.innerHeight
-            });
-        };
-        window.addEventListener('resize', onResize);
-        return () => window.removeEventListener('resize', onResize);
-    }, []);
+    const { logicalWidth, logicalHeight, rotation } = layerMetrics;
+    const safeWidth = Math.max(1, Math.round(logicalWidth));
+    const safeHeight = Math.max(1, Math.round(logicalHeight));
+    const scaleX = Math.max(0.05, layerMetrics.scaleX) * scale;
+    const scaleY = Math.max(0.05, layerMetrics.scaleY) * scale;
 
     useEffect(() => {
         if (!rootRef.current) return;
@@ -105,34 +87,35 @@ export function TextEditor({
     }, [editor, onMeasuredHeight, safeWidth, safeHeight]);
 
     const isSynced = hydrationState === 'synced';
+    // A text just placed opens with its placeholder selected, so the first key replaces it.
+    useEffect(() => {
+        if (!isSynced || !fresh) return;
+        editor.update(() => $selectAll());
+        useEditorStore.setState({ editingTextNew: false });
+    }, [editor, fresh, isSynced]);
 
     return (
-        <div ref={rootRef} className="flex flex-col gap-4">
-            {/* Formatting an unsynced document would be lost on hydrate. */}
+        <div
+            ref={rootRef}
+            className="relative"
+            style={{ width: safeWidth * scaleX, height: safeHeight * scaleY }}
+        >
             <div
-                className={isSynced ? undefined : 'pointer-events-none opacity-50'}
-                aria-disabled={!isSynced}
-            >
-                <TextEditorToolbar />
-            </div>
-            <div
-                className="relative overflow-auto rounded-lg border border-line bg-black"
-                style={{
-                    width: `${viewportWidth}px`,
-                    height: `${viewportHeight}px`
-                }}
+                className="absolute inset-0 outline-2 outline-offset-2 outline-accent"
+                style={{ transform: `rotate(${rotation}deg)` }}
             >
                 <div
                     style={{
                         width: `${safeWidth}px`,
                         height: `${safeHeight}px`,
-                        transform: `scale(${effectiveScaleX}, ${effectiveScaleY})`,
+                        transform: `scale(${scaleX}, ${scaleY})`,
                         transformOrigin: 'top left'
                     }}
                 >
                     <RichTextPlugin
                         contentEditable={
                             <ContentEditable
+                                aria-label="Text"
                                 className="editor-input h-full w-full outline-none"
                                 style={{
                                     ...TEXT_BASE_STYLE
@@ -171,6 +154,24 @@ export function TextEditor({
                     </div>
                 )}
             </div>
+            <fieldset
+                aria-label="Text formatting"
+                className={cn(
+                    'absolute left-0 z-10 m-0 flex w-max max-w-[min(48rem,90vw)] items-start gap-1 rounded-lg border-0 bg-panel p-0 shadow-sheet',
+                    barAbove ? 'bottom-full mb-4' : 'top-full mt-4'
+                )}
+            >
+                {/* Formatting an unsynced document would be lost on hydrate. */}
+                <div
+                    className={isSynced ? 'min-w-0' : 'pointer-events-none min-w-0 opacity-50'}
+                    aria-disabled={!isSynced}
+                >
+                    <TextEditorToolbar />
+                </div>
+                <Button size="sm" className="m-1 shrink-0" onClick={onDone}>
+                    Done
+                </Button>
+            </fieldset>
         </div>
     );
 }

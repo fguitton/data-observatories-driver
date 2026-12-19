@@ -114,7 +114,7 @@ export function createUiSlice(set: SliceSet, get: SliceGet, helpers: SliceHelper
         toggleSpacePreview: () => set((s) => ({ showSpacePreview: !s.showSpacePreview })),
 
         startTextEditing: (numericId: number) => {
-            set({ editingTextLayerId: numericId });
+            set({ editingTextLayerId: numericId, editingTextNew: false });
         },
 
         stopTextEditing: () => set({ editingTextLayerId: null }),
