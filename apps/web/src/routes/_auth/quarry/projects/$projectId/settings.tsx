@@ -108,8 +108,8 @@ function Formats({ project, editor }: { project: Project; editor: boolean }) {
         <section id="formats" aria-labelledby="formats-head" className="scroll-mt-4">
             <SectionHead
                 id="formats-head"
-                title="Formats"
-                aside="Each format has its own release."
+                title="Presentations"
+                aside="Each presentation has its own release."
             />
             <ul className="divide-y divide-line border-y border-line">
                 {stages.map((stage) => (
@@ -222,7 +222,9 @@ function FormatDialog({
             else await $createStage({ data: { projectId: project.id, name: name.trim(), layout } });
         },
         onSuccess: () => {
-            toast.success(stage ? 'Format saved' : 'Format added. Its slides start empty.');
+            toast.success(
+                stage ? 'Presentation saved' : 'Presentation added. Its slides start empty.'
+            );
             void queryClient.invalidateQueries({ queryKey: ['projects'] });
             onClose();
         },
@@ -232,7 +234,9 @@ function FormatDialog({
         <Dialog open onOpenChange={(open) => !open && onClose()}>
             <DialogContent size="md">
                 <DialogHeader>
-                    <DialogTitle>{stage ? 'Change ' + stage.name : 'Add a format'}</DialogTitle>
+                    <DialogTitle>
+                        {stage ? 'Change ' + stage.name : 'Add a presentation'}
+                    </DialogTitle>
                 </DialogHeader>
                 <DialogBody>
                     <form
@@ -246,7 +250,7 @@ function FormatDialog({
                         <Field
                             id="format-name"
                             label="Name"
-                            help="People see it in the format switch, for example the wall’s room."
+                            help="People see it in the presentation switch, for example the wall’s room."
                         >
                             <Input
                                 id="format-name"
@@ -257,7 +261,7 @@ function FormatDialog({
                         </Field>
                         <WallPresetPicker
                             idPrefix="format-wall"
-                            label="Wall"
+                            label="Display size"
                             value={layout}
                             takenLayoutKeys={taken}
                             onChange={(next, preset) => {
@@ -267,7 +271,7 @@ function FormatDialog({
                         />
                         {clash && (
                             <p role="alert" className="text-err">
-                                Another format already uses this wall.
+                                Another presentation already uses this wall.
                             </p>
                         )}
                         {resized && (
@@ -288,7 +292,7 @@ function FormatDialog({
                         form="format-form"
                         disabled={!name.trim() || !layout || clash || save.isPending}
                     >
-                        {stage ? 'Save' : 'Add format'}
+                        {stage ? 'Save' : 'Add presentation'}
                     </Button>
                 </DialogFooter>
             </DialogContent>

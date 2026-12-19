@@ -94,16 +94,16 @@ export function PreviewRuntime({
     const running = !!data?.generation;
     const choices = {
         replay: [
-            'Test without external data',
+            'No outside data',
             'Try actions like voting. You can also supply sample data below.'
         ],
         live: [
-            'Read results from published services',
+            'Last known',
             'Use the latest results from matching published services instead of running your draft services.'
         ],
         sandbox: [
-            'Use live data sources',
-            'Run your draft with the external feeds approved for this project. Other editors can see the results.'
+            'Live sources',
+            'Run your draft with the live data sources approved for this project. Other editors can see the results.'
         ]
     };
     const options = (['replay', 'live', 'sandbox'] as const).filter((key) =>
@@ -111,7 +111,7 @@ export function PreviewRuntime({
     );
     const selected = options.find((key) => key === mode) ?? 'replay';
     const title = !running
-        ? 'Test server code'
+        ? 'Test run'
         : data.error
           ? 'Test run failed'
           : data.waitingFor?.length
@@ -138,8 +138,8 @@ export function PreviewRuntime({
                     <PopoverTitle>{running ? title : 'Test your server code'}</PopoverTitle>
                     <PopoverDescription>
                         {running
-                            ? 'This test is shared by everyone previewing this branch.'
-                            : 'Run your draft server code so buttons and other interactions work in the preview. Everyone previewing this branch shares the test.'}{' '}
+                            ? 'Everyone previewing the same draft shares this test.'
+                            : 'Run your draft server code so buttons and other interactions work in the preview. Everyone previewing the same draft shares the test.'}{' '}
                         Changes stay separate from the published presentation.
                     </PopoverDescription>
                 </PopoverHeader>
@@ -210,7 +210,7 @@ export function PreviewRuntime({
                                         disabled={busy}
                                         onClick={() => void run('stop')}
                                     >
-                                        Stop server test
+                                        Stop test run
                                     </Button>
                                 </div>
                             </>
@@ -221,9 +221,7 @@ export function PreviewRuntime({
                         <>
                             {options.length > 1 && (
                                 <fieldset className="space-y-2">
-                                    <legend className="font-medium">
-                                        What data should the test use?
-                                    </legend>
+                                    <legend className="font-medium">Data</legend>
                                     {options.map((key) => (
                                         <label
                                             key={key}
@@ -291,7 +289,7 @@ export function PreviewRuntime({
                                 disabled={disabled || busy}
                                 onClick={() => void run(selected)}
                             >
-                                {busy ? 'Starting…' : 'Start server test'}
+                                {busy ? 'Starting…' : 'Start test run'}
                             </Button>
                         </>
                     )

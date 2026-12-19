@@ -51,13 +51,13 @@ test('two gateways share a preview, hot replace a backend and preserve the prior
     const frame = page.frameLocator(iframe);
     try {
         await page.goto(url);
-        await page.getByRole('button', { name: 'Test server code' }).click();
-        await expect(page.getByRole('radio', { name: 'Test without external data' })).toBeChecked();
+        await page.getByRole('button', { name: 'Test run', exact: true }).click();
+        await expect(page.getByRole('radio', { name: 'No outside data' })).toBeChecked();
         await page.getByText('Use sample data (optional)').click();
         await page
             .getByLabel('Sample data (JSON)')
             .fill(JSON.stringify({ price: { messages: [{ sequence: 1, data: 42 }], updated: 1 } }));
-        await page.getByRole('button', { name: 'Start server test' }).click();
+        await page.getByRole('button', { name: 'Start test run' }).click();
         await expect(frame.locator('output')).toHaveText('First 42 0', { timeout: 18000 });
         await frame.getByText('Scope').click();
         await expect(frame.getByText('Studio controls')).toBeVisible();
@@ -122,7 +122,7 @@ test('two gateways share a preview, hot replace a backend and preserve the prior
         await page.getByRole('button', { name: 'Reset test data' }).click();
         await expect(frame.locator('output')).toHaveText('Second 42 0', { timeout: 15000 });
         expect((await status()).generation).not.toBe(first.generation);
-        await page.getByRole('button', { name: 'Stop server test' }).click();
+        await page.getByRole('button', { name: 'Stop test run' }).click();
         await expect.poll(async () => (await status()).mode).toBe('off');
         for (const action of ['live', 'sandbox']) {
             const change = async (action: string, generation?: string) =>

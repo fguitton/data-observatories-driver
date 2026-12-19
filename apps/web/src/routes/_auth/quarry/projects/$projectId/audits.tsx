@@ -41,7 +41,7 @@ export const Route = createFileRoute('/_auth/quarry/projects/$projectId/audits')
     },
     component: AuditsTab,
     head: ({ loaderData }) => ({
-        meta: [{ title: `Audits · ${loaderData?.projectName ?? 'Project'} · Vizzy Studio` }]
+        meta: [{ title: `Activity · ${loaderData?.projectName ?? 'Project'} · Vizzy Studio` }]
     })
 });
 
@@ -219,7 +219,7 @@ function AuditsTab() {
 
     return (
         <div className={cn(STUDIO_PAGE, 'flex flex-col gap-4')}>
-            <PageHead title="Audit log" description="Who changed what in this project, and when." />
+            <PageHead title="Activity" description="Who changed what in this project, and when." />
             <div className="sticky top-2 z-10 rounded-box border bg-panel p-3 backdrop-blur">
                 <div className="flex items-center justify-between gap-2">
                     <span className="font-medium text-text">Filters</span>

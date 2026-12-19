@@ -37,7 +37,7 @@ export function DisplayChoice({
     value,
     onChange,
     takenLayoutKeys,
-    label = 'Wall',
+    label = 'Display size',
     idPrefix = 'wall-preset',
     className,
     disabled = false,

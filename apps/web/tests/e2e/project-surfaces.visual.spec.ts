@@ -66,7 +66,7 @@ test.describe('Project management', () => {
         await page.getByLabel('Name', { exact: true }).fill(title);
         await page.getByLabel(/^Organisation/).fill('Ocean Research Group');
         await page.getByLabel(/^Description/).fill('A local preview of the project workspace.');
-        const format = page.getByRole('combobox', { name: 'Wall format' });
+        const format = page.getByRole('combobox', { name: 'Display size' });
         // Administrators too choose one of the facility's displays, never a size of their own.
         await expect(format.locator('option', { hasText: 'Custom size' })).toHaveCount(0);
         await format.selectOption({ index: 1 });
@@ -76,7 +76,7 @@ test.describe('Project management', () => {
         const project = /\/quarry\/editor\/([0-9a-f]{24})\//.exec(page.url())?.[1];
         // Code lives in Source; its starter links to Local development in Versions for Git.
         await page.goto('/quarry/projects/' + project + '/source');
-        await page.getByRole('button', { name: 'Develop locally' }).click();
+        await page.getByRole('button', { name: 'Work on your computer' }).click();
         await expect(page).toHaveURL(/\/versions#git$/);
         const base = '/api/projects/' + project + '/workspace/';
         const panel = page.getByRole('region', { name: 'Git repository' });
@@ -93,7 +93,7 @@ test.describe('Project management', () => {
         await expect(panel).toHaveScreenshot('studio-clone.png', { stylePath });
         const initial = await (await page.request.get(base + 'tree')).json();
         await page.goBack();
-        await expect(page.getByRole('button', { name: 'Develop locally' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Work on your computer' })).toBeVisible();
         await expect(page).toHaveScreenshot('studio-empty.png', { stylePath });
         await page.getByRole('button', { name: 'New file', exact: true }).click();
         await expect(page.getByLabel('File path')).toBeFocused();

@@ -23,7 +23,7 @@ test('Operations pages paint their heading and figures before scripts run', asyn
 
         // Run (finding 51) names itself while what is running loads.
         await page.goto('/quarry/projects/' + manifest.fixtures.convergenceProjectId + '/run');
-        await expect(page.getByRole('heading', { level: 1, name: 'Run' })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1, name: 'Server code' })).toBeVisible();
     } finally {
         await context.close();
     }

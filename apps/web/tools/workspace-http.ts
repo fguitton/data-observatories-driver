@@ -596,8 +596,12 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
             await page.locator('button[data-node="elements/Clock.tsx"]').click();
             const branchPage = await ctx.newPage();
             await branchPage.goto(page.url());
-            const branches = branchPage.getByRole('button', { name: /^Branch: .*Switch branch$/ });
-            const findBranch = branchPage.getByRole('textbox', { name: 'Find or name a branch' });
+            const branches = branchPage.getByRole('button', {
+                name: /^Working on .*Switch to main or an experiment$/
+            });
+            const findBranch = branchPage.getByRole('textbox', {
+                name: 'Find main or an experiment, or name a new one'
+            });
             // Typing a new name offers Create; Enter makes the branch and switches to it.
             await branches.click({ timeout: 10000 });
             await findBranch.fill('feat/studio');

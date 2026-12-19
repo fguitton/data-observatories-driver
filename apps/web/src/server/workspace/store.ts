@@ -319,7 +319,10 @@ export function repository(
             )
             .toArray();
         if (!exclude && names.length >= 128)
-            throw new WorkspaceError('Project branch limit reached', 409);
+            throw new WorkspaceError(
+                'This project has too many experiments. Archive one first.',
+                409
+            );
         const normalized = name.toLowerCase();
         for (const row of names) {
             if (row._id === exclude) continue;

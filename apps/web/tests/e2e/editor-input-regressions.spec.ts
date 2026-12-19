@@ -130,9 +130,9 @@ async function resetInteractionLayers(page: Page) {
         },
         { shapeLayer: SHAPE_LAYER, textLayer: TEXT_LAYER }
     );
-    await expect(page.getByText('Shared draft saved · not a version yet')).toBeVisible();
+    await expect(page.getByText(/^Saved · \d{2}:\d{2}(\s?[AP]M)?$/)).toBeVisible();
     await saveVersion(page);
-    await expect(page.getByText('Shared draft saved · not a version yet')).toBeHidden({
+    await expect(page.getByText(/^Saved · \d{2}:\d{2}(\s?[AP]M)?$/)).toBeHidden({
         timeout: 15_000
     });
 }
@@ -307,9 +307,9 @@ test('pointer-down selects an unselected layer and Backspace deletes it safely',
         )
     ).toBe(true);
     await expect(page).toHaveURL(/\/quarry\/editor\//);
-    await expect(page.getByText('Shared draft saved · not a version yet')).toBeVisible();
+    await expect(page.getByText(/^Saved · \d{2}:\d{2}(\s?[AP]M)?$/)).toBeVisible();
     await saveVersion(page);
-    await expect(page.getByText('Shared draft saved · not a version yet')).toBeHidden({
+    await expect(page.getByText(/^Saved · \d{2}:\d{2}(\s?[AP]M)?$/)).toBeHidden({
         timeout: 15_000
     });
 

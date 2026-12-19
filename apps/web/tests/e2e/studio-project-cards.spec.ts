@@ -4,7 +4,7 @@ import { expect, test, type Locator, type Page } from '../support/test';
 test.use({ storageState: actorStorageState('user_editor') });
 
 const PROJECT = 'Harness Formats Project';
-const FORMATS = 'Formats: 16 × 4, 2 × 2';
+const FORMATS = 'Display sizes: 16 × 4, 2 × 2';
 // A light 16 × 9 picture for the seeded hero image, so the chip sits over bright art.
 const HERO = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAABAAAAAJCAIAAAC0SDtlAAAAFElEQVR42mP48OYJSYhhVMOg0AAAMnSMEABsyuQAAAAASUVORK5CYII=',
@@ -58,7 +58,7 @@ test('a project card and its list row show every format on one chip', async ({ p
     await page.getByRole('button', { name: 'Table', exact: true }).click();
     const row = page.getByRole('row').filter({ hasText: PROJECT });
     await expectChip(row.locator('[data-slot="formats-chip"]'));
-    await expect(page.getByRole('columnheader', { name: /Formats/ })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: /Display sizes/ })).toBeVisible();
 });
 
 for (const colorScheme of ['light', 'dark'] as const) {

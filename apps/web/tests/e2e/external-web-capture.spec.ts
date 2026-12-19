@@ -135,7 +135,7 @@ test('captures an iframe-blocked external page and renders the saved still image
     expectPixelNear(data, info, 40, 320, [124, 58, 237]);
     expectPixelNear(data, info, 600, 320, [245, 158, 11]);
 
-    const unsavedIndicator = page.getByText('Shared draft saved · not a version yet');
+    const unsavedIndicator = page.getByText(/^Saved · \d{2}:\d{2}(\s?[AP]M)?$/);
     // The server may complete its 30-second autosave before the capture assertions finish.
     // Request a manual save only while the editor is still dirty; the fresh viewer below
     // remains the persistence gate in either case.

@@ -466,7 +466,7 @@ function ProjectList() {
                                     <span className="sr-only">Image</span>
                                 </TableHead>
                                 {sortHead('name', 'Name')}
-                                {sortHead('format', 'Formats')}
+                                {sortHead('format', 'Display sizes')}
                                 <TableHead>Tags</TableHead>
                                 <TableHead>People</TableHead>
                                 {sortHead('recent', 'Updated')}

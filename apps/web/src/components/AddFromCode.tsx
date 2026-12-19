@@ -50,7 +50,7 @@ export function AddFromCode({ project, id }: { project: string; id: string }) {
         <>
             <TipButton
                 tip="Add a slide drawn entirely by your project’s code"
-                aria-label="Add from Code"
+                aria-label="Add full-screen app"
                 onClick={() => {
                     setDraft(undefined);
                     setProblem('');

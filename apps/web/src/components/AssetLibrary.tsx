@@ -451,7 +451,7 @@ export function AssetLibrary({
                                                             handleDeleteClick(asset);
                                                         }}
                                                         className="flex h-5 w-5 cursor-pointer items-center justify-center rounded bg-black/60 text-white hover:bg-err"
-                                                        title="Delete asset"
+                                                        title="Delete file"
                                                         aria-label={'Delete ' + asset.name}
                                                     >
                                                         <TrashIcon size={12} />
@@ -541,7 +541,7 @@ export function AssetLibrary({
                     }}
                 >
                     <DialogContent className="w-80 p-5">
-                        <DialogTitle>Delete asset</DialogTitle>
+                        <DialogTitle>Delete file</DialogTitle>
                         <DialogDescription className="mt-1">
                             Are you sure you want to delete <strong>{deleteTarget?.name}</strong>?
                         </DialogDescription>

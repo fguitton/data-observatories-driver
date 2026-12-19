@@ -89,7 +89,7 @@ test('reads text from an uploaded image on a slide and finds it in the staff lib
         for (const id of ids) state.removeLayer(id);
         return ids.length;
     });
-    const unsaved = page.getByText('Shared draft saved · not a version yet');
+    const unsaved = page.getByText(/^Saved · \d{2}:\d{2}(\s?[AP]M)?$/);
     if (removed) {
         await expect(unsaved).toBeVisible({ timeout: 15_000 });
         await saveVersion(page);

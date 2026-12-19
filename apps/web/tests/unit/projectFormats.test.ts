@@ -27,9 +27,9 @@ test('the chip shows every format with the glyph of its own wall and names them 
         glyph: observatory,
         shown: ['16 × 4', '2 × 2'],
         more: 0,
-        label: 'Formats: 16 × 4, 2 × 2'
+        label: 'Display sizes: 16 × 4, 2 × 2'
     });
-    expect(formatsChip(project('stage-0', lab))?.label).toBe('Formats: 2 × 2');
+    expect(formatsChip(project('stage-0', lab))?.label).toBe('Display sizes: 2 × 2');
 });
 
 test("a card shows the first format and +N once its formats pass the card's budget", () => {
@@ -44,7 +44,7 @@ test("a card shows the first format and +N once its formats pass the card's budg
         glyph: observatory,
         shown: ['16 × 4'],
         more: 2,
-        label: 'Formats: 16 × 4, 2 × 2, 1 × 1'
+        label: 'Display sizes: 16 × 4, 2 × 2, 1 × 1'
     });
     // The budget is inclusive: exactly at it shows everything, one character fewer does not.
     expect(formatsChip(two, 14)?.more).toBe(0);

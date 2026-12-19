@@ -79,7 +79,7 @@ export function createUiSlice(set: SliceSet, get: SliceGet, helpers: SliceHelper
             }),
 
         markDirty: () => {
-            set({ saveStatus: 'dirty' });
+            set({ saveStatus: 'dirty', draftSavedAt: Date.now() });
             EditorEngine.getInstance().sendDirty();
         },
 

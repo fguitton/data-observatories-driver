@@ -9,7 +9,7 @@ async function newLoop(page: Page, name: string) {
     await page.getByRole('button', { name: 'New loop' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'New loop' });
     await dialog.getByLabel('Name').fill(name);
-    const wall = dialog.getByLabel('Wall');
+    const wall = dialog.getByLabel('Display size');
     await expect(wall.locator('option:not([value=""])').first()).toBeAttached();
     await wall.selectOption({ index: 1 });
     await dialog.getByRole('button', { name: 'Create loop' }).click();

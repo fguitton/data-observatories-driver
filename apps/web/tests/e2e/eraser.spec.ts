@@ -36,7 +36,7 @@ test.use({ storageState: actorStorageState('user_editor') });
 
 async function save(page: Page) {
     await saveVersion(page);
-    await expect(page.getByText('Shared draft saved · not a version yet')).toBeHidden({
+    await expect(page.getByText(/^Saved · \d{2}:\d{2}(\s?[AP]M)?$/)).toBeHidden({
         timeout: 15_000
     });
 }
@@ -94,7 +94,7 @@ test('an erased line survives save and reload', async ({ page }) => {
     const lineId = await addLine(page);
     await eraseLine(page, lineId);
 
-    await expect(page.getByText('Shared draft saved · not a version yet')).toBeVisible();
+    await expect(page.getByText(/^Saved · \d{2}:\d{2}(\s?[AP]M)?$/)).toBeVisible();
     await save(page);
     await page.reload();
     await expect(page.getByText('Loading slide...')).toBeHidden();

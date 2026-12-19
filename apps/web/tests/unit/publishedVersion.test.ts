@@ -23,9 +23,9 @@ test("each format's release is named from that format's own versions", () => {
     ];
     const wideStage = { headCommitId: null, publishedCommitId: 'w2' };
     const tallStage = { headCommitId: null, publishedCommitId: 't3' };
-    expect(releaseName(publishedVersion(wideStage, wide)!)).toBe('Release 1 (Version 2)');
+    expect(releaseName(publishedVersion(wideStage, wide)!)).toBe('Version 2 (release 1)');
     const tallRelease = publishedVersion(tallStage, tall)!;
-    expect(releaseName(tallRelease)).toBe('Release 2 (Version 3)');
+    expect(releaseName(tallRelease)).toBe('Version 3 (release 2)');
     expect(tallRelease.branchName).toBe('poster');
     // Another format's list cannot name it, and nothing is named before the list loads.
     expect(publishedVersion(tallStage, wide)).toBeUndefined();

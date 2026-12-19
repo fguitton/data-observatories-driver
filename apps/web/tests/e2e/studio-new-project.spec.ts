@@ -22,7 +22,7 @@ test('a new project shows its missing fields, opens in the editor and can branch
     await expect(page.getByText('Say who made it.')).toHaveCount(0);
     const start = page.getByRole('radiogroup', { name: 'Start from' });
     await expect(start.getByRole('radio', { name: 'Blank' })).toBeChecked();
-    await start.getByRole('radio', { name: 'Push from your computer' }).check();
+    await start.getByRole('radio', { name: 'Start from code on your computer' }).check();
     await expect(
         page.getByText('Versions › Work on your computer shows how.', { exact: false })
     ).toBeVisible();
@@ -33,7 +33,7 @@ test('a new project shows its missing fields, opens in the editor and can branch
 
     // Decision 104: a title alone creates nothing; the format comes from the facility's walls.
     await create.click();
-    const format = page.getByRole('combobox', { name: 'Wall format' });
+    const format = page.getByRole('combobox', { name: 'Display size' });
     await expect(format).toBeFocused();
     await expect(page.getByText('Choose a wall format.')).toBeVisible();
     await expect(page).toHaveURL('/quarry/projects/new');
@@ -49,11 +49,11 @@ test('a new project shows its missing fields, opens in the editor and can branch
 
     // A project without code still branches: Vizzy starts its Git repository (decision 3).
     await page.goto('/quarry/projects/' + projectId + '/versions');
-    await page.getByRole('button', { name: 'New branch' }).click();
-    const dialog = page.getByRole('dialog', { name: 'New branch' });
+    await page.getByRole('button', { name: 'New experiment' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New experiment' });
     await dialog.getByRole('textbox', { name: 'Name' }).fill('flow-check/topic');
-    await expect(dialog.getByRole('button', { name: 'Create branch' })).toBeEnabled();
-    await dialog.getByRole('button', { name: 'Create branch' }).click();
+    await expect(dialog.getByRole('button', { name: 'Create experiment' })).toBeEnabled();
+    await dialog.getByRole('button', { name: 'Create experiment' }).click();
     await expect(page.getByRole('region', { name: 'History of flow-check/topic' })).toBeVisible({
         timeout: 30_000
     });

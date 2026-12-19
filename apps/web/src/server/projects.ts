@@ -850,7 +850,7 @@ export async function openBranchHead(
     const project = await dbCol.projects.findById(projectId);
     if (!project) throw new Error('Project not found');
     const stage = getProjectStage(project, stageId);
-    if (stage.archivedAt) throw new Error('Archived formats cannot be edited');
+    if (stage.archivedAt) throw new Error('This presentation is archived, so it can’t be changed.');
     const commits = await dbCol.commits.findByProjectStage(projectId, stageId, {
         sort: { createdAt: -1 }
     });
@@ -863,7 +863,7 @@ export async function openBranchHead(
             { projection: { _id: 1 } }
         ))
     )
-        throw new Error('Unknown project branch');
+        throw new Error('This experiment no longer exists. Reload to see the current experiments.');
     const main = stage.headCommitId ? await dbCol.commits.findById(stage.headCommitId) : null;
     const { commit: head, created } = await dbCol.commits.insertBranchWorkingCopy({
         workspaceBranch,

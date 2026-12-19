@@ -109,8 +109,8 @@ function Versions() {
                 }
             >
                 <TabsList>
-                    <TabsTrigger value="history">Branches and history</TabsTrigger>
-                    <TabsTrigger value="git">Local development</TabsTrigger>
+                    <TabsTrigger value="history">Experiments and history</TabsTrigger>
+                    <TabsTrigger value="git">Work on your computer</TabsTrigger>
                 </TabsList>
             </Tabs>
             {tab === 'git' ? (
@@ -156,7 +156,7 @@ function History({ projectId }: { projectId: string }) {
                         aside={
                             editor && (
                                 <Button variant="ghost" size="sm" onClick={() => setCreating(true)}>
-                                    <PlusIcon /> New branch
+                                    <PlusIcon /> New experiment
                                 </Button>
                             )
                         }
@@ -336,7 +336,7 @@ function Releases({ projectId }: { projectId: string }) {
                                         variant="ghost"
                                         onClick={() => setUnpublishing(stage.id)}
                                     >
-                                        Unpublish…
+                                        Withdraw from Gallery…
                                     </Button>
                                 )}
                                 {mayPublish && (
@@ -427,7 +427,9 @@ function BranchHistory({
         mutationFn: (version: Version) =>
             $createBranchHead({ data: { projectId, sourceCommitId: version.id } }),
         onSuccess: (commitId, version) => {
-            toast.success('Opened a branch from ' + versionName(version) + '. Main is unchanged.');
+            toast.success(
+                'Started an experiment from ' + versionName(version) + '. Main is unchanged.'
+            );
             void queryClient.invalidateQueries({ queryKey: ['workspace-branches', projectId] });
             const slideId = version.content.slides[0]?.id ?? 'default';
             void navigate({
@@ -514,7 +516,7 @@ function BranchHistory({
             ) : versions.length === 0 ? (
                 <EmptyState
                     icon={GitBranchIcon}
-                    title="No slide versions on this branch"
+                    title="No slide versions yet"
                     body={
                         editor
                             ? 'There’s code here but no saved slides yet. Open it in Slides to start.'
@@ -584,7 +586,7 @@ function BranchHistory({
                                         disabled={edit.isPending}
                                         onClick={() => edit.mutate(v)}
                                     >
-                                        Edit from here
+                                        Start an experiment from here
                                     </Button>
                                 )}
                             </span>
@@ -741,7 +743,7 @@ function NewBranch({ projectId, onClose }: { projectId: string; onClose: (key?: 
         <Dialog open onOpenChange={(open) => !open && onClose()}>
             <DialogContent size="sm">
                 <DialogHeader>
-                    <DialogTitle>New branch</DialogTitle>
+                    <DialogTitle>New experiment</DialogTitle>
                 </DialogHeader>
                 <DialogBody>
                     <form
@@ -784,7 +786,7 @@ function NewBranch({ projectId, onClose }: { projectId: string; onClose: (key?: 
                         form="new-branch"
                         disabled={blocked || !name.trim() || create.isPending}
                     >
-                        Create branch
+                        Create experiment
                     </Button>
                 </DialogFooter>
             </DialogContent>

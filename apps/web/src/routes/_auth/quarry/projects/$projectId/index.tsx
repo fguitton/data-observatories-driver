@@ -37,6 +37,8 @@ export const Route = createFileRoute('/_auth/quarry/projects/$projectId/')({
 
 type Deployment = ReturnType<typeof deploymentOverview<Awaited<ReturnType<typeof deployment>>>>;
 
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
 /** S04 Overview (decision 57): details beside what needs attention and recent activity. */
 function Overview() {
     const { projectId } = Route.useParams();
@@ -68,7 +70,7 @@ function Overview() {
         ? 'No release yet'
         : project.customRenderUrl || !release
           ? 'Visitors can choose it in the Gallery'
-          : releaseName(release) + ' is in the Gallery';
+          : 'Published ' + lowerFirst(releaseName(release)) + ' is in the Gallery';
 
     return (
         <div className={cn(STUDIO_PAGE, 'flex flex-col gap-8')}>
@@ -78,8 +80,7 @@ function Overview() {
                     <>
                         {draft?.updatedAt && (
                             <>
-                                Shared draft saved{' '}
-                                <DateDisplay value={draft.updatedAt} fallback="" />
+                                Draft saved <DateDisplay value={draft.updatedAt} fallback="" />
                                 {' · '}
                             </>
                         )}
@@ -186,7 +187,7 @@ function Overview() {
                                             params={{ projectId }}
                                             className="hover:text-text"
                                         >
-                                            Audit log
+                                            Activity
                                         </Link>
                                     )}
                                 </span>
@@ -302,7 +303,7 @@ function NeedsAttention({ projectId, stageId }: { projectId: string; stageId: st
                         <Link to="/quarry/projects/$projectId/versions" params={{ projectId }} />
                     }
                 >
-                    Review
+                    Open Versions
                 </Button>
             )
         }))
@@ -328,7 +329,7 @@ function NeedsAttention({ projectId, stageId }: { projectId: string; stageId: st
                                     params={{ projectId }}
                                     className="underline hover:text-text"
                                 >
-                                    Run
+                                    Server code
                                 </Link>
                             </>
                         )}

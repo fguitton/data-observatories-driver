@@ -198,7 +198,9 @@ if (app)
                 // service runs from the next release; Feeds grants operator-approved inputs.
                 await page.getByRole('link', { name: 'Task settings', exact: true }).click();
                 await page.waitForURL('**/run**');
-                await page.getByRole('button', { name: 'Modes…', exact: true }).click();
+                await page
+                    .getByRole('button', { name: 'Choose when services run…', exact: true })
+                    .click();
                 const modes = page.getByRole('dialog', { name: 'Service modes' });
                 const own = modes.getByRole('group', { name: service, exact: true });
                 await own.getByRole('combobox', { name: 'Runs' }).click();
@@ -284,7 +286,7 @@ if (app)
                     .poll(
                         async () => {
                             if (await unavailable.isVisible())
-                                await page.getByRole('button', { name: 'Refresh review' }).click();
+                                await page.getByRole('button', { name: 'Check again' }).click();
                             return preview.isVisible();
                         },
                         { timeout: 35000, intervals: [500, 1500, 2500] }
@@ -304,7 +306,7 @@ if (app)
                 await expect(
                     page.frameLocator('iframe[title="' + entry + '"]').locator('canvas')
                 ).toBeVisible();
-                await reviewing.getByRole('button', { name: 'Pin and publish' }).click();
+                await reviewing.getByRole('button', { name: 'Publish', exact: true }).click();
                 await expect(reviewing).toBeHidden({ timeout: 20000 });
             }
             const release = restored
@@ -788,7 +790,7 @@ if (app)
                 await saveCanvasVersion();
                 await openReview();
                 await reviewing
-                    .getByRole('button', { name: 'Pin and publish' })
+                    .getByRole('button', { name: 'Publish', exact: true })
                     .click({ timeout: 25000 });
                 await expect(reviewing).toBeHidden({ timeout: 20000 });
                 await expect
@@ -805,7 +807,7 @@ if (app)
                 // Restoring publishes the earlier pinned version again: it is now the newest
                 // version not live, and its review compares it with the live release.
                 await openReview();
-                await reviewing.getByRole('button', { name: 'Restore pinned release' }).click();
+                await reviewing.getByRole('button', { name: 'Go back to this release' }).click();
                 await expect(reviewing).toBeHidden({ timeout: 20000 });
                 await expect
                     .poll(async () => (await serviceRow())?.source, { timeout: 15000 })

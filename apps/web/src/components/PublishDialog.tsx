@@ -148,7 +148,7 @@ export function PublishDialog({
                                     size="sm"
                                     onClick={() => setUnpublishing(true)}
                                 >
-                                    <GlobeXIcon /> Unpublish…
+                                    <GlobeXIcon /> Withdraw from Gallery…
                                 </Button>
                             )}
                         </p>
@@ -421,10 +421,10 @@ export function UnpublishDialog({
         <ConfirmDialog
             open
             onOpenChange={(open) => !open && onClose(false)}
-            title={`Unpublish ${stage.name} ${formatLabel(stage.layout)}?`}
+            title={`Withdraw ${stage.name} ${formatLabel(stage.layout)} from the Gallery?`}
             description="It leaves the Gallery. Displays showing it finish, then return to their resting screen. The version is kept and you can publish it again."
-            confirmLabel="Unpublish"
-            pendingLabel="Unpublishing…"
+            confirmLabel="Withdraw"
+            pendingLabel="Withdrawing…"
             pending={mutation.isPending || impact.isPending}
             danger
             onConfirm={() => mutation.mutate()}

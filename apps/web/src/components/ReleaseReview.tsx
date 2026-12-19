@@ -351,7 +351,7 @@ export function ReleaseReview({
         setError('');
         try {
             const id = await snapshot(plan);
-            setStep(token ? 'Ending wall preview' : 'Preparing wall preview');
+            setStep(token ? 'Stopping the try-out' : 'Preparing the try-out');
             const result = await workspace<{ token?: string }>(source, 'wall-preview', 'POST', {
                 commit: id,
                 wall,
@@ -503,7 +503,9 @@ export function ReleaseReview({
                                     disabled={!wall || !!step || !active}
                                     onClick={preview}
                                 >
-                                    {token ? 'End wall preview' : 'Preview selected slide on wall'}
+                                    {token
+                                        ? 'Stop trying on the display'
+                                        : 'Try this slide on the display'}
                                 </Button>
                                 {token && (
                                     <small>
@@ -618,16 +620,16 @@ export function ReleaseReview({
                     </Button>
                     {error && (
                         <Button variant="outline" disabled={!!step || !!token} onClick={load}>
-                            Refresh review
+                            Check again
                         </Button>
                     )}
                     {plan && (
                         <Button disabled={!!step || !!token} onClick={publish}>
                             {plan.pinned && plan.published
-                                ? 'Restore pinned release'
+                                ? 'Go back to this release'
                                 : pinned
-                                  ? 'Publish pinned revision'
-                                  : 'Pin and publish'}
+                                  ? 'Publish this version'
+                                  : 'Publish'}
                         </Button>
                     )}
                 </div>

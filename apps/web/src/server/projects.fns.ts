@@ -721,7 +721,7 @@ export const $requestPublish = createServerFn({ method: 'POST' })
         }
         const project = await getProject(data.projectId);
         const stage = project?.stages.find((s) => s.id === data.stageId);
-        if (!project || !stage) throw new Error('This format no longer exists.');
+        if (!project || !stage) throw new Error('This presentation no longer exists.');
         const { sendPublishRequest } = await import('~/server/publishRequests');
         const result = await sendPublishRequest({
             projectId: data.projectId,

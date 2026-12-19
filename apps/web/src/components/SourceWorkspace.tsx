@@ -352,9 +352,11 @@ function Editor({
     return <div ref={host} className="min-h-48 flex-1 overflow-hidden bg-bg text-text" />;
 }
 
+const draftTime = (at: Date) => at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
 const SYNC_WORDS: Record<Sync, string> = {
     Opening: 'Opening…',
-    'Saved draft': 'Shared draft saved',
+    'Saved draft': 'Saved',
     Saving: 'Saving…',
     Offline: 'Offline · edits kept in this tab',
     'Editor unavailable': 'Editor unavailable',
@@ -449,6 +451,8 @@ function CodeWorkspace({
     const [startingFile, startFile] = useState(false);
     const [message, setMessage] = useState('');
     const [sync, setSync] = useState<Sync>('Opening');
+    // The draft status shows when this tab last saved to the shared draft (Saved · 14:02).
+    const [draftAt, setDraftAt] = useState<Date | null>(null);
     const [generation, setGeneration] = useState(0);
     const [vault, setVault] = useState<DraftVault>();
     const scope = vault?.scope;
@@ -634,7 +638,10 @@ function CodeWorkspace({
             if (sync === 'Saved draft') editing.current = false;
             setSync(sync);
             if (sync === 'Saving') setUnsaved(true);
-            else if (sync === 'Saved draft') setUnsaved(false);
+            else if (sync === 'Saved draft') {
+                setUnsaved(false);
+                setDraftAt(new Date());
+            }
             if (sync === 'Saving' && pathRef.current) markDirty(id, pathRef.current);
         },
         [id]
@@ -791,7 +798,9 @@ function CodeWorkspace({
         : path && sync !== 'Saved draft'
           ? SYNC_WORDS[sync]
           : tree.dirty
-            ? 'Shared draft saved · not a version yet'
+            ? draftAt
+                ? 'Saved · ' + draftTime(draftAt)
+                : 'Saved'
             : tree.commit
               ? 'Saved as a version'
               : '';
@@ -866,7 +875,7 @@ function CodeWorkspace({
                         <div className="flex shrink-0 flex-col items-start gap-1 border-t border-line p-2">
                             <Button variant="ghost" size="sm" onClick={() => setPanel('assets')}>
                                 <ImagesIcon />
-                                Linked media
+                                Media available to code
                             </Button>
                             {admin && (
                                 // A real link: Run is in the project menu, so it opens in the same tab (decision 83).
@@ -1025,7 +1034,7 @@ function CodeWorkspace({
                                         />
                                     }
                                 >
-                                    Develop locally
+                                    Work on your computer
                                 </Button>
                             </div>
                         </div>
@@ -1294,7 +1303,7 @@ function CodeWorkspace({
                             {panel === 'commit'
                                 ? 'Save version'
                                 : panel === 'assets'
-                                  ? 'Linked media'
+                                  ? 'Media available to code'
                                   : 'Test ' + (server?.name ?? path)}
                         </DialogTitle>
                     </DialogHeader>

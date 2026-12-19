@@ -229,7 +229,9 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         await page.goBack();
         await expect(page).toHaveURL(/\/source\?branch=/);
         await expect(
-            page.getByRole('button', { name: 'Branch: feat/chart. Switch branch' })
+            page.getByRole('button', {
+                name: 'Working on feat/chart. Switch to main or an experiment'
+            })
         ).toBeVisible();
         expect(await git('ls-remote', '--heads', 'origin')).toContain('feat/chart');
         const first = await tree();
@@ -353,7 +355,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             ).toContainText('library/charts/logo');
             await reviewing.locator('summary').filter({ hasText: 'element/Chart' }).click();
             await expect(reviewing).toContainText('elements/Chart.tsx');
-            await reviewing.getByRole('button', { name: 'Pin and publish' }).click();
+            await reviewing.getByRole('button', { name: 'Publish', exact: true }).click();
             await expect(reviewing).toBeHidden({ timeout: 20000 });
         }
         await saveBranchVersion();
@@ -454,7 +456,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         // the release each shows are in Run's Walls tab.
         const summary = overview.getByRole('region', { name: 'Needs attention' });
         await expect(summary).toContainText('Showing on 2 displays now');
-        await summary.getByRole('link', { name: 'Run', exact: true }).click();
+        await summary.getByRole('link', { name: 'Server code', exact: true }).click();
         await overview.getByRole('tab', { name: /^Walls/ }).click();
         // The panel being left stays mounted while it animates out, so name the one shown.
         await expect(overview.getByRole('tabpanel', { name: /^Walls/ })).toContainText(
@@ -568,7 +570,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         await chooser.getByRole('button', { name: 'Review and publish…' }).click();
         const restoring = page.getByRole('dialog', { name: /^Review and publish/ });
         await expect(restoring).toContainText('Changes since the current release');
-        await restoring.getByRole('button', { name: 'Restore pinned release' }).click();
+        await restoring.getByRole('button', { name: 'Go back to this release' }).click();
         await expect(restoring).toBeHidden();
         expect((await review(second.version)).published).toBe(live.published);
         await expect
@@ -657,11 +659,11 @@ test('custom renderer reviews the default stage before publishing and withdrawin
     const unpublished = impact('unpublish');
     await bar.getByRole('button', { name: 'Publish…', exact: true }).click();
     await expect(chooser).toContainText('In the Gallery: published');
-    await chooser.getByRole('button', { name: 'Unpublish…' }).click();
+    await chooser.getByRole('button', { name: 'Withdraw from Gallery…' }).click();
     expect((await unpublished).ok()).toBe(true);
     await page
-        .getByRole('alertdialog', { name: /^Unpublish / })
-        .getByRole('button', { name: 'Unpublish', exact: true })
+        .getByRole('alertdialog', { name: /^Withdraw / })
+        .getByRole('button', { name: 'Withdraw', exact: true })
         .click();
     await expect(chooser).toBeHidden();
 

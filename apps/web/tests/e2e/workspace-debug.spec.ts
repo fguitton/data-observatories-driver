@@ -55,9 +55,7 @@ test('server dry run maps an exception and keeps test logs out of live history',
         await editor.click();
         await author.keyboard.press('Control+End');
         await author.keyboard.insertText(' // reviewed by project owner');
-        await expect(
-            author.getByText('Shared draft saved · not a version yet', { exact: true })
-        ).toBeVisible();
+        await expect(author.getByText(/^Saved · \d{2}:\d{2}(\s?[AP]M)?$/)).toBeVisible();
         await author.reload();
         await expect(editor).toContainText('reviewed by project owner');
         // Save version replaced Commit changes; a function file has its own Test button.
@@ -92,7 +90,7 @@ test('server dry run maps an exception and keeps test logs out of live history',
     // Live server state moved from the Source Runtime tab to the Run page (S17). Worker placement
     // and free slots are no longer shown, so the narrow check is that Run fits a phone.
     await page.goto('/quarry/projects/' + id + '/run');
-    await expect(page.getByRole('heading', { name: 'Run', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Server code', exact: true })).toBeVisible();
     await expect(page.getByRole('tab', { name: /^Services/ })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('tab', { name: /^Walls/ }).click();

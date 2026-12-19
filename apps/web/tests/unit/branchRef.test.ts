@@ -34,6 +34,6 @@ test('nothing is sent before the branch has loaded', async () => {
         throw Error('unexpected request');
     }) as unknown as typeof fetch;
     await expect(changeBranchRef('project:branch', undefined, { name: 'next' })).rejects.toThrow(
-        'The branch has not loaded yet'
+        'This experiment hasn’t loaded yet. Try again in a moment.'
     );
 });

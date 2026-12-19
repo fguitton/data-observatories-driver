@@ -42,7 +42,7 @@ export function formatsChip(
     const glyph = layouts[0];
     if (!glyph) return null;
     const all = layouts.map(formatLabel);
-    const label = `Formats: ${all.join(', ')}`;
+    const label = `Display sizes: ${all.join(', ')}`;
     if (all.join(SEPARATOR).length <= maxCharacters) return { glyph, shown: all, more: 0, label };
     return { glyph, shown: all.slice(0, 1), more: all.length - 1, label };
 }

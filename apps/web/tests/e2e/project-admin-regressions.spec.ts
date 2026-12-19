@@ -41,11 +41,13 @@ test.describe('project scoped audits tab access control', () => {
                     .getByRole('link', { name: 'Overview' })
             ).toHaveAttribute('aria-current', 'page');
             await expect(page.getByRole('link', { name: 'See all versions' })).toBeVisible();
-            await expect(page.getByRole('link', { name: 'Audit log' })).toHaveCount(0);
+            await expect(page.getByRole('link', { name: 'Activity', exact: true })).toHaveCount(0);
 
             const response = await page.goto(`/quarry/projects/${projectId}/audits`);
             expect(response?.status()).toBeGreaterThanOrEqual(400);
-            await expect(page.getByRole('heading', { name: 'Audit log' })).toHaveCount(0);
+            await expect(page.getByRole('heading', { name: 'Activity', exact: true })).toHaveCount(
+                0
+            );
             await expect(page.getByText('No activity matches these filters')).toHaveCount(0);
         });
     });
@@ -58,13 +60,15 @@ test.describe('project scoped audits tab access control', () => {
             const projectId = fixtures.customRenderProjectId;
 
             await page.goto(`/quarry/projects/${projectId}`);
-            const auditLog = page.getByRole('link', { name: 'Audit log' });
+            const auditLog = page.getByRole('link', { name: 'Activity', exact: true });
             await expect(auditLog).toBeVisible();
 
             await auditLog.click();
             await expect(page).toHaveURL(new RegExp(`/quarry/projects/${projectId}/audits$`));
 
-            await expect(page.getByRole('heading', { name: 'Audit log' })).toBeVisible();
+            await expect(
+                page.getByRole('heading', { name: 'Activity', exact: true })
+            ).toBeVisible();
             await expect(
                 page
                     .getByText('Filters', { exact: true })

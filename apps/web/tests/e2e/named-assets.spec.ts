@@ -144,7 +144,7 @@ test.describe('media asset persistence', () => {
         await page.keyboard.press('Escape');
         await page.goto(project + '/source');
         // Linked media needs the project's code: a starter project makes its first version first.
-        const linked = page.getByRole('button', { name: 'Linked media' });
+        const linked = page.getByRole('button', { name: 'Media available to code' });
         const start = page.getByRole('button', { name: 'Edit in Studio' });
         await expect(linked.or(start)).toBeVisible();
         if (await start.isVisible()) await start.click();

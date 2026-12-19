@@ -80,6 +80,8 @@ export interface EditorState {
     /** Local cancellation generation for pending media placement, never persisted. */
     placementEpoch: number;
     saveStatus: SaveStatus;
+    /** When the shared draft last took an edit (Date.now()), for the bar's "Saved · 14:02". */
+    draftSavedAt?: number;
     headCommitId: string | null;
     insertionCenter: { x: number; y: number };
     insertionViewport: { width: number; height: number };

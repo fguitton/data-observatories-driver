@@ -138,11 +138,11 @@ test('review keeps a background alive, previews on a test wall and restores its 
         await expect(guest).toHaveText('London 2');
         await page.getByLabel('Display to try it on').selectOption(wall);
         page.once('dialog', (dialog) => dialog.accept());
-        await page.getByRole('button', { name: 'Preview selected slide on wall' }).click();
+        await page.getByRole('button', { name: 'Try this slide on the display' }).click();
         await expect(
             wallPage.frameLocator('iframe[title="slide/Atlas"]').locator('body')
         ).toHaveText('London 1', { timeout: 15000 });
-        await page.getByRole('button', { name: 'End wall preview' }).click();
+        await page.getByRole('button', { name: 'Stop trying on the display' }).click();
         await expect
             .poll(
                 async () =>
@@ -246,7 +246,7 @@ test('author a background, review a Linux build and publish a frozen stage', asy
         await expect(
             page.frameLocator('iframe[title="slide/' + name + '"]').locator('body')
         ).toHaveText('Visit London', { timeout: 20000 });
-        await page.getByRole('button', { name: 'Pin and publish' }).click();
+        await page.getByRole('button', { name: 'Publish', exact: true }).click();
         await expect(dialog).toBeHidden({ timeout: 25000 });
         const published = (
             await fixtureCollection(db, 'projects').findOne({ _id: new ObjectId(project) })
@@ -290,11 +290,13 @@ test('author a background, review a Linux build and publish a frozen stage', asy
             .getByRole('listitem')
             .filter({ has: page.getByRole('button', { name: 'Publish…', exact: true }) })
             .first();
-        await release.getByRole('button', { name: 'Unpublish…', exact: true }).click();
-        const confirm = page.getByRole('alertdialog', { name: /^Unpublish / });
-        await confirm.getByRole('button', { name: 'Unpublish', exact: true }).click();
+        await release.getByRole('button', { name: 'Withdraw from Gallery…', exact: true }).click();
+        const confirm = page.getByRole('alertdialog', { name: /^Withdraw / });
+        await confirm.getByRole('button', { name: 'Withdraw', exact: true }).click();
         await expect(confirm).toBeHidden();
-        await expect(release.getByRole('button', { name: 'Unpublish…', exact: true })).toBeHidden();
+        await expect(
+            release.getByRole('button', { name: 'Withdraw from Gallery…', exact: true })
+        ).toBeHidden();
         await expect
             .poll(
                 async () =>

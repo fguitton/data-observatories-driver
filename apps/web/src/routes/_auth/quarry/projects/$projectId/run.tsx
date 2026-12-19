@@ -112,7 +112,7 @@ function Runtime() {
         return (
             <div className={STUDIO_PAGE}>
                 {/* The heading paints with the page; only what is running waits for its report. */}
-                <PageHead title="Run" />
+                <PageHead title="Server code" />
                 <SkeletonRows className="mt-8" rows={5} />
             </div>
         );
@@ -130,7 +130,7 @@ function Runtime() {
     return (
         <div className={STUDIO_PAGE}>
             <PageHead
-                title="Run"
+                title="Server code"
                 description={
                     primary?.commit
                         ? 'What this project’s server code is doing: background services, scheduled tasks and the displays using them. Running the ' +
@@ -141,7 +141,7 @@ function Runtime() {
                 actions={
                     !empty && (
                         <Button variant="outline" onClick={() => setModes(true)}>
-                            Modes…
+                            Choose when services run…
                         </Button>
                     )
                 }
@@ -151,7 +151,7 @@ function Runtime() {
                     className="mt-6"
                     tone="warn"
                     title="Couldn’t load the project’s code"
-                    body="Modes and schedules can’t be changed until it loads."
+                    body="When services run can’t be changed until it loads."
                     onRetry={() => void tree.refetch()}
                 />
             )}

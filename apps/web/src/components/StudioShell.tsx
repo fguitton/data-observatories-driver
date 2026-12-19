@@ -134,7 +134,7 @@ export function StudioBarActions({ children }: { children: ReactNode }) {
 }
 
 /**
- * The bar's quiet note ("Shared draft saved · not a version yet"). It takes the room left and truncates
+ * The bar's quiet note ("Saved · 14:02"). It takes the room left and truncates
  * first, with a tooltip; its size never counts towards the bar's, so it pushes nothing.
  */
 export function StudioBarNote({ children, title }: { children: ReactNode; title?: string }) {
@@ -315,7 +315,7 @@ export function StudioShell({
             {admin && (
                 <SideRailItem
                     icon={TerminalIcon}
-                    label="Run"
+                    label="Server code"
                     aria-current={current === 'run' ? 'page' : undefined}
                     render={
                         <Link
@@ -403,7 +403,11 @@ export function StudioShell({
                                     nativeButton={false}
                                     render={<Link {...editLink(projectId, m, place, code)} />}
                                 >
-                                    {m === 'slides' ? 'Slides' : m === 'split' ? 'Split' : 'Source'}
+                                    {m === 'slides'
+                                        ? 'Slides'
+                                        : m === 'split'
+                                          ? 'Side by side'
+                                          : 'Source'}
                                 </SegmentedControlItem>
                             ))}
                         </SegmentedControl>
@@ -495,7 +499,7 @@ function FormatSwitch({
                         variant="outline"
                         size="sm"
                         className="font-mono"
-                        aria-label={`Format: ${stage.name}, ${formatLabel(stage.layout)}. Switch format`}
+                        aria-label={`Presentation: ${stage.name}, ${formatLabel(stage.layout)}. Switch presentation`}
                     />
                 }
             >
@@ -505,7 +509,7 @@ function FormatSwitch({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="min-w-80">
                 <DropdownMenuGroup>
-                    <DropdownMenuLabel>Formats</DropdownMenuLabel>
+                    <DropdownMenuLabel>Presentations</DropdownMenuLabel>
                     {stages.map((s) => (
                         <DropdownMenuItem key={s.id} onClick={() => onChoose(s.id)}>
                             <WallGlyph wall={s.layout} boxed />
@@ -608,7 +612,7 @@ function BranchSwitch({
                     <Button
                         variant="ghost"
                         size="sm"
-                        aria-label={`Branch: ${name}. Switch branch`}
+                        aria-label={`Working on ${name}. Switch to main or an experiment`}
                         className="max-w-48"
                     />
                 }
@@ -619,7 +623,7 @@ function BranchSwitch({
             </PopoverTrigger>
             <PopoverContent align="start" className="w-72 gap-2 p-2" initialFocus={find}>
                 <PickOrCreate
-                    label="Find or name a branch"
+                    label="Find main or an experiment, or name a new one"
                     inputRef={find}
                     options={(live.length ? live : [{ key: '', name: 'main', dirty: false }]).map(
                         (b) => ({
@@ -644,7 +648,7 @@ function BranchSwitch({
                     onClick={() => setOpen(false)}
                     className="flex h-control items-center rounded-ctl border-t border-line px-3 text-text-2 outline-accent hover:bg-hover hover:text-text focus-visible:outline-2"
                 >
-                    Manage branches…
+                    Manage experiments…
                 </Link>
             </PopoverContent>
         </Popover>

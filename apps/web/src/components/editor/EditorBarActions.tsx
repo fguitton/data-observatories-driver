@@ -30,8 +30,12 @@ const time = (at: Date) => at.toLocaleTimeString([], { hour: '2-digit', minute: 
  * (decision 100), and shows no *Show on wall*: the server takes wall requests from editors only.
  */
 export function EditorBarActions({ canEdit }: { canEdit: boolean }) {
-    const { saveStatus, boundWallId } = useEditorStore(
-        useShallow((s) => ({ saveStatus: s.saveStatus, boundWallId: s.boundWallId }))
+    const { saveStatus, draftSavedAt, boundWallId } = useEditorStore(
+        useShallow((s) => ({
+            saveStatus: s.saveStatus,
+            draftSavedAt: s.draftSavedAt,
+            boundWallId: s.boundWallId
+        }))
     );
     const [open, setOpen] = useState(false);
     const [savedAt, setSavedAt] = useState<Date | null>(null);
@@ -69,9 +73,13 @@ export function EditorBarActions({ canEdit }: { canEdit: boolean }) {
                 saved
             </span>
         ) : saveStatus === 'dirty' ? (
-            'Shared draft saved · not a version yet'
+            draftSavedAt ? (
+                'Saved · ' + time(new Date(draftSavedAt))
+            ) : (
+                'Saved'
+            )
         ) : savedAt ? (
-            'Saved ' + time(savedAt)
+            'Saved as a version · ' + time(savedAt)
         ) : (
             'Saved'
         );

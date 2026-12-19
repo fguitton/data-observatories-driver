@@ -341,7 +341,7 @@ export function ProjectForm({
                             </label>
                             <label className="flex items-center gap-3">
                                 <RadioGroupItem value="git" />
-                                Push from your computer
+                                Start from code on your computer
                             </label>
                         </RadioGroup>
                         {start === 'git' && (
@@ -409,7 +409,7 @@ export function ProjectForm({
                                 <div className="flex flex-col gap-1.5">
                                     <WallPresetPicker
                                         idPrefix="project-wall"
-                                        label="Wall format"
+                                        label="Display size"
                                         value={field.state.value}
                                         onChange={(layout) => field.handleChange(layout)}
                                         invalid={

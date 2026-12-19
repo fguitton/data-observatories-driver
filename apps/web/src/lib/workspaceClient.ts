@@ -50,6 +50,7 @@ export function changeBranchRef(
     loaded: Pick<Tree, 'version'> | undefined,
     change: { name: string } | { hidden: boolean }
 ) {
-    if (!loaded) return Promise.reject(Error('The branch has not loaded yet'));
+    if (!loaded)
+        return Promise.reject(Error('This experiment hasn’t loaded yet. Try again in a moment.'));
     return workspace<Tree>(id, 'branch-ref', 'PUT', { version: loaded.version, ...change });
 }

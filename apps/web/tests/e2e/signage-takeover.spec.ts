@@ -36,7 +36,7 @@ async function playLoopOnWall(operator: Page, wallId: string, name: string) {
     const dialog = operator.getByRole('dialog', { name: 'New loop' });
     await dialog.getByLabel('Name').fill(name);
     await expect(dialog.locator(`option[value="${wallId}"]`)).toBeAttached();
-    await dialog.getByLabel('Wall').selectOption(wallId);
+    await dialog.getByLabel('Display size').selectOption(wallId);
     await dialog.getByRole('button', { name: 'Create loop' }).click();
     await operator.waitForURL(/\/quarry\/signage\/[^/]+$/, { timeout: 20_000 });
     const id = new URL(operator.url()).pathname.split('/').pop()!;

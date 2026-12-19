@@ -148,7 +148,7 @@ function CommitViewer() {
                 return;
             }
 
-            toast.success('Opened a branch from this version. Main is unchanged.');
+            toast.success('Started an experiment from this version. Main is unchanged.');
             navigate({
                 to: '/quarry/editor/$projectId/$commitId/$slideId',
                 params: { projectId, commitId: branchHeadId, slideId: firstSlideId }

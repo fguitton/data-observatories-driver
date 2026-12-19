@@ -44,7 +44,7 @@ test('create, publish, rename, and archive transitions update the public gallery
         await createAuthorInput.fill('Harness Lifecycle Org');
         await createDescriptionInput.fill('Project created by the lifecycle browser test.');
         await adminPage.getByRole('radio', { name: /^Listed/ }).check();
-        await adminPage.getByRole('combobox', { name: 'Wall format' }).selectOption({ index: 1 });
+        await adminPage.getByRole('combobox', { name: 'Display size' }).selectOption({ index: 1 });
         await expect(createNameInput).toHaveValue(originalName);
         await expect(createAuthorInput).toHaveValue('Harness Lifecycle Org');
         await expect(createDescriptionInput).toHaveValue(
@@ -78,23 +78,25 @@ test('create, publish, rename, and archive transitions update the public gallery
             const dialog = adminPage.getByRole('dialog', { name: /^Publish / });
             await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
             await expect(dialog).toHaveCount(0);
-            await expect(releases.getByRole('button', { name: 'Unpublish…' })).toBeVisible({
+            await expect(
+                releases.getByRole('button', { name: 'Withdraw from Gallery…' })
+            ).toBeVisible({
                 timeout: 15_000
             });
         };
         await expect(releases).toContainText('Not published yet');
         await publish();
         // The release number is stored at publish, one sequence per format (decision 92).
-        await expect(releases).toContainText('Release 1 (Version 1) in the Gallery');
+        await expect(releases).toContainText('Version 1 (release 1) in the Gallery');
         await galleryPage.reload();
         await expect(galleryPage.getByText(originalName, { exact: true }).first()).toBeVisible({
             timeout: 20_000
         });
 
-        await releases.getByRole('button', { name: 'Unpublish…' }).click();
+        await releases.getByRole('button', { name: 'Withdraw from Gallery…' }).click();
         await adminPage
             .getByRole('alertdialog')
-            .getByRole('button', { name: 'Unpublish', exact: true })
+            .getByRole('button', { name: 'Withdraw', exact: true })
             .click();
         await expect(releases).toContainText('Not published yet', { timeout: 15_000 });
         await galleryPage.reload();

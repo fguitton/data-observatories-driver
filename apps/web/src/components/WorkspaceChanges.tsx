@@ -211,7 +211,9 @@ export function WorkspaceChanges({
                             after={file.text ?? ''}
                             path={target}
                             label={
-                                deleted ? 'Deleted from the branch' : 'Shared file at this update'
+                                deleted
+                                    ? 'Deleted from the experiment'
+                                    : 'Shared file at this update'
                             }
                         />
                     )}

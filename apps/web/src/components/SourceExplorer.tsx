@@ -22,12 +22,12 @@ import { validWorkspacePath } from '~/lib/workspacePath';
 import { People } from './StudioLive';
 
 const labels = {
-    element: 'Element',
-    slide: 'Slide',
-    application: 'Project screen',
-    controller: 'Controller',
-    service: 'Persistent service',
-    backend: 'Backend',
+    element: 'Live element',
+    slide: 'Live background',
+    application: 'Full-screen app',
+    controller: 'Custom controls',
+    service: 'Service',
+    backend: 'Service',
     function: 'Function',
     task: 'Task',
     file: 'Blank file'
