@@ -39,19 +39,19 @@ export function facilityAttention(
         items.push({
             id: 'program-health',
             level: 'error',
-            title: 'Cannot verify programmable services',
-            body: 'New previews and programmable releases may fail on this server. Existing slides can still display.',
+            title: 'Can’t check whether project code can run',
+            body: 'New previews and releases with code may fail on this server. Slides already on displays keep showing.',
             recheck: true
         });
     else if (health.data?.state === 'unavailable')
         items.push({
             id: 'program-health',
             level: 'error',
-            title: 'Preview compiler unavailable',
+            title: 'Builds unavailable',
             body:
-                `New previews and programmable releases may fail. Check ${health.data.mode} and its logs. Existing slides can still display.` +
+                `New previews and releases with code will fail. Check ${health.data.mode} and its logs. Running displays are unaffected.` +
                 (health.data.mode === 'Development Docker'
-                    ? ' Start Docker and run bun run dev:setup to install the guest image.'
+                    ? ' Start Docker, then run bun run dev:setup.'
                     : ''),
             recheck: true
         });
@@ -59,8 +59,8 @@ export function facilityAttention(
         items.push({
             id: 'program-health',
             level: 'warn',
-            title: 'No free runtime slots',
-            body: `Every slot on ${health.data.mode} is in use. New previews wait until one frees up.`,
+            title: 'Project code is at capacity',
+            body: `Every slot on ${health.data.mode} is in use. New previews wait until one is free.`,
             to: { to: '/admin/capacity' },
             action: 'Investigate'
         });
@@ -71,9 +71,9 @@ export function facilityAttention(
             level: 'error',
             title:
                 stopped.length === 1
-                    ? `${stopped[0]!.name}: server code stopped`
-                    : `Server code stopped for ${stopped.length} programs`,
-            body: `${stopped[0]!.reason[0]!.toUpperCase() + stopped[0]!.reason.slice(1)}. This server creates no more guests for ${stopped.length === 1 ? 'it' : 'them'} and resumes once the container engine answers.`,
+                    ? `${stopped[0]!.name}: project code stopped`
+                    : `Server code stopped for ${stopped.length} projects`,
+            body: `${stopped[0]!.reason[0]!.toUpperCase() + stopped[0]!.reason.slice(1)}. This server won’t start ${stopped.length === 1 ? 'it' : 'them'} again until the container engine responds.`,
             to: { to: '/admin/capacity' },
             action: 'Investigate'
         });
@@ -82,8 +82,8 @@ export function facilityAttention(
         items.push({
             id: 'program-engine-start',
             level: 'error',
-            title: 'Container engine answers but cannot start guests',
-            body: `${cannotStart.failedProbes} ${cannotStart.failedProbes === 1 ? 'probe start' : 'probe starts'} failed since ${new Date(cannotStart.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. This server tries one guest at a time, waiting longer after each failure, and resumes once one starts. Check the container engine.`,
+            title: 'Project code can’t start on this server',
+            body: `${cannotStart.failedProbes} ${cannotStart.failedProbes === 1 ? 'attempt has' : 'attempts have'} failed since ${new Date(cannotStart.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. The server keeps trying, waiting longer each time. Check the container engine.`,
             to: { to: '/admin/capacity' },
             action: 'Investigate'
         });

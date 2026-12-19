@@ -62,8 +62,8 @@ export function mayStopPresentation(actor: Actor, via: StopPath): boolean {
     return hasPermission(actor, 'walls.manage');
 }
 
-const SIGNAGE = 'Remove this wall from its enabled slideshow before unbinding it';
-const CHANGED = 'Wall binding changed. Refresh and try again.';
+const SIGNAGE = 'This display plays a signage loop. Take it out of the loop to clear it.';
+const CHANGED = 'What this display shows has just changed. Refresh and try again.';
 
 /** What the wall shows and who presents it, or null when it shows nothing a stop may end. */
 export async function presenterOf(wallId: string, sources: StopSources): Promise<Presenter | null> {

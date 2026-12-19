@@ -36,6 +36,13 @@ describe('Facility counts across the cluster (decision 95; OPS-02, OPS-13, OPS-1
         expect(wallAttention({ wallId: 'lab', screens: counts })?.title).toBe(
             'lab: 1 screen not connected'
         );
+        expect(wallAttention({ wallId: 'lab', screens: counts })?.body).toBe(
+            '3 of 4 screens connected.'
+        );
+        const one = { total: 1, connected: 0, waiting: 0, complete: true };
+        expect(wallAttention({ wallId: 'lab', boundProjectId: 'p', screens: one })?.body).toBe(
+            '0 of 1 screen connected. The display is showing something right now, so the room can see the gap.'
+        );
     });
     test('counts are per wall against its screens, and enrolled screens never wait to enrol (flow review 48)', () => {
         // A 2 × 2 wall with eight stale enrolments, its four screens connected, one duplicated

@@ -60,8 +60,8 @@ function Facility() {
         (w) => [w.name, w.wallId, w.id, w.site, w.boundProjectId].join(' '),
         [
             {
-                title: 'Bound or not',
-                all: 'Bound or not',
+                title: 'Showing or not',
+                all: 'Showing or not',
                 options: ['Showing a project', 'Showing nothing'],
                 key: (w) => (w.boundProjectId ? 'Showing a project' : 'Showing nothing')
             }
@@ -86,9 +86,10 @@ function Facility() {
             <PageHead
                 title="Facility"
                 description={
-                    walls.length
-                        ? `${walls.length} ${walls.length === 1 ? 'wall' : 'walls'}${sites ? ` in ${sites} ${sites === 1 ? 'room' : 'rooms'}` : ''}. ${online}${partial ? '+' : ''} of ${screens} screens connected.`
-                        : 'No walls yet.'
+                    'Every display, what it shows and whether its screens are connected. ' +
+                    (walls.length
+                        ? `${walls.length} ${walls.length === 1 ? 'display' : 'displays'}${sites ? ` in ${sites} ${sites === 1 ? 'room' : 'rooms'}` : ''} · ${online}${partial ? '+' : ''} of ${screens} ${screens === 1 ? 'screen' : 'screens'} connected.`
+                        : 'No displays yet.')
                 }
                 actions={
                     <Button variant="outline" disabled={!hydrated} onClick={() => setAdding(true)}>
@@ -209,8 +210,7 @@ function AttentionSection() {
                         <li className="flex items-center gap-3 py-3">
                             <Status icon={CheckIcon}>All clear</Status>
                             <span className="text-text-2">
-                                Every enrolled screen is connected and programmable services are
-                                ready.
+                                Every enrolled screen is connected and project code can run.
                             </span>
                         </li>
                     ) : null}
@@ -295,7 +295,7 @@ function WallRow({ wall }: { wall: Wall }) {
                     <Fact label="Showing">
                         {wall.boundProjectId ? <Showing wall={wall} /> : 'Nothing'}
                     </Fact>
-                    <Fact label="Mode">{wallMode(wall)}</Fact>
+                    <Fact label="Started from">{wallMode(wall)}</Fact>
                     <Fact label="Screens">
                         {total ? (
                             connected < total ? (
@@ -315,7 +315,9 @@ function WallRow({ wall }: { wall: Wall }) {
                             </span>
                         ) : null}
                     </Fact>
-                    <Fact label="Drafts">{wall.allowLivePreview ? 'Allowed' : 'Not allowed'}</Fact>
+                    <Fact label="Drafts from Studio">
+                        {wall.allowLivePreview ? 'Allowed' : 'Not allowed'}
+                    </Fact>
                 </dl>
             </div>
             <WallMenu wall={wall} />

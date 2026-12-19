@@ -84,7 +84,7 @@ export function ShowingError({ retry, retrying }: { retry: () => unknown; retryi
     return (
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <Status tone="err" icon={WarningCircleIcon}>
-                Could not load
+                Couldn’t load what this display shows
             </Status>
             <Button variant="outline" size="sm" disabled={retrying} onClick={() => void retry()}>
                 <ArrowClockwiseIcon className={retrying ? 'animate-spin' : undefined} />
@@ -385,7 +385,7 @@ export function WallSetupDialog({
                                             })
                                         }
                                     >
-                                        Use observed grid
+                                        Use the grid the screens report
                                     </Button>
                                 ) : null}
                                 {wall.layoutTemplate ? (
@@ -488,7 +488,7 @@ export function WallMenu({ wall, open: showOpen = true }: { wall: WallSummary; o
                         onClick={() => setDialog('clear')}
                     >
                         <XIcon />
-                        {signage ? 'Signage managed' : 'Clear what it shows'}
+                        {signage ? 'A signage loop controls this display' : 'Clear what it shows'}
                     </DropdownMenuItem>
                     <DropdownMenuItem variant="destructive" onClick={() => setDialog('delete')}>
                         <TrashIcon />

@@ -37,7 +37,7 @@ export function wallAttention(wall: WallScreens): AttentionItem | null {
             connected === 0
                 ? `${name}: no screens connected`
                 : `${name}: ${missing} ${missing === 1 ? 'screen' : 'screens'} not connected`,
-        body: `${connected} of ${total} screens are connected.${wall.boundProjectId ? ' Something is showing on this wall.' : ''}`,
+        body: `${connected} of ${total} ${total === 1 ? 'screen' : 'screens'} connected.${wall.boundProjectId ? ' The display is showing something right now, so the room can see the gap.' : ''}`,
         to: { to: '/admin/walls/$wallId', params: { wallId: wall.wallId } },
         action: 'Investigate'
     };
@@ -66,8 +66,8 @@ export function heldAttention(wall: WallScreens): AttentionItem | null {
     return {
         id: 'wall-held:' + wall.wallId,
         level: 'warn',
-        title: `Wall ${name} may be held: gateway presence unknown`,
-        body: 'Its editors may have left, but a server has not reported since, so the wall was not released.',
+        title: `${name} may be kept for someone who has left`,
+        body: 'Its editors may have left, but a server stopped reporting, so Vizzy kept the display for them. If no one is using it, clear what it shows.',
         to: { to: '/admin/walls/$wallId', params: { wallId: wall.wallId } },
         action: 'Investigate'
     };

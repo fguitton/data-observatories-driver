@@ -44,7 +44,7 @@ test.describe('Project management', () => {
         await expect.poll(() => healthChecks).toBeGreaterThan(0);
         const attention = page.getByRole('region', { name: /Needs attention/ });
         await expect(attention.locator('[data-slot="skeleton"]')).toHaveCount(0);
-        await expect(attention.getByText('Preview compiler unavailable')).toHaveCount(0);
+        await expect(attention.getByText('Builds unavailable')).toHaveCount(0);
         await waitForFonts(page);
         await expect(page).toHaveScreenshot('admin-walls.png', { stylePath });
     });

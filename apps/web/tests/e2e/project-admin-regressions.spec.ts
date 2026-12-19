@@ -230,10 +230,10 @@ test.describe('wall administration form', () => {
               : 'ready';
         const attention = page.getByRole('region', { name: /Needs attention/ });
         await expect(attention.locator('[data-slot="skeleton"]')).toHaveCount(0);
-        await expect(attention.getByText('Preview compiler unavailable')).toHaveCount(
+        await expect(attention.getByText('Builds unavailable')).toHaveCount(
             state === 'unavailable' ? 1 : 0
         );
-        await expect(attention.getByText('No free runtime slots')).toHaveCount(
+        await expect(attention.getByText('Project code is at capacity')).toHaveCount(
             state === 'busy' ? 1 : 0
         );
     });
@@ -265,7 +265,7 @@ test.describe('wall administration form', () => {
         await page.goto('/admin/walls/test-wall-1');
         const showing = page
             .getByRole('definition')
-            .filter({ has: page.getByText('Could not load') });
+            .filter({ has: page.getByText('Couldn’t load what this display shows') });
         await expect(showing).toBeVisible({ timeout: 20000 });
         failing = false;
         await showing.getByRole('button', { name: 'Retry' }).click();

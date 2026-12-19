@@ -60,7 +60,7 @@ describe('facility attention', () => {
         ]) as Args[0];
         const [item] = facilityAttention(walls, noDevices, ready).items;
         expect(item).toMatchObject({
-            title: 'Wall Lab may be held: gateway presence unknown',
+            title: 'Lab may be kept for someone who has left',
             to: { to: '/admin/walls/$wallId', params: { wallId: 'lab' } },
             action: 'Investigate'
         });
@@ -77,9 +77,9 @@ describe('facility attention', () => {
         expect(item).toMatchObject({
             id: 'program-engine-start',
             level: 'error',
-            title: 'Container engine answers but cannot start guests',
+            title: 'Project code can’t start on this server',
             to: { to: '/admin/capacity' }
         });
-        expect(item!.body).toStartWith('4 probe starts failed since ');
+        expect(item!.body).toStartWith('4 attempts have failed since ');
     });
 });

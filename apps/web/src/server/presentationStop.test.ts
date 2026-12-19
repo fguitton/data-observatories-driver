@@ -126,7 +126,7 @@ test('a stop ends only the presentation it named, and never a signage loop', asy
     } catch (error) {
         message = (error as Error).message;
     }
-    expect(message).toContain('Wall binding changed');
+    expect(message).toContain('What this display shows has just changed');
     expect(moved.released).toEqual([]);
 
     const signage = walls(live, { signage: true });
