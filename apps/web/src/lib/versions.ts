@@ -82,3 +82,18 @@ export function versionName(v: Pick<Version, 'number' | 'working' | 'branchName'
     if (v.number) return 'Version ' + v.number;
     return v.branchName === 'main' ? 'Shared draft' : 'Shared draft on ' + v.branchName;
 }
+
+/**
+ * What Publish… offers for a format: its saved versions not published now, newest first, and,
+ * once main has code, main's current slides with its latest code, which publishing saves as a
+ * new version first (row 2). So a code version saved in Source can always be published.
+ */
+export function publishChoices(
+    versions: Version[],
+    stage: Pick<ProjectStage, 'headCommitId' | 'publishedCommitId'>,
+    mainHasCode: boolean
+) {
+    const saved = versions.filter((v) => !v.working && v.id !== stage.publishedCommitId);
+    const current = versions.find((v) => v.id === stage.headCommitId && v.working);
+    return mainHasCode && current ? [current, ...saved] : saved;
+}

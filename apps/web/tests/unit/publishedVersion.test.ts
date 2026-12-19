@@ -1,6 +1,12 @@
 import { expect, test } from 'bun:test';
 
-import { publishedVersion, releaseName, type Commit } from '../../src/lib/versions';
+import {
+    publishChoices,
+    publishedVersion,
+    releaseName,
+    versionsOf,
+    type Commit
+} from '../../src/lib/versions';
 
 const commit = (id: string, stageId: string, createdAt: number, extra: Partial<Commit> = {}) =>
     ({
@@ -31,4 +37,18 @@ test("each format's release is named from that format's own versions", () => {
     expect(publishedVersion(tallStage, wide)).toBeUndefined();
     expect(publishedVersion(tallStage, undefined)).toBeUndefined();
     expect(publishedVersion({ headCommitId: null, publishedCommitId: null }, tall)).toBeUndefined();
+});
+
+test('a code version saved in Source can be published: main’s current slides with the latest code are offered (row 2)', () => {
+    const stage = { headCommitId: 'head', publishedCommitId: 'v1' };
+    const rows = [
+        commit('v1', 'wide', 1),
+        commit('head', 'wide', 2, { isMutableHead: true, parentId: 'v1' })
+    ];
+    const versions = versionsOf(rows, stage);
+    // Only the published version is saved: without code there is nothing new to offer.
+    expect(publishChoices(versions, stage, false)).toEqual([]);
+    expect(publishChoices(versions, stage, true).map((v) => [v.id, v.working])).toEqual([
+        ['head', true]
+    ]);
 });

@@ -23,7 +23,7 @@ import { formatLabel } from '~/lib/projectRole';
 import { loadPublicationImpact } from '~/lib/publicationImpact';
 import { publishStep, requiresPrograms } from '~/lib/releaseChecks';
 import { useActingAs } from '~/lib/signOut';
-import { releaseName, versionName, versionsOf, type Version } from '~/lib/versions';
+import { publishChoices, releaseName, versionName, versionsOf, type Version } from '~/lib/versions';
 import { workspace } from '~/lib/workspaceClient';
 import {
     $publishCommit,
@@ -85,7 +85,13 @@ export function PublishDialog({
     const publish = usePublish(projectId, stageId);
     const versions = commits && stage ? versionsOf(commits, stage) : [];
     const published = versions.find((v) => v.id === stage?.publishedCommitId);
-    const candidates = versions.filter((v) => !v.working && v.id !== stage?.publishedCommitId);
+    const mainCode = useQuery({
+        queryKey: ['workspace-tree', projectId],
+        queryFn: () => workspace<{ commit?: string | null }>(projectId, 'tree'),
+        enabled: !project.customRenderUrl,
+        retry: false
+    });
+    const candidates = stage ? publishChoices(versions, stage, !!mainCode.data?.commit) : [];
     const shown = showAll ? candidates : candidates.slice(0, 6);
     const selected = candidates.find((v) => v.id === chosen) ?? candidates[0];
     const custom = !!project.customRenderUrl;
@@ -188,7 +194,9 @@ export function PublishDialog({
                                             />
                                             <span className="min-w-0 flex-1">
                                                 <span className="block font-medium">
-                                                    {versionName(v)}
+                                                    {v.working
+                                                        ? 'Current slides with the latest code'
+                                                        : versionName(v)}
                                                     {v.number && v.branchName !== 'main' && (
                                                         <span className="font-normal text-text-2">
                                                             {' · made on experiment '}
@@ -199,7 +207,9 @@ export function PublishDialog({
                                                     )}
                                                 </span>
                                                 <span className="block truncate text-text-2">
-                                                    {v.message}
+                                                    {v.working
+                                                        ? 'Saved as a new version when you publish'
+                                                        : v.message}
                                                     {' · '}
                                                     <DateDisplay
                                                         value={v.updatedAt ?? v.createdAt}
@@ -236,7 +246,13 @@ export function PublishDialog({
                             <Button
                                 disabled={ask.isPending || (!custom && !selected)}
                                 onClick={() =>
-                                    ask.mutate(custom || !selected ? null : versionName(selected))
+                                    ask.mutate(
+                                        custom || !selected
+                                            ? null
+                                            : selected.working
+                                              ? 'the current slides with the latest code'
+                                              : versionName(selected)
+                                    )
                                 }
                             >
                                 {ask.isPending ? (
