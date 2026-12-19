@@ -213,7 +213,7 @@ function CommitViewer() {
                                     </>
                                 ) : (
                                     <>
-                                        <GitBranchIcon /> Edit from this version
+                                        <GitBranchIcon /> Start an experiment from here
                                     </>
                                 )}
                             </Button>

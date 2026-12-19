@@ -566,7 +566,9 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         const chooser = page.getByRole('dialog', { name: /^Publish / });
         // The earlier release is the one saved feat/chart version not live now; the branch's
         // latest edits are listed too, and are not a pinned release.
-        await chooser.getByRole('radio', { name: /^Version \d+ · from feat\/chart/ }).check();
+        await chooser
+            .getByRole('radio', { name: /^Version \d+ · made on experiment feat\/chart/ })
+            .check();
         await chooser.getByRole('button', { name: 'Review and publish…' }).click();
         const restoring = page.getByRole('dialog', { name: /^Review and publish/ });
         await expect(restoring).toContainText('Changes since the current release');

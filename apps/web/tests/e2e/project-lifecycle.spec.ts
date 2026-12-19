@@ -129,6 +129,10 @@ test('create, publish, rename, and archive transitions update the public gallery
         const more = adminPage.getByRole('button', { name: 'More actions for ' + renamedName });
         await expect(more).toBeVisible();
         await more.click();
+        // The published project's menu withdraws it in the decided words (decision 109).
+        await expect(
+            adminPage.getByRole('menuitem', { name: 'Withdraw from Gallery…', exact: true })
+        ).toBeVisible();
         await adminPage.getByRole('menuitem', { name: 'Archive' }).click();
         await expect(adminPage.getByText('Project archived').last()).toBeVisible();
         await expect(more).toBeHidden();

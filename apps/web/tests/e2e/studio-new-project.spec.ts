@@ -49,6 +49,9 @@ test('a new project shows its missing fields, opens in the editor and can branch
 
     // A project without code still branches: Vizzy starts its Git repository (decision 3).
     await page.goto('/quarry/projects/' + projectId + '/versions');
+    // Main is not an experiment, and authors don't see "branch" outside the Git panel (109).
+    await expect(page.getByRole('heading', { name: 'Main and experiments' })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Main and experiments' })).toContainText('main');
     await page.getByRole('button', { name: 'New experiment' }).click();
     const dialog = page.getByRole('dialog', { name: 'New experiment' });
     await dialog.getByRole('textbox', { name: 'Name' }).fill('flow-check/topic');

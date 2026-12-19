@@ -191,8 +191,7 @@ export function PublishDialog({
                                                     {versionName(v)}
                                                     {v.number && v.branchName !== 'main' && (
                                                         <span className="font-normal text-text-2">
-                                                            {' '}
-                                                            · from{' '}
+                                                            {' · made on experiment '}
                                                             <span className="font-mono">
                                                                 {v.branchName}
                                                             </span>

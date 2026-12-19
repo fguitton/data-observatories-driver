@@ -152,7 +152,7 @@ function History({ projectId }: { projectId: string }) {
                 <div className="min-w-0">
                     <SectionHead
                         id="branches"
-                        title="Branches"
+                        title="Main and experiments"
                         aside={
                             editor && (
                                 <Button variant="ghost" size="sm" onClick={() => setCreating(true)}>
@@ -168,7 +168,7 @@ function History({ projectId }: { projectId: string }) {
                             Only editors can see experiments. Ask an owner if you need to.
                         </p>
                     ) : (
-                        <ul className="flex flex-col gap-1" aria-label="Branches">
+                        <ul className="flex flex-col gap-1" aria-label="Main and experiments">
                             {rows.map((b) => (
                                 <li key={b.key}>
                                     <button

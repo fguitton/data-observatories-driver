@@ -284,7 +284,7 @@ test('author a background, review a Linux build and publish a frozen stage', asy
             data: { version: later.version, stageCommit: String(published) }
         });
         expect((await pinned.json()).source).toBe((await committed.json()).commit);
-        // Unpublish… on the format's release row asks for confirmation before the release leaves.
+        // Withdraw from Gallery… on the format's release row asks for confirmation before the release leaves.
         const release = page
             .getByRole('region', { name: 'Releases' })
             .getByRole('listitem')
@@ -308,7 +308,7 @@ test('author a background, review a Linux build and publish a frozen stage', asy
             )
             .toBeNull();
         await page.goto('/quarry/view/' + project + '/' + String(published));
-        await page.getByRole('button', { name: 'Edit from this version' }).click();
+        await page.getByRole('button', { name: 'Start an experiment from here' }).click();
         await expect(page).toHaveURL(/quarry\/editor\//, { timeout: 15000 });
         const branchId = page.url().split('/editor/')[1].split('/')[1];
         const fork = await fixtureCollection(db, 'commits').findOne({

@@ -187,7 +187,7 @@ function ProjectList() {
                                     setUnpublishing({ projectId: project.id, stageId: stage.id })
                                 }
                             >
-                                <GlobeXIcon /> Unpublish…
+                                <GlobeXIcon /> Withdraw from Gallery…
                             </DropdownMenuItem>
                         )
                     ) : (
