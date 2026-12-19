@@ -77,12 +77,12 @@ async function resolveUserByBetterAuthId(userId: string) {
     // Better Auth keeps its id in `_id`: an ObjectId, or a string for accounts it was given ids for.
     let user = await collections.users.findOne(
         { $or: [{ id: normalized }, { _id: normalized as unknown as ObjectId }] },
-        { projection: { id: 1, email: 1, role: 1, trustedPublisher: 1 } }
+        { projection: { id: 1, email: 1, name: 1, role: 1, trustedPublisher: 1 } }
     );
     if (!user && /^[0-9a-f]{24}$/i.test(normalized)) {
         user = await collections.users.findOne(
             { _id: new ObjectId(normalized) },
-            { projection: { id: 1, email: 1, role: 1, trustedPublisher: 1 } }
+            { projection: { id: 1, email: 1, name: 1, role: 1, trustedPublisher: 1 } }
         );
     }
     return user;
@@ -851,6 +851,18 @@ export async function adminImpersonateUser(input: {
             impersonatorEmail: input.actorEmail.toLowerCase()
         }
     });
+}
+
+/**
+ * The administrator acting as someone in this session, named on the acting banner (PLT-08,
+ * decision 46). Null when the session acts as no one.
+ */
+export async function actingAdministrator(impersonatedBy: string | undefined) {
+    if (!impersonatedBy) return null;
+    const administrator = await resolveUserByBetterAuthId(impersonatedBy);
+    if (!administrator) return null;
+    const name = typeof administrator.name === 'string' ? administrator.name.trim() : '';
+    return { name: name || String(administrator.email) };
 }
 
 export async function adminStopImpersonation(input: {

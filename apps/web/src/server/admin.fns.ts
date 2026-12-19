@@ -37,6 +37,7 @@ import {
     adminSetUserTrustedPublisher,
     adminImpersonateUser,
     adminStopImpersonation,
+    actingAdministrator,
     adminSendSmtpTest,
     adminSetConfig,
     adminUpdateWall,
@@ -436,6 +437,10 @@ export const $adminStopImpersonation = createServerFn({ method: 'POST' })
             currentRole: typeof context.user.role === 'string' ? context.user.role : undefined
         })
     );
+
+export const $actingAdministrator = createServerFn({ method: 'GET' })
+    .middleware([authMiddleware])
+    .handler(({ context }) => actingAdministrator(context.authContext.user.impersonatedBy));
 
 export const $adminTimingProbe = createServerFn({ method: 'POST' })
     .middleware([requirePermission('walls.manage')])

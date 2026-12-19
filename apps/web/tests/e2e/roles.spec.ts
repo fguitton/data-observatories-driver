@@ -160,3 +160,26 @@ test('People suspends and reinstates a person', async ({ page }) => {
     await expect(page.getByText('Suspend Test reinstated')).toBeVisible();
     await expect(row()).not.toContainText('Suspended');
 });
+
+// PLT-08, decision 46: the banner names the person acted as and the administrator recorded.
+test('acting as someone names both people on the banner', async ({ page }) => {
+    await page.goto('/admin/users');
+    await page.getByRole('searchbox').fill('viewer@test.local');
+    await page
+        .getByRole('row', { name: /viewer@test\.local/ })
+        .getByRole('button', { name: /^Actions for / })
+        .click();
+    await page.getByRole('menuitem', { name: /^Act as Viewer/ }).click();
+    await page
+        .getByRole('alertdialog', { name: 'Act as Viewer Test?' })
+        .getByRole('button', { name: 'Act as them' })
+        .click();
+    const banner = page.getByRole('status').filter({ hasText: 'You are acting as Viewer Test.' });
+    await expect(banner).toContainText(
+        'You are acting as Viewer Test. Admin Test’s account is recorded.',
+        { timeout: 15_000 }
+    );
+    await banner.getByRole('button', { name: 'Stop acting as Viewer' }).click();
+    await expect(page).toHaveURL(/\/admin\/users\/?$/, { timeout: 15_000 });
+    await expect(page.getByText('You are acting as')).toHaveCount(0);
+});
