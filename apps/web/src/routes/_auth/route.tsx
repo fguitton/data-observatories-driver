@@ -26,6 +26,6 @@ export const Route = createFileRoute('/_auth')({
     },
     component: Outlet,
     head: () => ({
-        meta: [{ title: 'Quarry · Vizzy Studio' }]
+        meta: [{ title: 'Vizzy Studio' }]
     })
 });

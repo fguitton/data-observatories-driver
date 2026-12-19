@@ -25,7 +25,7 @@ function normalizeTag(raw: string): string {
 export function TagInput({
     value,
     onValueChange,
-    placeholder = 'Type a tag and press Enter...',
+    placeholder = 'Type a tag and press Enter',
     suggestions = [],
     storageKey = DEFAULT_STORAGE_KEY,
     className,

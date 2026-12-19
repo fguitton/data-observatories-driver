@@ -69,12 +69,21 @@ export const Route = createRootRouteWithContext<RootRouteContext>()({
                     title: 'Vizzy Studio'
                 },
                 { property: 'og:title', content: 'Vizzy Studio' },
-                { property: 'og:description', content: 'Vizzy Studio' },
+                {
+                    property: 'og:description',
+                    content:
+                        'Build presentations and show them on the Data Observatory displays at Imperial.'
+                },
                 { name: 'twitter:title', content: 'Vizzy Studio' },
-                { name: 'twitter:description', content: 'Vizzy Studio' },
+                {
+                    name: 'twitter:description',
+                    content:
+                        'Build presentations and show them on the Data Observatory displays at Imperial.'
+                },
                 {
                     name: 'description',
-                    content: 'Blackboard playground for the Data Observatory at Imperial'
+                    content:
+                        'Build presentations and show them on the Data Observatory displays at Imperial.'
                 },
                 ...extraMeta
             ],

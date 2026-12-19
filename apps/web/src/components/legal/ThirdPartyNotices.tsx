@@ -117,7 +117,7 @@ export function ThirdPartyNotices() {
                     <p className="text-text-2">
                         Generated{' '}
                         <DateDisplay value={data.generatedAt} fallback="not generated yet" /> ·{' '}
-                        {data.packageCount} packages
+                        {data.packageCount} {data.packageCount === 1 ? 'package' : 'packages'}
                     </p>
 
                     {data.packageCount === 0 ? (
