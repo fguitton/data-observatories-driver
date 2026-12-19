@@ -64,7 +64,7 @@ export function GalleryRoomHeader({
             GalleryEngine.getInstance().refreshScreens(wallId);
             toast.message('Refreshing the screens of ' + (wallName ?? 'this wall'));
         } catch {
-            toast.error('Could not refresh the screens');
+            toast.error('Couldn’t reload the screens. Try again.');
         }
     };
     const [menuOpen, setMenuOpen] = useState(false);
@@ -92,7 +92,7 @@ export function GalleryRoomHeader({
                     render={
                         <button
                             type="button"
-                            aria-label={`${wallName ?? 'This wall'}. Press and hold for the device menu`}
+                            aria-label={`${wallName ?? 'This wall'}. Press and hold for the screen menu`}
                             className="flex h-touch min-w-0 touch-none items-center gap-3 rounded-ctl px-2 text-body font-medium text-text select-none [-webkit-touch-callout:none]"
                             onKeyDown={(event) => {
                                 // A tap does nothing, but Enter and Space open it from the keyboard.
@@ -127,8 +127,8 @@ export function GalleryRoomHeader({
                                     {user && name !== user.email
                                         ? user.email
                                         : isEnrolledDevice
-                                          ? 'This Gallery is enrolled'
-                                          : 'This Gallery is not enrolled'}
+                                          ? 'Set up as this display’s Gallery'
+                                          : 'Not set up as a display’s Gallery'}
                                 </span>
                             </span>
                         </DropdownMenuLabel>
@@ -212,7 +212,7 @@ export function GalleryRoomHeader({
                     open={confirmingSignOut}
                     onOpenChange={setConfirmingSignOut}
                     title="Sign out?"
-                    description={`You are signed in as ${user.email}.${isEnrolledDevice ? ' This Gallery stays enrolled.' : ''}`}
+                    description={`You are signed in as ${user.email}.${isEnrolledDevice ? ' This screen stays set up as the display’s Gallery.' : ''}`}
                     confirmLabel="Sign out"
                     pendingLabel="Signing out…"
                     pending={pending}

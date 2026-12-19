@@ -48,18 +48,18 @@ export function LiveGalleryController({
     // drives the slides. Hide folds the panel to its bar.
     return (
         <section
-            aria-label="Live project controller"
+            aria-label="Controls for the project on the display"
             className="fixed inset-x-4 bottom-4 z-40 hidden flex-col overflow-hidden rounded-2xl border border-line bg-raised text-text shadow-sheet has-[iframe]:flex"
         >
             <header className="flex h-16 shrink-0 items-center gap-3 pr-2 pl-5">
                 <BroadcastIcon className="size-5 text-text-2" aria-hidden />
                 <p className="min-w-0 flex-1 truncate text-body">
-                    <span className="font-semibold">Studio is editing live</span>
-                    <span className="text-text-2"> · Studio controls the slides</span>
+                    <span className="font-semibold">Someone is presenting from Studio</span>
+                    <span className="text-text-2"> · They choose the slides</span>
                 </p>
                 <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-signal-frame bg-signal-bg px-2 text-xs font-semibold tracking-wide text-signal">
                     <span aria-hidden className="size-1.5 rounded-full bg-signal-fill" />
-                    STUDIO
+                    Studio
                 </span>
                 <Button
                     variant="ghost"

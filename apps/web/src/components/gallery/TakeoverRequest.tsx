@@ -106,9 +106,11 @@ export function TakeoverRequest({
                         >
                             <BroadcastIcon className="mt-0.5 size-4 shrink-0" />
                             <span>
-                                {incoming === 'gallery' ? 'Their choice' : 'Their live draft'}{' '}
-                                replaces {replaces ?? 'what is showing'}. {seconds} s left to
-                                answer; otherwise you keep the wall.
+                                {incoming === 'gallery'
+                                    ? 'They want to show a different project.'
+                                    : 'They want to show their work in progress from Studio.'}{' '}
+                                It would replace {replaces ?? 'what is showing now'}. If you don’t
+                                answer within {seconds} s, you keep the display.
                             </span>
                         </p>
                     </div>

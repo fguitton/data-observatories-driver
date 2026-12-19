@@ -416,7 +416,7 @@ test('the takeover card counts down the time left, even on a kiosk clock running
 
         const card = a.getByRole('alertdialog', { name: 'Another Gallery wants the wall' });
         await expect(card).toBeVisible({ timeout: 10_000 });
-        await expect(card.getByText(/1[5-9] s left to answer|20 s left to answer/)).toBeVisible();
+        await expect(card.getByText(/answer within 1[5-9] s|answer within 20 s/)).toBeVisible();
         // Still asking a few seconds later: the skew did not lapse it.
         await a.waitForTimeout(3_000);
         await expect(card).toBeVisible();

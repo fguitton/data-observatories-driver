@@ -315,7 +315,9 @@ function ProjectCardDialogBody({
             fullscreen();
         } catch (error) {
             setShowError(
-                error instanceof Error && error.message ? error.message : 'Nothing changed.'
+                error instanceof Error && error.message
+                    ? error.message
+                    : 'The display still shows what it showed before. Try again.'
             );
         } finally {
             setIsShowing(false);

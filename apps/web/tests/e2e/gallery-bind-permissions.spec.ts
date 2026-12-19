@@ -208,7 +208,7 @@ test('an administrator on a non-enrolled device shows on the wall the Gallery is
         await openCard(page, PUBLIC_PROJECT);
         await expect(showOnWall(page)).toBeDisabled();
         await expect(showOnWall(page)).toHaveAccessibleDescription(
-            'This Gallery is not on a wall. Open the Gallery on a wall, or use Show on wall in Studio.'
+            'This Gallery isn’t linked to a display, so it can’t show projects. Use the Gallery screen beside the display, or Show on display in Studio.'
         );
 
         // Opened for a wall, an administrator can show on it without enrolling the device.

@@ -69,11 +69,16 @@ export function GalleryProjectCard({
 
     const show = useCallback(
         async (commitId: string | null | undefined, slideId?: string) => {
-            if (!wallId) throw new Error('This Gallery has no wall.');
-            if (!commitId) throw new Error('This project has no published version.');
+            if (!wallId)
+                throw new Error(
+                    'This Gallery isn’t linked to a display, so it can’t show projects.'
+                );
+            if (!commitId) throw new Error('This project isn’t published yet.');
             const engine = GalleryEngine.getInstance();
             if (!(await engine.waitUntilReady(BIND_ACK_TIMEOUT_MS))) {
-                throw new Error('Gallery is disconnected. Reconnect and try again.');
+                throw new Error(
+                    'This Gallery has lost its connection. Wait until it reconnects, then try again.'
+                );
             }
             try {
                 await bindGalleryWallAndWait(
@@ -121,13 +126,19 @@ export function GalleryProjectCard({
         try {
             GalleryEngine.getInstance().unbindWall(wallId);
         } catch (e: unknown) {
-            toast.error(e instanceof Error ? e.message : 'Could not end the presentation');
+            toast.error(
+                e instanceof Error
+                    ? e.message
+                    : 'Couldn’t end the presentation. It is still on the display. Try again.'
+            );
             return;
         }
         const restore = (commit: string | null | undefined, slide?: string) => {
             // Never put this project back over a session that has since taken the wall.
             if (heldElsewhere()) {
-                toast.message('The wall is in use by another session');
+                toast.message(
+                    'Someone else is using the display now, so the presentation was not brought back.'
+                );
                 return;
             }
             void show(commit, slide).catch((e: unknown) =>
@@ -244,7 +255,7 @@ export function GalleryProjectCard({
                 canBindWall
                     ? undefined
                     : !wallId
-                      ? 'This Gallery is not on a wall. Open the Gallery on a wall, or use Show on wall in Studio.'
+                      ? 'This Gallery isn’t linked to a display, so it can’t show projects. Use the Gallery screen beside the display, or Show on display in Studio.'
                       : !user
                         ? 'Sign in to show this on a wall.'
                         : 'Only administrators and this wall’s Gallery screen can show projects here.'

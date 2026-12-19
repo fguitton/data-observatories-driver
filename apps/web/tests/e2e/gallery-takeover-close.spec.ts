@@ -280,7 +280,11 @@ test('a Gallery that gives the wall to another Gallery says so and takes nothing
         await next.getByRole('button', { name: 'Show on wall' }).click();
         await expect(presenting(a)).toBeVisible({ timeout: 5_000 });
         await undo.click();
-        await expect(a.getByText('The wall is in use by another session')).toBeVisible();
+        await expect(
+            a.getByText(
+                'Someone else is using the display now, so the presentation was not brought back.'
+            )
+        ).toBeVisible();
         await a.waitForTimeout(2_000);
         await expect(b.locator('iframe[title^="Controller for "]')).toBeVisible();
         await expect(a.locator(`iframe[title="Controller for ${PROJECT}"]`)).toHaveCount(0);

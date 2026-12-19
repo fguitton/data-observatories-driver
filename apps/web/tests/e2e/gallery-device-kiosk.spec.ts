@@ -71,7 +71,7 @@ test('a Gallery screen keeps its wall for notices, its menu and sign-in', async 
         await expect(footer.getByRole('button', { name: 'About this screen' })).toBeFocused();
         expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(url);
 
-        const wallName = page.getByRole('button', { name: /Press and hold for the device menu/ });
+        const wallName = page.getByRole('button', { name: /Press and hold for the screen menu/ });
         for (const key of ['Enter', ' ']) {
             await wallName.focus();
             await page.keyboard.press(key);

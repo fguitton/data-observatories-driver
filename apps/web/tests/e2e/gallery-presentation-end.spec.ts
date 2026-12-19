@@ -88,10 +88,14 @@ test('ending a presentation restores its card and tells the other Gallery', asyn
         await expect(here.getByText('Presentation ended', { exact: true })).toBeVisible();
         await expect.poll(() => cardTitleOpacity(here), { timeout: 10_000 }).toBe('1');
 
-        await expect(other.getByText('Presentation ended elsewhere')).toBeVisible({
+        await expect(
+            other.getByText('Someone ended this presentation from another screen.')
+        ).toBeVisible({
             timeout: 20_000
         });
-        await expect(here.getByText('Presentation ended elsewhere')).toHaveCount(0);
+        await expect(
+            here.getByText('Someone ended this presentation from another screen.')
+        ).toHaveCount(0);
         await expect.poll(() => cardTitleOpacity(other), { timeout: 10_000 }).toBe('1');
     } finally {
         await here.context().close();

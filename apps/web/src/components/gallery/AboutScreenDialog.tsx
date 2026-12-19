@@ -47,7 +47,7 @@ export function AboutScreenDialog({
                     <div className="mb-2 flex items-center gap-3 px-3">
                         {layout ? <WallGlyph wall={layout} size={5} /> : null}
                         <span className="text-ui text-text-2">
-                            {wallName ? `Gallery for the ${wallName}` : 'Gallery'}
+                            {wallName ? `Gallery for ${wallName}` : 'Gallery'}
                         </span>
                     </div>
                     <button type="button" className={row} onClick={() => onNotice('privacy')}>

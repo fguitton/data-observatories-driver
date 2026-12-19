@@ -181,7 +181,9 @@ function HomePage() {
         // Another Gallery or Operations ended what this room was presenting.
         const noticeEndedElsewhere = (endedWallId: string) => {
             if (!lastGalleryBoundProjectRef.current || galleryEngine.endedHere(endedWallId)) return;
-            toast('Presentation ended elsewhere', { id: 'presentation-ended-elsewhere' });
+            toast('Someone ended this presentation from another screen.', {
+                id: 'presentation-ended-elsewhere'
+            });
         };
         const updateCurrentGalleryBoundProject = (nextProjectId: string | null) => {
             const previousProjectId = lastGalleryBoundProjectRef.current;
@@ -358,7 +360,9 @@ function HomePage() {
             galleryEngine.onProjectsChanged(() => {
                 void queryClient
                     .invalidateQueries({ queryKey: publishedProjectsQueryKey })
-                    .then(() => toast('Gallery updated', { id: 'gallery-updated' }));
+                    .then(() =>
+                        toast('The list of projects has changed.', { id: 'gallery-updated' })
+                    );
             }),
             galleryEngine.onWallBindingChanged((event) => {
                 setWallBinding({
@@ -416,8 +420,8 @@ function HomePage() {
                     result.reason === 'denied'
                         ? 'You kept the wall'
                         : result.reason === 'unknown_wall'
-                          ? 'This wall no longer exists.'
-                          : 'Couldn’t hand over the wall'
+                          ? 'This display has been removed. Ask a member of staff.'
+                          : 'Couldn’t hand over the display. Your project is still showing.'
                 );
             })
         ];
@@ -666,7 +670,9 @@ function HomePage() {
                     className="size-60"
                 />
                 <div className="flex flex-col gap-2">
-                    <p className="text-display font-medium text-text">Scan to enrol this Gallery</p>
+                    <p className="text-display font-medium text-text">
+                        Gallery not set up. A facility operator can scan this code to set it up.
+                    </p>
                     <p className="font-mono text-ui text-text-3">
                         {deviceEnrollmentId?.slice(0, 8)}
                     </p>
@@ -791,7 +797,7 @@ function HomePage() {
                                 title={
                                     projectsData.length === 0
                                         ? 'No published projects yet'
-                                        : 'Nothing matches this filter'
+                                        : 'No projects match this filter. Choose All to see every project.'
                                 }
                                 body={
                                     projectsData.length === 0
