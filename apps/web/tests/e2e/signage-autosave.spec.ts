@@ -69,7 +69,11 @@ test('a save from an older copy of the loop is refused and said so (signage auto
         await expect(first.getByText(/^Saved \d\d:\d\d$/)).toBeVisible({ timeout: 10_000 });
 
         await rename(second, 'Renamed in the second tab');
-        await expect(second.getByText('Not saved: changed elsewhere')).toBeVisible({
+        await expect(
+            second.getByText(
+                'Not saved: someone else changed this loop. Reload to see their changes.'
+            )
+        ).toBeVisible({
             timeout: 10_000
         });
         await expect(second.getByRole('button', { name: 'Reload' })).toBeVisible();

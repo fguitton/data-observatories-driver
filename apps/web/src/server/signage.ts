@@ -92,13 +92,13 @@ async function assertTargetsAvailable(slideshowId: string | null, wallIds: strin
     await dbCol.signageSlideshows.ensureIndexes();
     const uniqueWallIds = Array.from(new Set(wallIds.map((id) => id.trim()).filter(Boolean)));
     if (uniqueWallIds.length !== wallIds.length) {
-        throw new Error('Target walls must be unique and non-empty');
+        throw new Error('Choose at least one display, and each display once.');
     }
     const walls = await Promise.all(
         uniqueWallIds.map((wallId) => dbCol.walls.findByWallId(wallId))
     );
     const missingIndex = walls.findIndex((wall) => !wall);
-    if (missingIndex >= 0) throw new Error(`Wall ${uniqueWallIds[missingIndex]} was not found`);
+    if (missingIndex >= 0) throw new Error('One of the chosen displays no longer exists.');
 
     const active = await dbCol.signageSlideshows.findActive();
     const conflicting = active.find(
@@ -108,7 +108,7 @@ async function assertTargetsAvailable(slideshowId: string | null, wallIds: strin
     );
     if (conflicting) {
         const wallId = conflicting.targetWallIds.find((id) => uniqueWallIds.includes(id));
-        throw new Error(`Wall ${wallId} is already targeted by ${conflicting.name}`);
+        throw new Error(`One of the chosen displays already plays ${conflicting.name}.`);
     }
     return uniqueWallIds;
 }
@@ -119,7 +119,7 @@ export async function listSignageSlideshows(actor: SignageActor): Promise<Slides
 
 export async function getSignageSlideshow(actor: SignageActor, id: string): Promise<Slideshow> {
     const slideshow = await dbCol.signageSlideshows.findById(id);
-    if (!slideshow || slideshow.deletedAt) throw new Error('Slideshow not found');
+    if (!slideshow || slideshow.deletedAt) throw new Error('This signage loop no longer exists.');
     if (!canViewSlideshow(actor, slideshow)) throw new Error('Forbidden');
     return slideshow;
 }
@@ -191,21 +191,19 @@ export async function updateSignageSlideshow(
         current.enabled !== input.enabled ||
         current.targetWallIds.join('\0') !== input.targetWallIds.join('\0');
     if (changesTargets && !managesAllSignage(actor)) {
-        throw new Error('Only admins and operators can change targets or activation');
+        throw new Error('Only Operations can choose displays or start and stop a loop.');
     }
     const nextCollaborators = sanitizeCollaborators(input.collaborators, current.createdBy);
     if (
         !collaboratorsEqual(current.collaborators, nextCollaborators) &&
         !canManageSlideshow(actor, current)
     ) {
-        throw new Error(
-            'Only the slideshow creator, admins and operators can change collaborators'
-        );
+        throw new Error('Only the loop’s owner or Operations can change who it is shared with.');
     }
     requireDisplayLayout(input.layout, await listWallLayoutTemplates(), current.layout);
     await assertLayoutWithinConfiguredGrid(input.layout);
     if (new Set(input.entries.map(({ id: entryId }) => entryId)).size !== input.entries.length) {
-        throw new Error('Slideshow entry IDs must be unique');
+        throw new Error('This loop lists the same slide entry twice. Reload and try again.');
     }
     await assertAddedEntryProjectsPermitted(actor, current.entries, input.entries);
 
@@ -227,7 +225,7 @@ export async function updateSignageSlideshow(
         });
     } catch (error) {
         if (error && typeof error === 'object' && 'code' in error && error.code === 11_000) {
-            throw new Error('A target wall is already assigned to another enabled slideshow');
+            throw new Error('One of these displays already plays another loop.');
         }
         throw error;
     }
@@ -252,10 +250,10 @@ export async function deleteSignageSlideshow(actor: SignageActor, id: string): P
     const slideshow = await getSignageSlideshow(actor, id);
     if (!canEditSlideshow(actor, slideshow)) throw new Error('Forbidden');
     if (!canManageSlideshow(actor, slideshow)) {
-        throw new Error('Only the slideshow creator, admins and operators can delete a slideshow');
+        throw new Error('Only the loop’s owner or Operations can delete it.');
     }
     if (slideshow.enabled && !managesAllSignage(actor)) {
-        throw new Error('Only admins and operators can disable an active slideshow');
+        throw new Error('Only Operations can stop a loop that is playing.');
     }
     await dbCol.signageSlideshows.update(id, { enabled: false });
     await dbCol.signageSlideshows.softDelete(id, actor.email);
@@ -277,7 +275,7 @@ export async function resolveSignageEntries(
         slideshow.entries.map(async (entry): Promise<ResolvedSignageEntry> => {
             const project = await dbCol.projects.findById(entry.projectId);
             if (!project || project.deletedAt)
-                return { entry, valid: false, reason: 'Project missing' };
+                return { entry, valid: false, reason: 'Its project was deleted' };
             const stages = project.stages.filter(
                 (stage) => !stage.archivedAt && stageLayoutsEqual(stage.layout, slideshow.layout)
             );
@@ -286,7 +284,10 @@ export async function resolveSignageEntries(
                     entry,
                     valid: false,
                     projectName: project.name,
-                    reason: stages.length === 0 ? 'No matching stage' : 'Layout is ambiguous'
+                    reason:
+                        stages.length === 0
+                            ? 'Its project has no presentation for this loop’s display size'
+                            : 'Its project has more than one presentation for this display size'
                 };
             }
             const stage = stages[0];
@@ -296,7 +297,7 @@ export async function resolveSignageEntries(
                     valid: false,
                     projectName: project.name,
                     stageName: stage.name,
-                    reason: 'Stage is not published'
+                    reason: 'Not published yet'
                 };
             }
             const commit = await dbCol.commits.findById(stage.publishedCommitId);
@@ -312,7 +313,7 @@ export async function resolveSignageEntries(
                     valid: false,
                     projectName: project.name,
                     stageName: stage.name,
-                    reason: 'Published slide missing'
+                    reason: 'No longer in the published release'
                 };
             }
             return {
@@ -360,7 +361,8 @@ export async function listSignageSources(actor: SignageActor, layout: StageLayou
 export const TAKEOVER_ENDED_MESSAGE = 'This request has ended';
 
 function assertOperator(actor: SignageActor) {
-    if (!managesAllSignage(actor)) throw new Error('Only Operations answers signage takeovers');
+    if (!managesAllSignage(actor))
+        throw new Error('Only Operations can answer requests to interrupt a signage loop.');
 }
 
 /** Signage takeovers waiting for an operator (GAL-66, OPS-77): the A09 queue. */

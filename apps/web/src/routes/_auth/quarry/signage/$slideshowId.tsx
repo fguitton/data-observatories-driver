@@ -188,7 +188,9 @@ function LoopEditor({ saved }: { saved: Loop }) {
         projectId: entry.projectId,
         slideId: entry.slideId,
         commitId: releases.get(entry.projectId)?.commitId,
-        title: titles.get(`${entry.projectId}:${entry.slideId}`) ?? 'Slide no longer released'
+        title:
+            titles.get(`${entry.projectId}:${entry.slideId}`) ??
+            'Slide no longer in its project’s release'
     });
 
     // Changes save on their own, a moment after the last one (S16 "Draft · saved"), one at a time
@@ -308,7 +310,7 @@ function LoopEditor({ saved }: { saved: Loop }) {
           : saving.kind === 'failed'
             ? 'Not saved'
             : saving.kind === 'stale'
-              ? 'Not saved: changed elsewhere'
+              ? 'Not saved: someone else changed this loop. Reload to see their changes.'
               : saving.kind === 'saved'
                 ? `Saved ${new Date(saving.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
                 : 'Changes save as you go';
@@ -381,7 +383,7 @@ function LoopEditor({ saved }: { saved: Loop }) {
                                     >
                                         <TrashIcon />
                                         {saved.enabled
-                                            ? 'Playing: ask Operations to stop it'
+                                            ? 'Can’t delete while it plays. Ask Operations to stop it.'
                                             : 'Delete loop…'}
                                     </DropdownMenuItem>
                                 </>
@@ -819,7 +821,7 @@ function LoopTiles({
                                                 <Button
                                                     variant="outline"
                                                     size="xs"
-                                                    aria-label={`Duration ${seconds} seconds`}
+                                                    aria-label={`Shown for ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
                                                 />
                                             }
                                         >

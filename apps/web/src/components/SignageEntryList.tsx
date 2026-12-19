@@ -113,16 +113,18 @@ function SortableEntry({
                     </div>
                 )}
                 {!status && (
-                    <div className="mt-1 text-xs text-text-2">Save to validate this new entry.</div>
+                    <div className="mt-1 text-xs text-text-2">
+                        Save the loop to check this slide can play.
+                    </div>
                 )}
             </div>
 
             <Input
-                aria-label="Display duration override in seconds"
+                aria-label="How long this slide shows, in seconds"
                 type="number"
                 min={0.1}
                 step={0.1}
-                placeholder={`Default (${defaultDisplayDurationMs / 1_000}s)`}
+                placeholder={`Default (${defaultDisplayDurationMs / 1_000} s)`}
                 disabled={readOnly}
                 value={entry.displayDurationMs === undefined ? '' : entry.displayDurationMs / 1_000}
                 onChange={(event) =>
@@ -132,11 +134,11 @@ function SortableEntry({
                 }
             />
             <Input
-                aria-label="Gap duration override in seconds"
+                aria-label="Pause after this slide, in seconds"
                 type="number"
                 min={0}
                 step={0.1}
-                placeholder={`Default (${defaultGapDurationMs / 1_000}s)`}
+                placeholder={`Default (${defaultGapDurationMs / 1_000} s)`}
                 disabled={readOnly}
                 value={entry.gapDurationMs === undefined ? '' : entry.gapDurationMs / 1_000}
                 onChange={(event) =>
@@ -150,7 +152,7 @@ function SortableEntry({
                 <Button
                     size="icon-sm"
                     variant="ghost"
-                    aria-label="Move entry up"
+                    aria-label="Move slide up"
                     disabled={readOnly || index === 0}
                     onClick={() => onMove(-1)}
                 >
@@ -159,7 +161,7 @@ function SortableEntry({
                 <Button
                     size="icon-sm"
                     variant="ghost"
-                    aria-label="Move entry down"
+                    aria-label="Move slide down"
                     disabled={readOnly || index === count - 1}
                     onClick={() => onMove(1)}
                 >
@@ -168,7 +170,7 @@ function SortableEntry({
                 <Button
                     size="icon-sm"
                     variant="ghost"
-                    aria-label="Remove entry"
+                    aria-label="Remove slide"
                     disabled={readOnly}
                     onClick={onRemove}
                 >
@@ -266,7 +268,7 @@ export function SignageEntryList({
                 <DialogContent className="w-80 p-5">
                     <DialogTitle>Remove slide</DialogTitle>
                     <DialogDescription className="mt-1">
-                        {`Remove "${pendingRemovalName}" from the playlist? The slide is only removed once you save the slideshow.`}
+                        {`Remove "${pendingRemovalName}" from this loop? It leaves the loop when you save.`}
                     </DialogDescription>
                     <div className="mt-4 flex justify-end gap-2">
                         <DialogClose>
