@@ -1,14 +1,13 @@
 import {
     ArrowLeftIcon,
+    CheckIcon,
     PencilSimpleIcon,
     PlayIcon,
-    PlusIcon,
     TrashIcon,
     UserPlusIcon,
     WarningCircleIcon
 } from '@phosphor-icons/react';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
-import type { SignageSlideEntry } from '@repo/db/documents';
 import { stageLayoutsEqual } from '@repo/db/schema';
 import { Badge } from '@repo/ui/components/badge';
 import { Button } from '@repo/ui/components/button';
@@ -30,13 +29,16 @@ import { WallPresetPicker } from '~/components/WallPresetPicker';
 import { canEditSlideshow, canManageSlideshow, managesAllSignage } from '~/lib/signageAccess';
 import { adminWallsQueryOptions } from '~/server/admin.queries';
 import { wallLayoutTemplatesQueryOptions } from '~/server/projects.queries';
-import { $deleteSignageSlideshow, $updateSignageSlideshow } from '~/server/signage.fns';
+import {
+    $approveSignageLoop,
+    $deleteSignageSlideshow,
+    $updateSignageSlideshow
+} from '~/server/signage.fns';
 import {
     signageEntryStatusQueryOptions,
     signageRuntimeStatusQueryOptions,
     signageSlideshowQueryOptions,
-    signageSlideshowsQueryOptions,
-    signageSourcesQueryOptions
+    signageSlideshowsQueryOptions
 } from '~/server/signage.queries';
 
 export const Route = createFileRoute('/admin/signage/$slideshowId')({
@@ -71,16 +73,12 @@ function SignageEditor({
     const canEdit = canEditSlideshow(user, initial);
     const canManage = canManageSlideshow(user, initial);
     const canDelete = canManage && !initial.enabled;
-    const sourcesQuery = useQuery(signageSourcesQueryOptions(draft.layout));
     const runtimeQuery = useQuery(signageRuntimeStatusQueryOptions(initial.id));
     const wallsQuery = useQuery({
         ...adminWallsQueryOptions(),
         enabled: globalManager
     });
     const statusByEntryId = new Map(persistedStatus.map((status) => [status.entry.id, status]));
-    const slidesInLoop = new Set(
-        draft.entries.map((entry) => `${entry.projectId}:${entry.slideId}`)
-    );
 
     const saveMutation = useMutation({
         mutationFn: () =>
@@ -92,7 +90,6 @@ function SignageEditor({
                     defaultDisplayDurationMs: draft.defaultDisplayDurationMs,
                     defaultGapDurationMs: draft.defaultGapDurationMs,
                     gapMode: draft.gapMode,
-                    entries: draft.entries,
                     targetWallIds: draft.targetWallIds,
                     enabled: draft.enabled,
                     collaborators: draft.collaborators.filter(
@@ -129,19 +126,16 @@ function SignageEditor({
         onError: (error: Error) => toast.error(error.message)
     });
 
-    const addSlides = (projectId: string, slides: Array<{ id: string }>) => {
-        setDraft((current) => ({
-            ...current,
-            entries: [
-                ...current.entries,
-                ...slides.map(({ id }): SignageSlideEntry => ({
-                    id: crypto.randomUUID(),
-                    projectId,
-                    slideId: id
-                }))
-            ]
-        }));
-    };
+    const review = initial.review;
+    const approveMutation = useMutation({
+        mutationFn: (reviewId: string) =>
+            $approveSignageLoop({ data: { id: initial.id, reviewId } }),
+        onSuccess: async () => {
+            await queryClient.invalidateQueries({ queryKey: ['signage', 'slideshows'] });
+            toast.success('Approved. The displays play it from each slide’s next turn.');
+        },
+        onError: (error: Error) => toast.error(error.message)
+    });
 
     const updateDefaultSeconds = (
         key: 'defaultDisplayDurationMs' | 'defaultGapDurationMs',
@@ -177,8 +171,8 @@ function SignageEditor({
                 title={draft.name || 'Untitled loop'}
                 description={
                     <>
-                        Choose the slides this loop plays, how long each one shows and which
-                        displays it plays on. Owned by {initial.createdBy}.
+                        Choose how long each slide shows and which displays the loop plays on. Owned
+                        by {initial.createdBy}, who builds it in Studio.
                         {canEdit ? null : ' You can see this loop but not change it.'}
                     </>
                 }
@@ -369,91 +363,61 @@ function SignageEditor({
                 )}
             </section>
 
-            <section className="flex flex-col gap-3 rounded-box border border-line p-5">
-                <h2 className="text-body font-semibold">Add slides</h2>
-                {sourcesQuery.isLoading ? (
-                    <p className="text-ui text-text-2">Loading sources…</p>
-                ) : sourcesQuery.data?.length ? (
-                    <div className="space-y-3">
-                        {sourcesQuery.data.map((source) => (
-                            <div
-                                key={source.projectId}
-                                className="rounded-ctl border border-line p-3"
-                            >
-                                <div className="flex items-center justify-between gap-3">
-                                    <div>
-                                        <div className="font-medium">{source.projectName}</div>
-                                        <div className="text-ui text-text-2">
-                                            {source.stageName}
-                                        </div>
-                                    </div>
-                                    <div className="flex flex-wrap gap-2">
-                                        <Button
-                                            size="sm"
-                                            variant="outline"
-                                            disabled={!canEdit}
-                                            onClick={() =>
-                                                addSlides(source.projectId, source.slides)
-                                            }
-                                        >
-                                            <PlusIcon /> Add all
-                                        </Button>
-                                    </div>
-                                </div>
-                                <div className="mt-2 flex flex-wrap gap-2">
-                                    {source.slides.map((slide) => {
-                                        const inLoop = slidesInLoop.has(
-                                            `${source.projectId}:${slide.id}`
-                                        );
-                                        return (
-                                            <Button
-                                                key={slide.id}
-                                                size="sm"
-                                                variant={inLoop ? 'secondary' : 'ghost'}
-                                                disabled={!canEdit}
-                                                aria-label={
-                                                    inLoop
-                                                        ? `Add ${slide.name} again — already in the loop`
-                                                        : `Add ${slide.name}`
-                                                }
-                                                onClick={() => addSlides(source.projectId, [slide])}
-                                            >
-                                                <PlusIcon /> {slide.name}
-                                            </Button>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                        ))}
+            {review ? (
+                <section
+                    aria-labelledby="h-review"
+                    className="flex flex-col gap-3 rounded-box border border-warn p-5"
+                >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <h2 id="h-review" className="text-body font-semibold">
+                                Waiting for you
+                            </h2>
+                            <p className="text-ui text-text-2">
+                                {review.requestedBy} published these slides on{' '}
+                                {new Date(review.requestedAt).toLocaleString('en-GB', {
+                                    dateStyle: 'medium',
+                                    timeStyle: 'short'
+                                })}
+                                . The displays play the playlist below until you approve.
+                            </p>
+                        </div>
+                        <Button
+                            disabled={!globalManager || approveMutation.isPending}
+                            onClick={() => approveMutation.mutate(review.id)}
+                        >
+                            <CheckIcon /> {approveMutation.isPending ? 'Approving…' : 'Approve'}
+                        </Button>
                     </div>
-                ) : (
-                    <p className="text-ui text-text-2">
-                        Only released slides for this loop’s display size appear here. None of the
-                        presentations you can open have any yet.
-                    </p>
-                )}
-            </section>
+                    <SignageEntryList
+                        label="Published by the owner"
+                        entries={review.entries}
+                        statuses={persistedStatus}
+                        defaultDisplayDurationMs={initial.defaultDisplayDurationMs}
+                        defaultGapDurationMs={initial.defaultGapDurationMs}
+                    />
+                </section>
+            ) : null}
 
             <section className="flex flex-col gap-3 rounded-box border border-line p-5">
                 <div>
                     <h2 className="text-body font-semibold">Playlist</h2>
                     <p className="text-ui text-text-2">
-                        Drag to reorder. Times are in seconds and override the defaults.
+                        What the displays play. The owner changes it in Studio and publishes it for
+                        Operations to approve.
                     </p>
                 </div>
-                {draft.entries.length === 0 ? (
+                {initial.entries.length === 0 ? (
                     <p className="text-ui text-text-2">
-                        No slides yet. Add a whole presentation or single slides from the list
-                        above.
+                        No slides yet. The owner adds them in Studio.
                     </p>
                 ) : (
                     <SignageEntryList
-                        entries={draft.entries}
+                        label="Playlist"
+                        entries={initial.entries}
                         statuses={persistedStatus}
-                        defaultDisplayDurationMs={draft.defaultDisplayDurationMs}
-                        defaultGapDurationMs={draft.defaultGapDurationMs}
-                        onChange={(entries) => setDraft((current) => ({ ...current, entries }))}
-                        readOnly={!canEdit}
+                        defaultDisplayDurationMs={initial.defaultDisplayDurationMs}
+                        defaultGapDurationMs={initial.defaultGapDurationMs}
                     />
                 )}
             </section>

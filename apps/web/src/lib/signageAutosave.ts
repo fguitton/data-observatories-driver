@@ -59,6 +59,8 @@ export interface Autosave<T> {
     leave: () => void;
     /** Try the failed save again. */
     retry: () => void;
+    /** The version the last save returned: what the server holds of this editor's edits. */
+    version: () => number;
 }
 
 const realTimers: AutosaveTimers = {
@@ -153,6 +155,7 @@ export function createAutosave<T>(options: AutosaveOptions<T>): Autosave<T> {
         },
         flush: () => run(),
         leave: () => run(true),
-        retry: () => run()
+        retry: () => run(),
+        version: () => version
     };
 }

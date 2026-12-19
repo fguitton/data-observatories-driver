@@ -127,6 +127,9 @@ try {
     const show = await repos.signageSlideshows.findById(playlist._id.toHexString());
     assert.equal(show?.updatedAt, date.getTime());
     assert.deepEqual(show?.entries, playlist.entries);
+    // What plays becomes the first draft, with nothing waiting for Operations (GAL-63).
+    assert.deepEqual(show?.draft, playlist.entries);
+    assert.equal(show?.review, null);
     assert.deepEqual(show?.targetWallIds, playlist.targetWallIds);
     assert.deepEqual(show?.collaborators, playlist.collaborators);
     assert.equal(show?.enabled, true);

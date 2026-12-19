@@ -5,6 +5,7 @@ import { createServerFn } from '@tanstack/react-start';
 import { z } from '~/lib/zod';
 
 import {
+    approveSignageLoop,
     createSignageSlideshow,
     decideSignageTakeover,
     deleteSignageSlideshow,
@@ -12,7 +13,9 @@ import {
     listSignageSlideshows,
     listSignageSources,
     listSignageTakeovers,
+    publishSignageLoop,
     resolveSignageEntries,
+    saveSignageDraft,
     updateSignageSlideshow
 } from './signage';
 import { getSignageRuntimeStatus, startSignageRunner } from './signageRunner';
@@ -28,7 +31,6 @@ const SlideshowUpdate = z.object({
     name: z.string().trim().min(1).max(100),
     layout: StageLayout,
     ...SignageDefaults,
-    entries: z.array(SignageSlideEntry).max(1_000),
     targetWallIds: z.array(z.string().min(1)).max(100),
     enabled: z.boolean(),
     collaborators: z.array(SignageCollaborator).max(100),
@@ -63,6 +65,34 @@ export const $updateSignageSlideshow = createServerFn({ method: 'POST' })
         const { id, ...input } = data;
         return updateSignageSlideshow(context.authContext.user!, id, input);
     });
+
+export const $saveSignageDraft = createServerFn({ method: 'POST' })
+    .middleware([authMiddleware])
+    .validator(
+        z.object({
+            id: z.string(),
+            name: z.string().trim().min(1).max(100),
+            draft: z.array(SignageSlideEntry).max(1_000),
+            collaborators: z.array(SignageCollaborator).max(100),
+            expectedUpdatedAt: z.int().nonnegative()
+        })
+    )
+    .handler(({ data, context }) => {
+        const { id, ...input } = data;
+        return saveSignageDraft(context.authContext.user!, id, input);
+    });
+
+export const $publishSignageLoop = createServerFn({ method: 'POST' })
+    .middleware([authMiddleware])
+    .validator(z.object({ id: z.string(), expectedUpdatedAt: z.int().nonnegative() }))
+    .handler(({ data, context }) =>
+        publishSignageLoop(context.authContext.user!, data.id, data.expectedUpdatedAt)
+    );
+
+export const $approveSignageLoop = createServerFn({ method: 'POST' })
+    .middleware([authMiddleware])
+    .validator(z.object({ id: z.string(), reviewId: z.string() }))
+    .handler(({ data, context }) => approveSignageLoop(context.authContext.user!, data));
 
 export const $deleteSignageSlideshow = createServerFn({ method: 'POST' })
     .middleware([authMiddleware])

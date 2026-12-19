@@ -3,6 +3,7 @@ import {
     ArrowRightIcon,
     CaretDownIcon,
     CheckIcon,
+    ClockIcon,
     DotsThreeIcon,
     PauseIcon,
     PencilSimpleIcon,
@@ -54,10 +55,12 @@ import { entrySeconds, formatSeconds, loopStatus } from '~/components/signage/lo
 import { useFonts } from '~/hooks/useFonts';
 import { canEditSlideshow, canManageSlideshow } from '~/lib/signageAccess';
 import { createAutosave, STALE_LOOP_MESSAGE, type AutosaveState } from '~/lib/signageAutosave';
+import { publication } from '~/lib/signagePublication';
 import { commitQueryOptions } from '~/server/projects.queries';
 import {
     $deleteSignageSlideshow,
-    $updateSignageSlideshow,
+    $publishSignageLoop,
+    $saveSignageDraft,
     type $getSignageSlideshow
 } from '~/server/signage.fns';
 import {
@@ -200,7 +203,7 @@ function LoopEditor({ saved }: { saved: Loop }) {
             version: saved.updatedAt,
             delayMs: 700,
             write: async (next, expected, request) => {
-                const updated = await $updateSignageSlideshow({
+                const updated = await $saveSignageDraft({
                     signal: request.signal,
                     // The save on leaving outlives the page (keepalive), like a beacon.
                     ...(request.keepalive
@@ -209,13 +212,7 @@ function LoopEditor({ saved }: { saved: Loop }) {
                     data: {
                         id: next.id,
                         name: next.name,
-                        layout: next.layout,
-                        defaultDisplayDurationMs: next.defaultDisplayDurationMs,
-                        defaultGapDurationMs: next.defaultGapDurationMs,
-                        gapMode: next.gapMode,
-                        entries: next.entries,
-                        targetWallIds: saved.targetWallIds,
-                        enabled: saved.enabled,
+                        draft: next.draft,
                         collaborators: next.collaborators,
                         expectedUpdatedAt: expected
                     }
@@ -246,7 +243,7 @@ function LoopEditor({ saved }: { saved: Loop }) {
         autosave.change(next);
     };
 
-    const entries = loop.entries;
+    const entries = loop.draft;
     const inLoop = new Set(entries.map((e) => `${e.projectId}:${e.slideId}`));
     const add = (projectId: string, slideIds: string[], at = entries.length) => {
         const fresh = slideIds
@@ -257,29 +254,29 @@ function LoopEditor({ saved }: { saved: Loop }) {
             return;
         }
         change((current) => {
-            const next = [...current.entries];
+            const next = [...current.draft];
             next.splice(at, 0, ...fresh);
-            return { ...current, entries: next };
+            return { ...current, draft: next };
         });
         setSelected(fresh[0]!.id);
     };
     const move = (id: string, to: number) =>
         change((current) => {
-            const next = current.entries.filter((e) => e.id !== id);
-            const entry = current.entries.find((e) => e.id === id)!;
+            const next = current.draft.filter((e) => e.id !== id);
+            const entry = current.draft.find((e) => e.id === id)!;
             next.splice(Math.max(0, Math.min(next.length, to)), 0, entry);
-            return { ...current, entries: next };
+            return { ...current, draft: next };
         });
     const remove = (id: string) => {
         const entry = entries.find((e) => e.id === id);
-        change((current) => ({ ...current, entries: current.entries.filter((e) => e.id !== id) }));
+        change((current) => ({ ...current, draft: current.draft.filter((e) => e.id !== id) }));
         if (selected === id) setSelected(null);
         if (entry) toast(`Removed ${slideOf(entry).title}`);
     };
     const setDuration = (id: string, seconds: number) =>
         change((current) => ({
             ...current,
-            entries: current.entries.map((e) =>
+            draft: current.draft.map((e) =>
                 e.id === id ? { ...e, displayDurationMs: seconds * 1000 } : e
             )
         }));
@@ -300,6 +297,26 @@ function LoopEditor({ saved }: { saved: Loop }) {
         },
         onError: (e: Error) => toast.error(e.message)
     });
+
+    // The displays play what Operations approved; the draft waits for Publish loop (GAL-63).
+    const publish = useMutation({
+        mutationFn: () =>
+            $publishSignageLoop({
+                data: { id: saved.id, expectedUpdatedAt: autosave.version() }
+            }),
+        onSuccess: async (updated) => {
+            queryClient.setQueryData(signageSlideshowQueryOptions(saved.id).queryKey, updated);
+            toast.success(
+                updated.review
+                    ? 'Sent to Operations. The displays play the published loop until they approve.'
+                    : 'Nothing to approve: the displays already play this loop.'
+            );
+            await queryClient.invalidateQueries({ queryKey: ['signage', 'slideshows'] });
+        },
+        onError: (e: Error) => toast.error(e.message)
+    });
+    const state = publication({ entries: saved.entries, draft: loop.draft, review: saved.review });
+    const unsaved = saving.kind === 'saving' || saving.kind === 'failed' || saving.kind === 'stale';
 
     const total = entries.reduce((sum, e) => sum + entrySeconds(loop, e), 0);
     const status = loopStatus(saved);
@@ -355,6 +372,27 @@ function LoopEditor({ saved }: { saved: Loop }) {
                     <Button size="xs" variant="outline" onClick={() => window.location.reload()}>
                         Reload
                     </Button>
+                ) : null}
+                {state === 'waiting' ? (
+                    <Status icon={ClockIcon}>Waiting for Operations</Status>
+                ) : state === 'published' ? (
+                    <Status>Published</Status>
+                ) : canEdit ? (
+                    <>
+                        {entries.length ? null : (
+                            <span id="publish-why" className="text-ui text-text-2">
+                                Add a slide to publish
+                            </span>
+                        )}
+                        <Button
+                            size="sm"
+                            disabled={!entries.length || unsaved || publish.isPending}
+                            aria-describedby={entries.length ? undefined : 'publish-why'}
+                            onClick={() => publish.mutate()}
+                        >
+                            {publish.isPending ? 'Publishing…' : 'Publish loop'}
+                        </Button>
+                    </>
                 ) : null}
                 <Status tone={status.tone}>{status.label}</Status>
                 {canEdit ? (
@@ -539,8 +577,8 @@ function LoopEditor({ saved }: { saved: Loop }) {
                         <SectionHead id="h-plays" title="Where and when it plays" />
                         <p className="max-w-160 text-text-2">
                             {saved.enabled && saved.targetWallIds.length
-                                ? `Operations plays this loop on ${saved.targetWallIds.length} ${saved.targetWallIds.length === 1 ? 'display' : 'displays'}. Changes reach the displays at each slide's next turn.`
-                                : 'Operations chooses the displays and times. Tell them when the loop is ready.'}{' '}
+                                ? `Operations plays this loop on ${saved.targetWallIds.length} ${saved.targetWallIds.length === 1 ? 'display' : 'displays'}. Your changes reach them once you publish the loop and Operations approves it.`
+                                : 'Operations chooses the displays and times. Publish the loop when it is ready.'}{' '}
                             Slides follow each project's current release.
                         </p>
                     </section>
@@ -589,7 +627,7 @@ function Preview({
     selected: string | null;
     onShow: (id: string) => void;
 }) {
-    const entries = loop.entries;
+    const entries = loop.draft;
     const [playing, setPlaying] = useState(true);
     const [elapsed, setElapsed] = useState(0);
     const [shown, setShown] = useState(selected);
@@ -702,7 +740,7 @@ function LoopTiles({
     onDuration: (id: string, seconds: number) => void;
     onDropSlide: (projectId: string, slideId: string, at: number) => void;
 }) {
-    const entries = loop.entries;
+    const entries = loop.draft;
     const [over, setOver] = useState<number | null>(null);
     const drop = (e: React.DragEvent, at: number) => {
         e.preventDefault();

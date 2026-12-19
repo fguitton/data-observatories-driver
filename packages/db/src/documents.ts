@@ -207,6 +207,14 @@ export interface SignageSlideEntry {
     gapDurationMs?: number;
 }
 
+/** A loop's draft as its owner published it, waiting for an operator to approve it (GAL-63). */
+export interface SignageReview {
+    id: string;
+    entries: SignageSlideEntry[];
+    requestedBy: string;
+    requestedAt: number;
+}
+
 export interface SignageSlideshowDocument {
     _id: ObjectId;
     id: string;
@@ -215,7 +223,11 @@ export interface SignageSlideshowDocument {
     defaultDisplayDurationMs: number;
     defaultGapDurationMs: number;
     gapMode: 'hold' | 'blank';
+    /** What the displays play: the last draft an operator approved. */
     entries: SignageSlideEntry[];
+    /** The owner's working copy, which the loop editor saves as they go. */
+    draft: SignageSlideEntry[];
+    review: SignageReview | null;
     targetWallIds: string[];
     enabled: boolean;
     createdBy: string;

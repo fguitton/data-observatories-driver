@@ -1,4 +1,4 @@
-import { PauseCircleIcon, PlusIcon, SlideshowIcon } from '@phosphor-icons/react';
+import { ClockIcon, PauseCircleIcon, PlusIcon, SlideshowIcon } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
 import { EmptyState } from '@repo/ui/components/feedback';
 import { PageHead } from '@repo/ui/components/page-head';
@@ -97,6 +97,11 @@ function SignageIndex() {
                                             {s.targetWallIds.length}{' '}
                                             {s.targetWallIds.length === 1 ? 'display' : 'displays'}
                                         </span>
+                                        {s.review ? (
+                                            <Status tone="warn" icon={ClockIcon}>
+                                                Waiting for you
+                                            </Status>
+                                        ) : null}
                                         <Status
                                             className="w-24"
                                             icon={s.enabled ? undefined : PauseCircleIcon}

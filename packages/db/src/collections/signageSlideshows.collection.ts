@@ -1,7 +1,7 @@
 import '@tanstack/react-start/server-only';
 import { ObjectId, type ClientSession, type Db, type Document } from 'mongodb';
 
-import type { SignageSlideshowDocument } from '../documents';
+import type { SignageReview, SignageSlideshowDocument } from '../documents';
 import { BaseCollection, type MigrationMap, type PublicDoc, toEpoch } from './_base';
 
 export interface Playback {
@@ -23,13 +23,19 @@ export interface Planner {
 
 export class SignageSlideshowsCollection extends BaseCollection<SignageSlideshowDocument> {
     readonly collectionName = 'signageSlideshows';
-    readonly currentVersion = 1;
+    readonly currentVersion = 2;
 
     protected readonly migrations: MigrationMap = {
         0: (doc) => ({
             ...doc,
             createdAt: toEpoch(doc.createdAt ?? Date.now()),
             updatedAt: toEpoch(doc.updatedAt ?? Date.now())
+        }),
+        // A loop gains a draft and a published state (GAL-63): what plays is its first draft.
+        1: (doc) => ({
+            ...doc,
+            draft: Array.isArray(doc.entries) ? doc.entries : [],
+            review: null
         })
     };
 
@@ -83,6 +89,48 @@ export class SignageSlideshowsCollection extends BaseCollection<SignageSlideshow
                     _version: this.currentVersion
                 }
             },
+            { returnDocument: 'after' }
+        );
+        return result ? this.expose(this.fromDB(result)) : null;
+    }
+
+    /**
+     * Send the draft for an operator's approval (GAL-63), if the loop is still at the version the
+     * editor saved. Displays play on unchanged, so the version stays and the editor saves on.
+     */
+    async requestReview(
+        id: string,
+        expectedUpdatedAt: number,
+        review: SignageReview | null
+    ): Promise<PublicDoc<SignageSlideshowDocument> | null> {
+        const result = await this.raw.findOneAndUpdate(
+            { _id: new ObjectId(id), updatedAt: expectedUpdatedAt, deletedAt: null },
+            { $set: { review, _version: this.currentVersion } },
+            { returnDocument: 'after' }
+        );
+        return result ? this.expose(this.fromDB(result)) : null;
+    }
+
+    /**
+     * An operator approves the waiting draft: the displays play it from its next turn. A new
+     * version, so the planner carries its place across (GAL-69). Null when that request is gone.
+     */
+    async approveReview(
+        id: string,
+        reviewId: string
+    ): Promise<PublicDoc<SignageSlideshowDocument> | null> {
+        const result = await this.raw.findOneAndUpdate(
+            { _id: new ObjectId(id), 'review.id': reviewId, deletedAt: null },
+            [
+                {
+                    $set: {
+                        entries: '$review.entries',
+                        review: { $literal: null },
+                        updatedAt: { $max: [Date.now(), { $add: ['$updatedAt', 1] }] },
+                        _version: { $literal: this.currentVersion }
+                    }
+                }
+            ],
             { returnDocument: 'after' }
         );
         return result ? this.expose(this.fromDB(result)) : null;

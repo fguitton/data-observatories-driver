@@ -166,3 +166,15 @@ test('leaving sends what is waiting in a request that outlives the page (signage
     ]);
     expect(clock.count(SAVE_TIMEOUT_MS)).toBe(1);
 });
+
+test('Publish loop sends the version the last save returned (signage autosave: publish)', async () => {
+    const { autosave, clock, writes } = setup();
+    expect(autosave.version()).toBe(1);
+    autosave.change('a');
+    clock.fire();
+    // Not yet saved: the server still holds version 1.
+    expect(autosave.version()).toBe(1);
+    writes.calls[0]!.resolve(5);
+    await settle();
+    expect(autosave.version()).toBe(5);
+});
