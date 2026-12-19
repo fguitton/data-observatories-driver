@@ -258,7 +258,17 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             .collection('commits')
             .findOne({ _id: new ObjectId(head) });
         expect(fork?.workspaceBranch).toBe(key);
-        expect(String(fork?.parentId)).toBe(f.commit);
+        // Its base is main's last saved version (VER-18); main's unsaved edits stay on main.
+        const mainHead = await db
+            .db()
+            .collection('commits')
+            .findOne({ _id: new ObjectId(f.commit) });
+        expect(mainHead?.isMutableHead).toBe(true);
+        const saved = mainHead?.parentId
+            ? await db.db().collection('commits').findOne({ _id: mainHead.parentId })
+            : null;
+        const savedBase = saved && !saved.isMutableHead && !saved.isAutoSave ? saved._id : null;
+        expect(fork?.parentId ?? null).toEqual(savedBase);
         expect(head).not.toBe(f.commit);
         const currentStage = async () =>
             (
