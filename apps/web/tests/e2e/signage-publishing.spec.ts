@@ -31,6 +31,18 @@ async function newLoop(page: Page, name: string, wallId: string) {
     return new URL(page.url()).pathname.split('/').pop()!;
 }
 
+async function deleteLoop(page: Page, id: string) {
+    try {
+        await page.goto(`/quarry/signage/${id}`);
+        await page.getByRole('button', { name: 'Loop actions' }).click();
+        await page.getByRole('menuitem', { name: 'Delete loop…' }).click();
+        await page.getByRole('button', { name: 'Delete loop' }).click();
+        await page.waitForURL(/\/quarry\/signage$/, { timeout: 10_000 });
+    } catch (error) {
+        console.warn('Could not remove the loop', id, error);
+    }
+}
+
 const saved = (page: Page) =>
     expect(page.getByText(/^Saved \d\d:\d\d$/)).toBeVisible({ timeout: 10_000 });
 
@@ -102,15 +114,57 @@ test('an owner publishes a loop and the displays play it once an operator approv
         await operator.reload();
         await expect(playlist).toHaveCount(slides);
     } finally {
-        if (id) {
-            await editor.goto(`/quarry/signage/${id}`);
-            await editor.getByRole('button', { name: 'Loop actions' }).click();
-            await editor.getByRole('menuitem', { name: 'Delete loop…' }).click();
-            await editor.getByRole('button', { name: 'Delete loop' }).click();
-            await editor
-                .waitForURL(/\/quarry\/signage$/, { timeout: 10_000 })
-                .catch((error) => console.warn('Could not remove the publishing loop', error));
-        }
+        if (id) await deleteLoop(editor, id);
+        await editorContext.close();
+        await operatorContext.close();
+    }
+});
+
+test('the owner sees an overlap and an empty loop on its display (GAL-65, AUT-97)', async ({
+    browser
+}) => {
+    test.setTimeout(120_000);
+    const manifest = readHarnessManifest();
+    const wallId = manifest.fixtures.ownershipWallId;
+    const editorContext = await context(browser, manifest, 'user_editor');
+    const operatorContext = await context(browser, manifest, 'user_operator');
+    const editor = await editorContext.newPage();
+    const operator = await operatorContext.newPage();
+    const ids: string[] = [];
+    const welcome = `Welcome ${Date.now()}`;
+    // Operations sets a loop on the display without starting it.
+    const place = async (id: string) => {
+        await operator.goto(`/admin/signage/${id}`);
+        await operator.getByRole('checkbox', { name: /Test Ownership Wall/ }).check();
+        await operator.getByRole('button', { name: 'Save', exact: true }).click();
+        await expect(operator.getByText('Loop saved')).toBeVisible({ timeout: 10_000 });
+    };
+    try {
+        ids.push(await newLoop(editor, welcome, wallId));
+        ids.push(await newLoop(editor, `Open evening ${Date.now()}`, wallId));
+        const notices = editor.getByRole('list', { name: 'Notices' });
+        // On no display, an empty loop darkens nothing and overlaps nothing.
+        await expect(notices).toHaveCount(0);
+
+        await place(ids[0]!);
+        await place(ids[1]!);
+        await editor.reload();
+        await expect(notices.getByRole('listitem')).toHaveText([
+            `OverlapTest Ownership Wall with ${welcome}. Operations chooses which plays.`,
+            'Empty loopTest Ownership Wall would go dark.'
+        ]);
+
+        await editor
+            .getByRole('complementary', { name: 'Released slides' })
+            .locator('section')
+            .filter({ has: editor.getByText('Harness Public Project', { exact: true }) })
+            .getByRole('button', { name: 'Add all' })
+            .click();
+        await expect(notices.getByRole('listitem')).toHaveText([
+            `OverlapTest Ownership Wall with ${welcome}. Operations chooses which plays.`
+        ]);
+    } finally {
+        for (const id of ids) await deleteLoop(editor, id);
         await editorContext.close();
         await operatorContext.close();
     }

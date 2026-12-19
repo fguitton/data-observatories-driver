@@ -8,6 +8,7 @@ import { stageLayoutsEqual, type StageLayout } from '@repo/db/schema';
 import { requireDisplayLayout } from '~/lib/displayLayout';
 import { canEditSlideshow, canManageSlideshow, managesAllSignage } from '~/lib/signageAccess';
 import { STALE_LOOP_MESSAGE } from '~/lib/signageAutosave';
+import type { LoopDisplay, LoopOverlap } from '~/lib/signageNotices';
 import { sameEntries } from '~/lib/signagePublication';
 import { logAuditSuccess } from '~/server/audit';
 import { collections, dbCol } from '~/server/collections';
@@ -362,6 +363,38 @@ export async function deleteSignageSlideshow(actor: SignageActor, id: string): P
         resourceType: 'signage_slideshow',
         resourceId: id
     });
+}
+
+/**
+ * The displays a loop is set to play on and the other loops set on the same ones (GAL-65), for
+ * the owner's overlap and empty-loop notices. Operations resolves an overlap, not the owner.
+ */
+export async function listSignageLoopPlacement(
+    actor: SignageActor,
+    id: string
+): Promise<{ displays: LoopDisplay[]; overlaps: LoopOverlap[] }> {
+    const loop = await getSignageSlideshow(actor, id);
+    if (!loop.targetWallIds.length) return { displays: [], overlaps: [] };
+    const [walls, others] = await Promise.all([
+        dbCol.walls.find({ wallId: { $in: loop.targetWallIds } }),
+        dbCol.signageSlideshows.find(
+            { deletedAt: null, targetWallIds: { $in: loop.targetWallIds } },
+            { sort: { name: 1 } }
+        )
+    ]);
+    return {
+        displays: loop.targetWallIds.map((wallId) => ({
+            wallId,
+            name: walls.find((wall) => wall.wallId === wallId)?.name || wallId
+        })),
+        overlaps: others
+            .filter((other) => other.id !== loop.id)
+            .flatMap((other) =>
+                other.targetWallIds
+                    .filter((wallId) => loop.targetWallIds.includes(wallId))
+                    .map((wallId) => ({ wallId, loopName: other.name }))
+            )
+    };
 }
 
 export async function resolveSignageEntries(

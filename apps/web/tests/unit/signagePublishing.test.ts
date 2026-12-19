@@ -20,7 +20,7 @@ test.skipIf(!uri || isolated)(
             { stderr: 'pipe' }
         );
         const report = child.stderr.toString();
-        expect(report).toMatch(/ 4 pass/);
+        expect(report).toMatch(/ 5 pass/);
         expect(report).toContain(' 0 fail');
         expect(child.exitCode).toBe(0);
     },
@@ -171,5 +171,32 @@ describe('a loop has a draft and a published state', () => {
         });
         const loop = await modules.signage.getSignageSlideshow(owner, _id.toHexString());
         expect(loop).toMatchObject({ entries, draft: entries, review: null });
+    });
+
+    run('the owner sees other loops set on the same displays (GAL-65)', async () => {
+        const welcome = await newLoop();
+        const evening = await newLoop();
+        const place = (loop: typeof welcome, targetWallIds: string[]) =>
+            modules.signage.updateSignageSlideshow(operator, loop.id, {
+                ...loop,
+                name: loop === welcome ? 'Welcome' : 'Open evening',
+                targetWallIds,
+                expectedUpdatedAt: loop.updatedAt
+            });
+        expect(await modules.signage.listSignageLoopPlacement(owner, evening.id)).toEqual({
+            displays: [],
+            overlaps: []
+        });
+        await place(welcome, ['lobby']);
+        await place(evening, ['lobby']);
+        expect(await modules.signage.listSignageLoopPlacement(owner, evening.id)).toEqual({
+            displays: [{ wallId: 'lobby', name: 'Lobby' }],
+            overlaps: [{ wallId: 'lobby', loopName: 'Welcome' }]
+        });
+        // A deleted loop no longer overlaps.
+        await modules.signage.deleteSignageSlideshow(owner, welcome.id);
+        expect(
+            (await modules.signage.listSignageLoopPlacement(owner, evening.id)).overlaps
+        ).toEqual([]);
     });
 });

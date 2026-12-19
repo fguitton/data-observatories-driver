@@ -42,7 +42,7 @@ import { EmptyState } from '@repo/ui/components/feedback';
 import { Field } from '@repo/ui/components/field';
 import { Input } from '@repo/ui/components/input';
 import { SectionHead } from '@repo/ui/components/page-head';
-import { Status } from '@repo/ui/components/status';
+import { Severity, Status } from '@repo/ui/components/status';
 import { WallGlyph } from '@repo/ui/components/wall-glyph';
 import { cn } from '@repo/ui/lib/utils';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
@@ -55,6 +55,7 @@ import { entrySeconds, formatSeconds, loopStatus } from '~/components/signage/lo
 import { useFonts } from '~/hooks/useFonts';
 import { canEditSlideshow, canManageSlideshow } from '~/lib/signageAccess';
 import { createAutosave, STALE_LOOP_MESSAGE, type AutosaveState } from '~/lib/signageAutosave';
+import { loopNotices } from '~/lib/signageNotices';
 import { publication } from '~/lib/signagePublication';
 import { commitQueryOptions } from '~/server/projects.queries';
 import {
@@ -65,6 +66,7 @@ import {
 } from '~/server/signage.fns';
 import {
     signageEntryStatusQueryOptions,
+    signageLoopPlacementQueryOptions,
     signageSlideshowQueryOptions,
     signageSlideshowsQueryOptions,
     signageSourcesQueryOptions
@@ -165,6 +167,7 @@ function LoopEditor({ saved }: { saved: Loop }) {
     const { data: user } = useSuspenseQuery(authQueryOptions());
     const { data: resolved } = useSuspenseQuery(signageEntryStatusQueryOptions(saved.id));
     const sources = useQuery(signageSourcesQueryOptions(saved.layout));
+    const placement = useQuery(signageLoopPlacementQueryOptions(saved.id));
     const canEdit = canEditSlideshow(user, saved);
     const canManage = canManageSlideshow(user, saved);
     const [loop, setLoop] = useState(saved);
@@ -317,6 +320,12 @@ function LoopEditor({ saved }: { saved: Loop }) {
     });
     const state = publication({ entries: saved.entries, draft: loop.draft, review: saved.review });
     const unsaved = saving.kind === 'saving' || saving.kind === 'failed' || saving.kind === 'stale';
+
+    const notices = loopNotices(
+        loop.draft,
+        placement.data?.displays ?? [],
+        placement.data?.overlaps ?? []
+    );
 
     const total = entries.reduce((sum, e) => sum + entrySeconds(loop, e), 0);
     const status = loopStatus(saved);
@@ -581,6 +590,19 @@ function LoopEditor({ saved }: { saved: Loop }) {
                                 : 'Operations chooses the displays and times. Publish the loop when it is ready.'}{' '}
                             Slides follow each project's current release.
                         </p>
+                        {notices.length ? (
+                            <ul aria-label="Notices" className="flex max-w-160 flex-col gap-2">
+                                {notices.map((notice) => (
+                                    <li
+                                        key={`${notice.kind}:${notice.text}`}
+                                        className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-ctl border border-warn bg-warn-bg px-3 py-2"
+                                    >
+                                        <Severity level="warn">{notice.title}</Severity>
+                                        <span className="min-w-0 flex-1">{notice.text}</span>
+                                    </li>
+                                ))}
+                            </ul>
+                        ) : null}
                     </section>
                 </main>
             </div>

@@ -11,6 +11,7 @@ import {
     deleteSignageSlideshow,
     getSignageSlideshow,
     listSignageSlideshows,
+    listSignageLoopPlacement,
     listSignageSources,
     listSignageTakeovers,
     publishSignageLoop,
@@ -103,6 +104,11 @@ export const $resolveSignageEntries = createServerFn({ method: 'GET' })
     .middleware([authMiddleware])
     .validator(z.object({ id: z.string() }))
     .handler(({ data, context }) => resolveSignageEntries(context.authContext.user!, data.id));
+
+export const $listSignageLoopPlacement = createServerFn({ method: 'GET' })
+    .middleware([authMiddleware])
+    .validator(z.object({ id: z.string() }))
+    .handler(({ data, context }) => listSignageLoopPlacement(context.authContext.user!, data.id));
 
 export const $getSignageRuntimeStatus = createServerFn({ method: 'GET' })
     .middleware([authMiddleware])
