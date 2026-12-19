@@ -69,18 +69,27 @@ test.describe('sign-in', () => {
 test.describe('sign-out', () => {
     test.use({ storageState: actorStorageState('user_editor') });
 
-    test('a refused sign-out keeps the person signed in and says so', async ({ page }) => {
+    test('a refused sign-out keeps the person signed in without a message', async ({ page }) => {
         await refuseOrigin(page, '**/api/auth/sign-out');
         await page.goto('/quarry');
         const account = page.getByRole('button', { name: /^Account: / });
         await account.click();
         await page.getByRole('menuitem', { name: 'Sign out' }).click();
-        await page
-            .getByRole('alertdialog', { name: 'Sign out?' })
-            .getByRole('button', { name: 'Sign out', exact: true })
-            .click();
+        const confirm = page.getByRole('alertdialog', { name: 'Sign out?' });
+        const confirmButton = confirm.getByRole('button', { name: 'Sign out', exact: true });
+        await confirmButton.click();
+        await expect(confirm).toBeHidden();
 
-        await expect(page.getByText("We couldn't sign you out. Try again.")).toBeVisible();
+        // Asking again offers Sign out, not Signing out…, only once the refusal was handled.
+        await account.click();
+        await page.getByRole('menuitem', { name: 'Sign out' }).click();
+        await expect(confirmButton).toBeEnabled();
+        // A toast raised by the refusal is in the page by now and expires by itself after a few
+        // seconds, so count once instead of waiting for none.
+        expect(await page.locator('[data-sonner-toast]').count()).toBe(0);
+        expect(await page.getByText(/sign you out/i).count()).toBe(0);
+        await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await expect(confirm).toBeHidden();
         await expect(account).toBeVisible();
         await expect(page.getByRole('link', { name: 'Sign in' })).toHaveCount(0);
     });

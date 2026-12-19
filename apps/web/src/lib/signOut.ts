@@ -5,7 +5,6 @@ import { useNavigate, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
-import { authFailureMessage } from '~/lib/authMessages';
 import { readEnrolledGalleryUrl, useGalleryStore } from '~/lib/galleryStore';
 import { lockRecoveryTabs } from '~/lib/recoverySession';
 import { $adminStopImpersonation } from '~/server/admin.fns';
@@ -25,7 +24,7 @@ export function useActingAs() {
  * Sign out and stop acting as someone, shared by the account menu, the acting banner and the
  * Gallery device. Both lock open draft-recovery tabs and clear cached data before leaving.
  * The page shows signed out only once the server has ended the session; if it refuses, the person
- * stays signed in and is told so in plain words.
+ * stays signed in and sees no message (decision 74).
  */
 export function useSignOut() {
     const queryClient = useQueryClient();
@@ -73,8 +72,7 @@ export function useSignOut() {
                     await router.invalidate();
                     await navigate({ to: '/' });
                 },
-                onError: ({ error }) => {
-                    toast.error(authFailureMessage('sign-out', error));
+                onError: () => {
                     setPending(false);
                 }
             }

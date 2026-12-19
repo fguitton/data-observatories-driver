@@ -11,9 +11,6 @@ describe('auth failure messages', () => {
         expect(authFailureMessage('check-code', refused)).toBe(
             "We couldn't check the code. Try again."
         );
-        expect(authFailureMessage('sign-out', refused)).toBe(
-            "We couldn't sign you out. Try again."
-        );
     });
 
     test('a wrong code and rate limits get their own words', () => {
