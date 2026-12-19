@@ -37,6 +37,7 @@ export class SignageSlideshowsCollection extends BaseCollection<SignageSlideshow
             ...doc,
             draft: {
                 entries: Array.isArray(doc.entries) ? doc.entries : [],
+                defaultDisplayDurationMs: doc.defaultDisplayDurationMs,
                 defaultGapDurationMs: doc.defaultGapDurationMs,
                 gapMode: doc.gapMode
             },

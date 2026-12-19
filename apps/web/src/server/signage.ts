@@ -164,6 +164,7 @@ export async function createSignageSlideshow(
         liveRevision: Date.now(),
         draft: {
             entries: [],
+            defaultDisplayDurationMs: input.defaultDisplayDurationMs,
             defaultGapDurationMs: input.defaultGapDurationMs,
             gapMode: input.gapMode
         },
@@ -228,6 +229,7 @@ async function writeIf(
 /** What a draft or request puts on the displays, with a new version of what plays. */
 const playing = (content: SignageLoopContent, liveRevision: number) => ({
     entries: content.entries,
+    defaultDisplayDurationMs: content.defaultDisplayDurationMs,
     defaultGapDurationMs: content.defaultGapDurationMs,
     gapMode: content.gapMode,
     liveRevision: after(liveRevision)
@@ -389,9 +391,9 @@ export async function declineSignageLoop(
 }
 
 /**
- * Operations' settings for a loop: its size, slide time, displays and whether it plays, against
- * the version of what plays. The name and sharing are the editor's too, so changing them also
- * needs the editor's version.
+ * Operations' settings for a loop: its size, displays and whether it plays, against the version
+ * of what plays. What it plays changes only by Publish loop and approval. The name and sharing are
+ * the editor's too, so changing them also needs the editor's version.
  */
 export async function updateSignageSlideshow(
     actor: SignageActor,
@@ -399,7 +401,6 @@ export async function updateSignageSlideshow(
     input: {
         name: string;
         layout: StageLayout;
-        defaultDisplayDurationMs: number;
         targetWallIds: string[];
         enabled: boolean;
         collaborators: Slideshow['collaborators'];
@@ -436,7 +437,6 @@ export async function updateSignageSlideshow(
         },
         {
             layout: input.layout,
-            defaultDisplayDurationMs: input.defaultDisplayDurationMs,
             targetWallIds,
             enabled: input.enabled,
             liveRevision: after(input.expectedLiveRevision),

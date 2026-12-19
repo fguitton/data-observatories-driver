@@ -300,8 +300,12 @@ function LoopEditor({ saved }: { saved: Loop }) {
     /** The pause after one slide; undefined follows the loop's pause. */
     const setPause = (id: string, seconds: number | undefined) =>
         setEntry(id, { gapDurationMs: seconds === undefined ? undefined : seconds * 1000 });
-    const setGap = (gap: Partial<Pick<Loop['draft'], 'defaultGapDurationMs' | 'gapMode'>>) =>
-        change((current) => ({ ...current, draft: { ...current.draft, ...gap } }));
+    /** The loop's own slide time, pause and gap mode, part of the draft like its slides. */
+    const setTiming = (
+        timing: Partial<
+            Pick<Loop['draft'], 'defaultDisplayDurationMs' | 'defaultGapDurationMs' | 'gapMode'>
+        >
+    ) => change((current) => ({ ...current, draft: { ...current.draft, ...timing } }));
 
     const remove_ = useMutation({
         mutationFn: () => $deleteSignageSlideshow({ data: { id: saved.id } }),
@@ -356,7 +360,7 @@ function LoopEditor({ saved }: { saved: Loop }) {
         placement.data?.overlaps ?? []
     );
 
-    const total = entries.reduce((sum, e) => sum + entrySeconds(loop, e), 0);
+    const total = entries.reduce((sum, e) => sum + entrySeconds(loop.draft, e), 0);
     const status = loopStatus(saved);
     const note = !canEdit
         ? 'You can see this loop but not change it'
@@ -617,12 +621,35 @@ function LoopEditor({ saved }: { saved: Loop }) {
                                             'h-full',
                                             e.id === selected ? 'bg-accent' : 'bg-text-3'
                                         )}
-                                        style={{ flex: entrySeconds(loop, e) }}
+                                        style={{ flex: entrySeconds(loop.draft, e) }}
                                     />
                                 ))}
                             </div>
                         ) : null}
                         <div className="flex flex-wrap items-end gap-4">
+                            <div className="flex flex-col gap-1.5 text-ui">
+                                <Label htmlFor="loop-time">Time on each slide (seconds)</Label>
+                                <Input
+                                    id="loop-time"
+                                    type="number"
+                                    min={1}
+                                    step={1}
+                                    className="w-32"
+                                    disabled={!canEdit}
+                                    value={loop.draft.defaultDisplayDurationMs / 1_000}
+                                    onChange={(event) => {
+                                        const seconds = Number.parseFloat(event.target.value);
+                                        setTiming({
+                                            defaultDisplayDurationMs: Math.max(
+                                                1_000,
+                                                Math.round(
+                                                    (Number.isFinite(seconds) ? seconds : 0) * 1_000
+                                                )
+                                            )
+                                        });
+                                    }}
+                                />
+                            </div>
                             <div className="flex flex-col gap-1.5 text-ui">
                                 <Label htmlFor="loop-pause">Pause between slides (seconds)</Label>
                                 <Input
@@ -635,7 +662,7 @@ function LoopEditor({ saved }: { saved: Loop }) {
                                     value={loop.draft.defaultGapDurationMs / 1_000}
                                     onChange={(event) => {
                                         const seconds = Number.parseFloat(event.target.value);
-                                        setGap({
+                                        setTiming({
                                             defaultGapDurationMs: Math.max(
                                                 0,
                                                 Math.round(
@@ -654,7 +681,7 @@ function LoopEditor({ saved }: { saved: Loop }) {
                                     disabled={!canEdit}
                                     value={loop.draft.gapMode}
                                     onChange={(event) =>
-                                        setGap({
+                                        setTiming({
                                             gapMode:
                                                 event.target.value === 'blank' ? 'blank' : 'hold'
                                         })
@@ -746,7 +773,7 @@ function Preview({
         entries.findIndex((e) => e.id === selected)
     );
     const current = entries[index];
-    const seconds = current ? entrySeconds(loop, current) : 0;
+    const seconds = current ? entrySeconds(loop.draft, current) : 0;
     const next = entries.length ? entries[(index + 1) % entries.length]! : null;
     useEffect(() => {
         if (!playing || !current) return;
@@ -902,7 +929,7 @@ function LoopTiles({
         >
             {entries.map((entry, i) => {
                 const slide = slideOf(entry);
-                const seconds = entrySeconds(loop, entry);
+                const seconds = entrySeconds(loop.draft, entry);
                 const pause =
                     entry.gapDurationMs === undefined ? undefined : entry.gapDurationMs / 1_000;
                 const problem = problems.get(entry.id);

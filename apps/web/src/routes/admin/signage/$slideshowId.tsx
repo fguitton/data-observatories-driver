@@ -55,11 +55,16 @@ export const Route = createFileRoute('/admin/signage/$slideshowId')({
     head: () => ({ meta: [{ title: 'Signage loop · Operations · Vizzy Studio' }] })
 });
 
-/** The pause a loop makes between slides, as the owner set it. */
-function pauseSummary(content: { defaultGapDurationMs: number; gapMode: 'hold' | 'blank' }) {
-    const seconds = Number((content.defaultGapDurationMs / 1_000).toFixed(1));
-    if (!seconds) return 'No pause between slides.';
-    return `A ${seconds} s pause between slides, ${content.gapMode === 'blank' ? 'showing black' : 'keeping the last slide'}.`;
+/** How long a loop shows each slide and the pause between them, as published. */
+function timingSummary(content: {
+    defaultDisplayDurationMs: number;
+    defaultGapDurationMs: number;
+    gapMode: 'hold' | 'blank';
+}) {
+    const time = `${Number((content.defaultDisplayDurationMs / 1_000).toFixed(1))} s on each slide unless it sets its own`;
+    const pause = Number((content.defaultGapDurationMs / 1_000).toFixed(1));
+    if (!pause) return `${time}. No pause between slides.`;
+    return `${time}. A ${pause} s pause between slides, ${content.gapMode === 'blank' ? 'showing black' : 'keeping the last slide'}.`;
 }
 
 function SignageDetail() {
@@ -102,7 +107,6 @@ function SignageEditor({
                     id: draft.id,
                     name: draft.name,
                     layout: draft.layout,
-                    defaultDisplayDurationMs: draft.defaultDisplayDurationMs,
                     targetWallIds: draft.targetWallIds,
                     enabled: draft.enabled,
                     collaborators: draft.collaborators.filter(
@@ -169,17 +173,6 @@ function SignageEditor({
         onError: (error: Error) => toast.error(error.message)
     });
 
-    const setDisplaySeconds = (value: string) => {
-        const seconds = Number.parseFloat(value);
-        setDraft((current) => ({
-            ...current,
-            defaultDisplayDurationMs: Math.max(
-                100,
-                Math.round((Number.isFinite(seconds) ? seconds : 0) * 1_000)
-            )
-        }));
-    };
-
     const runtime = runtimeQuery.data;
     const runtimeEntry = runtime?.currentEntryId
         ? statusByEntryId.get(runtime.currentEntryId)
@@ -202,8 +195,9 @@ function SignageEditor({
                 title={draft.name || 'Untitled loop'}
                 description={
                     <>
-                        Choose how long each slide shows and which displays the loop plays on. Owned
-                        by {initial.createdBy}, who builds it in Studio.
+                        Choose the displays the loop plays on. Owned by {initial.createdBy}, who
+                        builds it in Studio. Its slides and timing change in Studio, by Publish
+                        loop.
                         {canEdit ? null : ' You can see this loop but not change it.'}
                     </>
                 }
@@ -269,20 +263,6 @@ function SignageEditor({
                             setDraft((current) => ({ ...current, layout }));
                         }}
                     />
-                </div>
-                <div className="grid gap-3 md:grid-cols-3">
-                    <div className="flex flex-col gap-1.5">
-                        <Label htmlFor="display-duration">Time on each slide (seconds)</Label>
-                        <Input
-                            id="display-duration"
-                            type="number"
-                            min={0.1}
-                            step={0.1}
-                            disabled={!canEdit}
-                            value={draft.defaultDisplayDurationMs / 1_000}
-                            onChange={(event) => setDisplaySeconds(event.target.value)}
-                        />
-                    </div>
                 </div>
             </section>
 
@@ -391,12 +371,12 @@ function SignageEditor({
                             </Button>
                         </div>
                     </div>
-                    <p className="text-ui text-text-2">{pauseSummary(review.content)}</p>
+                    <p className="text-ui text-text-2">{timingSummary(review.content)}</p>
                     <SignageEntryList
                         label="Published by the owner"
                         entries={review.content.entries}
                         statuses={persistedStatus}
-                        defaultDisplayDurationMs={initial.defaultDisplayDurationMs}
+                        defaultDisplayDurationMs={review.content.defaultDisplayDurationMs}
                         defaultGapDurationMs={review.content.defaultGapDurationMs}
                     />
                     <Dialog open={declining} onOpenChange={setDeclining}>
@@ -440,7 +420,7 @@ function SignageEditor({
                         Operations to approve.
                     </p>
                 </div>
-                <p className="text-ui text-text-2">{pauseSummary(initial)}</p>
+                <p className="text-ui text-text-2">{timingSummary(initial)}</p>
                 {initial.entries.length === 0 ? (
                     <p className="text-ui text-text-2">
                         No slides yet. The owner adds them in Studio.

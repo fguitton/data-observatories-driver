@@ -207,9 +207,10 @@ export interface SignageSlideEntry {
     gapDurationMs?: number;
 }
 
-/** What a loop plays: its slides in order and the pause between them (GAL-63). */
+/** What a loop plays: its slides in order, their time and the pause between them (GAL-63). */
 export interface SignageLoopContent {
     entries: SignageSlideEntry[];
+    defaultDisplayDurationMs: number;
     defaultGapDurationMs: number;
     gapMode: 'hold' | 'blank';
 }
@@ -235,14 +236,15 @@ export interface SignageSlideshowDocument {
     id: string;
     name: string;
     layout: StageLayout;
+    /** What the displays play (slides, their time, pause and gap mode): the last draft approved. */
     defaultDisplayDurationMs: number;
-    /** What the displays play (entries, pause and gap mode): the last draft approved. */
     defaultGapDurationMs: number;
     gapMode: 'hold' | 'blank';
     entries: SignageSlideEntry[];
     /**
-     * The version of what plays: the slides, pause, size, timing and displays. The planner keeps
-     * its place against it (GAL-69); approvals and Operations' settings move it, drafts never do.
+     * The version of what plays and where: the published content, size and displays. The planner
+     * keeps its place against it (GAL-69); publishing and Operations' settings move it, drafts
+     * never do.
      */
     liveRevision: number;
     /** The owner's working copy, which the loop editor saves as they go (`updatedAt`). */

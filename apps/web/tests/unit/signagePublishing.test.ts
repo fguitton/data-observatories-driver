@@ -20,7 +20,7 @@ test.skipIf(!uri || isolated)(
             { stderr: 'pipe' }
         );
         const report = child.stderr.toString();
-        expect(report).toMatch(/ 9 pass/);
+        expect(report).toMatch(/ 11 pass/);
         expect(report).toContain(' 0 fail');
         expect(child.exitCode).toBe(0);
     },
@@ -82,7 +82,12 @@ const content = (
     slideIds: string[],
     defaultGapDurationMs = 0,
     gapMode: 'hold' | 'blank' = 'hold'
-): Loop['draft'] => ({ entries: slideIds.map(entry), defaultGapDurationMs, gapMode });
+): Loop['draft'] => ({
+    entries: slideIds.map(entry),
+    defaultDisplayDurationMs: 10_000,
+    defaultGapDurationMs,
+    gapMode
+});
 const newLoop = () =>
     modules.signage.createSignageSlideshow(owner, {
         name: 'Open evening',
@@ -295,7 +300,12 @@ describe('a loop has a draft and a published state', () => {
         const loop = await modules.signage.getSignageSlideshow(owner, _id.toHexString());
         expect(loop).toMatchObject({
             entries,
-            draft: { entries, defaultGapDurationMs: 1_500, gapMode: 'blank' },
+            draft: {
+                entries,
+                defaultDisplayDurationMs: 10_000,
+                defaultGapDurationMs: 1_500,
+                gapMode: 'blank'
+            },
             review: null,
             declined: null,
             // The planner's place, kept against the old version, stays valid.
@@ -329,5 +339,87 @@ describe('a loop has a draft and a published state', () => {
         expect(
             (await modules.signage.listSignageLoopPlacement(owner, evening.id)).overlaps
         ).toEqual([]);
+    });
+
+    run('an operator’s slide time plays only through Publish loop, and is recorded', async () => {
+        const loop = await newLoop();
+        const playing = await approve(await publish(await save(loop, content(['one']))));
+        const saved = await save(
+            playing,
+            { ...playing.draft, defaultDisplayDurationMs: 30_000 },
+            operator
+        );
+        // Saved as a draft: the displays still show each slide for 10 s.
+        expect(saved.defaultDisplayDurationMs).toBe(10_000);
+        expect(saved.liveRevision).toBe(playing.liveRevision);
+        const published = await publish(saved, operator);
+        expect(published.defaultDisplayDurationMs).toBe(30_000);
+        expect(published.liveRevision).toBeGreaterThan(saved.liveRevision);
+        expect(
+            (await audits('SIGNAGE_SLIDESHOW_PUBLISHED', loop.id)).map((row) => [
+                row.actorId,
+                row.changes.outcome
+            ])
+        ).toEqual([
+            [owner.email, 'waiting'],
+            [operator.email, 'playing']
+        ]);
+    });
+
+    run('only Publish loop and approval change what plays', async () => {
+        // Every write the signage API offers; a new one must join this list and this test.
+        const writes = Object.keys(modules.signage)
+            .filter((name) =>
+                /^(create|save|publish|approve|decline|update|delete|decide)/.test(name)
+            )
+            .sort();
+        expect(writes).toEqual([
+            'approveSignageLoop',
+            'createSignageSlideshow',
+            'decideSignageTakeover',
+            'declineSignageLoop',
+            'deleteSignageSlideshow',
+            'publishSignageLoop',
+            'saveSignageDraft',
+            'updateSignageSlideshow'
+        ]);
+        const loop = await approve(await publish(await save(await newLoop(), content(['one']))));
+        const plays = (shown: Loop) => ({
+            entries: shown.entries,
+            defaultDisplayDurationMs: shown.defaultDisplayDurationMs,
+            defaultGapDurationMs: shown.defaultGapDurationMs,
+            gapMode: shown.gapMode
+        });
+        // What plays, offered to the other writes as if they took it.
+        const smuggled = {
+            entries: [entry('other')],
+            defaultDisplayDurationMs: 30_000,
+            defaultGapDurationMs: 4_000,
+            gapMode: 'blank'
+        };
+        const settings = await modules.signage.updateSignageSlideshow(operator, loop.id, {
+            ...loop,
+            ...smuggled,
+            expectedUpdatedAt: loop.updatedAt,
+            expectedLiveRevision: loop.liveRevision
+        } as never);
+        expect(plays(settings)).toEqual(plays(loop));
+        const drafted = await modules.signage.saveSignageDraft(owner, loop.id, {
+            ...smuggled,
+            name: loop.name,
+            draft: loop.draft,
+            collaborators: [],
+            expectedUpdatedAt: settings.updatedAt
+        } as never);
+        expect(plays(drafted)).toEqual(plays(loop));
+        const waiting = await publish(
+            await save(drafted, { ...drafted.draft, defaultDisplayDurationMs: 20_000 })
+        );
+        const declined = await modules.signage.declineSignageLoop(operator, {
+            ...smuggled,
+            id: loop.id,
+            reviewId: waiting.review!.id
+        } as never);
+        expect(plays(declined)).toEqual(plays(loop));
     });
 });

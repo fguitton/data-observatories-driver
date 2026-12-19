@@ -4,7 +4,10 @@ type Entry = Pick<
     SignageSlideEntry,
     'id' | 'projectId' | 'slideId' | 'displayDurationMs' | 'gapDurationMs'
 >;
-type Content = Pick<SignageLoopContent, 'defaultGapDurationMs' | 'gapMode'> & {
+type Content = Pick<
+    SignageLoopContent,
+    'defaultDisplayDurationMs' | 'defaultGapDurationMs' | 'gapMode'
+> & {
     entries: readonly Entry[];
 };
 const entryKey = (e: Entry) =>
@@ -12,6 +15,7 @@ const entryKey = (e: Entry) =>
 
 /** Whether two loops play the same slides, in the same order, for the same times and pauses. */
 export const sameContent = (left: Content, right: Content) =>
+    left.defaultDisplayDurationMs === right.defaultDisplayDurationMs &&
     left.defaultGapDurationMs === right.defaultGapDurationMs &&
     left.gapMode === right.gapMode &&
     left.entries.length === right.entries.length &&

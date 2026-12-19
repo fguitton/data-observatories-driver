@@ -12,6 +12,7 @@ const content = (
     gapMode: 'hold' | 'blank' = 'hold'
 ) => ({
     entries,
+    defaultDisplayDurationMs: 10_000,
     defaultGapDurationMs,
     gapMode
 });
@@ -31,7 +32,8 @@ describe('where a loop’s draft stands (GAL-63)', () => {
             content([{ ...one, displayDurationMs: 20_000 }, two]),
             content([{ ...one, gapDurationMs: 2_000 }, two]),
             content([one, two], 2_000),
-            { ...content([one, two]), gapMode: 'blank' as const }
+            { ...content([one, two]), gapMode: 'blank' as const },
+            { ...content([one, two]), defaultDisplayDurationMs: 30_000 }
         ])
             expect(publication({ live, draft, review: null })).toBe('draft');
     });
