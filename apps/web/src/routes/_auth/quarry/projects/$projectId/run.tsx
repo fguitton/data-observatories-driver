@@ -64,7 +64,7 @@ function RunPage() {
             <div className={STUDIO_PAGE}>
                 <EmptyState
                     icon={LockIcon}
-                    title="Run is for administrators"
+                    title="Only administrators can see server code"
                     body="Services, tasks and their logs are managed by the site’s administrators. Ask one of them if you need the role."
                 />
             </div>
@@ -102,7 +102,7 @@ function Runtime() {
         return (
             <div className={STUDIO_PAGE}>
                 <ErrorNotice
-                    title="Couldn't read what is running"
+                    title="Couldn’t check what is running. Displays are unaffected. Try again."
                     body={report.error.message}
                     onRetry={() => void report.refetch()}
                 />
@@ -133,8 +133,10 @@ function Runtime() {
                 title="Run"
                 description={
                     primary?.commit
-                        ? 'Server code from the ' + primary.name + ' release'
-                        : 'Nothing published yet. Server code runs from the published release.'
+                        ? 'What this project’s server code is doing: background services, scheduled tasks and the displays using them. Running the ' +
+                          primary.name +
+                          ' release.'
+                        : 'Nothing published yet. Server code starts once you publish a release.'
                 }
                 actions={
                     !empty && (
@@ -148,7 +150,7 @@ function Runtime() {
                 <ErrorNotice
                     className="mt-6"
                     tone="warn"
-                    title="Couldn't read the source"
+                    title="Couldn’t load the project’s code"
                     body="Modes and schedules can’t be changed until it loads."
                     onRetry={() => void tree.refetch()}
                 />
@@ -156,22 +158,22 @@ function Runtime() {
             {data.engine?.state === 'stopped' && (
                 <ErrorNotice
                     className="mt-6"
-                    title="Server code stopped on this server"
+                    title="Server code has stopped on this machine"
                     body={
                         data.engine.reason[0]!.toUpperCase() +
                         data.engine.reason.slice(1) +
-                        '. No new guests start until the container engine answers again; Vizzy checks it and resumes on its own.'
+                        '. Nothing new can start until the container engine responds. Vizzy keeps checking and resumes by itself.'
                     }
                 />
             )}
             {data.engine?.state === 'cannot-start' && (
                 <ErrorNotice
                     className="mt-6"
-                    title="Container engine answers but cannot start guests"
+                    title="The container engine responds but can’t start server code"
                     body={
                         data.engine.reason[0]!.toUpperCase() +
                         data.engine.reason.slice(1) +
-                        '. Vizzy tries one guest at a time, waiting longer after each failure, and resumes once one starts.'
+                        '. Vizzy retries one at a time, waiting longer after each failure, and resumes once one starts.'
                     }
                 />
             )}
@@ -180,7 +182,7 @@ function Runtime() {
                     className="mt-6"
                     tone="warn"
                     title="Container engine not answering"
-                    body="The last guest did not start. Server code tries again shortly, waiting longer after each failure."
+                    body="The last attempt didn’t start. Vizzy tries again shortly."
                 />
             )}
             {problems.map((p) => (
@@ -275,7 +277,7 @@ function Count({ n }: { n: number }) {
 function serviceTone(status: string) {
     return status === 'Running'
         ? 'ok'
-        : status === 'Crashed' || status === 'Lease expired'
+        : status === 'Crashed' || status === 'Stopped responding'
           ? 'err'
           : status === 'Paused'
             ? 'warn'
@@ -317,13 +319,13 @@ function Services({ data, id, refresh }: { data: Report; id: string; refresh: ()
             <EmptyState
                 icon={TerminalWindowIcon}
                 title="No services running"
-                body="A service runs from the published release once it has a mode. Choose one with Modes…"
+                body="A service starts once it is published and you choose when it runs."
             />
         );
     const checkpoint = control?.service.run?.updated;
     return (
         <>
-            <Table head={['Name', 'State', 'Runs', 'Last checkpoint', 'Restarts', '']}>
+            <Table head={['Name', 'State', 'When it runs', 'Last saved state', 'Restarts', '']}>
                 {data.services.map((s) => (
                     <Fragment key={s.name}>
                         <tr>
@@ -353,9 +355,9 @@ function Services({ data, id, refresh }: { data: Report; id: string; refresh: ()
                                 <Status tone={serviceTone(s.status)}>{s.status}</Status>
                             </td>
                             <td className="px-4 py-3 whitespace-nowrap text-text-2">
-                                {s.mode === 'always' ? 'Always' : 'While on a wall'} · contract{' '}
-                                {s.version}
-                                {s.warm ? ' · warm standby' : ''}
+                                {s.mode === 'always' ? 'Always' : 'Only while on a display'} ·
+                                version {s.version}
+                                {s.warm ? ' · backup ready' : ''}
                             </td>
                             <td className="px-4 py-3 whitespace-nowrap text-text-2">
                                 {time(s.run?.updated)}
@@ -432,14 +434,14 @@ function Services({ data, id, refresh }: { data: Report; id: string; refresh: ()
                 }
                 description={
                     control?.action === 'pause'
-                        ? 'It stops for every wall and stays paused after the next release. Walls keep its last data. Other projects using its feeds are unaffected.'
+                        ? 'It stops for every display, even after you publish again. Displays keep showing its last data. Other projects using its data sources are unaffected.'
                         : control?.action === 'resume'
-                          ? 'It starts again from its checkpoint' +
-                            (checkpoint ? ' of ' + time(checkpoint) : '') +
+                          ? 'It starts again from where it last saved' +
+                            (checkpoint ? ', at ' + time(checkpoint) : '') +
                             '.'
-                          : 'It starts again from its last compatible checkpoint' +
-                            (checkpoint ? ' of ' + time(checkpoint) : '') +
-                            '. Walls keep its last data meanwhile.'
+                          : 'It starts again from its last usable saved state' +
+                            (checkpoint ? ', at ' + time(checkpoint) : '') +
+                            '. Displays keep its last data meanwhile.'
                 }
                 confirmLabel={
                     control?.action === 'pause'
@@ -468,7 +470,7 @@ function taskState(r: Run) {
     if (r.status === 'cancelled') return <Status tone="warn">Cancelled</Status>;
     if (r.active)
         return <Status tone="ok">Running{r.progress ? ' · ' + r.progress + '%' : ''}</Status>;
-    if (r.error) return <Status tone="err">Retry due {short(r.due)}</Status>;
+    if (r.error) return <Status tone="err">Failed · tries again at {short(r.due)}</Status>;
     return <Status>Next {short(r.due)}</Status>;
 }
 
@@ -527,7 +529,7 @@ function Tasks({
                 <EmptyState
                     icon={TerminalWindowIcon}
                     title="No tasks have run"
-                    body="A task runs from the published release once it has a schedule."
+                    body="A task runs once it is published and has a schedule."
                 />
             ) : (
                 <Table head={['Name', 'Release', 'State', 'Last run', 'Last failure', '']}>
@@ -596,7 +598,7 @@ function Tasks({
                 }
                 description={
                     control?.action === 'cancel'
-                        ? 'Its checkpoint is discarded and it stops until you restart it. Records it saved are kept.'
+                        ? 'It stops until you restart it, and its progress is lost. Data it already saved is kept.'
                         : 'It starts from the beginning at its next time.'
                 }
                 confirmLabel={control?.action === 'cancel' ? 'Cancel schedule' : 'Restart'}
@@ -650,11 +652,13 @@ function Logs({
                 <SheetBody className="flex flex-col gap-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <SegmentedControl
-                            aria-label="Output shown"
+                            aria-label="Show logs from"
                             value={[all ? 'all' : 'one']}
                             onValueChange={([v]) => v && setAll(v === 'all')}
                         >
-                            <SegmentedControlItem value="one">This one</SegmentedControlItem>
+                            <SegmentedControlItem value="one">
+                                This service only
+                            </SegmentedControlItem>
                             <SegmentedControlItem value="all">All server code</SegmentedControlItem>
                         </SegmentedControl>
                         <Button
@@ -706,11 +710,11 @@ function Walls({ data }: { data: Report }) {
             <EmptyState
                 icon={TerminalWindowIcon}
                 title="No wall shows this project"
-                body="Code that runs while the project is on a wall starts when a wall shows it."
+                body="Server code set to run only while on a display starts when a display shows this project."
             />
         );
     return (
-        <Table head={['Wall', 'Shows', 'Screens', 'Controllers', 'Wall code']}>
+        <Table head={['Wall', 'Shows', 'Screens', 'Controllers', 'Server code for this display']}>
             {data.walls.map((w) => {
                 const run = data.current.find((r) => r.id === w.commit + ':backend:' + w.id);
                 const backend = data.pins.some((p) => p.commit === w.commit && p.backend);
@@ -744,7 +748,9 @@ function Walls({ data }: { data: Report }) {
                                 </Status>
                             ) : (
                                 <Status tone={run?.updated ? 'err' : 'neutral'}>
-                                    {run?.updated ? 'Lease expired' : 'Waiting for worker'}
+                                    {run?.updated
+                                        ? 'Stopped responding'
+                                        : 'Waiting for a free server slot'}
                                 </Status>
                             )}
                         </td>
@@ -763,7 +769,7 @@ function Activity({ data }: { data: Report }) {
                 <Minutes data={data} />
             </section>
             <section>
-                <SectionHead title="Leases" aside={<Count n={data.recent.length} />} />
+                <SectionHead title="Recent runs" aside={<Count n={data.recent.length} />} />
                 <Leases runs={data.recent} />
             </section>
         </div>
@@ -810,7 +816,8 @@ function Minutes({ data }: { data: Report }) {
                     </SegmentedControl>
                 )}
                 <p className="text-text-2">
-                    Last hour: {attempts} attempts, {errors} errors, {peak} ms peak
+                    Last hour: {attempts} {attempts === 1 ? 'attempt' : 'attempts'}, {errors}{' '}
+                    {errors === 1 ? 'error' : 'errors'}. Slowest: {peak} ms
                 </p>
             </div>
             <div className="max-h-96 overflow-auto rounded-box border border-line">
@@ -819,12 +826,12 @@ function Minutes({ data }: { data: Report }) {
                         <tr>
                             {[
                                 'Minute',
-                                'Generation',
+                                'Restart count',
                                 'Attempts',
                                 'Errors',
-                                'Mean ms',
+                                'Average time (ms)',
                                 'Peak ms',
-                                'Queue peak'
+                                'Most waiting'
                             ].map((h) => (
                                 <th key={h} className="px-4 py-2.5 font-medium whitespace-nowrap">
                                     {h}
@@ -893,10 +900,11 @@ function Files({ data, id, initial }: { data: Report; id: string; initial: strin
     return (
         <div className="flex flex-col gap-10">
             <section>
-                <SectionHead title="Archived source" />
+                <SectionHead title="Code in each release" />
                 {!releases.length ? (
                     <p className="text-text-2">
-                        No release with server code yet. Publish a version to archive its source.
+                        No release with server code yet. Each release you publish keeps a copy of
+                        its code here.
                     </p>
                 ) : (
                     <div className="flex flex-col gap-4">
@@ -965,7 +973,8 @@ function Files({ data, id, initial }: { data: Report; id: string; initial: strin
                                     </pre>
                                 ) : (
                                     <p className="text-text-2">
-                                        Choose a file to read it. Large files are too big to show.
+                                        Choose a file to read it. Very large files can’t be shown
+                                        here.
                                     </p>
                                 )}
                             </div>
@@ -976,7 +985,7 @@ function Files({ data, id, initial }: { data: Report; id: string; initial: strin
             {data.media && (
                 <section>
                     <SectionHead
-                        title="Uploads not yet indexed"
+                        title="Media still being prepared"
                         aside={
                             <Link
                                 to="/quarry/projects/$projectId/media"
@@ -988,9 +997,9 @@ function Files({ data, id, initial }: { data: Report; id: string; initial: strin
                         }
                     />
                     <p className="text-text-2">
-                        {data.media.processing} processing · {data.media.queued} queued ·{' '}
-                        {data.media.indexing} indexing · {data.media.retry} waiting to try again ·{' '}
-                        {data.media.failed} failed
+                        {data.media.processing} being prepared · {data.media.queued} waiting ·{' '}
+                        {data.media.indexing} being catalogued · {data.media.retry} waiting to try
+                        again · {data.media.failed} failed
                     </p>
                 </section>
             )}

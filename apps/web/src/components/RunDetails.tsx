@@ -50,7 +50,9 @@ export function ServiceDetails({ service }: { service: Service }) {
                     {run?.active ? (
                         <>
                             On{' '}
-                            <span className="font-mono">{run.workerNode || 'an unnamed node'}</span>
+                            <span className="font-mono">
+                                {run.workerNode || 'an unnamed server'}
+                            </span>
                         </>
                     ) : (
                         'No owner'
@@ -81,7 +83,7 @@ export function ServiceDetails({ service }: { service: Service }) {
                             , contract {service.version}
                         </>
                     ) : (
-                        'No checkpoint yet'
+                        'Nothing saved yet'
                     )}
                 </dd>
             </div>
@@ -96,7 +98,7 @@ export function ServiceDetails({ service }: { service: Service }) {
                                 checkpoint {service.standby.sequence}
                             </>
                         ) : (
-                            'No recent standby acknowledgement'
+                            'Backup copy hasn’t checked in recently'
                         )}
                     </dd>
                 </div>
@@ -121,11 +123,9 @@ function lease(r: Run) {
 
 /** The latest leases of services, tasks and wall code (prototype S17 Activity, "Leases"). */
 export function Leases({ runs }: { runs: Run[] }) {
-    if (!runs.length) return <p className="text-text-2">No leases recorded yet.</p>;
+    if (!runs.length) return <p className="text-text-2">No runs recorded yet.</p>;
     return (
-        <Table
-            head={['Release and service', 'Lease', 'Last checkpoint', 'Resumes', 'Last failure']}
-        >
+        <Table head={['Release and service', 'Run', 'Last checkpoint', 'Resumes', 'Last failure']}>
             {runs.map((r) => (
                 <tr key={r.id}>
                     <td className="px-4 py-3">

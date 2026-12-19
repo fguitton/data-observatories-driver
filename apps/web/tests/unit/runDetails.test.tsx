@@ -77,7 +77,7 @@ describe('Run service details (OPS-P-170)', () => {
         const cold = text(
             renderToStaticMarkup(<ServiceDetails service={{ ...service!, standby: null }} />)
         );
-        expect(cold).toContain('No recent standby acknowledgement');
+        expect(cold).toContain('Backup copy hasn’t checked in recently');
     });
 });
 
@@ -86,7 +86,7 @@ describe('Run leases table (OPS-P-177)', () => {
         const html = renderToStaticMarkup(<Leases runs={[run]} />);
         for (const header of [
             'Release and service',
-            'Lease',
+            'Run',
             'Last checkpoint',
             'Resumes',
             'Last failure'
@@ -103,7 +103,7 @@ describe('Run leases table (OPS-P-177)', () => {
             '(1 in all)'
         ])
             expect(shown).toContain(fact);
-        expect(text(renderToStaticMarkup(<Leases runs={[]} />))).toBe('No leases recorded yet.');
+        expect(text(renderToStaticMarkup(<Leases runs={[]} />))).toBe('No runs recorded yet.');
     });
 });
 

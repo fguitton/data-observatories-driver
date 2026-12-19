@@ -27,8 +27,8 @@ export function serviceState(
             ? 'Crashed'
             : !run?.active
               ? run?.updated
-                  ? 'Lease expired'
-                  : 'Waiting for worker'
+                  ? 'Stopped responding'
+                  : 'Waiting for a free server slot'
               : run.release !== release || !run.ready
                 ? 'Starting'
                 : 'Running';
