@@ -163,6 +163,7 @@ export async function createSignageSlideshow(
         entries: [],
         liveRevision: Date.now(),
         draft: {
+            layout: input.layout,
             entries: [],
             defaultDisplayDurationMs: input.defaultDisplayDurationMs,
             defaultGapDurationMs: input.defaultGapDurationMs,
@@ -228,6 +229,7 @@ async function writeIf(
 
 /** What a draft or request puts on the displays, with a new version of what plays. */
 const playing = (content: SignageLoopContent, liveRevision: number) => ({
+    layout: content.layout,
     entries: content.entries,
     defaultDisplayDurationMs: content.defaultDisplayDurationMs,
     defaultGapDurationMs: content.defaultGapDurationMs,
@@ -255,6 +257,8 @@ export async function saveSignageDraft(
     if (!canEditSlideshow(actor, current)) throw new Error('Forbidden');
     if (current.updatedAt !== input.expectedUpdatedAt) throw new Error(STALE_LOOP_MESSAGE);
     const collaborators = assertSharing(actor, current, input.collaborators);
+    requireDisplayLayout(input.draft.layout, await listWallLayoutTemplates(), current.draft.layout);
+    await assertLayoutWithinConfiguredGrid(input.draft.layout);
     const entries = input.draft.entries;
     if (new Set(entries.map(({ id: entryId }) => entryId)).size !== entries.length) {
         throw new Error('This loop lists the same slide entry twice. Reload and try again.');
@@ -391,16 +395,16 @@ export async function declineSignageLoop(
 }
 
 /**
- * Operations' settings for a loop: its size, displays and whether it plays, against the version
- * of what plays. What it plays changes only by Publish loop and approval. The name and sharing are
- * the editor's too, so changing them also needs the editor's version.
+ * Operations' settings for a loop: where and whether it plays (its displays, on or off), against
+ * the version of what plays. What it plays, size included, changes only by Publish loop and
+ * approval. The name and sharing are the editor's too, so changing them also needs the editor's
+ * version.
  */
 export async function updateSignageSlideshow(
     actor: SignageActor,
     id: string,
     input: {
         name: string;
-        layout: StageLayout;
         targetWallIds: string[];
         enabled: boolean;
         collaborators: Slideshow['collaborators'];
@@ -423,9 +427,6 @@ export async function updateSignageSlideshow(
         name !== current.name || !collaboratorsEqual(current.collaborators, collaborators);
     if (editorFields && current.updatedAt !== input.expectedUpdatedAt)
         throw new Error(STALE_LOOP_MESSAGE);
-    requireDisplayLayout(input.layout, await listWallLayoutTemplates(), current.layout);
-    await assertLayoutWithinConfiguredGrid(input.layout);
-
     const targetWallIds = input.enabled
         ? await assertTargetsAvailable(id, input.targetWallIds)
         : Array.from(new Set(input.targetWallIds.map((wallId) => wallId.trim()).filter(Boolean)));
@@ -436,7 +437,6 @@ export async function updateSignageSlideshow(
             ...(editorFields ? { updatedAt: input.expectedUpdatedAt } : {})
         },
         {
-            layout: input.layout,
             targetWallIds,
             enabled: input.enabled,
             liveRevision: after(input.expectedLiveRevision),
@@ -516,18 +516,20 @@ export async function listSignageLoopPlacement(
 export async function resolveSignageEntries(
     actor: SignageActor,
     slideshowId: string
-): Promise<ResolvedSignageEntry[]> {
+): Promise<Record<'live' | 'review' | 'draft', ResolvedSignageEntry[]>> {
     const slideshow = await getSignageSlideshow(actor, slideshowId);
-    // The published loop, the draft and the one waiting for Operations share their entries' ids.
-    const entries = new Map<string, SignageSlideEntry>();
-    for (const entry of [
-        ...slideshow.entries,
-        ...(slideshow.review?.content.entries ?? []),
-        ...slideshow.draft.entries
-    ])
-        entries.set(entry.id, entry);
+    // Each list against its own display size: what plays, the request and the draft.
+    const [live, review, draft] = await Promise.all([
+        resolveEntries(slideshow),
+        resolveEntries(slideshow.review?.content ?? { layout: slideshow.layout, entries: [] }),
+        resolveEntries(slideshow.draft)
+    ]);
+    return { live, review, draft };
+}
+
+function resolveEntries(slideshow: Pick<SignageLoopContent, 'layout' | 'entries'>) {
     return Promise.all(
-        [...entries.values()].map(async (entry): Promise<ResolvedSignageEntry> => {
+        slideshow.entries.map(async (entry): Promise<ResolvedSignageEntry> => {
             const project = await dbCol.projects.findById(entry.projectId);
             if (!project || project.deletedAt)
                 return { entry, valid: false, reason: 'Its project was deleted' };

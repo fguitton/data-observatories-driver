@@ -129,6 +129,7 @@ try {
     assert.deepEqual(show?.entries, playlist.entries);
     // What plays becomes the first draft, with nothing waiting for Operations (GAL-63).
     assert.deepEqual(show?.draft, {
+        layout: playlist.layout,
         entries: playlist.entries,
         defaultDisplayDurationMs: playlist.defaultDisplayDurationMs,
         defaultGapDurationMs: playlist.defaultGapDurationMs,

@@ -20,7 +20,7 @@ test.skipIf(!uri || isolated)(
             { stderr: 'pipe' }
         );
         const report = child.stderr.toString();
-        expect(report).toMatch(/ 11 pass/);
+        expect(report).toMatch(/ 13 pass/);
         expect(report).toContain(' 0 fail');
         expect(child.exitCode).toBe(0);
     },
@@ -28,6 +28,8 @@ test.skipIf(!uri || isolated)(
 );
 
 const display = { columns: 4, rows: 2, screenWidth: 1920, screenHeight: 1080 };
+/** The facility's other display size. */
+const square = { columns: 2, rows: 2, screenWidth: 1920, screenHeight: 1080 };
 const owner = { id: 'owner', email: 'owner@example.test', role: 'user' as const };
 const operator = { id: 'operator', email: 'operator@example.test', role: 'operator' as const };
 
@@ -54,14 +56,12 @@ beforeAll(async () => {
     };
     const now = new Date();
     // oxlint-disable-next-line repo/no-direct-db-collection -- Fixtures in the disposable database.
-    await modules.db.collection('walls').insertOne({
-        wallId: 'lobby',
-        name: 'Lobby',
-        layoutTemplate: display,
-        createdAt: now,
-        updatedAt: now,
-        _version: 2
-    });
+    await modules.db.collection('walls').insertMany(
+        [
+            { wallId: 'lobby', name: 'Lobby', layoutTemplate: display },
+            { wallId: 'foyer', name: 'Foyer', layoutTemplate: square }
+        ].map((wall) => ({ ...wall, createdAt: now, updatedAt: now, _version: 2 }))
+    );
     projectId = (
         await modules.projects.createProject(
             { name: 'Ocean heat', layout: display, collaborators: [], tags: [] } as never,
@@ -83,6 +83,7 @@ const content = (
     defaultGapDurationMs = 0,
     gapMode: 'hold' | 'blank' = 'hold'
 ): Loop['draft'] => ({
+    layout: display,
     entries: slideIds.map(entry),
     defaultDisplayDurationMs: 10_000,
     defaultGapDurationMs,
@@ -301,6 +302,7 @@ describe('a loop has a draft and a published state', () => {
         expect(loop).toMatchObject({
             entries,
             draft: {
+                layout: display,
                 entries,
                 defaultDisplayDurationMs: 10_000,
                 defaultGapDurationMs: 1_500,
@@ -366,6 +368,52 @@ describe('a loop has a draft and a published state', () => {
         ]);
     });
 
+    run('a display size set in the draft plays only once approved', async () => {
+        const playing = await approve(await publish(await save(await newLoop(), content(['one']))));
+        const saved = await save(playing, { ...playing.draft, layout: square });
+        expect(saved.draft.layout).toEqual(square);
+        // Saved as a draft: the displays keep the size they play, and the player keeps its place.
+        expect(saved.layout).toEqual(display);
+        expect(saved.liveRevision).toBe(playing.liveRevision);
+        const waiting = await publish(saved);
+        expect(waiting.review?.content.layout).toEqual(square);
+        expect(waiting.layout).toEqual(display);
+        const approved = await approve(waiting);
+        expect(approved.layout).toEqual(square);
+        expect(approved.liveRevision).toBeGreaterThan(saved.liveRevision);
+        // Only the facility's displays: a size of one's own is refused.
+        expect(
+            await failure(save(approved, { ...approved.draft, layout: { ...square, columns: 3 } }))
+        ).toBe('Choose one of the facility’s displays.');
+    });
+
+    run(
+        'an operator who neither owns nor shares a loop changes its size and slide time',
+        async () => {
+            const loop = await newLoop();
+            const playing = await approve(await publish(await save(loop, content(['one']))));
+            expect(playing.createdBy).toBe(owner.email);
+            expect(playing.collaborators).toEqual([]);
+            const saved = await save(
+                playing,
+                { ...playing.draft, layout: square, defaultDisplayDurationMs: 20_000 },
+                operator
+            );
+            expect(saved).toMatchObject({ layout: display, defaultDisplayDurationMs: 10_000 });
+            const published = await publish(saved, operator);
+            expect(published).toMatchObject({
+                layout: square,
+                defaultDisplayDurationMs: 20_000,
+                review: null
+            });
+            expect(published.liveRevision).toBeGreaterThan(saved.liveRevision);
+            expect(await audits('SIGNAGE_SLIDESHOW_PUBLISHED', loop.id)).toMatchObject([
+                { actorId: owner.email, changes: { outcome: 'waiting' } },
+                { actorId: operator.email, changes: { entries: 1, outcome: 'playing' } }
+            ]);
+        }
+    );
+
     run('only Publish loop and approval change what plays', async () => {
         // Every write the signage API offers; a new one must join this list and this test.
         const writes = Object.keys(modules.signage)
@@ -385,6 +433,7 @@ describe('a loop has a draft and a published state', () => {
         ]);
         const loop = await approve(await publish(await save(await newLoop(), content(['one']))));
         const plays = (shown: Loop) => ({
+            layout: shown.layout,
             entries: shown.entries,
             defaultDisplayDurationMs: shown.defaultDisplayDurationMs,
             defaultGapDurationMs: shown.defaultGapDurationMs,
@@ -392,6 +441,7 @@ describe('a loop has a draft and a published state', () => {
         });
         // What plays, offered to the other writes as if they took it.
         const smuggled = {
+            layout: square,
             entries: [entry('other')],
             defaultDisplayDurationMs: 30_000,
             defaultGapDurationMs: 4_000,

@@ -27,7 +27,6 @@ import { toast } from 'sonner';
 import { field } from '~/components/library/ProjectLibrary';
 import { NewTabLink } from '~/components/NewTabLink';
 import { SignageEntryList } from '~/components/SignageEntryList';
-import { WallPresetPicker } from '~/components/WallPresetPicker';
 import { canEditSlideshow, canManageSlideshow, managesAllSignage } from '~/lib/signageAccess';
 import { adminWallsQueryOptions } from '~/server/admin.queries';
 import { wallLayoutTemplatesQueryOptions } from '~/server/projects.queries';
@@ -98,7 +97,9 @@ function SignageEditor({
         ...adminWallsQueryOptions(),
         enabled: globalManager
     });
-    const statusByEntryId = new Map(persistedStatus.map((status) => [status.entry.id, status]));
+    const statusByEntryId = new Map(
+        persistedStatus.live.map((status) => [status.entry.id, status])
+    );
 
     const saveMutation = useMutation({
         mutationFn: () =>
@@ -106,7 +107,6 @@ function SignageEditor({
                 data: {
                     id: draft.id,
                     name: draft.name,
-                    layout: draft.layout,
                     targetWallIds: draft.targetWallIds,
                     enabled: draft.enabled,
                     collaborators: draft.collaborators.filter(
@@ -254,15 +254,14 @@ function SignageEditor({
                             }
                         />
                     </div>
-                    <WallPresetPicker
-                        idPrefix="slideshow-layout"
-                        value={draft.layout}
-                        disabled={!canEdit}
-                        onChange={(layout) => {
-                            if (!layout) return;
-                            setDraft((current) => ({ ...current, layout }));
-                        }}
-                    />
+                    <div className="flex flex-col gap-1.5">
+                        <span className="text-ui font-medium">Display size</span>
+                        <span className="text-ui text-text-2">
+                            {initial.layout.columns} × {initial.layout.rows} screens,{' '}
+                            {initial.layout.screenWidth} × {initial.layout.screenHeight}. Change it
+                            in the loop’s editor, then publish the loop.
+                        </span>
+                    </div>
                 </div>
             </section>
 
@@ -375,7 +374,7 @@ function SignageEditor({
                     <SignageEntryList
                         label="Published by the owner"
                         entries={review.content.entries}
-                        statuses={persistedStatus}
+                        statuses={persistedStatus.review}
                         defaultDisplayDurationMs={review.content.defaultDisplayDurationMs}
                         defaultGapDurationMs={review.content.defaultGapDurationMs}
                     />
@@ -429,7 +428,7 @@ function SignageEditor({
                     <SignageEntryList
                         label="Playlist"
                         entries={initial.entries}
-                        statuses={persistedStatus}
+                        statuses={persistedStatus.live}
                         defaultDisplayDurationMs={initial.defaultDisplayDurationMs}
                         defaultGapDurationMs={initial.defaultGapDurationMs}
                     />
@@ -550,7 +549,8 @@ function SignageEditor({
                     </div>
                     {wallsQuery.data?.map((wall) => {
                         const template = wall.layoutTemplate;
-                        const layoutMatches = template && stageLayoutsEqual(template, draft.layout);
+                        const layoutMatches =
+                            template && stageLayoutsEqual(template, initial.layout);
                         return (
                             <label
                                 key={wall.wallId}

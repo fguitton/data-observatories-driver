@@ -1,4 +1,5 @@
 import type { SignageLoopContent, SignageSlideEntry } from '@repo/db/documents';
+import { stageLayoutsEqual } from '@repo/db/schema';
 
 type Entry = Pick<
     SignageSlideEntry,
@@ -6,15 +7,16 @@ type Entry = Pick<
 >;
 type Content = Pick<
     SignageLoopContent,
-    'defaultDisplayDurationMs' | 'defaultGapDurationMs' | 'gapMode'
+    'layout' | 'defaultDisplayDurationMs' | 'defaultGapDurationMs' | 'gapMode'
 > & {
     entries: readonly Entry[];
 };
 const entryKey = (e: Entry) =>
     [e.id, e.projectId, e.slideId, e.displayDurationMs ?? '', e.gapDurationMs ?? ''].join('\0');
 
-/** Whether two loops play the same slides, in the same order, for the same times and pauses. */
+/** Whether two loops play the same slides at the same size, in order, for the same times and pauses. */
 export const sameContent = (left: Content, right: Content) =>
+    stageLayoutsEqual(left.layout, right.layout) &&
     left.defaultDisplayDurationMs === right.defaultDisplayDurationMs &&
     left.defaultGapDurationMs === right.defaultGapDurationMs &&
     left.gapMode === right.gapMode &&

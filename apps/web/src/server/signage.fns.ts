@@ -33,7 +33,6 @@ const Version = z.int().nonnegative();
 const SlideshowUpdate = z.object({
     id: z.string(),
     name: z.string().trim().min(1).max(100),
-    layout: StageLayout,
     targetWallIds: z.array(z.string().min(1)).max(100),
     enabled: z.boolean(),
     collaborators: z.array(SignageCollaborator).max(100),
@@ -77,6 +76,7 @@ export const $saveSignageDraft = createServerFn({ method: 'POST' })
             id: z.string(),
             name: z.string().trim().min(1).max(100),
             draft: z.object({
+                layout: StageLayout,
                 entries: z.array(SignageSlideEntry).max(1_000),
                 defaultDisplayDurationMs: SignageDefaults.defaultDisplayDurationMs,
                 defaultGapDurationMs: SignageDefaults.defaultGapDurationMs,

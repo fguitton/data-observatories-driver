@@ -56,6 +56,7 @@ import { toast } from 'sonner';
 import { field } from '~/components/library/ProjectLibrary';
 import { ReadOnlySlide } from '~/components/ReadOnlySlide';
 import { entrySeconds, formatSeconds, loopStatus } from '~/components/signage/loop';
+import { WallPresetPicker } from '~/components/WallPresetPicker';
 import { useFonts } from '~/hooks/useFonts';
 import { canEditSlideshow, canManageSlideshow, managesAllSignage } from '~/lib/signageAccess';
 import { createAutosave, STALE_LOOP_MESSAGE, type AutosaveState } from '~/lib/signageAutosave';
@@ -171,14 +172,16 @@ function LoopEditor({ saved }: { saved: Loop }) {
     const queryClient = useQueryClient();
     const navigate = useNavigate();
     const { data: user } = useSuspenseQuery(authQueryOptions());
-    const { data: resolved } = useSuspenseQuery(signageEntryStatusQueryOptions(saved.id));
-    const sources = useQuery(signageSourcesQueryOptions(saved.layout));
+    const [loop, setLoop] = useState(saved);
+    // The draft's own lists and display size: what plays changes only through Publish loop.
+    const { data: entryStatus } = useSuspenseQuery(signageEntryStatusQueryOptions(saved.id));
+    const resolved = entryStatus.draft;
+    const sources = useQuery(signageSourcesQueryOptions(loop.draft.layout));
     const placement = useQuery(signageLoopPlacementQueryOptions(saved.id));
     const canEdit = canEditSlideshow(user, saved);
     const canManage = canManageSlideshow(user, saved);
     /** Operations publish at once; everyone else's Publish loop waits for them (GAL-63). */
     const approves = managesAllSignage(user);
-    const [loop, setLoop] = useState(saved);
     const [saving, setSaving] = useState<AutosaveState>({ kind: 'idle' });
     const [selected, setSelected] = useState<string | null>(null);
     const [dialog, setDialog] = useState<'rename' | 'share' | 'delete' | null>(null);
@@ -300,10 +303,13 @@ function LoopEditor({ saved }: { saved: Loop }) {
     /** The pause after one slide; undefined follows the loop's pause. */
     const setPause = (id: string, seconds: number | undefined) =>
         setEntry(id, { gapDurationMs: seconds === undefined ? undefined : seconds * 1000 });
-    /** The loop's own slide time, pause and gap mode, part of the draft like its slides. */
+    /** The loop's display size, slide time, pause and gap mode, part of the draft like its slides. */
     const setTiming = (
         timing: Partial<
-            Pick<Loop['draft'], 'defaultDisplayDurationMs' | 'defaultGapDurationMs' | 'gapMode'>
+            Pick<
+                Loop['draft'],
+                'layout' | 'defaultDisplayDurationMs' | 'defaultGapDurationMs' | 'gapMode'
+            >
         >
     ) => change((current) => ({ ...current, draft: { ...current.draft, ...timing } }));
 
@@ -399,8 +405,8 @@ function LoopEditor({ saved }: { saved: Loop }) {
                     </span>
                     <h1 className="min-w-0 truncate font-semibold">{loop.name}</h1>
                     <span className="flex shrink-0 items-center gap-1.5 rounded-ctl border border-line px-1.5 font-mono text-ui text-text-2">
-                        <WallGlyph wall={loop.layout} boxed />
-                        {loop.layout.columns} × {loop.layout.rows}
+                        <WallGlyph wall={loop.draft.layout} boxed />
+                        {loop.draft.layout.columns} × {loop.draft.layout.rows}
                     </span>
                 </nav>
                 <span className="text-ui text-text-2" aria-live="polite">
@@ -484,9 +490,9 @@ function LoopEditor({ saved }: { saved: Loop }) {
                         <p className="text-text-2">Loading…</p>
                     ) : !sources.data?.length ? (
                         <p className="text-text-2">
-                            None of your projects has a release made for {loop.layout.columns} ×{' '}
-                            {loop.layout.rows} screens yet. Release one in Studio, then add its
-                            slides here.
+                            None of your projects has a release made for {loop.draft.layout.columns}{' '}
+                            × {loop.draft.layout.rows} screens yet. Release one in Studio, then add
+                            its slides here.
                         </p>
                     ) : (
                         sources.data.map((source) => (
@@ -550,7 +556,7 @@ function LoopEditor({ saved }: { saved: Loop }) {
                                                             slideId: slide.id,
                                                             title: slide.name
                                                         }}
-                                                        layout={loop.layout}
+                                                        layout={loop.draft.layout}
                                                     >
                                                         {already ? (
                                                             <span className="text-accent-fg absolute top-1 right-1 grid size-5 place-items-center rounded-full bg-accent">
@@ -627,6 +633,15 @@ function LoopEditor({ saved }: { saved: Loop }) {
                             </div>
                         ) : null}
                         <div className="flex flex-wrap items-end gap-4">
+                            <WallPresetPicker
+                                idPrefix="loop-size"
+                                className="text-ui"
+                                value={loop.draft.layout}
+                                disabled={!canEdit}
+                                onChange={(layout) => {
+                                    if (layout) setTiming({ layout });
+                                }}
+                            />
                             <div className="flex flex-col gap-1.5 text-ui">
                                 <Label htmlFor="loop-time">Time on each slide (seconds)</Label>
                                 <Input
@@ -794,8 +809,8 @@ function Preview({
                 title="Preview"
                 aside={
                     <span className="font-mono text-text-2">
-                        {loop.layout.columns} × {loop.layout.rows} · {loop.layout.screenWidth} ×{' '}
-                        {loop.layout.screenHeight}
+                        {loop.draft.layout.columns} × {loop.draft.layout.rows} ·{' '}
+                        {loop.draft.layout.screenWidth} × {loop.draft.layout.screenHeight}
                     </span>
                 }
             />
@@ -804,12 +819,12 @@ function Preview({
                     {current ? `Preview: ${slideOf(current).title}` : 'Nothing to show'}
                 </figcaption>
                 {current ? (
-                    <Poster key={current.id} slide={slideOf(current)} layout={loop.layout} />
+                    <Poster key={current.id} slide={slideOf(current)} layout={loop.draft.layout} />
                 ) : (
                     <div
                         className="grid place-items-center bg-stage text-on-stage-2"
                         style={{
-                            aspectRatio: `${loop.layout.columns * loop.layout.screenWidth} / ${loop.layout.rows * loop.layout.screenHeight}`
+                            aspectRatio: `${loop.draft.layout.columns * loop.draft.layout.screenWidth} / ${loop.draft.layout.rows * loop.draft.layout.screenHeight}`
                         }}
                     >
                         Nothing to show
@@ -976,7 +991,7 @@ function LoopTiles({
                                 canEdit && 'cursor-grab active:cursor-grabbing'
                             )}
                         >
-                            <Poster slide={slide} layout={loop.layout} />
+                            <Poster slide={slide} layout={loop.draft.layout} />
                         </button>
                         <div className="flex items-center gap-1">
                             <span className="w-6 font-mono text-text-2">{i + 1}</span>

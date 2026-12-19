@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { SignageSlideEntry } from '@repo/db/documents';
+import { DEFAULT_STAGE_LAYOUT } from '@repo/db/schema';
 
 import { publication } from './signagePublication';
 
@@ -11,6 +12,7 @@ const content = (
     defaultGapDurationMs = 0,
     gapMode: 'hold' | 'blank' = 'hold'
 ) => ({
+    layout: DEFAULT_STAGE_LAYOUT,
     entries,
     defaultDisplayDurationMs: 10_000,
     defaultGapDurationMs,
@@ -33,7 +35,8 @@ describe('where a loop’s draft stands (GAL-63)', () => {
             content([{ ...one, gapDurationMs: 2_000 }, two]),
             content([one, two], 2_000),
             { ...content([one, two]), gapMode: 'blank' as const },
-            { ...content([one, two]), defaultDisplayDurationMs: 30_000 }
+            { ...content([one, two]), defaultDisplayDurationMs: 30_000 },
+            { ...content([one, two]), layout: { ...DEFAULT_STAGE_LAYOUT, rows: 2 } }
         ])
             expect(publication({ live, draft, review: null })).toBe('draft');
     });

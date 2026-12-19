@@ -120,14 +120,14 @@ describe("a layout comes from one of the facility's displays", () => {
         expect(await outcome(newLoop(forged))).toBe(REFUSED);
         expect(await outcome(newLoop(display))).toBe('saved');
     });
-    run("changing a signage loop's wall", async () => {
+    run("changing a signage loop's wall in its draft", async () => {
         const loop = await newLoop(display);
         const change = (layout: typeof display) =>
-            modules.signage.updateSignageSlideshow(admin, loop.id, {
-                ...loop,
-                layout,
-                expectedUpdatedAt: loop.updatedAt,
-                expectedLiveRevision: loop.liveRevision
+            modules.signage.saveSignageDraft(admin, loop.id, {
+                name: loop.name,
+                draft: { ...loop.draft, layout },
+                collaborators: loop.collaborators,
+                expectedUpdatedAt: loop.updatedAt
             });
         expect(await outcome(change(forged))).toBe(REFUSED);
         expect(await outcome(change(second))).toBe('saved');
