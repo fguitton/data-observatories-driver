@@ -156,7 +156,7 @@ test('editor takeover approval and last-editor disconnect hand ownership back to
         editorContext = null;
 
         await waitForWallCleared(wallPage);
-        await expect(controllerPage.getByText('Nothing to control just yet')).toBeVisible({
+        await expect(controllerPage.getByText('This display is free')).toBeVisible({
             timeout: 20_000
         });
 

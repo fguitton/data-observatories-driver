@@ -27,7 +27,7 @@ test('a controller waits for the wall instead of calling it idle', async ({ brow
         // Longer than any fallback guess: the page still waits for the wall.
         await page.waitForTimeout(3000);
         await expect(page.getByText('Connecting to wall…')).toBeVisible();
-        await expect(page.getByText('Nothing to control just yet')).toHaveCount(0);
+        await expect(page.getByText('This display is free')).toHaveCount(0);
 
         holding = false;
         for (const release of held.splice(0)) release();

@@ -74,7 +74,7 @@ test('a role change propagates across gateways while editing and enrolled displa
         await expect(
             grid.getByText('Harness Public Project', { exact: true }).first()
         ).toBeVisible();
-        await expect(remote.getByText('Nothing to control just yet')).toBeVisible();
+        await expect(remote.getByText('This display is free')).toBeVisible();
         await expect(studio.locator('.konvajs-content canvas').first()).toBeAttached();
         await openLayer(studio, 'Editable harness layer');
         await studio.getByRole('button', { name: 'Edit text' }).click();
@@ -115,7 +115,7 @@ test('a role change propagates across gateways while editing and enrolled displa
         await expect(
             grid.getByText('Harness Public Project', { exact: true }).first()
         ).toBeVisible();
-        await expect(remote.getByText('Nothing to control just yet')).toBeVisible();
+        await expect(remote.getByText('This display is free')).toBeVisible();
         await expect(editor).toContainText('Before grant');
         const editable = dialog.locator('[contenteditable="true"]');
         await editable.click();

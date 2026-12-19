@@ -79,7 +79,7 @@ test('the standalone controller refreshes and ends its own wall only', async ({ 
         await expect(controller.getByRole('button', { name: 'Rendering baseline' })).toBeVisible({
             timeout: 20_000
         });
-        const refresh = controller.getByRole('button', { name: 'Refresh screens' });
+        const refresh = controller.getByRole('button', { name: 'Reload display screens' });
         const hold = controller.getByRole('button', { name: 'Hold to end the presentation' });
         await expect(refresh).toBeVisible();
         await expect(hold).toBeVisible();
@@ -115,7 +115,7 @@ test('the standalone controller refreshes and ends its own wall only', async ({ 
         // Hold to end ends the presentation on the controller's own wall only.
         await holdFor(1_600);
         await expect(controller.getByText('Presentation ended')).toBeVisible();
-        await expect(controller.getByText('Nothing to control just yet')).toBeVisible({
+        await expect(controller.getByText('This display is free')).toBeVisible({
             timeout: 20_000
         });
         await waitForWallCleared(ownWall);

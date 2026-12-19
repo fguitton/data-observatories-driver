@@ -81,7 +81,7 @@ test('gallery binding converges across the wall and enrolled controller while po
             engine.unbindWall(wallId);
         }, manifest.fixtures.galleryWallId);
 
-        await expect(controllerPage.getByText('Nothing to control just yet')).toBeVisible({
+        await expect(controllerPage.getByText('This display is free')).toBeVisible({
             timeout: 15_000
         });
         await waitForWallCleared(wallPage);
@@ -191,7 +191,7 @@ test('gallery binding converges across the wall and enrolled controller while po
 
         // Ending the presentation is the product unbind action.
         await endGalleryPresentation(galleryPage);
-        await expect(controllerPage.getByText('Nothing to control just yet')).toBeVisible({
+        await expect(controllerPage.getByText('This display is free')).toBeVisible({
             timeout: 20_000
         });
         await waitForWallCleared(wallPage);

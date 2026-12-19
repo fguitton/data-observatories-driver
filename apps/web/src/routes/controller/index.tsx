@@ -994,9 +994,14 @@ function Controller() {
         return notice(
             <>
                 <PlugsIcon className="size-8 text-text-3" aria-hidden />
-                <h2 className="text-title font-semibold">Controller unavailable</h2>
+                <h2 className="text-title font-semibold">
+                    This controller isn’t linked to a display
+                </h2>
                 <p className="max-w-md text-body text-text-2">
-                    Open this page with a wall in the address: <code>?w=&lt;wallId&gt;</code>.
+                    Ask a facility operator to link it to a display.
+                </p>
+                <p className="font-mono text-ui text-text-3">
+                    The address needs ?w=&lt;wallId&gt;.
                 </p>
             </>
         );
@@ -1011,7 +1016,9 @@ function Controller() {
                     height={200}
                     className="size-50"
                 />
-                <p className="text-title font-medium">Scan to enrol this controller</p>
+                <p className="text-title font-medium">
+                    Controller not set up. A facility operator can scan this code to set it up.
+                </p>
                 <p className="font-mono text-ui text-text-3">{deviceEnrollmentId.slice(0, 8)}</p>
             </>
         );
@@ -1022,10 +1029,10 @@ function Controller() {
         return notice(
             <>
                 <MonitorIcon className="size-8 text-text-3" aria-hidden />
-                <h2 className="text-title font-semibold">Nothing to control just yet</h2>
+                <h2 className="text-title font-semibold">This display is free</h2>
                 <p className="max-w-md text-body text-text-2">
-                    This wall is idle. Start a project from the Gallery and this controller springs
-                    to life.
+                    Choose a project in the Gallery to begin. This controller follows it
+                    automatically.
                 </p>
             </>
         );
@@ -1054,7 +1061,7 @@ function Controller() {
                 )}
                 <p className="flex items-center gap-2 text-ui text-text-2">
                     <BroadcastIcon className="size-4" aria-hidden />
-                    Live editing · Studio controls slide navigation
+                    Someone is presenting from Studio. They choose the slides.
                 </p>
             </>,
             true
@@ -1064,15 +1071,17 @@ function Controller() {
         return notice(
             <>
                 <ProhibitIcon className="size-8 text-text-3" aria-hidden />
-                <h2 className="text-title font-semibold">Vizzy Controller Unavailable</h2>
+                <h2 className="text-title font-semibold">
+                    This project has no slide controls here
+                </h2>
                 <p className="max-w-md text-body text-text-2">
-                    This project uses its own renderer, so the built-in controller cannot drive it.
-                    Set a custom control address in the project settings.
+                    This project draws the display itself, so this controller can’t change its
+                    slides. The project owner can add custom controls in the project settings.
                 </p>
             </>
         );
 
-    if (binding.bound && slides.length === 0) return notice(busy('Loading slides…'));
+    if (binding.bound && slides.length === 0) return notice(busy('Getting the slides…'));
 
     // The standalone page's Refresh and Hold to end act on its own wall (decision 98). A Gallery's
     // embedded controller, opened with its portal grant, leaves both to its Gallery. Signage is

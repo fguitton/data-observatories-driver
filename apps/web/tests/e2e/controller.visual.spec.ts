@@ -67,7 +67,7 @@ test('controller renders the canonical bound composition @visual', async ({ brow
             galleryPage.goto(`/gallery?w=${manifest.fixtures.controllerWallId}&c=0&r=0&enroll`)
         ]);
         await waitForWallBusReady(wallPage);
-        await expect(controllerPage.getByText('Nothing to control just yet')).toBeVisible({
+        await expect(controllerPage.getByText('This display is free')).toBeVisible({
             timeout: 15_000
         });
         await expect(
@@ -96,7 +96,7 @@ test('controller renders the canonical bound composition @visual', async ({ brow
 
         await endGalleryPresentation(galleryPage);
         presenting = null;
-        await expect(controllerPage.getByText('Nothing to control just yet')).toBeVisible({
+        await expect(controllerPage.getByText('This display is free')).toBeVisible({
             timeout: 20_000
         });
         await waitForWallCleared(wallPage);

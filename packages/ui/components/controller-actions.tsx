@@ -257,7 +257,7 @@ function ControllerActions({
                 <ActionSlot label="Refresh">
                     <button
                         type="button"
-                        aria-label="Refresh screens"
+                        aria-label="Reload display screens"
                         onClick={onRefresh}
                         className={cn(round, 'border-line-2 text-text hover:bg-hover')}
                     >

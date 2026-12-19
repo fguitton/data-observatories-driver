@@ -87,7 +87,7 @@ export function ControllerSideBar({
                     {locked ? (
                         <p className="flex items-center gap-2 px-4 pb-2 text-xs text-text-3">
                             <LockSimpleIcon className="size-3.5" aria-hidden />
-                            Studio controls the slides
+                            Slides are chosen from Studio
                         </p>
                     ) : null}
                     <ol
