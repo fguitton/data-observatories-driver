@@ -12,6 +12,7 @@ import { runAction, type ActionId } from '~/lib/editorActions';
 import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 import type { InspectorTab } from '~/lib/editorStore.types';
+import { inspectorTabs } from '~/lib/inspectorTabs';
 import { layerKind, layerName } from '~/lib/layerNames';
 import type { LayerWithEditorState } from '~/lib/types';
 
@@ -29,17 +30,10 @@ import { SelectionTagButton, useSelectionTag } from './SelectionTag';
 import { SlideBackground } from './SlideBackground';
 import { SnapGridFields } from './SnapGridFields';
 
-const TABS: [InspectorTab, string][] = [
-    ['element', 'Element'],
-    ['slide', 'Slide'],
-    ['layers', 'Layers'],
-    ['media', 'Media']
-];
-
 /**
- * The inspector beside the canvas (prototype `VK.inspector`): Element (what is selected), Slide
- * (title, its one background, snap grid), Layers and Media. Selecting something opens
- * Element; clearing the selection goes back to Slide.
+ * The inspector beside the canvas (prototype `VK.inspector`): Element (what is selected, shown
+ * only then), Slide (title, its one background, snap grid), Layers and Media. Selecting something
+ * opens Element; clearing the selection goes back to Slide.
  */
 export function EditorInspector({
     projectId,
@@ -62,7 +56,7 @@ export function EditorInspector({
         <TooltipProvider>
             <aside aria-label="Inspector" className="flex h-full min-h-0 flex-col bg-panel">
                 <Tabs
-                    value={tab}
+                    value={!selected && tab === 'element' ? 'slide' : tab}
                     onValueChange={(v) =>
                         useEditorStore.getState().setInspectorTab(v as InspectorTab)
                     }
@@ -70,7 +64,7 @@ export function EditorInspector({
                 >
                     <div className="flex shrink-0 items-center border-b border-line pr-2">
                         <TabsList className="min-w-0 flex-1 gap-5 px-4">
-                            {TABS.map(([value, label]) => (
+                            {inspectorTabs(selected).map(([value, label]) => (
                                 <TabsTrigger key={value} value={value}>
                                     {label}
                                 </TabsTrigger>
