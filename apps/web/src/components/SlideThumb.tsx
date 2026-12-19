@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { SlideProgram } from '~/lib/types';
 
 import { ReadOnlySlide } from './ReadOnlySlide';
+import { ScreenSeams } from './ScreenSeams';
 
 /**
  * A slide's thumbnail in the rail, at the wall's own proportion (prototype `VK.slideThumb`): its
@@ -81,6 +82,7 @@ export function SlideThumb({
             ) : (
                 <Skeleton className="absolute inset-0 rounded-none" />
             )}
+            <ScreenSeams columns={layout.columns} rows={layout.rows} />
             {picked && (
                 <span
                     aria-hidden
