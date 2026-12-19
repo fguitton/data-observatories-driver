@@ -364,6 +364,22 @@ function MorphingDialogTrigger({
     );
 }
 
+/** The orb ring's path: a circle of radius 55 in its 140-unit box. */
+const ORB_RING_LENGTH = Math.floor(2 * Math.PI * 55);
+/** How many 12-unit capitals sit round the ring at a readable spacing. */
+const ORB_RING_CHARACTERS = 36;
+
+/**
+ * The orb ring's words (flow review 22): *Resume* and the title in whole copies that fill the ring
+ * once, never a cut word running into the next. A long title is shortened to fit one copy.
+ */
+export function orbRingText(label: string): string {
+    const room = ORB_RING_CHARACTERS - 'RESUME  • '.length;
+    const title = label.trim().toUpperCase();
+    const token = `RESUME ${title.length > room ? title.slice(0, room - 1).trimEnd() + '…' : title} • `;
+    return token.repeat(Math.max(1, Math.floor(ORB_RING_CHARACTERS / token.length)));
+}
+
 export type MorphingDialogContentProps = {
     children: React.ReactNode;
     className?: string;
@@ -446,14 +462,10 @@ function MorphingDialogContent({
         state === 'fullscreen'
             ? '!fixed !inset-4 !z-50 !w-[calc(100vw-2rem)] !h-[calc(100dvh-2rem)] !max-w-none !rounded-2xl'
             : state === 'minimized'
-              ? '!fixed !bottom-14 !z-50 !h-36 !w-36 !max-w-36 !rounded-full !border-0 !bg-transparent !shadow-none !overflow-visible'
+              ? '!fixed !bottom-20 !z-50 !h-36 !w-36 !max-w-36 !rounded-full !border-0 !bg-transparent !shadow-none !overflow-visible'
               : '';
 
-    const ringToken = `Resume ${minimizedLabel ?? 'project'} • `.toUpperCase();
-    let minimizedRingText = ringToken;
-    while (minimizedRingText.length < 80) {
-        minimizedRingText += ringToken;
-    }
+    const minimizedRingText = orbRingText(minimizedLabel ?? 'project');
     const mergedStyle: React.CSSProperties = {
         ...style,
         ...(state === 'minimized' ? { left: 'var(--gallery-minimized-left, 1rem)' } : {})
@@ -506,8 +518,13 @@ function MorphingDialogContent({
                                 d="M 70,70 m -55,0 a 55,55 0 1,1 110,0 a 55,55 0 1,1 -110,0"
                             />
                         </defs>
-                        <text fill="currentColor" fontSize="12" letterSpacing="1.5">
-                            <textPath href={`#${minimizedRingPathId}`} startOffset="0%">
+                        <text fill="currentColor" fontSize="12">
+                            <textPath
+                                href={`#${minimizedRingPathId}`}
+                                startOffset="0%"
+                                textLength={ORB_RING_LENGTH}
+                                lengthAdjust="spacing"
+                            >
                                 {minimizedRingText}
                             </textPath>
                         </text>
@@ -622,16 +639,26 @@ export type MorphingDialogTitleProps = {
     style?: React.CSSProperties;
 };
 
+/**
+ * The title and organisation morph between the card and its details only. While a presentation
+ * runs, full screen or as the orb, the details are hidden: a shared layout would make that hidden
+ * copy the lead and leave the card's own title and organisation invisible (flow review 22). Each
+ * remounts when the state crosses that line, so neither keeps a stale shared node.
+ */
+function useSharedTitleLayout(part: 'title' | 'subtitle') {
+    const { uniqueId, state } = useMorphingDialog();
+    const shared = state !== 'fullscreen' && state !== 'minimized';
+    return {
+        key: shared ? 'shared' : 'presenting',
+        layoutId: shared ? `dialog-${part}-container-${uniqueId}` : undefined
+    };
+}
+
 function MorphingDialogTitle({ children, className, style }: MorphingDialogTitleProps) {
-    const { uniqueId } = useMorphingDialog();
+    const { key, layoutId } = useSharedTitleLayout('title');
 
     return (
-        <motion.div
-            layoutId={`dialog-title-container-${uniqueId}`}
-            className={className}
-            style={style}
-            layout
-        >
+        <motion.div key={key} layoutId={layoutId} className={className} style={style} layout>
             {children}
         </motion.div>
     );
@@ -644,14 +671,10 @@ export type MorphingDialogSubtitleProps = {
 };
 
 function MorphingDialogSubtitle({ children, className, style }: MorphingDialogSubtitleProps) {
-    const { uniqueId } = useMorphingDialog();
+    const { key, layoutId } = useSharedTitleLayout('subtitle');
 
     return (
-        <motion.div
-            layoutId={`dialog-subtitle-container-${uniqueId}`}
-            className={className}
-            style={style}
-        >
+        <motion.div key={key} layoutId={layoutId} className={className} style={style}>
             {children}
         </motion.div>
     );

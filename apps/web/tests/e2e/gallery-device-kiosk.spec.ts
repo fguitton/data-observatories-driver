@@ -162,6 +162,25 @@ test('a tag filter keeps the running presentation and its orb', async ({ browser
         const orb = page.getByRole('button', { name: `Resume ${PROJECT}` });
         await expect(orb).toBeVisible();
 
+        // Flow review 22: the presenting card keeps its title, the ring says it once, whole,
+        // and the orb's Presenting pill stays clear of the footer line.
+        const card = page.getByRole('button', { name: PROJECT, exact: true });
+        const title = card.getByText(PROJECT, { exact: true });
+        await expect
+            .poll(() =>
+                title.evaluate((node) => {
+                    const style = getComputedStyle(node);
+                    return style.visibility === 'visible' && Number(style.opacity) === 1;
+                })
+            )
+            .toBe(true);
+        await expect(orb.locator('textPath')).toHaveText(
+            new RegExp(`^(RESUME ${PROJECT.toUpperCase()} • )+$`)
+        );
+        const pill = (await orb.getByText('Presenting', { exact: true }).boundingBox())!;
+        const footer = (await page.locator('footer').last().boundingBox())!;
+        expect(pill.y + pill.height).toBeLessThanOrEqual(footer.y);
+
         await page.getByRole('button', { name: 'alpha', exact: true }).click();
         await expect(page.getByRole('button', { name: 'Gallery Alpha 2' })).toBeVisible();
         await expect(orb).toBeVisible();
