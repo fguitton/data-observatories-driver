@@ -17,6 +17,7 @@ import {
 import extraHead from '~/assets/extraHead.json';
 import { AppShell } from '~/components/AppShell';
 import { NavigationProgress } from '~/components/NavigationProgress';
+import { storedSignedOutTheme } from '~/lib/earlyTheme';
 import { useInputModeClasses } from '~/lib/inputMode';
 import { PreferencesProvider, preferencesQueryOptions, useInitialTheme } from '~/lib/preferences';
 import { RootRouteContext } from '~/types';
@@ -119,7 +120,7 @@ function RootDocument({ children }: { readonly children: React.ReactNode }) {
                         (() => {
                             if (new URLSearchParams(location.search).get('l') === 'gallery') return true;
                             let theme = ${JSON.stringify(accountTheme)};
-                            if (!theme) try { theme = localStorage.getItem('vizzy:browser:theme')?.replace(/^v1:/, '') ?? localStorage.getItem('theme') } catch {}
+                            if (!theme) try { theme = (${storedSignedOutTheme.toString()})(localStorage) } catch {}
                             return theme === 'dark' || ((!theme || theme === 'system') && window.matchMedia('(prefers-color-scheme: dark)').matches) })()
                     );
                     const hasTouch = navigator.maxTouchPoints > 0 || window.matchMedia('(any-pointer: coarse)').matches;

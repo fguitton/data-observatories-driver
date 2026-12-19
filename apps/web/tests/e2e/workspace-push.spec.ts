@@ -109,9 +109,8 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
         await page.goto(url);
         const restore = page.getByRole('button', { name: 'Review local copy' });
         await expect(restore).toHaveCount(1);
-        expect(await page.evaluate(() => localStorage.getItem('vizzy:browser:theme'))).toBe(
-            'v1:dark'
-        );
+        // The old unprefixed theme key is never read, so it is not carried over.
+        expect(await page.evaluate(() => localStorage.getItem('vizzy:browser:theme'))).toBeNull();
         expect(await page.evaluate(() => localStorage.getItem('theme'))).toBe('dark');
         const other = await page.context().newPage();
         await other.goto(url);

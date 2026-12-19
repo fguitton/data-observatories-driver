@@ -23,11 +23,8 @@ test('ambiguous insertions, overlapping deletions and large changes require manu
     expect(mergeDraft('one', 'two', 'one')).toBe('two');
 });
 
-test('storage upgrades raw values exactly once and preserves newer schemas', () => {
-    const values = new Map([
-        ['theme', 'dark'],
-        ['vizzy:browser:example', 'v9:future']
-    ]);
+test('storage keeps records in other formats untouched', () => {
+    const values = new Map([['vizzy:browser:example', 'v9:future']]);
     const storage = browserStorage('localStorage', () => ({
         getItem: (key) => values.get(key) ?? null,
         setItem: (key, value) => {
@@ -37,14 +34,11 @@ test('storage upgrades raw values exactly once and preserves newer schemas', () 
             values.delete(key);
         }
     }));
-    expect(storage.getItem('theme')).toBe('dark');
-    expect(storage.getItem('theme')).toBe('dark');
-    expect(values.get('theme')).toBe('dark');
-    expect(values.get('vizzy:browser:theme')).toBe('v1:dark');
-    storage.removeItem('theme');
-    expect(storage.getItem('theme')).toBeNull();
     expect(storage.getItem('example')).toBeNull();
     storage.setItem('example', 'replace');
     storage.removeItem('example');
     expect(values.get('vizzy:browser:example')).toBe('v9:future');
+    storage.setItem('theme', 'dark');
+    expect(values.get('vizzy:browser:theme')).toBe('v1:dark');
+    expect(storage.getItem('theme')).toBe('dark');
 });

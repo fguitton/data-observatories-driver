@@ -1,16 +1,9 @@
-// Isolate versioned records from clients that still expect raw strings or JSON.
-// Migrations are indexed by their source version and run on first access.
-const migrations = [(_key: string, legacy: string) => legacy];
+// Each record carries its format version. A record in any other version belongs to another
+// client and is neither read nor overwritten.
 const prefix = 'vizzy:browser:';
-function decode(key: string, record: string | null, legacy: string | null) {
-    const tag = record === null ? null : /^v(\d+):/.exec(record);
-    if (record !== null && !tag) return null;
-    let version = tag ? Number(tag[1]) : 0;
-    if (version > migrations.length) return null;
-    let value = record === null ? legacy : record.slice(tag![0].length);
-    if (value === null) return null;
-    while (version < migrations.length) value = migrations[version++](key, value);
-    return value;
+const version = 'v1:';
+function decode(record: string | null) {
+    return record?.startsWith(version) ? record.slice(version.length) : null;
 }
 export function browserStorage(
     kind: 'localStorage' | 'sessionStorage',
@@ -20,11 +13,9 @@ export function browserStorage(
         try {
             const storage = access();
             const record = storage.getItem(prefix + key);
-            if (record !== null && decode(key, record, null) === null) return;
-            if (value === null) {
-                storage.removeItem(key);
-                storage.removeItem(prefix + key);
-            } else storage.setItem(prefix + key, 'v' + migrations.length + ':' + value);
+            if (record !== null && decode(record) === null) return;
+            if (value === null) storage.removeItem(prefix + key);
+            else storage.setItem(prefix + key, version + value);
         } catch {
             /* Storage can be disabled or full. */
         }
@@ -32,12 +23,7 @@ export function browserStorage(
     return {
         getItem(key: string) {
             try {
-                const storage = access();
-                const record = storage.getItem(prefix + key);
-                const value = decode(key, record, record === null ? storage.getItem(key) : null);
-                if (value !== null && record !== 'v' + migrations.length + ':' + value)
-                    write(key, value);
-                return value;
+                return decode(access().getItem(prefix + key));
             } catch {
                 return null;
             }
