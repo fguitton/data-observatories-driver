@@ -139,7 +139,7 @@ async function sendOtpWithSmtp(input: { smtp: BootstrapSmtpInput; to: string; ot
     await transport.sendMail({
         from: input.smtp.from,
         to: normalizeEmail(input.to),
-        subject: 'Vizzy Studio Bootstrap Verification Code',
+        subject: 'Your Vizzy Studio setup code',
         html
     });
 }
@@ -241,7 +241,7 @@ export async function getBootstrapStatus(): Promise<{
 export async function requestBootstrapSetupCodeDisplay(): Promise<void> {
     const status = await getBootstrapStatus();
     if (!status.requiresBootstrap) {
-        throw new Error('Bootstrap is already complete.');
+        throw new Error('Vizzy Studio is already set up. Sign in instead.');
     }
 
     const code = makeSetupCode();
@@ -291,7 +291,7 @@ export async function requestBootstrapSetupCodeDisplay(): Promise<void> {
 export async function verifyBootstrapSetupCode(input: { code: string }): Promise<void> {
     const status = await getBootstrapStatus();
     if (!status.requiresBootstrap) {
-        throw new Error('Bootstrap is already complete.');
+        throw new Error('Vizzy Studio is already set up. Sign in instead.');
     }
 
     const [hash, expiresAt] = await Promise.all([
@@ -300,11 +300,11 @@ export async function verifyBootstrapSetupCode(input: { code: string }): Promise
     ]);
 
     if (!hash || !expiresAt || isExpired(expiresAt)) {
-        throw new Error('Setup code is missing or expired. Request a new code from step 2.');
+        throw new Error('This setup code has expired. Go back and print a new one.');
     }
 
     if (hashValue(input.code.trim().toUpperCase()) !== hash) {
-        throw new Error('Invalid setup code.');
+        throw new Error('That setup code is wrong. Copy it again from the server terminal.');
     }
 
     await Promise.all([
@@ -324,22 +324,22 @@ export async function submitBootstrapAdminAndSmtp(input: {
 }): Promise<void> {
     const status = await getBootstrapStatus();
     if (!status.requiresBootstrap) {
-        throw new Error('Bootstrap is already complete.');
+        throw new Error('Vizzy Studio is already set up. Sign in instead.');
     }
 
     const phase = await getPhase();
     if (!(phase === 'code_verified' || phase === 'smtp_pending_verification')) {
-        throw new Error('Setup code must be verified before submitting SMTP details.');
+        throw new Error('Enter the setup code first.');
     }
 
     const setupCodeVerifiedAt = await getConfigValue<string>(SETUP_CODE_VERIFIED_AT_KEY);
     if (!setupCodeVerifiedAt) {
-        throw new Error('Setup code must be verified before submitting SMTP details.');
+        throw new Error('Enter the setup code first.');
     }
 
     const smtp = normalizeSmtpInput(input.smtp);
     if (!smtp.host || !smtp.user || !smtp.pass || !smtp.from || !normalizeEmail(input.adminEmail)) {
-        throw new Error('Missing required admin email or SMTP fields.');
+        throw new Error('Fill in the administrator email and the mail server details.');
     }
 
     const otp = makeOtpCode();
@@ -374,25 +374,27 @@ export async function submitBootstrapAdminAndSmtp(input: {
 export async function verifyBootstrapOtpAndFinalize(input: { otp: string }): Promise<void> {
     const status = await getBootstrapStatus();
     if (!status.requiresBootstrap) {
-        throw new Error('Bootstrap is already complete.');
+        throw new Error('Vizzy Studio is already set up. Sign in instead.');
     }
 
     const phase = await getPhase();
     if (phase !== 'smtp_pending_verification') {
-        throw new Error('SMTP verification step has not started yet.');
+        throw new Error('Save the mail server details first. We then send you a code.');
     }
 
     const pending = await getConfigValue<BootstrapPendingPayload>(PENDING_KEY);
     if (!pending) {
-        throw new Error('No pending SMTP verification found. Submit SMTP details again.');
+        throw new Error(
+            'This code request has ended. Save the mail server details again to get a new code.'
+        );
     }
 
     if (isExpired(pending.otpExpiresAt)) {
-        throw new Error('Verification code has expired. Go back and request a new one.');
+        throw new Error('This code has expired. Go back and send a new one.');
     }
 
     if (hashValue(input.otp.trim()) !== pending.otpHash) {
-        throw new Error('Invalid verification code.');
+        throw new Error('That code is wrong. Check your email and try again.');
     }
 
     const stamp = nowIso();

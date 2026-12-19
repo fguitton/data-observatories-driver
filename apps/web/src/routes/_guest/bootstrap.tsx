@@ -85,7 +85,9 @@ function BootstrapPage() {
             goTo('terminal');
         },
         onError: (err) => {
-            toast.error(err instanceof Error ? err.message : 'Unable to request setup code.');
+            toast.error(
+                err instanceof Error ? err.message : 'Couldn’t create a setup code. Try again.'
+            );
         }
     });
 
@@ -96,7 +98,11 @@ function BootstrapPage() {
             goTo('details');
         },
         onError: (err) => {
-            toast.error(err instanceof Error ? err.message : 'Invalid setup code.');
+            toast.error(
+                err instanceof Error
+                    ? err.message
+                    : 'That setup code is wrong. Copy it again from the server terminal.'
+            );
         }
     });
 
@@ -127,7 +133,9 @@ function BootstrapPage() {
         },
         onError: (err) => {
             toast.error(
-                err instanceof Error ? err.message : 'SMTP validation failed. Check your details.'
+                err instanceof Error
+                    ? err.message
+                    : 'Couldn’t connect to the mail server. Check the details and try again.'
             );
         }
     });
@@ -135,11 +143,15 @@ function BootstrapPage() {
     const { mutate: verifyOtpMutate, isPending: isVerifyOtpPending } = useMutation({
         mutationFn: async (code: string) => $verifyBootstrapOtpAndFinalize({ data: { otp: code } }),
         onSuccess: async () => {
-            toast.success('Bootstrap complete. You can now sign in.');
+            toast.success('Setup complete. You can now sign in.');
             await navigate({ to: '/login' });
         },
         onError: (err) => {
-            toast.error(err instanceof Error ? err.message : 'Invalid verification code.');
+            toast.error(
+                err instanceof Error
+                    ? err.message
+                    : 'That code is wrong. Check your email and try again.'
+            );
             setOtp('');
         }
     });
@@ -186,7 +198,7 @@ function BootstrapPage() {
                             <div className="rounded-box border border-line bg-panel p-3 text-text-2">
                                 <p className="flex items-center gap-2 font-semibold text-text">
                                     <ShieldCheckIcon className="size-4" aria-hidden />
-                                    Security model
+                                    How setup stays secure
                                 </p>
                                 <p className="mt-1">
                                     A one-time setup code is printed in the server terminal only
@@ -223,7 +235,7 @@ function BootstrapPage() {
                                     onClick={() => requestCode.mutate()}
                                 >
                                     {requestCode.isPending ? spinner : null}
-                                    Print new code
+                                    Print a new code
                                 </Button>
                                 <Button variant="ghost" onClick={() => goTo('welcome')}>
                                     Back
@@ -412,7 +424,7 @@ function BootstrapPage() {
                                             className="size-4 animate-spin"
                                             aria-hidden
                                         />
-                                        Verifying…
+                                        Checking your code…
                                     </>
                                 ) : null}
                             </p>

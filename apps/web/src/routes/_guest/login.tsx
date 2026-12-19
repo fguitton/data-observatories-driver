@@ -272,7 +272,7 @@ function OtpView({ email, onBack }: { email: string; onBack: () => void }) {
     }, [digits, isPending, verifyOtp]);
 
     const status = isPending
-        ? 'Verifying…'
+        ? 'Checking your code…'
         : (error ?? resend.error ?? (resent ? 'We sent a new code.' : null));
 
     return (
