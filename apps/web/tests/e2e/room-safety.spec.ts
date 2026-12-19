@@ -307,9 +307,12 @@ test('a second Gallery asks the room, and the hold and its alternative behave as
         });
         await expect(async () => {
             await (await inController(b, 'Hide controls')).click({ timeout: 2_000 });
-            await expect(b.getByRole('button', { name: 'Hide controls', exact: true })).toBeHidden({
-                timeout: 2_000
-            });
+            // The tap is taken once the presentation is set aside, controller and all.
+            await expect(
+                b
+                    .frameLocator('iframe[title^="Controller for "]')
+                    .getByRole('button', { name: 'Hide controls', exact: true })
+            ).toBeHidden({ timeout: 2_000 });
         }).toPass({ timeout: 20_000 });
         await showProject(b, { hasNotText: PUBLIC_PROJECT });
         const card = a.getByRole('alertdialog', { name: 'Another Gallery wants the display' });
@@ -413,9 +416,12 @@ test('the takeover card counts down the time left, even on a kiosk clock running
         });
         await expect(async () => {
             await (await inController(b, 'Hide controls')).click({ timeout: 2_000 });
-            await expect(b.getByRole('button', { name: 'Hide controls', exact: true })).toBeHidden({
-                timeout: 2_000
-            });
+            // The tap is taken once the presentation is set aside, controller and all.
+            await expect(
+                b
+                    .frameLocator('iframe[title^="Controller for "]')
+                    .getByRole('button', { name: 'Hide controls', exact: true })
+            ).toBeHidden({ timeout: 2_000 });
         }).toPass({ timeout: 20_000 });
         await showProject(b, { hasNotText: PUBLIC_PROJECT });
 

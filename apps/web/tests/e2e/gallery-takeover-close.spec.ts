@@ -149,6 +149,9 @@ test('a Gallery that loses its wall to Studio returns its card to the feed and s
         await editorContext.close();
         contexts.splice(contexts.indexOf(editorContext), 1);
         await waitForWallHydrated(wallPage, { source: 'gallery', foregroundLayerCount: 6 });
+        // The Gallery ends the presentation it got back; the display is left idle.
+        await unbind(galleryPage);
+        await waitForWallCleared(wallPage);
     } finally {
         await Promise.all(contexts.map((context) => context.close()));
     }
@@ -231,9 +234,8 @@ test('a Gallery that gives the wall to another Gallery says so and takes nothing
         await expect(presenting(b)).toBeVisible({ timeout: 20_000 });
         await expect(async () => {
             await inController(b, 'Hide controls').click({ timeout: 2_000 });
-            await expect(b.getByRole('button', { name: 'Hide controls', exact: true })).toBeHidden({
-                timeout: 2_000
-            });
+            // The tap is taken once the presentation is set aside, controller and all.
+            await expect(inController(b, 'Hide controls')).toBeHidden({ timeout: 2_000 });
         }).toPass({ timeout: 20_000 });
         await (
             await openCard(b, { hasNotText: PROJECT })
@@ -271,9 +273,8 @@ test('a Gallery that gives the wall to another Gallery says so and takes nothing
         await expect(presenting(b)).toBeVisible({ timeout: 20_000 });
         await expect(async () => {
             await inController(b, 'Hide controls').click({ timeout: 2_000 });
-            await expect(b.getByRole('button', { name: 'Hide controls', exact: true })).toBeHidden({
-                timeout: 2_000
-            });
+            // The tap is taken once the presentation is set aside, controller and all.
+            await expect(inController(b, 'Hide controls')).toBeHidden({ timeout: 2_000 });
         }).toPass({ timeout: 20_000 });
         const next = await openCard(b, { hasNotText: PROJECT });
         await inController(a, 'End presentation now').press('Enter');
