@@ -47,5 +47,7 @@ export const collections = {
     users: db.collection<UserDocument>('user'),
     sessions: db.collection<SessionDocument>('session'),
     jobs: db.collection<JobDocument>('jobs'),
-    preferences: db.collection<StoredPreferences>('accountPreferences')
+    preferences: db.collection<StoredPreferences>('accountPreferences'),
+    publishRequests:
+        db.collection<import('./publishRequestStore').StoredPublishRequest>('publishRequests')
 } as const;

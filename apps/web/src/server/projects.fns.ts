@@ -11,7 +11,7 @@ import { createServerFn } from '@tanstack/react-start';
 import { getRequest } from '@tanstack/react-start/server';
 
 import { CreateProjectInput, HttpUrlString } from '~/lib/projectInput';
-import { formatLabel } from '~/lib/projectRole';
+import { formatName } from '~/lib/publishRequests';
 import { readImageUploadPolicy } from '~/lib/serverAssetUtils';
 import { createUploadToken, validateUploadToken } from '~/lib/uploadTokens';
 import { z } from '~/lib/zod';
@@ -54,6 +54,7 @@ import {
     listPublishedProjects,
     publishCommit,
     publishCustomRenderProject,
+    publishVersionName,
     restoreProject,
     revokeUploadTokenForActor,
     updateStage,
@@ -718,7 +719,10 @@ export const $requestPublish = createServerFn({ method: 'POST' })
         z.object({
             projectId: z.string(),
             stageId: z.string().min(1),
-            version: z.string().max(200).nullable()
+            versionId: z
+                .string()
+                .regex(/^[a-f0-9]{24}$/)
+                .nullable()
         })
     )
     .middleware([freshAuthMiddleware])
@@ -743,11 +747,16 @@ export const $requestPublish = createServerFn({ method: 'POST' })
         const stage = project?.stages.find((s) => s.id === data.stageId);
         if (!project || !stage) throw new Error('This presentation no longer exists.');
         const { sendPublishRequest } = await import('~/server/publishRequests');
+        const version = data.versionId
+            ? await publishVersionName(data.projectId, data.stageId, data.versionId)
+            : null;
         const result = await sendPublishRequest({
             projectId: data.projectId,
             projectName: project.name,
-            format: formatLabel(stage.layout),
-            version: data.version,
+            stageId: stage.id,
+            format: formatName(stage),
+            version,
+            versionId: data.versionId,
             from: { email: context.user.email, name: context.user.name }
         });
         await logAuditSuccess({
@@ -756,10 +765,21 @@ export const $requestPublish = createServerFn({ method: 'POST' })
             projectId: data.projectId,
             resourceType: 'project',
             resourceId: data.projectId,
-            changes: { stageId: data.stageId, version: data.version, asked: result.asked },
+            changes: { stageId: data.stageId, version, asked: result.asked },
             ...buildProjectFnAuditContext(context, '$requestPublish')
         });
         return result;
+    });
+
+/** The request a publisher followed from its email, shown on Versions and in Publish (row 8). */
+export const $getPublishRequest = createServerFn({ method: 'GET' })
+    .validator(z.object({ projectId: z.string(), requestId: z.string() }))
+    .middleware([authMiddleware])
+    .handler(async ({ context, data }) => {
+        const actor = actorFromAuthContext(context);
+        if (!actor || !canPublishProject(actor)) return null;
+        const { findPublishRequest } = await import('~/server/publishRequests');
+        return findPublishRequest(data.projectId, data.requestId);
     });
 
 export const $getAudits = createServerFn({ method: 'GET' })

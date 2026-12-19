@@ -670,7 +670,39 @@ export async function publishCommit(
 
     process.__BROADCAST_PROJECTS_CHANGED__?.(projectId);
 
+    if (commitId) {
+        // The people who asked for this format to be published are told (row 26).
+        const user = await collections.users.findOne(
+            { email: userEmail },
+            { projection: { name: 1 } }
+        );
+        const { tellRequesters } = await import('./publishRequests');
+        await tellRequesters({
+            projectId,
+            stageId,
+            by: user?.name?.trim() || userEmail,
+            version: await publishVersionName(projectId, stageId, commitId)
+        }).catch((error) => console.warn('[Publish] Could not answer publish requests', error));
+    }
+
     return isPublishing;
+}
+
+/**
+ * "Version 3", as Versions numbers a format's saved versions; a working copy is published as
+ * the current slides with the latest code, which publishing saves as a version first.
+ */
+export async function publishVersionName(projectId: string, stageId: string, commitId: string) {
+    const rows = await dbCol.commits.findByProjectStage(projectId, stageId, {
+        projection: { _id: 1, createdAt: 1, isMutableHead: 1, isAutoSave: 1, projectId: 1 }
+    });
+    const target = rows.find((c) => c.id === commitId);
+    if (!target) return null;
+    if (target.isMutableHead) return 'the current slides with the latest code';
+    const number = rows.filter(
+        (c) => !c.isMutableHead && !c.isAutoSave && c.createdAt <= target.createdAt
+    ).length;
+    return 'Version ' + number;
 }
 
 /** What a working copy or commit made from nothing holds: one empty slide, "Slide 1". */

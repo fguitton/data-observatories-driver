@@ -75,12 +75,22 @@ import {
     type Version
 } from '~/lib/versions';
 import { changeBranchRef, workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
-import { $createBranchHead } from '~/server/projects.fns';
+import { z } from '~/lib/zod';
+import { $createBranchHead, $getPublishRequest } from '~/server/projects.fns';
 import { commitsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 import type { deployment } from '~/server/workspace/deployment';
 import type { deploymentOverview } from '~/server/workspace/deploymentOverview';
 
 export const Route = createFileRoute('/_auth/quarry/projects/$projectId/versions')({
+    // From an *Ask to publish* email: the Publish sheet opens on the request (row 8).
+    validateSearch: z.object({
+        publish: z.string().optional().catch(undefined),
+        request: z
+            .string()
+            .regex(/^[a-f0-9]{24}$/)
+            .optional()
+            .catch(undefined)
+    }),
     loader: async ({ context, params }) => {
         const project = await context.queryClient.ensureQueryData(
             projectQueryOptions(params.projectId)
@@ -286,7 +296,15 @@ function Releases({ projectId }: { projectId: string }) {
     const mayPublish = useMayPublish();
     const editor = canEditIn(project, user);
     const [fixing, setFixing] = useState<Version>();
-    const [publishing, setPublishing] = useState<string>();
+    const search = Route.useSearch();
+    const asked = useQuery({
+        queryKey: ['publish-request', projectId, search.request],
+        queryFn: () => $getPublishRequest({ data: { projectId, requestId: search.request! } }),
+        enabled: mayPublish && !!search.request
+    }).data;
+    const [dismissed, setDismissed] = useState(false);
+    const [chosenFormat, setPublishing] = useState<string>();
+    const publishing = chosenFormat ?? (asked && !dismissed ? asked.stageId : undefined);
     const [unpublishing, setUnpublishing] = useState<string>();
     const runtime = useQuery({
         queryKey: ['workspace-runtime', projectId],
@@ -304,6 +322,17 @@ function Releases({ projectId }: { projectId: string }) {
     return (
         <section aria-labelledby="releases">
             <SectionHead id="releases" title="Releases" />
+            {asked && dismissed && (
+                <output className="mb-3 flex flex-wrap items-center gap-3 rounded-box border border-line px-4 py-3">
+                    <span className="flex-1">
+                        {asked.from} asked you to publish {asked.version ?? 'this project'} of{' '}
+                        {stages.find((s) => s.id === asked.stageId)?.name ?? 'a format'}.
+                    </span>
+                    <Button variant="outline" onClick={() => setDismissed(false)}>
+                        Publish…
+                    </Button>
+                </output>
+            )}
             <ul className="divide-y divide-line rounded-box border border-line">
                 {stages.map((stage, index) => {
                     const published = stage.publishedCommitId;
@@ -403,7 +432,11 @@ function Releases({ projectId }: { projectId: string }) {
                 <PublishDialog
                     projectId={projectId}
                     stageId={publishing}
-                    onClose={() => setPublishing(undefined)}
+                    request={asked?.stageId === publishing ? asked : undefined}
+                    onClose={() => {
+                        setPublishing(undefined);
+                        setDismissed(true);
+                    }}
                 />
             )}
             {fixing && (

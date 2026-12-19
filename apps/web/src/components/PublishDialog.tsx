@@ -32,6 +32,7 @@ import {
 } from '~/server/projects.fns';
 import { commitsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 
+import { showPublished } from './publishedToast';
 import { ReleaseReview } from './ReleaseReview';
 
 /** Whether the signed-in person may publish now (publisher, not acting as someone else). */
@@ -50,10 +51,13 @@ export function useMayPublish() {
 export function PublishDialog({
     projectId,
     stageId,
+    request,
     onClose
 }: {
     projectId: string;
     stageId: string;
+    /** An *Ask to publish* request this was opened from: its version is chosen (row 8). */
+    request?: { from: string; versionId: string | null; version: string | null };
     onClose: () => void;
 }) {
     const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
@@ -65,8 +69,8 @@ export function PublishDialog({
     const mayPublish = useMayPublish();
     const acting = useActingAs().actingFor !== null;
     const ask = useMutation({
-        mutationFn: (version: string | null) =>
-            $requestPublish({ data: { projectId, stageId, version } }),
+        mutationFn: (versionId: string | null) =>
+            $requestPublish({ data: { projectId, stageId, versionId } }),
         onSuccess: ({ asked }) => {
             toast.success(
                 'Asked ' +
@@ -78,7 +82,7 @@ export function PublishDialog({
         },
         onError: (e) => toast.error(e.message)
     });
-    const [chosen, setChosen] = useState<string>();
+    const [chosen, setChosen] = useState<string | undefined>(request?.versionId ?? undefined);
     const [showAll, setShowAll] = useState(false);
     const [review, setReview] = useState<Version>();
     const [unpublishing, setUnpublishing] = useState(false);
@@ -158,6 +162,12 @@ export function PublishDialog({
                                 </Button>
                             )}
                         </p>
+                        {request && (
+                            <output className="block">
+                                {request.from} asked you to publish{' '}
+                                {request.version ?? 'this format'}.
+                            </output>
+                        )}
                         {!mayPublish && (
                             <p className="text-text-2">
                                 {acting
@@ -245,15 +255,7 @@ export function PublishDialog({
                         {!mayPublish && !acting ? (
                             <Button
                                 disabled={ask.isPending || (!custom && !selected)}
-                                onClick={() =>
-                                    ask.mutate(
-                                        custom || !selected
-                                            ? null
-                                            : selected.working
-                                              ? 'the current slides with the latest code'
-                                              : versionName(selected)
-                                    )
-                                }
+                                onClick={() => ask.mutate(custom || !selected ? null : selected.id)}
                             >
                                 {ask.isPending ? (
                                     <CircleNotchIcon className="animate-spin" />
@@ -349,9 +351,16 @@ function usePublish(projectId: string, stageId: string) {
                 }
             });
         },
-        onSuccess: () => {
-            toast.success('Published. The Gallery shows this version now.');
-            void queryClient.invalidateQueries({ queryKey: ['projects'] });
+        onSuccess: (_done, input) => {
+            const stage = queryClient
+                .getQueryData(projectQueryOptions(projectId).queryKey)
+                ?.stages.find((s) => s.id === stageId);
+            showPublished(queryClient, {
+                projectId,
+                stageId,
+                now: 'custom' in input ? (stage?.publishedCommitId ?? null) : input.commitId,
+                before: 'custom' in input ? null : input.expected
+            });
         },
         onError: (e) => {
             if (!(e as { cancelled?: boolean }).cancelled) toast.error(e.message);

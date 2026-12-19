@@ -14,6 +14,7 @@ import { workspace, type Tree } from '~/lib/workspaceClient';
 import { $publishCommit } from '~/server/projects.fns';
 
 import { MapWrapper } from './MapWrapper';
+import { showPublished } from './publishedToast';
 import { WallBackgroundCanvas } from './WallBackgroundCanvas';
 import { WorkspaceFrame } from './WorkspaceFrame';
 
@@ -409,7 +410,12 @@ export function ReleaseReview({
                 }
             });
             // Releases and every other view of the project show the new release at once.
-            void queryClient.invalidateQueries({ queryKey: ['projects'] });
+            showPublished(queryClient, {
+                projectId: project,
+                stageId: stage.id,
+                now: id,
+                before: plan.published ?? null
+            });
             onClose();
         } catch (e) {
             setError((e as Error).message);
