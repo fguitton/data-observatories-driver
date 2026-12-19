@@ -16,6 +16,7 @@ import { EmptyList, Notice } from '~/components/library/AdminFeedback';
 import { useAdminState } from '~/components/library/AdminMemory';
 import { FilterSelect } from '~/components/ResourceTable';
 import { activityActor, groupActivity } from '~/lib/activityGroups';
+import { eventTitle, reasonText } from '~/lib/activityWords';
 import {
     adminAuditsInfiniteQueryOptions,
     adminProjectsQueryOptions,
@@ -329,55 +330,45 @@ function AdminAudits() {
                         ? projectNamesById.get(event.projectId)
                         : undefined;
                     return (
-                        <li key={group.id} className="flex flex-col gap-2 px-4 py-3 select-text">
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                                <span className="font-medium">{labelize(event.action)}</span>
+                        <li key={group.id} className="flex flex-col gap-1 px-4 py-2 select-text">
+                            {/* Flow review 12: one line, a sentence, then who, where and why. */}
+                            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                                <span className="font-medium">
+                                    {eventTitle(event.action, event.outcome)}
+                                </span>
                                 <Outcome outcome={event.outcome} />
-                                {event.resourceType && (
-                                    <Badge variant="outline">
-                                        {RESOURCE_FILTERS.find(
-                                            (r) => r.value === event.resourceType
-                                        )?.label ?? labelize(event.resourceType)}
-                                    </Badge>
-                                )}
-                                {deviceKind && (
-                                    <Badge variant="outline">{labelize(deviceKind)}</Badge>
-                                )}
                                 {isCollapsedGroup && (
                                     <Badge variant="mono">×{group.events.length}</Badge>
                                 )}
-                                <DateDisplay
-                                    value={event.createdAt}
-                                    className="ml-auto text-ui text-text-2"
-                                />
+                                <span className="min-w-0 text-ui text-text-2">
+                                    {[
+                                        event.actorId ? activityActor(event.actorId) : null,
+                                        event.projectId
+                                            ? (project ?? 'A project that no longer exists')
+                                            : null,
+                                        deviceKind ? labelize(deviceKind) : null,
+                                        reasonText(event.reasonCode) || null
+                                    ]
+                                        .filter(Boolean)
+                                        .join(' · ')}
+                                </span>
+                                <span className="ml-auto flex items-baseline gap-3">
+                                    <code
+                                        className="font-mono text-xs text-text-3"
+                                        title={
+                                            RESOURCE_FILTERS.find(
+                                                (r) => r.value === event.resourceType
+                                            )?.label
+                                        }
+                                    >
+                                        {event.action}
+                                    </code>
+                                    <DateDisplay
+                                        value={event.createdAt}
+                                        className="text-ui text-text-2"
+                                    />
+                                </span>
                             </div>
-
-                            <dl className="grid grid-cols-1 gap-x-6 gap-y-0.5 text-ui text-text-2 md:grid-cols-2 [&_dd]:min-w-0 [&_dd]:wrap-anywhere [&_dd]:text-text [&>div]:flex [&>div]:gap-1.5">
-                                {event.actorId && (
-                                    <div>
-                                        <dt>Person</dt>
-                                        <dd>{activityActor(event.actorId)}</dd>
-                                    </div>
-                                )}
-                                {event.projectId && (
-                                    <div>
-                                        <dt>Project</dt>
-                                        <dd>
-                                            {project ?? 'Unknown project'}{' '}
-                                            <span className="font-mono text-text-3">
-                                                {event.projectId}
-                                            </span>
-                                        </dd>
-                                    </div>
-                                )}
-                                {/* Routes, requests and builds stay in the payload below. */}
-                                {event.reasonCode ? (
-                                    <div>
-                                        <dt>Reason</dt>
-                                        <dd>{labelize(event.reasonCode)}</dd>
-                                    </div>
-                                ) : null}
-                            </dl>
 
                             {hasPayload(event) && (
                                 <details>
@@ -387,6 +378,8 @@ function AdminAudits() {
                                     <pre className="mt-2 max-h-56 max-w-full overflow-auto rounded-ctl bg-hover p-3 font-mono text-xs break-words whitespace-pre-wrap select-text">
                                         {JSON.stringify(
                                             {
+                                                projectId: event.projectId ?? null,
+                                                reasonCode: event.reasonCode ?? null,
                                                 changes: event.changes ?? null,
                                                 error: event.error ?? null,
                                                 authContext: event.authContext ?? null,
@@ -446,7 +439,7 @@ function AdminAudits() {
                                                                 ? `Operation: ${repeatEvent.executionContext.operation}`
                                                                 : ''}
                                                             {repeatEvent.reasonCode
-                                                                ? `${repeatEvent.executionContext?.operation ? ' · ' : ''}Reason: ${labelize(repeatEvent.reasonCode)}`
+                                                                ? `${repeatEvent.executionContext?.operation ? ' · ' : ''}${reasonText(repeatEvent.reasonCode)}`
                                                                 : ''}
                                                         </p>
                                                     )}

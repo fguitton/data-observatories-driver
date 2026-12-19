@@ -40,9 +40,10 @@ async function latestStop(admin: Page) {
     await admin.getByLabel('Outcome').selectOption('success');
     const entry = admin
         .getByRole('listitem')
-        .filter({ hasText: 'Wall Presentation Stopped' })
+        .filter({ hasText: 'Presentation stopped on a display' })
         .first();
     await expect(entry).toBeVisible({ timeout: 15_000 });
+    await expect(entry).toContainText('WALL_PRESENTATION_STOPPED');
     await entry.getByText('Show technical details').click();
     return entry;
 }

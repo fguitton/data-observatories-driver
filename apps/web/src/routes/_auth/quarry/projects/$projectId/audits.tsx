@@ -17,6 +17,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { STUDIO_PAGE } from '~/components/StudioShell';
+import { eventTitle, reasonText } from '~/lib/activityWords';
 import { canViewProjectAudits } from '~/lib/authz';
 import {
     auditsInfiniteQueryOptions,
@@ -322,7 +323,9 @@ function AuditsTab() {
                             <div className="min-w-0 flex-1 wrap-anywhere">
                                 <div className="flex flex-wrap items-center justify-between gap-x-2">
                                     <div className="flex flex-wrap items-center gap-2">
-                                        <span className="font-medium">{labelize(log.action)}</span>
+                                        <span className="font-medium">
+                                            {eventTitle(log.action, log.outcome)}
+                                        </span>
                                         <Badge
                                             variant={
                                                 log.outcome === 'failure' || log.outcome === 'error'
@@ -361,9 +364,7 @@ function AuditsTab() {
                                         : 'Unknown person'}
                                 </p>
                                 {log.reasonCode && (
-                                    <p className="mt-1 text-text-2">
-                                        Reason: {labelize(log.reasonCode)}
-                                    </p>
+                                    <p className="mt-1 text-text-2">{reasonText(log.reasonCode)}</p>
                                 )}
                                 {(hasPayload(log) ||
                                     log.executionContext?.operation ||
@@ -456,7 +457,7 @@ function AuditsTab() {
                                                                     ? `Operation: ${repeatLog.executionContext.operation}`
                                                                     : ''}
                                                                 {repeatLog.reasonCode
-                                                                    ? `${repeatLog.executionContext?.operation ? ' · ' : ''}Reason: ${labelize(repeatLog.reasonCode)}`
+                                                                    ? `${repeatLog.executionContext?.operation ? ' · ' : ''}${reasonText(repeatLog.reasonCode)}`
                                                                     : ''}
                                                             </p>
                                                         )}
