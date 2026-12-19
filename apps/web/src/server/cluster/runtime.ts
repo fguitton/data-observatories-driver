@@ -55,6 +55,8 @@ export async function startCluster(options: {
         endpoint: 'ws://' + options.advertise + ':' + mesh.port + '/'
     };
     let members: Member[] = [];
+    /** Gateways whose rows expired without a leave: what they hold is unknown (AUT-45). */
+    let lapsed = 0;
     let monitors: Awaited<ReturnType<typeof registry.active>> = [];
     let lastSuccess = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -70,7 +72,7 @@ export async function startCluster(options: {
 
     let reconciling: Promise<void> | undefined;
     async function refresh() {
-        members = await registry.heartbeat({
+        const beat = await registry.heartbeat({
             ...identity,
             metrics: {
                 ...tiles.stats(),
@@ -85,6 +87,8 @@ export async function startCluster(options: {
                 editors: options.editors?.() ?? null
             }
         });
+        members = beat.active;
+        lapsed = beat.lapsed.length;
         if (stopped) return;
         const walls = options.walls();
         mesh.sync(
@@ -153,7 +157,7 @@ export async function startCluster(options: {
         relay: mesh.relay.bind(mesh),
         tiles,
         remotePresence() {
-            if (Date.now() - lastSuccess > ttl) return null;
+            if (Date.now() - lastSuccess > ttl || lapsed > 0) return null;
             const others = members.filter((m) => m._id !== boot).map((m) => mesh.peers.get(m._id));
             if (others.some((link) => !link?.presence)) return null;
             return others.map((link) => ({ walls: link!.walls, ...link!.presence! }));

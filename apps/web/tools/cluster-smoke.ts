@@ -150,8 +150,8 @@ async function parent() {
                 protocol: 7,
                 endpoint: 'ws://127.0.0.1:1/'
             })
-            .then(async (members) => {
-                const future = members.find((m) => m.node === 'future')!;
+            .then(async ({ active }) => {
+                const future = active.find((m) => m.node === 'future')!;
                 await waitFor(() =>
                     [...reports.values()].every(
                         ({ status }) =>

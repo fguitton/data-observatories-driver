@@ -67,12 +67,22 @@ export function clusterRegistry({ members, monitors }: ClusterCollections, ttlMs
                 ],
                 { ...majority, upsert: true }
             );
-            return members
-                .find(
-                    { $expr: { $gt: ['$expires', '$$NOW'] } },
+            // A lapsed row outlived its last heartbeat and was never removed by a leave: its
+            // gateway stalled or crashed, and may still hold sockets. The TTL monitor removes it.
+            const [split] = await members
+                .aggregate<{ active: Member[]; lapsed: Member[] }>(
+                    [
+                        {
+                            $facet: {
+                                active: [{ $match: { $expr: { $gt: ['$expires', '$$NOW'] } } }],
+                                lapsed: [{ $match: { $expr: { $lte: ['$expires', '$$NOW'] } } }]
+                            }
+                        }
+                    ],
                     { readConcern: { level: 'majority' } }
                 )
                 .toArray();
+            return split ?? { active: [], lapsed: [] };
         },
         async claim(wall: string, owner: string) {
             // Never delete this document on expiry: a replacement must advance the epoch.
