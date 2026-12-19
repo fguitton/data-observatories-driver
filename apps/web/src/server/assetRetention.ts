@@ -15,29 +15,24 @@ import { pyramidPlan, maintainPyramid } from './tileRetention';
 import { indexUpload } from './workspace/library';
 import { digest, repository } from './workspace/store';
 
-const grace = 30 * 86400000;
 const hash = /^[a-f0-9]{64}$/;
 type Location = { directory: string; dataDir?: string; store: ObjectStore | null };
 
 // Walk tombstones serially. Inspection can read large builds, source files
 // and entire media objects. Never turn a partial scan into permission to delete.
+// Nothing becomes eligible by age: removal is always this manual review (decision 14).
 export async function* retirementInventory(db: Db, location: Location, after?: string) {
     if (after && !/^[a-f0-9]{24}$/.test(after)) throw Error('Expected an upload cursor');
     const rows = retentionCollections(db);
     const cursor = rows.assets
         .find(
             { deletedAt: { $gt: 0 }, ...(after ? { _id: { $gt: new ObjectId(after) } } : {}) },
-            { projection: { _id: 1, deletedAt: 1 } }
+            { projection: { _id: 1 } }
         )
         .sort({ _id: 1 })
         .batchSize(10);
     for await (const row of cursor) {
         const id = String(row._id);
-        const eligibleAt = Number(row.deletedAt) + grace;
-        if (Number.isSafeInteger(eligibleAt) && eligibleAt > Date.now()) {
-            yield { id, status: 'retained', eligibleAt };
-            continue;
-        }
         try {
             const plan = await inspectRetirement(db, location, id);
             yield {
@@ -190,7 +185,6 @@ export async function inspectRetirement(db: Db, location: Location, id: string) 
     }
 
     const blocked = new Set<string>();
-    if (asset.deletedAt > Date.now() - grace) blocked.add('30 day retention period');
     const references = (bytes: Buffer) =>
         bytes.includes(id) ||
         bytes.includes(stem) ||

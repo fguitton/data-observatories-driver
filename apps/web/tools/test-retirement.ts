@@ -126,17 +126,17 @@ async function verify(store: ObjectStore | null) {
         await assert.rejects(inspect, /soft-deleted/);
         await rows.assets.updateOne({ _id }, { $set: { deletedAt: Date.now() } });
         const fresh = await inspect();
-        assert.ok(fresh.blocked.includes('30 day retention period'));
+        // Decision 14 (PLT-62): removal is a manual review with no waiting period.
+        assert.deepEqual(fresh.blocked, []);
         const inventory = async () => {
             for await (const row of retirementInventory(db, location))
                 if (row.id === id) return row;
             throw Error('Missing tombstone');
         };
-        assert.equal((await inventory()).status, 'retained');
-        await assert.rejects(retireUpload(db, location, id, fresh.token, 'tester'), /Blocked/);
+        assert.equal((await inventory()).status, 'review');
         await restoreUpload(db, location, id, fresh.token, 'tester');
         assert.equal((await rows.assets.findOne({ _id }))?.deletedAt, undefined);
-        await rows.assets.updateOne({ _id }, { $set: { deletedAt: Date.now() - 31 * 86400000 } });
+        await rows.assets.updateOne({ _id }, { $set: { deletedAt: Date.now() } });
         await rows.imageText.insertOne({ _id, text: 'fixture' });
         const plan = await inspect();
         assert.deepEqual(plan.blocked, []);
@@ -356,7 +356,7 @@ async function tiled(store: ObjectStore | null) {
             ...row,
             _id,
             mediaIndex: { index, version: snapshot.version },
-            deletedAt: Date.now() - 31 * 86400000
+            deletedAt: Date.now()
         });
         const inspect = () => inspectRetirement(db, location, id);
         const plan = await inspect();
