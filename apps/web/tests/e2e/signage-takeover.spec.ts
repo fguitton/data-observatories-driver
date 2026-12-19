@@ -1,6 +1,5 @@
 import {
     actorStorageState,
-    endGalleryPresentation,
     installDeviceIdentity,
     readHarnessManifest,
     waitForCanvasReady,
@@ -194,10 +193,10 @@ test('an operator approves, then declines, Studio on a signage wall (GAL-66, OPS
 });
 
 // Decision 112: the Gallery waits for an operator on a signage wall too, as Studio does.
-test('an operator declines, then approves, the Gallery on a signage wall (GAL-66)', async ({
+test('an operator declines, then approves, the Gallery on a signage wall, which it cancels and leaves (GAL-66)', async ({
     browser
 }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(180_000);
     const manifest = readHarnessManifest();
     const { ownershipWallId } = manifest.fixtures;
     const PROJECT = 'Harness Public Project';
@@ -262,6 +261,16 @@ test('an operator declines, then approves, the Gallery on a signage wall (GAL-66
         ).toBeVisible({ timeout: 15_000 });
         await expect(waiting).toBeHidden();
 
+        // Cancel request: the request leaves Operations and the Gallery says it was cancelled.
+        await show('Try again');
+        await gallery.getByRole('button', { name: 'Cancel request' }).click();
+        await expect(
+            gallery.getByText('Nothing changed, because you cancelled the request.')
+        ).toBeVisible({ timeout: 15_000 });
+        await expect(waiting).toBeHidden();
+        await operator.reload();
+        await expect(requests).toHaveCount(0, { timeout: 15_000 });
+
         // Approve: asked again from the refusal, the Gallery presents on the display.
         row = await show('Try again');
         await row.getByRole('button', { name: 'Approve' }).click();
@@ -273,10 +282,32 @@ test('an operator declines, then approves, the Gallery on a signage wall (GAL-66
             timeout: 20_000
         });
         await expect(waiting).toBeHidden();
-        await endGalleryPresentation(gallery);
+
+        // The Gallery goes away: past the reconnect grace the loop takes the display back.
+        await operator.goto(loop);
+        // The loop plays on this one display, so its status is the only one on the page.
+        await expect(operator.getByText('Someone is presenting', { exact: true })).toBeVisible({
+            timeout: 15_000
+        });
+        await gallery.close();
+        await expect(async () => {
+            await operator.reload();
+            await expect(operator.getByText('Playing the loop', { exact: true })).toBeVisible({
+                timeout: 1_000
+            });
+        }).toPass({ timeout: 60_000 });
         presenting = false;
+        const admin = await galleryContext.newPage();
+        await admin.goto('/admin/audit?resource=wall');
+        await admin.getByLabel('Outcome').selectOption('success');
+        await expect(
+            admin
+                .getByRole('listitem')
+                .filter({ hasText: 'The Gallery left, so the signage loop took the display back' })
+                .first()
+        ).toBeVisible({ timeout: 15_000 });
     } finally {
-        if (presenting)
+        if (presenting && !gallery.isClosed())
             await gallery
                 .evaluate((wallId) => {
                     (

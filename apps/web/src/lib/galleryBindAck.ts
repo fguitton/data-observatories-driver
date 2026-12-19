@@ -40,8 +40,14 @@ type BindOverride =
           reason?: 'approved' | 'denied' | 'timeout' | 'withdrawn' | string;
       };
 
+interface WithdrawMessage {
+    type: 'withdraw_bind_request';
+    requestId: string;
+    wallId: string;
+}
+
 interface GalleryBindingClient {
-    sendJSON(message: BindWallMessage): boolean | void;
+    sendJSON(message: BindWallMessage | WithdrawMessage): boolean | void;
     onWallBindingChanged(callback: (change: WallBindingChanged) => void): () => void;
     onBindWallResult(callback: (result: BindWallResult) => void): () => void;
     onBindOverride(callback: (message: BindOverride) => void): () => void;
@@ -76,7 +82,8 @@ export function bindFailureMessage(reason: BindWallFailure | null, wall?: WallSh
         room_unreachable:
             'the Gallery presenting on this display can’t be reached. Try again in a moment',
         operator_declined: 'an operator declined. The loop keeps playing',
-        operator_no_answer: 'no operator answered within 30 minutes. The loop keeps playing'
+        operator_no_answer: 'no operator answered within 30 minutes. The loop keeps playing',
+        cancelled: 'you cancelled the request'
     } satisfies Record<BindWallFailure, string>;
     return `Nothing changed, because ${reason ? because[reason] : because.bind_failed}.`;
 }
@@ -101,6 +108,8 @@ export interface BindWait {
     approver: 'room' | 'operator';
     remainingMs: number;
     loopName?: string;
+    /** *Cancel request*: withdraw it; nothing changes on the display. */
+    cancel: () => void;
 }
 
 /** What the Gallery says while an operator decides (GAL-66, decision 112). */
@@ -117,6 +126,11 @@ export function bindGalleryWallAndWait(
 ): Promise<void> {
     const requestId = newRequestId();
     let approver: BindWait['approver'] = 'room';
+    let cancelled = false;
+    const cancel = () => {
+        cancelled = true;
+        client.sendJSON({ type: 'withdraw_bind_request', requestId, wallId: input.wallId });
+    };
     return new Promise((resolve, reject) => {
         let timeoutId: ReturnType<typeof setTimeout> | undefined;
         const stop = () => {
@@ -158,7 +172,8 @@ export function bindGalleryWallAndWait(
                 onWait?.({
                     approver,
                     remainingMs: message.remainingMs,
-                    ...(message.loopName ? { loopName: message.loopName } : {})
+                    ...(message.loopName ? { loopName: message.loopName } : {}),
+                    cancel
                 });
                 return;
             }
@@ -176,7 +191,9 @@ export function bindGalleryWallAndWait(
                               ? 'operator_no_answer'
                               : 'no_answer'
                           : message.reason === 'withdrawn'
-                            ? 'replaced'
+                            ? cancelled
+                                ? 'cancelled'
+                                : 'replaced'
                             : 'bind_failed'
                 )
             );

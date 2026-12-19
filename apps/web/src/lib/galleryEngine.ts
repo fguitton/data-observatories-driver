@@ -180,6 +180,11 @@ export class GalleryEngine {
         });
     }
 
+    /** *Cancel request* while an operator decides: the server withdraws it (decision 112). */
+    public withdrawBindRequest(requestId: string, wallId: string) {
+        this.sendJSON({ type: 'withdraw_bind_request', requestId, wallId });
+    }
+
     /**
      * *Refresh*: reload the screens of this Gallery's own wall. The server refuses any other wall,
      * and a Gallery with no wall (decision 94).

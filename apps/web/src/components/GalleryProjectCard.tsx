@@ -1,5 +1,5 @@
 import { useAuth } from '@repo/auth/tanstack/hooks';
-import type { Project } from '@repo/ui/components/project-card';
+import type { Project, ShowWait } from '@repo/ui/components/project-card';
 import { ProjectCard } from '@repo/ui/components/project-card';
 import type { WallGeometry } from '@repo/ui/components/wall-glyph';
 import { useLocation } from '@tanstack/react-router';
@@ -73,7 +73,11 @@ export function GalleryProjectCard({
     }, [bindings, project.publishedCommitId]);
 
     const show = useCallback(
-        async (commitId: string | null | undefined, slideId?: string) => {
+        async (
+            commitId: string | null | undefined,
+            slideId?: string,
+            onWait?: (wait: ShowWait) => void
+        ) => {
             if (!wallId)
                 throw new Error(
                     'This Gallery isn’t linked to a display, so it can’t show projects.'
@@ -85,7 +89,6 @@ export function GalleryProjectCard({
                     'This Gallery has lost its connection. Wait until it reconnects, then try again.'
                 );
             }
-            const waiting = `bind-wait-${wallId}`;
             try {
                 await bindGalleryWallAndWait(
                     engine,
@@ -93,16 +96,11 @@ export function GalleryProjectCard({
                     BIND_ACK_TIMEOUT_MS,
                     (wait) => {
                         if (wait.approver === 'operator')
-                            toast.loading(operatorWaitMessage(wait), {
-                                id: waiting,
-                                duration: Infinity
-                            });
+                            onWait?.({ message: operatorWaitMessage(wait), cancel: wait.cancel });
                     }
                 );
-                toast.dismiss(waiting);
             } catch (error) {
                 // GAL-20: say why nothing changed, from the server's reason where it gave one.
-                toast.dismiss(waiting);
                 throw new Error(
                     bindFailureMessage(
                         error instanceof BindWallRefused ? error.reason : null,
@@ -115,7 +113,7 @@ export function GalleryProjectCard({
     );
 
     const handleShowOnWall = useCallback(
-        () => show(project.publishedCommitId),
+        (onWait: (wait: ShowWait) => void) => show(project.publishedCommitId, undefined, onWait),
         [show, project.publishedCommitId]
     );
 

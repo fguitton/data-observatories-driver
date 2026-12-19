@@ -183,7 +183,11 @@ export function isWsMessageAuthorized(
         return entry.meta.specimen === 'editor';
     }
     if (type === 'withdraw_bind_request') {
-        return entry.meta.specimen === 'editor';
+        // Studio, or the Gallery that asked an operator for a signage display (decision 112).
+        return (
+            entry.meta.specimen === 'editor' ||
+            (entry.meta.specimen === 'gallery' && galleryMayActOnWall(entry.meta, data.wallId))
+        );
     }
     if (type === 'bind_override_decision') {
         return galleryMayActOnWall(entry.meta, data.wallId);

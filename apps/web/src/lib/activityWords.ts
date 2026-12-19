@@ -31,6 +31,7 @@ const TITLES: Record<string, string> = {
     PORTAL_BIND_SUCCEEDED: 'Shown on a display',
     PROJECT_UPDATE: 'Project changed',
     PROJECTS_FN_ACCESS_DENIED: 'Project request refused',
+    SIGNAGE_GALLERY_LEFT: 'The Gallery left, so the signage loop took the display back',
     START_ROUTE_RATE_LIMITED: 'Too many page requests',
     TRASH_EMPTIED: 'Trash emptied',
     WALL_PRESENTATION_STOPPED: 'Presentation stopped on a display',

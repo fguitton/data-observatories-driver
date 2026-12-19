@@ -32,6 +32,12 @@ import {
 } from './morphing-dialog';
 import { WallGlyph, type WallGeometry } from './wall-glyph';
 
+/** A Show on display request that waits for someone to answer, with its *Cancel request*. */
+export interface ShowWait {
+    message: string;
+    cancel: () => void;
+}
+
 export interface Project {
     name: string;
     author: string;
@@ -90,8 +96,11 @@ interface ProjectCardProps {
     forceDemoteFullscreenSignal?: string | number | null;
     forceCloseMinimizedSignal?: string | number | null;
     forceCloseSignal?: string | number | null;
-    /** Show on wall (decision 8). Rejects with a readable reason when nothing changed. */
-    onShowOnWall?: () => Promise<void>;
+    /**
+     * Show on wall (decision 8). Rejects with a readable reason when nothing changed. `onWait`
+     * says the request waits for someone, an operator say, and how to cancel it (decision 112).
+     */
+    onShowOnWall?: (onWait: (wait: ShowWait) => void) => Promise<void>;
     /** Hold to end: the wall goes dark at once (decision 28); the caller offers Undo. */
     onEnd?: () => void;
     onControllerTokenRequest?: (launchId?: string) => Promise<ControllerGrant>;
@@ -335,6 +344,7 @@ function ProjectCardDialogBody({
     const nativeFrame = useRef<HTMLIFrameElement>(null);
     const showInFlightRef = useRef(false);
     const [isShowing, setIsShowing] = useState(false);
+    const [wait, setWait] = useState<ShowWait | null>(null);
     const [showError, setShowError] = useState<string | null>(null);
     const [activeWallId, setActiveWallId] = useState<string | null>(null);
     const [aboutOpen, setAboutOpen] = useState(false);
@@ -359,7 +369,7 @@ function ProjectCardDialogBody({
         setIsShowing(true);
         setShowError(null);
         try {
-            await onShowOnWall();
+            await onShowOnWall(setWait);
             setActiveWallId(wallId);
             fullscreen();
         } catch (error) {
@@ -370,6 +380,7 @@ function ProjectCardDialogBody({
             );
         } finally {
             setIsShowing(false);
+            setWait(null);
             showInFlightRef.current = false;
         }
     };
@@ -576,7 +587,21 @@ function ProjectCardDialogBody({
                             </span>
                         )}
                         {onShowOnWall && wallId ? (
-                            isShowing ? (
+                            isShowing && wait ? (
+                                // In the card, so cancelling never closes it (decision 112).
+                                <>
+                                    <p
+                                        role="status"
+                                        className="flex flex-1 items-start gap-3 text-ui text-text-2"
+                                    >
+                                        <CircleNotchIcon className="mt-0.5 size-5 shrink-0 animate-spin" />
+                                        {wait.message}
+                                    </p>
+                                    <Button variant="secondary" size="touch" onClick={wait.cancel}>
+                                        Cancel request
+                                    </Button>
+                                </>
+                            ) : isShowing ? (
                                 <p
                                     role="status"
                                     className="flex flex-1 items-center gap-3 text-ui text-text-2"

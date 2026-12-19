@@ -9,8 +9,14 @@ import { stageLayoutsEqual } from '@repo/db/schema';
 import { wallBindingSources } from '~/lib/busState';
 import { wallRevisions } from '~/lib/busState.state';
 
-import { refreshBinding, releaseBinding, releaseIfVacant } from './bus/bus.binding';
-import { SIGNAGE_RESUME_MS } from './bus/bus.takeover';
+import { logAuditSuccess } from './audit';
+import {
+    galleryPresenters,
+    refreshBinding,
+    releaseBinding,
+    releaseIfVacant
+} from './bus/bus.binding';
+import { roomPresence, SIGNAGE_RESUME_MS } from './bus/bus.takeover';
 import { getCluster } from './cluster/access';
 import { dbCol } from './collections';
 import { holdProcessSlot } from './processSlot';
@@ -117,7 +123,8 @@ async function reconcile() {
     }
     for (const id of liveSince.keys()) if (!targets.has(id)) liveSince.delete(id);
     for (const id of targets) {
-        if (wallBindingSources.get(id) !== 'live') {
+        const source = wallBindingSources.get(id);
+        if (source !== 'live' && source !== 'gallery') {
             liveSince.delete(id);
             continue;
         }
@@ -125,8 +132,12 @@ async function reconcile() {
         if (revision === undefined) continue;
         const seen = liveSince.get(id);
         if (seen?.revision !== revision) liveSince.set(id, { revision, at: Date.now() });
-        else if (Date.now() - seen.at > SIGNAGE_RESUME_MS && getCluster()?.remotePresence())
-            releaseIfVacant(id, revision);
+        else if (Date.now() - seen.at <= SIGNAGE_RESUME_MS) continue;
+        else if (source === 'live') {
+            if (getCluster()?.remotePresence()) releaseIfVacant(id, revision);
+        }
+        // No Gallery of the display left on any gateway, past the reconnect grace (decision 112).
+        else if (roomPresence(id) === false) void releaseDepartedGallery(id, revision);
     }
     const waits = await Promise.all(
         active.map((show) =>
@@ -137,6 +148,29 @@ async function reconcile() {
         )
     );
     return Math.min(pollMs, ...waits);
+}
+
+/**
+ * The Gallery presenting on a signage display has gone: its presentation ends and the loop takes
+ * the display back, as it does after Studio stops. Activity records it.
+ */
+async function releaseDepartedGallery(wallId: string, revision: number) {
+    try {
+        const wall = await dbCol.walls.findByWallId(wallId);
+        if (wall?.boundSource !== 'gallery' || !(await releaseBinding(wallId, revision))) return;
+        galleryPresenters.delete(wallId);
+        await logAuditSuccess({
+            action: 'SIGNAGE_GALLERY_LEFT',
+            actorId: null,
+            projectId: wall.boundProjectId ?? null,
+            resourceType: 'wall',
+            resourceId: wallId,
+            changes: { commitId: wall.boundCommitId ?? null }
+        });
+        void reconcileSignageRuntimes();
+    } catch (error) {
+        console.error('[Signage] Could not end a departed Gallery’s presentation', wallId, error);
+    }
 }
 
 export async function reconcileSignageRuntimes() {

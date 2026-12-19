@@ -33,7 +33,14 @@ test('an administrator in Studio cannot bind a wall directly', () => {
 
 test('an administrator on a Gallery acts on that Gallery’s wall only', () => {
     const gallery = peer({ specimen: 'gallery', wallId: 'lobby', authContext: admin });
-    for (const type of ['bind_wall', 'unbind_wall', 'reboot', 'bind_override_decision']) {
+    // It withdraws its own request for a signage display too (decision 112).
+    for (const type of [
+        'bind_wall',
+        'unbind_wall',
+        'reboot',
+        'bind_override_decision',
+        'withdraw_bind_request'
+    ]) {
         expect(isWsMessageAuthorized(gallery, { type, wallId: 'lobby' }, null)).toBe(true);
         expect(isWsMessageAuthorized(gallery, { type, wallId: 'observatory' }, null)).toBe(false);
     }

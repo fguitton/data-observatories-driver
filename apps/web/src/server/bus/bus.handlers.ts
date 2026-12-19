@@ -1151,9 +1151,10 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
     })().finally(() => closeBindRequest(data.requestId));
 });
 
-// *Cancel* while asking the room: only the requester's own connection withdraws its request.
+// *Cancel* while asking the room or an operator: only the requester's own connection withdraws
+// its request.
 handlers.set('withdraw_bind_request', ({ entry, data }) => {
-    if (entry.meta.specimen !== 'editor') return;
+    if (entry.meta.specimen !== 'editor' && entry.meta.specimen !== 'gallery') return;
     withdrawBindOverride(entry.peer.id, data.requestId, data.wallId);
 });
 

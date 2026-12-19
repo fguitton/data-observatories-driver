@@ -195,7 +195,10 @@ test('a Gallery waits for an operator on a signage display and says how it ended
             approver: 'operator',
             loopName: 'Lobby'
         });
-        assert.deepEqual(waits, [{ approver: 'operator', remainingMs: 50, loopName: 'Lobby' }]);
+        assert.deepEqual(
+            waits.map(({ cancel: _, ...wait }) => wait),
+            [{ approver: 'operator', remainingMs: 50, loopName: 'Lobby' }]
+        );
         assert.equal(
             operatorWaitMessage(waits[0]),
             'Waiting for an operator to approve. The Lobby loop keeps playing until then; your request waits up to 30 minutes.'
@@ -209,4 +212,38 @@ test('a Gallery waits for an operator on a signage display and says how it ended
         assert.equal(bindFailureMessage(failure), `Nothing changed, because ${message}.`);
         assert.equal(state.subscribed, 0);
     }
+});
+
+// Decision 112: the Gallery cancels its own waiting request; a cancel is not a newer request.
+test('a Gallery cancels its waiting request and says it did', async () => {
+    const sent: { type?: string; requestId: string; wallId: string }[] = [];
+    const { client, state } = fakeClient((message) => {
+        sent.push(message);
+        return true;
+    });
+    let wait: BindWait | undefined;
+    const pending = bindGalleryWallAndWait(client, target, 5, (w) => (wait = w));
+    const requestId = sent[0].requestId;
+    state.onOverride!({
+        type: 'bind_override_pending',
+        requestId,
+        remainingMs: 50,
+        approver: 'operator'
+    });
+    wait!.cancel();
+    assert.deepEqual(sent[1], { type: 'withdraw_bind_request', requestId, wallId: 'wall-a' });
+    state.onOverride!({
+        type: 'bind_override_result',
+        requestId,
+        allow: false,
+        reason: 'withdrawn'
+    });
+    await assert.rejects(
+        pending,
+        (error) => error instanceof BindWallRefused && error.reason === 'cancelled'
+    );
+    assert.equal(
+        bindFailureMessage('cancelled'),
+        'Nothing changed, because you cancelled the request.'
+    );
 });

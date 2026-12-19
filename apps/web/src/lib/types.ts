@@ -366,7 +366,9 @@ export const BindWallFailureSchema = z.enum([
     'room_unreachable',
     // An operator answers for a display a signage loop plays on (GAL-66, decision 112).
     'operator_declined',
-    'operator_no_answer'
+    'operator_no_answer',
+    // The Gallery cancelled its own request.
+    'cancelled'
 ]);
 export type BindWallFailure = z.infer<typeof BindWallFailureSchema>;
 
