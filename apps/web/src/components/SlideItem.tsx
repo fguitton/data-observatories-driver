@@ -43,6 +43,8 @@ interface SlideItemProps {
     layers?: readonly unknown[];
     /** Whether the row has its menu and renames in place; not on the drag overlay. */
     editable?: boolean;
+    /** The copy that follows the pointer while dragging, which shows no tooltip. */
+    overlay?: boolean;
 }
 
 /** The slide's accessible name in the rail: its place, title, and what the row marks. */
@@ -77,7 +79,8 @@ export function SlideItem({
     picked = false,
     layout,
     layers,
-    editable = false
+    editable = false,
+    overlay = false
 }: SlideItemProps) {
     const [editing, setEditing] = useState(false);
     const [editValue, setEditValue] = useState(slide.name);
@@ -255,9 +258,10 @@ export function SlideItem({
         </div>
     );
 
-    // Other slides' titles are a tooltip for the pointer; touch shows them in the row.
+    // Other slides' titles are a tooltip for the pointer, in a read-only editor too; touch shows
+    // them in the row.
     return (
-        <Tooltip disabled={isActive || editing || !editable}>
+        <Tooltip disabled={isActive || editing || overlay}>
             <TooltipTrigger render={row} />
             <TooltipContent side="right">{slide.name}</TooltipContent>
         </Tooltip>

@@ -53,6 +53,13 @@ test('a project viewer opens the editor read-only, and the server still refuses 
         const slides = viewer.getByRole('navigation', { name: 'Slides' });
         const second = slides.getByRole('button', { name: /^Slide 2: / });
         await expect(second).toBeEnabled();
+        // Another slide's title, cut short in the rail, shows as a tooltip as it does for editors.
+        const title = (await second.getAttribute('aria-label'))
+            ?.replace(/^Slide 2: /, '')
+            .split(', ')[0];
+        expect(title).toBeTruthy();
+        await second.hover();
+        await expect(viewer.locator('[data-slot="tooltip-content"]')).toHaveText(title!);
         const first = viewer.url();
         await second.click();
         await expect(viewer).not.toHaveURL(first);

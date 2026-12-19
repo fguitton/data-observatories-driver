@@ -176,6 +176,7 @@ export function SlideList() {
                                 isActive={activeSlideId === slide.id}
                                 layout={stageLayout}
                                 layers={layersOf(slide)}
+                                overlay
                             />
                         )}
                         multiDragLabel={(count) => (
