@@ -10,7 +10,13 @@ import type { WorkspaceDocuments } from '../collections';
 import { Canvas } from '../yjs/canvas';
 import { fingerprint } from '../yjs/canvasFingerprint';
 import { commitFiles, createSourceBranch } from './git';
-import { branchDivergence, mergeIntoMain, type CanvasDelta, type MergeDeps } from './mergeIntoMain';
+import {
+    branchDivergence,
+    mergeIntoMain,
+    saveMainSlides,
+    type CanvasDelta,
+    type MergeDeps
+} from './mergeIntoMain';
 import { repository, type Head } from './store';
 
 const uri = process.env.LIBRARY_TEST_MONGO;
@@ -316,5 +322,35 @@ test.skipIf(!uri)(
             );
             expect((await t.main.head()).version).toBe(code.version);
             expect((await t.commits.findById(t.mainHead))!.parentId).toBe(head.parentId);
+        })
+);
+
+test.skipIf(!uri)(
+    'a new experiment does not leave main’s unsaved slides behind: they are saved as a version first (row 5)',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            const edited: Slides = [
+                { id: 'intro', order: 0, name: 'Intro', layers: [shape(1, { cx: 3 })] }
+            ];
+            await t.edit(t.mainHead, edited);
+            expect(
+                await saveMainSlides(
+                    t.deps,
+                    t.info,
+                    'Saved before starting x',
+                    'amira@example.test'
+                )
+            ).toBe(1);
+            const head = (await t.commits.findById(t.mainHead))!;
+            const version = (await t.commits.findById(head.parentId!))!;
+            expect(version).toMatchObject({
+                message: 'Saved before starting x',
+                isMutableHead: false,
+                parentId: t.v1
+            });
+            expect(version.content.slides).toEqual(edited);
+            // Nothing unsaved: nothing more is saved.
+            expect(await saveMainSlides(t.deps, t.info, 'Again', 'amira@example.test')).toBe(0);
         })
 );

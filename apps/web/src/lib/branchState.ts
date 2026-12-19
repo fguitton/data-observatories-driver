@@ -16,13 +16,16 @@ export function aheadOf(d?: BranchDivergence) {
 /**
  * A branch's state in the Versions list (VER-18): "2 ahead, 1 behind" counts slide and code
  * versions each side has that the other has not. A branch started from a release says so until
- * its change reaches main (VER-59). Unsaved code is said first.
+ * its change reaches main (VER-59). Unsaved slides or code are said first, as its history says them.
  */
 export function branchState(
     branch: { key: string; dirty: boolean; commit: string },
-    divergence?: BranchDivergence
+    divergence?: BranchDivergence,
+    slidesUnsaved = false
 ) {
+    if (branch.dirty && slidesUnsaved) return 'Unsaved slide and code changes · not a version yet';
     if (branch.dirty) return 'Unsaved code changes · not a version yet';
+    if (slidesUnsaved) return 'Unsaved slide changes · not a version yet';
     if (!branch.key || !divergence)
         return branch.commit ? 'All changes saved as versions' : 'No code yet';
     const ahead = aheadOf(divergence);
@@ -53,4 +56,25 @@ export function divergenceDetail(d: BranchDivergence) {
     return [ahead && ahead + ' not in main', behind && 'main has ' + behind + ' it doesn’t']
         .filter(Boolean)
         .join('; ');
+}
+
+/**
+ * The Studio bar's experiment chip (decision 109): nothing on main, which authors never need to
+ * name, and "Experiment: name" off main.
+ */
+export function experimentChip(current: string, name: string) {
+    return current ? 'Experiment: ' + name : null;
+}
+
+/** A Git commit as a short tag: people read versions, not 40-character SHAs (row 14). */
+export function shortCommit(commit: string) {
+    return commit.slice(0, 7);
+}
+
+/** One line of the code history, "<sha> <subject>", split for showing the subject first. */
+export function codeVersion(line: string) {
+    const space = line.indexOf(' ');
+    return space < 0
+        ? { commit: line, subject: 'Code version' }
+        : { commit: line.slice(0, space), subject: line.slice(space + 1) || 'Code version' };
 }

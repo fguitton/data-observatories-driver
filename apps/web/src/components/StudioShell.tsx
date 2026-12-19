@@ -45,6 +45,7 @@ import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 
 import { isAdmin } from '~/lib/authz';
+import { experimentChip } from '~/lib/branchState';
 import { canEditIn, formatLabel } from '~/lib/projectRole';
 import { editLink, type EditPlace, type StudioMode } from '~/lib/studioLinks';
 import { workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
@@ -571,13 +572,22 @@ export function useCreateBranch(projectId: string, onCreated: (key: string) => v
                 throw new Error(
                     'Save a version of main first. Your code changes are kept, but an experiment can only start from a saved version.'
                 );
-            return workspace<SourceBranch>(projectId, 'branches', 'POST', {
-                version: main.version,
-                name
-            });
+            return workspace<SourceBranch & { savedSlides: number }>(
+                projectId,
+                'branches',
+                'POST',
+                { version: main.version, name }
+            );
         },
         onSuccess: (branch) => {
-            toast.success('Experiment ' + branch.name + ' created from main. Main is unchanged.');
+            toast.success(
+                'Experiment ' +
+                    branch.name +
+                    ' created from main.' +
+                    (branch.savedSlides
+                        ? ' Main’s unsaved slide edits were saved as a version first, so it starts with them.'
+                        : ' Main is unchanged.')
+            );
             void queryClient.invalidateQueries({ queryKey: ['workspace-branches', projectId] });
             onCreated(branch.key);
         },
@@ -605,6 +615,8 @@ function BranchSwitch({
         onChoose(key);
     };
     const create = useCreateBranch(projectId, choose);
+    const chip = experimentChip(current, name);
+    if (!chip) return null;
     return (
         <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger
@@ -618,7 +630,7 @@ function BranchSwitch({
                 }
             >
                 <GitBranchIcon />
-                <span className="truncate font-mono">{name}</span>
+                <span className="truncate">{chip}</span>
                 <CaretDownIcon />
             </PopoverTrigger>
             <PopoverContent align="start" className="w-72 gap-2 p-2" initialFocus={find}>

@@ -122,14 +122,39 @@ export async function branchDivergence(deps: MergeDeps, project: Project, stageI
     });
 }
 
+/**
+ * Saves main's unsaved slide edits in every format as versions, after every gateway has stored
+ * its open editors' edits, so a new experiment starts with them (row 5). Returns how many formats
+ * had edits to save.
+ */
+export async function saveMainSlides(
+    deps: MergeDeps,
+    project: Project,
+    message: string,
+    actor: string
+) {
+    let saved = 0;
+    for (const stage of project.stages) {
+        if (stage.archivedAt || !stage.headCommitId) continue;
+        if (!(await deps.flush(stage.headCommitId)))
+            throw new WorkspaceError(
+                'Couldn’t confirm everyone’s latest slide edits. Try again.',
+                409
+            );
+        if (await saveUnsaved(deps, stage.headCommitId, message, actor)) saved++;
+    }
+    return saved;
+}
+
 /** Saves a working copy's unsaved edits as a version, so merging never loses them (Q9). */
 async function saveUnsaved(deps: MergeDeps, id: string, message: string, actor: string) {
-    await deps.serialize(id, async () => {
+    return deps.serialize(id, async () => {
         const head = await deps.commits.readCanvasHead(id);
         if (!head?.isMutableHead) throw new WorkspaceError('This working copy no longer exists.');
         const commits = await deps.commits.findByProjectStage(head.projectId, head.stageId);
         const parent = commits.find((c) => c.id === head.parentId);
-        if (parent && saved(parent) && same(parent.content.slides, head.content.slides)) return;
+        if (parent && saved(parent) && same(parent.content.slides, head.content.slides))
+            return false;
         await deps.commits.saveHeadSnapshot(id, head.contentRevision ?? 0, {
             projectId: head.projectId,
             stageId: head.stageId,
@@ -141,6 +166,7 @@ async function saveUnsaved(deps: MergeDeps, id: string, message: string, actor: 
             isAutoSave: false,
             isMutableHead: false
         });
+        return true;
     });
 }
 

@@ -60,7 +60,9 @@ import {
     aheadDetail,
     aheadOf,
     branchState,
+    codeVersion,
     divergenceDetail,
+    shortCommit,
     type BranchDivergence
 } from '~/lib/branchState';
 import { canEditIn, formatLabel } from '~/lib/projectRole';
@@ -208,10 +210,10 @@ function History({ projectId }: { projectId: string }) {
                                             </span>
                                             {!b.key ? (
                                                 <span
-                                                    className="text-text-2"
+                                                    className="inline-flex items-center gap-1 text-text-2"
                                                     title="Edits in Vizzy and code pushed from a computer both land on main."
                                                 >
-                                                    Main copy
+                                                    <LockSimpleIcon aria-hidden /> Main
                                                 </span>
                                             ) : b.archived ? (
                                                 <span className="text-text-2">Archived</span>
@@ -224,7 +226,16 @@ function History({ projectId }: { projectId: string }) {
                                                 divergenceDetail(against.get(b.key)!)
                                             }
                                         >
-                                            {branchState(b, against.get(b.key))}
+                                            {branchState(
+                                                b,
+                                                against.get(b.key),
+                                                versions.some(
+                                                    (v) =>
+                                                        v.working &&
+                                                        v.unsaved &&
+                                                        (v.workspaceBranch ?? '') === b.key
+                                                )
+                                            )}
                                         </span>
                                     </button>
                                 </li>
@@ -773,17 +784,25 @@ function BranchHistory({
                         <>
                             <p className="text-text-2">
                                 Latest code version{' '}
-                                <span className="font-mono">{tree.data.commit.slice(0, 10)}</span>
+                                <span className="font-mono" title={tree.data.commit}>
+                                    {shortCommit(tree.data.commit)}
+                                </span>
                                 {tree.data.dirty ? ' · there are unsaved code changes' : ''}
                                 {tree.data.lastPush && <> · last push by {tree.data.lastPush.by}</>}
                             </p>
                             {code.data?.length ? (
                                 <ol className="flex flex-col divide-y divide-line font-mono text-text-2">
-                                    {code.data.slice(0, 10).map((line) => (
-                                        <li key={line} className="py-1.5 break-all">
-                                            {line}
-                                        </li>
-                                    ))}
+                                    {code.data.slice(0, 10).map((line) => {
+                                        const { commit, subject } = codeVersion(line);
+                                        return (
+                                            <li key={line} className="flex gap-3 py-1.5">
+                                                <span className="min-w-0 flex-1 font-sans text-text">
+                                                    {subject}
+                                                </span>
+                                                <span title={commit}>{shortCommit(commit)}</span>
+                                            </li>
+                                        );
+                                    })}
                                 </ol>
                             ) : null}
                             <WorkspaceActivity id={id} version={tree.data.version} />
@@ -1027,9 +1046,7 @@ function NewBranch({ projectId, onClose }: { projectId: string; onClose: (key?: 
                                     ? 'Checking main has a saved version…'
                                     : tree.data.dirty
                                       ? 'Save a version of main first. Your code changes are kept, but an experiment can only start from a saved version.'
-                                      : tree.data.commit
-                                        ? 'From main at ' + tree.data.commit.slice(0, 10) + '.'
-                                        : 'Starts as a copy of main. Main is unchanged.'
+                                      : 'Starts from main’s latest version. Unsaved slide edits on main are saved as a version first, so it starts with them.'
                             }
                         >
                             <Input

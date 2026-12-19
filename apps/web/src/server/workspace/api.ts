@@ -29,7 +29,13 @@ import {
 import { publicationImpact } from './impact';
 import { initializeWorkspace } from './initialize';
 import { inputSettings } from './inputs';
-import { branchDivergence, MergeRefused, mergeIntoMain, type MergeDeps } from './mergeIntoMain';
+import {
+    branchDivergence,
+    MergeRefused,
+    mergeIntoMain,
+    saveMainSlides,
+    type MergeDeps
+} from './mergeIntoMain';
 import { parameters } from './parameters';
 import { program, pin } from './program';
 import { freeze, review } from './review';
@@ -817,8 +823,24 @@ async function handleRequest(
             }
             if (path === 'branches' && method === 'POST') {
                 const name = z.object({ name: z.string() }).parse(JSON.parse(raw)).name;
+                validateBranch(name);
+                if (base.dirty)
+                    throw new WorkspaceError(
+                        'Save main’s code as a version before branching.',
+                        409
+                    );
+                // The experiment starts from main's saved versions, so its unsaved slides are
+                // saved first rather than left behind.
+                const savedSlides = branch
+                    ? 0
+                    : await saveMainSlides(
+                          await mergeDeps(),
+                          project,
+                          'Saved before starting ' + name,
+                          actor.email
+                      );
                 const created = await createSourceBranch(repo, base, name);
-                return json({ key: created._id.slice(25), name });
+                return json({ key: created._id.slice(25), name, savedSlides });
             }
 
             if (path === 'review' && method === 'POST' && body.stageCommit)

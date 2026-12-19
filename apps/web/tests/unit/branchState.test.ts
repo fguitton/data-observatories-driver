@@ -1,6 +1,13 @@
 import { expect, test } from 'bun:test';
 
-import { branchState, divergenceDetail, type BranchDivergence } from '../../src/lib/branchState';
+import {
+    branchState,
+    divergenceDetail,
+    codeVersion,
+    experimentChip,
+    shortCommit,
+    type BranchDivergence
+} from '../../src/lib/branchState';
 
 const known = { known: true, base: 'v1' };
 const d = (slides: [number, number] | null, code: [number, number] | null, release?: number) =>
@@ -34,4 +41,24 @@ test('main says only what it knows', () => {
         'All changes saved as versions'
     );
     expect(branchState({ key: '', dirty: false, commit: '' })).toBe('No code yet');
+});
+
+test('the Studio bar names an experiment only off main (decision 109)', () => {
+    expect(experimentChip('', 'main')).toBeNull();
+    expect(experimentChip('k', 'lena/rework')).toBe('Experiment: lena/rework');
+});
+
+test('the list and the history agree on what is unsaved, slides included (row 14)', () => {
+    expect(branchState({ key: '', dirty: false, commit: 'c1' }, undefined, true)).toBe(
+        'Unsaved slide changes · not a version yet'
+    );
+    expect(branchState({ ...branch, dirty: true }, d([1, 0], null), true)).toBe(
+        'Unsaved slide and code changes · not a version yet'
+    );
+});
+
+test('code history shows the subject and a short tag, not the full SHA (row 14)', () => {
+    const sha = 'a'.repeat(40);
+    expect(codeVersion(sha + ' Title tweak')).toEqual({ commit: sha, subject: 'Title tweak' });
+    expect(shortCommit(sha)).toBe('aaaaaaa');
 });
