@@ -122,6 +122,12 @@ test.describe('Project management', () => {
         const initial = await (await page.request.get(base + 'tree')).json();
         await page.goBack();
         await expect(page.getByRole('button', { name: 'Work on your computer' })).toBeVisible();
+        // Flow review 21: the bar keeps Save version before the first file, disabled with a reason.
+        await expect(page.getByRole('button', { name: 'Save version' })).toBeDisabled();
+        await expect(page.getByRole('button', { name: 'Save version' })).toHaveAttribute(
+            'title',
+            'Add a file first: there is no code to save yet'
+        );
         await expect(page).toHaveScreenshot('studio-empty.png', { stylePath });
         await page.getByRole('button', { name: 'New file', exact: true }).click();
         await expect(page.getByLabel('File path')).toBeFocused();

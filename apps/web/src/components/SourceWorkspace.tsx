@@ -848,18 +848,19 @@ function CodeWorkspace({
                 <StudioBarActions>
                     {state && <StudioBarNote>{state}</StudioBarNote>}
                     {!starter && link && <StudioLive link={link} active={live.active} />}
-                    {!starter && (
-                        <StudioBarSave
-                            primary={tree.dirty}
-                            disabled={blocked || !tree.dirty}
-                            title={
-                                tree.dirty
-                                    ? 'Save the shared code as a version · ⌘S'
-                                    : 'No changes since the last version'
-                            }
-                            onSave={() => setPanel('commit')}
-                        />
-                    )}
+                    {/* Flow review 21: the bar keeps its shape; with no files yet it says why. */}
+                    <StudioBarSave
+                        primary={!starter && tree.dirty}
+                        disabled={starter || blocked || !tree.dirty}
+                        title={
+                            starter
+                                ? 'Add a file first: there is no code to save yet'
+                                : tree.dirty
+                                  ? 'Save the shared code as a version · ⌘S'
+                                  : 'No changes since the last version'
+                        }
+                        onSave={() => setPanel('commit')}
+                    />
                 </StudioBarActions>
             )}
             <StudioFiles>
