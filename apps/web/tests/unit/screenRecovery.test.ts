@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import {
+    identifyText,
     RECOVERY_MS,
     recoveryOf,
     reloadConsequence,
@@ -59,5 +60,19 @@ test('a reload says what the room sees before it runs', () => {
     );
     expect(reloadConsequence(null, 8)).toBe(
         'All 8 connected screens reload at once. The room sees them go dark for a few seconds, then they rejoin what the display shows.'
+    );
+});
+
+test('Identify names the screens that did not reply (OPS-19)', () => {
+    expect(identifyText('Lab', null, [], 8)).toBe('Lab’s screens show their numbers for 30 s.');
+    expect(identifyText('Lab', null, [7, 4], 8)).toBe(
+        'Lab’s screens show their numbers for 30 s. Screens 4 and 7 did not reply.'
+    );
+    expect(identifyText('Lab', null, [1, 2], 2)).toBe(
+        'No screen of Lab replied. They are not connected, or their pages could not show their numbers.'
+    );
+    expect(identifyText('Lab', 3, [], 8)).toBe('Screen 3 shows its number for 30 s.');
+    expect(identifyText('Lab', 3, [3], 8)).toBe(
+        'Screen 3 did not reply. It is not connected, or its page could not show its number.'
     );
 });

@@ -46,6 +46,16 @@ declare global {
             __YJS_RECOMPUTE_AUTH_CONTEXT__?: (payload: { email?: string }) => Promise<unknown>;
             __DISCONNECT_DEVICE__?: (deviceId: string, local?: boolean) => number;
             __REBOOT_WALL__?: (wallId: string, node?: { c: number; r: number }) => number;
+            /** Shows each screen's number on this gateway's screens of a wall (OPS-19). */
+            __IDENTIFY_WALL__?: (
+                wallId: string,
+                identify: {
+                    request: string;
+                    until: number;
+                    columns: number;
+                    node?: { c: number; r: number };
+                }
+            ) => number;
             __REBOOT_DEVICE__?: (deviceId: string, publicKey?: string, local?: boolean) => number;
             __flushVizzyText?: (commitId?: string) => Promise<boolean>;
             /** Open Yjs editor connections on this gateway. */

@@ -43,3 +43,19 @@ export function recoveryOf(reload: Reload, screens: readonly Connected[], now: n
     const timedOut = now - reload.started >= RECOVERY_MS;
     return { rejoined, waiting, done: !waiting.length || timedOut };
 }
+
+/** What Identify says once the screens answered (OPS-19). */
+export function identifyText(
+    wallName: string,
+    target: number | null,
+    silent: readonly number[],
+    total: number
+) {
+    if (target !== null)
+        return silent.length
+            ? `Screen ${target} did not reply. It is not connected, or its page could not show its number.`
+            : `Screen ${target} shows its number for 30 s.`;
+    if (silent.length === total)
+        return `No screen of ${wallName} replied. They are not connected, or their pages could not show their numbers.`;
+    return `${wallName}’s screens show their numbers for 30 s.${silent.length ? ` ${screensNamed(silent)} did not reply.` : ''}`;
+}

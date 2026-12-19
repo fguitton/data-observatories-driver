@@ -27,6 +27,21 @@ export const relaySchema = z.discriminatedUnion('kind', [
         request: z.uuid(),
         sent: z.number().int().nonnegative()
     }),
+    z.object({
+        kind: z.literal('wall_identify'),
+        wallId: wall,
+        request: z.uuid(),
+        until: z.number().int().nonnegative(),
+        columns: z.number().int().positive(),
+        node: z.object({ c: z.number().int(), r: z.number().int() }).optional()
+    }),
+    /** One screen on the sending gateway answered an Identify. */
+    z.object({
+        kind: z.literal('wall_identify_reply'),
+        request: z.uuid(),
+        c: z.number().int().nonnegative(),
+        r: z.number().int().nonnegative()
+    }),
     z.object({ kind: z.literal('canvas_flush'), commitId: z.string(), request: z.string() }),
     z.object({ kind: z.literal('canvas_flushed'), request: z.string(), ok: z.boolean() }),
     z.object({

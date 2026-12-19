@@ -1,6 +1,7 @@
 import {
     ArrowClockwiseIcon,
     ArrowLeftIcon,
+    EyeIcon,
     MonitorIcon,
     QrCodeIcon,
     StackIcon,
@@ -23,6 +24,7 @@ import { toast } from 'sonner';
 
 import { KIND_ICON, KIND_NAME, ForgetDevice, deviceState } from '~/components/operations/devices';
 import { EnrolDevicesDialog } from '~/components/operations/EnrolDevices';
+import { useIdentify } from '~/components/operations/identify';
 import {
     RECOVERY_MS,
     recoveryOf,
@@ -88,6 +90,7 @@ function WallPage() {
     const geometry = wallGeometry(wall);
     const name = wallName(wall);
     const recovery = reload ? recoveryOf(reload, wall.connectedScreens, now) : null;
+    const identify = useIdentify(wall, name);
     useEffect(() => {
         if (!reload || recovery?.done) return;
         const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -164,6 +167,15 @@ function WallPage() {
                 }
                 actions={
                     <>
+                        <Button
+                            variant="outline"
+                            aria-pressed={identify.active}
+                            disabled={!identify.available || identify.pending}
+                            onClick={() => (identify.active ? identify.stop() : identify.start())}
+                        >
+                            <EyeIcon />
+                            {identify.active ? 'Stop identifying' : 'Identify screens'}
+                        </Button>
                         <Button variant="outline" onClick={() => setEnrolling(true)}>
                             <QrCodeIcon />
                             Enrol devices
@@ -177,6 +189,7 @@ function WallPage() {
             />
             <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
                 <div className="flex min-w-0 flex-col gap-8">
+                    {identify.notice}
                     {reload && recovery && geometry ? (
                         <RecoveryNotice
                             reload={reload}
@@ -202,6 +215,9 @@ function WallPage() {
                             columns={geometry.columns}
                             busy={reloading.isPending}
                             reload={() => setAsking(selected)}
+                            identify={
+                                identify.available ? () => identify.start(selected) : undefined
+                            }
                             close={() => setSelected(null)}
                         />
                     ) : (
@@ -237,6 +253,7 @@ function WallPage() {
                     )}
                 </div>
             </div>
+            {identify.dialog}
             <ConfirmDialog
                 open={!!asking}
                 onOpenChange={(open) => !open && setAsking(null)}
@@ -403,8 +420,7 @@ function RecoveryNotice({
               : `All ${total} screens rejoined.`
           : `${screensNamed(missing)} ${missing.length === 1 ? 'has' : 'have'} not rejoined after ${RECOVERY_MS / 1000} s. A reload can’t restart a browser that stopped or a computer that is off.`;
     return (
-        <p
-            role="status"
+        <output
             className={cn(
                 'flex items-center gap-2 rounded-box border px-3 py-2',
                 recovery.done && missing.length ? 'border-warn text-text' : 'border-line'
@@ -415,7 +431,7 @@ function RecoveryNotice({
                 className={cn('size-4 shrink-0', !recovery.done && 'animate-spin')}
             />
             {text}
-        </p>
+        </output>
     );
 }
 
@@ -426,6 +442,7 @@ function ScreenPanel({
     columns,
     busy,
     reload,
+    identify,
     close
 }: {
     wall: WallDetail;
@@ -433,6 +450,7 @@ function ScreenPanel({
     columns: number;
     busy: boolean;
     reload: () => void;
+    identify?: () => void;
     close: () => void;
 }) {
     const devices = useQuery(adminDevicesForWallQueryOptions(wall.wallId));
@@ -500,6 +518,12 @@ function ScreenPanel({
                     <Button variant="outline" disabled={busy} onClick={reload}>
                         <ArrowClockwiseIcon />
                         Reload screen
+                    </Button>
+                ) : null}
+                {identify ? (
+                    <Button variant="outline" onClick={identify}>
+                        <EyeIcon />
+                        Identify
                     </Button>
                 ) : null}
             </div>

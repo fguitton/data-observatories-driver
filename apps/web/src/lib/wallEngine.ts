@@ -396,6 +396,7 @@ export class WallEngine {
                 data.type === 'upsert_layer' ||
                 data.type === 'delete_layer' ||
                 data.type === 'reboot' ||
+                data.type === 'identify' ||
                 data.type === 'device_enrollment'
             ) {
                 this.layoutCallbacks.forEach((cb) => cb(data));

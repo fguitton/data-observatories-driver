@@ -164,6 +164,8 @@ async function receive(event: Relay, from: string) {
         case 'device_control':
         case 'wall_reboot':
         case 'wall_reboot_result':
+        case 'wall_identify':
+        case 'wall_identify_reply':
             return receiveControl(event, from);
         case 'canvas_flush':
         case 'canvas_flushed':
@@ -283,6 +285,8 @@ export const busHooks: BusHooks = {
         if (
             event.kind === 'motion' ||
             event.kind === 'wall_reboot_result' ||
+            event.kind === 'wall_identify' ||
+            event.kind === 'wall_identify_reply' ||
             event.kind === 'canvas_flushed' ||
             event.kind === 'device_control'
         ) {

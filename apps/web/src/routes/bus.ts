@@ -53,6 +53,7 @@ import {
     broadcastWallBindingToGalleries,
     broadcastWallNodeCountToEditors
 } from '~/server/bus/bus.binding';
+import { identified } from '~/server/bus/bus.control';
 import { clearPendingHelloAuth } from '~/server/bus/bus.crypto';
 import { pendingHelloAuthByPeer } from '~/server/bus/bus.crypto';
 import {
@@ -366,6 +367,12 @@ function dispatchJsonMessage(
             .catch(() => {});
         return;
     }
+    // A screen showing its number answers, from its own position (OPS-19).
+    if (data.type === 'identify_ack') {
+        if (entry.meta.specimen === 'wall' && typeof data.request === 'string')
+            identified(data.request, entry.meta.wallId, { c: entry.meta.col, r: entry.meta.row });
+        return;
+    }
     const handler = handlers.get(data.type);
     if (handler) {
         const scopeId = resolveScopeId(entry.meta);
@@ -632,6 +639,25 @@ process.__REBOOT_WALL__ = (wallId: string, node?: { c: number; r: number }) => {
         if (entry.meta.specimen !== 'wall') continue;
         if (node && (entry.meta.col !== node.c || entry.meta.row !== node.r)) continue;
         entry.peer.send(payload);
+        sent += 1;
+    }
+    return sent;
+};
+
+process.__IDENTIFY_WALL__ = (wallId, { request, until, columns, node }) => {
+    let sent = 0;
+    for (const entry of wallsByWallId.get(wallId) ?? []) {
+        if (entry.meta.specimen !== 'wall') continue;
+        const { col, row } = entry.meta;
+        if (node && (col !== node.c || row !== node.r)) continue;
+        sendJSON(entry.peer, {
+            type: 'identify',
+            request,
+            until,
+            screen: row * columns + col + 1,
+            col,
+            row
+        });
         sent += 1;
     }
     return sent;

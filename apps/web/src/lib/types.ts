@@ -553,6 +553,16 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
         /** The Gallery's own wall, for its *Refresh* (decision 94). */
         wallId: z.string().optional()
     }),
+    /** Show this screen's number and position until `until` (0 clears it), then answer (OPS-19). */
+    z.object({
+        type: z.literal('identify'),
+        request: z.string(),
+        until: z.number(),
+        screen: z.number().int().positive(),
+        col: z.number().int().nonnegative(),
+        row: z.number().int().nonnegative()
+    }),
+    z.object({ type: z.literal('identify_ack'), request: z.string() }),
     z.object({
         type: z.literal('stage_save'),
         requestId: z.string().optional(),

@@ -89,4 +89,40 @@ test.describe('screens of a display in Operations', () => {
             await context.close();
         }
     });
+    test('shows each screen its number and names the screens that did not reply (OPS-19)', async ({
+        browser,
+        page
+    }) => {
+        test.setTimeout(60_000);
+        const manifest = readHarnessManifest();
+        const { context, screens } = await openScreens(browser, manifest);
+        try {
+            await page.goto(`/admin/walls/${manifest.fixtures.operationsWallId}`);
+            await expect(page.getByRole('button', { name: 'Screen 2, connected' })).toBeVisible({
+                timeout: 20_000
+            });
+            // Nothing shows on the display, so the room is not asked first.
+            await page.getByRole('button', { name: 'Identify screens' }).click();
+            await expect(
+                page.getByRole('status').filter({
+                    hasText: `${WALL}’s screens show their numbers for 30 s. Screens 3 and 4 did not reply.`
+                })
+            ).toBeVisible();
+            await expect(
+                screens[0]!.getByRole('status', { name: 'Screen 1, column 1, row 1' })
+            ).toBeVisible();
+            await expect(
+                screens[1]!.getByRole('status', { name: 'Screen 2, column 2, row 1' })
+            ).toBeVisible();
+            // Identify only shows numbers: neither page reloaded.
+            expect(await stayed(screens[0]!)).toBe(true);
+
+            await page.getByRole('button', { name: 'Stop identifying' }).click();
+            await expect(screens[0]!.getByRole('status', { name: /^Screen 1,/ })).toHaveCount(0);
+            await expect(screens[1]!.getByRole('status', { name: /^Screen 2,/ })).toHaveCount(0);
+            await expect(page.getByRole('button', { name: 'Identify screens' })).toBeVisible();
+        } finally {
+            await context.close();
+        }
+    });
 });

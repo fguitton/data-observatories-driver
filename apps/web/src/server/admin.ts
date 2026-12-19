@@ -22,7 +22,11 @@ import { probeActive } from '~/lib/timingProbe';
 import type { AuditExecutionContextInput } from '~/server/audit';
 import { logAuditSuccess } from '~/server/audit';
 import { broadcastGalleryStateSnapshot, releaseBinding } from '~/server/bus/bus.binding';
-import { rebootAcrossGateways } from '~/server/bus/bus.control';
+import {
+    IDENTIFY_MS,
+    identifyAcrossGateways,
+    rebootAcrossGateways
+} from '~/server/bus/bus.control';
 import { getCluster } from '~/server/cluster';
 import { clusterWallPresence, distinctScreens, wallScreenCounts } from '~/server/cluster/presence';
 import { dbCol, collections } from '~/server/collections';
@@ -1174,6 +1178,52 @@ export async function reloadWallScreens(
         changes: { node: node ?? null, sent }
     });
     return { sent, at };
+}
+
+/**
+ * Identify (OPS-19): every screen of a wall, or one, shows its number and position for 30 s.
+ * Returns until when, and the screens that did not answer: not connected, or a page that could
+ * not show it. `stop` clears the numbers early. Audited either way.
+ */
+export async function identifyScreens(
+    wallId: string,
+    node: { c: number; r: number } | undefined,
+    stop: boolean,
+    actor: string
+) {
+    const wall = await findWallById(wallId);
+    if (!wall) throw Error('This display no longer exists. Refresh the list.');
+    const layout = wall.layoutTemplate;
+    if (!layout) throw Error('Set up this display’s screens first, so each one has a number.');
+    const local = process.__IDENTIFY_WALL__;
+    if (!local) throw Error('Screens cannot be reached from this server right now.');
+    const expected = node
+        ? [node]
+        : Array.from({ length: layout.columns * layout.rows }, (_, i) => ({
+              c: i % layout.columns,
+              r: Math.floor(i / layout.columns)
+          }));
+    const until = stop ? 0 : Date.now() + IDENTIFY_MS;
+    const replied = await identifyAcrossGateways(local, String(wall.wallId), {
+        columns: layout.columns,
+        node,
+        until,
+        expected: expected.length
+    });
+    const answered = new Set(replied.map((s) => `${s.c}:${s.r}`));
+    const silent = stop
+        ? []
+        : expected
+              .filter((s) => !answered.has(`${s.c}:${s.r}`))
+              .map((s) => s.r * layout.columns + s.c + 1);
+    await logAuditSuccess({
+        action: stop ? 'WALL_IDENTIFY_STOPPED' : 'WALL_IDENTIFY',
+        actorId: actor,
+        resourceType: 'wall',
+        resourceId: String(wall.wallId),
+        changes: { node: node ?? null, replied: replied.length, silent }
+    });
+    return { until, silent };
 }
 
 export async function setTimingProbe(wallId: string, enabled: boolean, actor: string) {

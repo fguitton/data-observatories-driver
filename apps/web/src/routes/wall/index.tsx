@@ -106,6 +106,13 @@ function WallApp() {
         Record<string, { ok: boolean; reason?: string; fallback?: string }>
     >({});
     const [deviceEnrollmentId, setDeviceEnrollmentId] = useState<string | null>(null);
+    /** Identify (OPS-19): this screen's number and position, shown over the scene until `until`. */
+    const [identify, setIdentify] = useState<{
+        screen: number;
+        col: number;
+        row: number;
+        until: number;
+    } | null>(null);
     const [enrollmentPayload, setEnrollmentPayload] = useState<string | null>(null);
     const isClient = typeof window !== 'undefined';
     const searchParams = useMemo(() => {
@@ -339,6 +346,12 @@ function WallApp() {
     }, [engine, wallId]);
 
     useEffect(() => {
+        if (!identify) return;
+        const timer = window.setTimeout(() => setIdentify(null), identify.until - Date.now());
+        return () => window.clearTimeout(timer);
+    }, [identify]);
+
+    useEffect(() => {
         const unsubscribe = engine?.subscribeToLayoutUpdates((data) => {
             if (data.type === 'hydrate') {
                 stageHydrateRef.current?.({
@@ -369,6 +382,10 @@ function WallApp() {
                 setLayers((prev) => prev.filter((l) => l.numericId !== data.numericId));
             } else if (data.type === 'device_enrollment') {
                 setDeviceEnrollmentId(data.id);
+            } else if (data.type === 'identify') {
+                const { screen, col, row, until } = data;
+                setIdentify(until > Date.now() ? { screen, col, row, until } : null);
+                engine?.sendJSON({ type: 'identify_ack', request: data.request });
             } else if (data.type === 'reboot') {
                 setBlackOverlayOpacity(1);
                 if (data.immediate) window.location.reload();
@@ -1069,6 +1086,19 @@ function WallApp() {
                     transition: `opacity ${HYDRATE_FADE_MS}ms linear`
                 }}
             />
+            {identify ? (
+                <output
+                    aria-label={`Screen ${identify.screen}, column ${identify.col + 1}, row ${identify.row + 1}`}
+                    className="dark pointer-events-none absolute inset-0 z-1000002 flex flex-col items-center justify-center gap-[3vmin] border-[1.5vmin] border-accent bg-black/50 text-on-stage"
+                >
+                    <span className="font-mono text-[32vmin] leading-none font-semibold">
+                        {identify.screen}
+                    </span>
+                    <span className="text-[5vmin]">
+                        Column {identify.col + 1}, row {identify.row + 1}
+                    </span>
+                </output>
+            ) : null}
         </div>
     );
 }
