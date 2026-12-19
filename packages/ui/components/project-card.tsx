@@ -730,21 +730,23 @@ export function ProjectCard({
                     {presenting ? <PresentingChip overImage /> : null}
                 </div>
                 <div className="flex w-full flex-col gap-1 px-0.5">
-                    <MorphingDialogTitle className="text-body font-semibold text-text">
+                    <MorphingDialogTitle className="text-title font-semibold text-text">
                         {project.name}
                     </MorphingDialogTitle>
-                    <MorphingDialogSubtitle className="text-ui text-text-2">
+                    <MorphingDialogSubtitle className="text-body text-text-2">
                         {project.author}
                     </MorphingDialogSubtitle>
                     {project.tags.length > 0 ? (
                         <div className="mt-1.5 flex flex-wrap gap-1.5">
                             {project.tags.slice(0, 3).map((tag) => (
-                                <Badge key={tag} variant="secondary">
+                                <Badge key={tag} variant="secondary" className="h-7 px-3 text-ui">
                                     {tag}
                                 </Badge>
                             ))}
                             {project.tags.length > 3 ? (
-                                <Badge variant="outline">+{project.tags.length - 3}</Badge>
+                                <Badge variant="outline" className="h-7 px-3 text-ui">
+                                    +{project.tags.length - 3}
+                                </Badge>
                             ) : null}
                         </div>
                     ) : null}

@@ -684,7 +684,7 @@ function HomePage() {
     }
 
     const chip =
-        'h-control justify-center rounded-ctl px-3 text-ui touch-only:h-touch aria-pressed:border-line-3 aria-pressed:bg-press aria-pressed:text-text';
+        'h-touch justify-center rounded-ctl px-3 text-body aria-pressed:border-line-3 aria-pressed:bg-press aria-pressed:text-text';
 
     return (
         <div className="flex h-full flex-col overflow-hidden bg-bg text-text">
@@ -779,7 +779,7 @@ function HomePage() {
                                                     current === tag ? null : tag
                                                 )
                                             }
-                                            className="h-control w-full justify-start px-3 text-ui aria-pressed:bg-press aria-pressed:text-text touch-only:h-touch"
+                                            className="h-touch w-full justify-start px-3 text-body aria-pressed:bg-press aria-pressed:text-text"
                                         >
                                             {tag}
                                         </Button>
@@ -808,7 +808,8 @@ function HomePage() {
                                 }
                             />
                         ) : (
-                            <div className="grid gap-x-5 gap-y-7 min-[2400px]:grid-cols-5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                            <div className="grid gap-x-8 gap-y-10 min-[2400px]:grid-cols-4 sm:grid-cols-2 lg:grid-cols-3">
+                                {/* Flow review 10: three large cards across a room display, as D01. */}
                                 {/* The server-rendered cards are the first paint; only filtering animates. */}
                                 <AnimatePresence mode="popLayout" initial={false}>
                                     {filteredProjects.map((project) => (

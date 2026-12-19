@@ -233,3 +233,23 @@ test('an anonymous Gallery reads its wall without an audit denial', async ({ bro
         await page.context().close();
     }
 });
+
+// Flow review 10 (D01): on a 1920 × 1080 room display the cards come three across, with large type.
+test('a room Gallery at 1920 × 1080 shows three large cards across', async ({ browser }) => {
+    const manifest = readHarnessManifest();
+    const { page } = await openDevice(browser, manifest);
+    try {
+        await page.setViewportSize({ width: 1920, height: 1080 });
+        const card = page.getByRole('button', { name: PROJECT, exact: true });
+        const title = card.getByText(PROJECT, { exact: true });
+        await expect(title).toBeVisible();
+        expect(
+            await title.evaluate((node) => parseFloat(getComputedStyle(node).fontSize))
+        ).toBeGreaterThanOrEqual(22);
+        const feed = (await page.getByRole('main').boundingBox())!;
+        const box = (await card.boundingBox())!;
+        expect(box.width).toBeGreaterThan(feed.width / 3.5);
+    } finally {
+        await page.context().close();
+    }
+});
