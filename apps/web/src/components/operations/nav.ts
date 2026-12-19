@@ -13,6 +13,7 @@ import {
  * Operators see Facility, Content and System; administrators also see People, Activity and
  * Settings (A04 role matrix). Operations opens on Facility (decision 56). Content's *Trusted
  * publishers* lets operators give and take back that grant without People (decision 97).
+ * Content's *Trash* holds removed media until an operator empties it by hand (decision 31).
  */
 export type OpsGroupId = 'facility' | 'content' | 'execution' | 'people' | 'activity' | 'settings';
 export type OpsLink = { to: string; label: string };
@@ -46,6 +47,7 @@ export const OPS_GROUPS: OpsGroup[] = [
             { to: '/admin/shared-media', label: 'Shared media' },
             { to: '/admin/media', label: 'Storage' },
             { to: '/admin/processing', label: 'Processing' },
+            { to: '/admin/trash', label: 'Trash' },
             { to: '/admin/publishers', label: 'Trusted publishers' }
         ]
     },

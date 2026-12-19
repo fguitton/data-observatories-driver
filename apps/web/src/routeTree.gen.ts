@@ -30,6 +30,7 @@ import { Route as AdminPublishersRouteImport } from './routes/admin/publishers'
 import { Route as AdminRolesRouteImport } from './routes/admin/roles'
 import { Route as AdminSharedMediaRouteImport } from './routes/admin/shared-media'
 import { Route as AdminSignageRouteRouteImport } from './routes/admin/signage/route'
+import { Route as AdminTrashRouteImport } from './routes/admin/trash'
 import { Route as AdminUsersRouteImport } from './routes/admin/users'
 import { Route as ApiProxyRouteImport } from './routes/api/proxy'
 import { Route as ApiReportCspRouteImport } from './routes/api/report-csp'
@@ -187,6 +188,11 @@ const AdminSharedMediaRoute = AdminSharedMediaRouteImport.update({
 const AdminSignageRouteRoute = AdminSignageRouteRouteImport.update({
   id: '/signage',
   path: '/signage',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminTrashRoute = AdminTrashRouteImport.update({
+  id: '/trash',
+  path: '/trash',
   getParentRoute: () => AdminRouteRoute,
 } as any)
 const AdminUsersRoute = AdminUsersRouteImport.update({
@@ -504,6 +510,7 @@ export interface FileRoutesByFullPath {
   '/admin/publishers': typeof AdminPublishersRoute
   '/admin/roles': typeof AdminRolesRoute
   '/admin/shared-media': typeof AdminSharedMediaRoute
+  '/admin/trash': typeof AdminTrashRoute
   '/admin/users': typeof AdminUsersRoute
   '/api/proxy': typeof ApiProxyRoute
   '/api/report-csp': typeof ApiReportCspRoute
@@ -579,6 +586,7 @@ export interface FileRoutesByTo {
   '/admin/publishers': typeof AdminPublishersRoute
   '/admin/roles': typeof AdminRolesRoute
   '/admin/shared-media': typeof AdminSharedMediaRoute
+  '/admin/trash': typeof AdminTrashRoute
   '/admin/users': typeof AdminUsersRoute
   '/api/proxy': typeof ApiProxyRoute
   '/api/report-csp': typeof ApiReportCspRoute
@@ -657,6 +665,7 @@ export interface FileRoutesById {
   '/admin/publishers': typeof AdminPublishersRoute
   '/admin/roles': typeof AdminRolesRoute
   '/admin/shared-media': typeof AdminSharedMediaRoute
+  '/admin/trash': typeof AdminTrashRoute
   '/admin/users': typeof AdminUsersRoute
   '/api/proxy': typeof ApiProxyRoute
   '/api/report-csp': typeof ApiReportCspRoute
@@ -735,6 +744,7 @@ export interface FileRouteTypes {
     | '/admin/publishers'
     | '/admin/roles'
     | '/admin/shared-media'
+    | '/admin/trash'
     | '/admin/users'
     | '/api/proxy'
     | '/api/report-csp'
@@ -810,6 +820,7 @@ export interface FileRouteTypes {
     | '/admin/publishers'
     | '/admin/roles'
     | '/admin/shared-media'
+    | '/admin/trash'
     | '/admin/users'
     | '/api/proxy'
     | '/api/report-csp'
@@ -887,6 +898,7 @@ export interface FileRouteTypes {
     | '/admin/publishers'
     | '/admin/roles'
     | '/admin/shared-media'
+    | '/admin/trash'
     | '/admin/users'
     | '/api/proxy'
     | '/api/report-csp'
@@ -1131,6 +1143,13 @@ declare module '@tanstack/react-router' {
       path: '/signage'
       fullPath: '/admin/signage'
       preLoaderRoute: typeof AdminSignageRouteRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/trash': {
+      id: '/admin/trash'
+      path: '/trash'
+      fullPath: '/admin/trash'
+      preLoaderRoute: typeof AdminTrashRouteImport
       parentRoute: typeof AdminRouteRoute
     }
     '/admin/users': {
@@ -1651,6 +1670,7 @@ interface AdminRouteRouteChildren {
   AdminPublishersRoute: typeof AdminPublishersRoute
   AdminRolesRoute: typeof AdminRolesRoute
   AdminSharedMediaRoute: typeof AdminSharedMediaRoute
+  AdminTrashRoute: typeof AdminTrashRoute
   AdminUsersRoute: typeof AdminUsersRoute
   AdminSettingsMailRoute: typeof AdminSettingsMailRoute
   AdminSettingsIndexRoute: typeof AdminSettingsIndexRoute
@@ -1669,6 +1689,7 @@ const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminPublishersRoute: AdminPublishersRoute,
   AdminRolesRoute: AdminRolesRoute,
   AdminSharedMediaRoute: AdminSharedMediaRoute,
+  AdminTrashRoute: AdminTrashRoute,
   AdminUsersRoute: AdminUsersRoute,
   AdminSettingsMailRoute: AdminSettingsMailRoute,
   AdminSettingsIndexRoute: AdminSettingsIndexRoute,

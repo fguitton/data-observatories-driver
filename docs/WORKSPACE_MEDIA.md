@@ -69,6 +69,10 @@ New uploads use the [wall encoding settings](../apps/web/src/lib/jobs/videoEncod
 
 Deploy matching versions to all workers and gateways before opting into retention or re-encoding. An old worker may delete the input after completion. This feature does not automatically re-encode the library.
 
+## Trash
+
+**Remove** on a project's Media moves a file to Trash at once, with **Undo** in the toast. Its owners and editors can undo the removal; operators and administrators restore any file from **Operations → Content → Trash**. Nothing in Trash is deleted on a schedule (decisions 14 and 31). An operator or administrator selects **Empty Trash** and confirms the number of files; a changed count refuses. Each file then goes through the retirement check below: a file still used by a release, slide, source or other record stays in Trash, and so does one that cannot be checked, such as an upload that never finished processing. Activity records each restore, each permanent deletion and the emptying with its counts. Emptying runs while the gateway serves requests, unlike the offline procedure below.
+
 ## Offline upload retention
 
 Nothing is deleted automatically, and a soft-deleted upload has no waiting period: permanent removal is only this manual review (decision 14). This maintenance command handles one upload ID at a time. Run from the repository root in the same resolved database and storage environment as the gateway. The first command is read-only.

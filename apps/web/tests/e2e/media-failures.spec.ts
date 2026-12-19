@@ -23,7 +23,9 @@ async function uploadInMedia(page: Page, file: { name: string; mimeType: string;
 }
 
 // AUT-55: a file cut short arrives, fails its check, and stays in Media saying why.
-test('an image cut short stays in Media as truncated, with no Try again', async ({ page }) => {
+test('an image cut short stays in Media as truncated, with Remove and no Try again', async ({
+    page
+}) => {
     const name = 'cut-' + randomUUID() + '.png';
     const png = readFileSync(resolve(process.cwd(), 'apps/web/public/favicon-96x96.png'));
     const dialog = await uploadInMedia(page, {
@@ -52,10 +54,11 @@ test('an image cut short stays in Media as truncated, with no Try again', async 
     const detail = page.getByRole('dialog', { name });
     await expect(detail.getByRole('alert')).toContainText('The file is truncated');
     await expect(detail.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await expect(detail.getByRole('button', { name: 'Remove' })).toBeVisible();
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'More actions for ' + name }).click();
-    await page.getByRole('menuitem', { name: 'Delete…' }).click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+    await page.getByRole('menuitem', { name: 'Remove' }).click();
+    await expect(page.getByText('Moved to Trash. Restore it from Operations.')).toBeVisible();
     await expect(page.getByTitle(name, { exact: true })).toHaveCount(0);
 });
 

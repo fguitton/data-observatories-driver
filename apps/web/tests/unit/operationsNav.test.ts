@@ -17,3 +17,11 @@ test('Trusted publishers is in Operations for operators and administrators only'
     expect(links('operator')).not.toContain('/admin/users');
     expect(links('admin')).toContain('/admin/users');
 });
+
+// PLT-62: Trash lives in Operations, for operators and administrators, who empty it by hand.
+test('Trash is in Operations for operators and administrators only', () => {
+    const links = (role: string) =>
+        opsGroupsFor({ role }).flatMap((group) => group.links.map((link) => link.to));
+    for (const role of ['operator', 'admin']) expect(links(role)).toContain('/admin/trash');
+    for (const role of ['user', 'superuser']) expect(links(role)).not.toContain('/admin/trash');
+});

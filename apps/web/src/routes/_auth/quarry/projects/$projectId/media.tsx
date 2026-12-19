@@ -22,7 +22,6 @@ import type { AssetDocument } from '@repo/db/documents';
 import { inFolder } from '@repo/db/media-folders';
 import { Button } from '@repo/ui/components/button';
 import { Checkbox } from '@repo/ui/components/checkbox';
-import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
 import { DateDisplay } from '@repo/ui/components/date-display';
 import {
     Dialog,
@@ -82,6 +81,7 @@ import { canEditIn } from '~/lib/projectRole';
 import { $retryAssetProcessing } from '~/server/operations.fns';
 import { $deleteAsset } from '~/server/projects.fns';
 import { projectAssetsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
+import { $restoreAsset } from '~/server/trash.fns';
 
 type Asset = Omit<AssetDocument, '_id' | '_version'>;
 
@@ -165,7 +165,6 @@ function MediaPage() {
         blurhash?: string | null;
         sizes?: number[] | null;
     } | null>(null);
-    const [deleting, setDeleting] = useState<Asset | null>(null);
     const [failed, setFailed] = useState<Asset | null>(null);
     const [moving, setMoving] = useState<{ ids: string[]; title: string; current?: string } | null>(
         null
@@ -200,12 +199,23 @@ function MediaPage() {
             queryKey: projectAssetsQueryOptions(projectId).queryKey
         });
     }, [projectId, queryClient]);
-    const remove = useMutation({
-        mutationFn: $deleteAsset,
-        onSuccess: () => {
+    const restore = useMutation({
+        mutationFn: (asset: Asset) => $restoreAsset({ data: asset.id }),
+        onSuccess: (_, asset) => {
             refresh();
-            toast.success((deleting?.name ?? 'File') + ' deleted');
-            setDeleting(null);
+            toast.success(asset.name + ' is back in Media');
+        },
+        onError: (e) => toast.error(e.message)
+    });
+    // Remove moves a file to Trash at once, with Undo (AUT-61). Nothing is deleted for good here.
+    const remove = useMutation({
+        mutationFn: (asset: Asset) => $deleteAsset({ data: { id: asset.id } }),
+        onSuccess: (_, asset) => {
+            refresh();
+            setFailed(null);
+            toast.success('Moved to Trash. Restore it from Operations.', {
+                action: { label: 'Undo', onClick: () => restore.mutate(asset) }
+            });
         },
         onError: (e) => toast.error(e.message)
     });
@@ -237,7 +247,7 @@ function MediaPage() {
             canEdit &&
             ((asset: Asset) =>
                 setMoving({ ids: [asset.id], title: asset.name, current: asset.folder ?? '' })),
-        remove: canEdit && ((asset: Asset) => setDeleting(asset)),
+        remove: canEdit && ((asset: Asset) => remove.mutate(asset)),
         retry: (asset: Asset) =>
             !!user &&
             !!asset.mediaFailure &&
@@ -440,21 +450,12 @@ function MediaPage() {
                     setMoving(null);
                 }}
             />
-            <ConfirmDialog
-                open={!!deleting}
-                onOpenChange={(open) => !open && !remove.isPending && setDeleting(null)}
-                title={'Delete ' + (deleting?.name ?? '') + '?'}
-                description="It is removed from this project’s media. Slides that use it will show a gap."
-                confirmLabel="Delete"
-                pendingLabel="Deleting…"
-                pending={remove.isPending}
-                danger
-                onConfirm={() => deleting && remove.mutate({ data: { id: deleting.id } })}
-            />
             <FailureDetail
                 asset={failed}
                 retry={failed ? actions.retry(failed) : false}
                 retrying={retry.isPending}
+                remove={failed && actions.own(failed) ? actions.remove : false}
+                removing={remove.isPending}
                 onClose={() => setFailed(null)}
             />
         </div>
@@ -566,11 +567,16 @@ function FailureDetail({
     asset,
     retry,
     retrying,
+    remove,
+    removing,
     onClose
 }: {
     asset: Asset | null;
     retry: false | (() => void);
     retrying: boolean;
+    /** Moves the file to Trash, when this person may manage it. */
+    remove: false | ((asset: Asset) => void);
+    removing: boolean;
     onClose: () => void;
 }) {
     const failure = asset?.mediaFailure;
@@ -586,8 +592,30 @@ function FailureDetail({
                         <ErrorNotice
                             title={text.title}
                             body={text.body}
-                            onRetry={retry || undefined}
-                            retrying={retrying}
+                            action={
+                                (retry || remove) && (
+                                    <div className="flex gap-2">
+                                        {retry && (
+                                            <Button
+                                                variant="outline"
+                                                disabled={retrying}
+                                                onClick={retry}
+                                            >
+                                                <ArrowClockwiseIcon aria-hidden /> Try again
+                                            </Button>
+                                        )}
+                                        {remove && asset && (
+                                            <Button
+                                                variant="outline"
+                                                disabled={removing}
+                                                onClick={() => remove(asset)}
+                                            >
+                                                <TrashIcon aria-hidden /> Remove
+                                            </Button>
+                                        )}
+                                    </div>
+                                )
+                            }
                         />
                     )}
                 </DialogBody>
@@ -642,7 +670,7 @@ function More({ asset, actions }: { asset: Asset; actions: Actions }) {
                             variant="destructive"
                             onClick={() => actions.remove && actions.remove(asset)}
                         >
-                            <TrashIcon aria-hidden /> Delete…
+                            <TrashIcon aria-hidden /> Remove
                         </DropdownMenuItem>
                     </>
                 )}
