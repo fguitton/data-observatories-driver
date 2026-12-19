@@ -8,6 +8,7 @@ import { MongoClient, ObjectId } from 'mongodb';
 
 import { jobFailure, reconcileMedia } from '../lib/jobs/mediaReconcile';
 import type { JobDocument } from '../lib/jobs/types';
+import { canPlaceAsset, mediaStateHeaders, type AssetLibraryAsset } from '../lib/mediaUtils';
 import { recordMediaFailures } from './mediaFailures';
 import { retryJob } from './operations';
 import { failedJobOf } from './processingRetry';
@@ -137,3 +138,37 @@ test.skipIf(!uri)(
         }
     }
 );
+
+test.skipIf(!uri)('a failure stored in the old format reads as failed, not ready', async () => {
+    const client = new MongoClient(uri!);
+    const db = client.db('media_failures_' + new ObjectId());
+    try {
+        const assets = projectLibraryCollections(db).assets;
+        const projectId = new ObjectId();
+        await assets.insertMany([
+            { projectId, name: 'old.png', url: 'old.png', mediaFailed: true },
+            {
+                projectId,
+                name: 'big.tif',
+                url: 'big.tif',
+                previewUrl: 'big.webp',
+                deepZoom: {
+                    schemaVersion: 1,
+                    width: 9000,
+                    height: 9000,
+                    status: 'failed',
+                    error: 'Couldn’t prepare this image for displays.'
+                }
+            }
+        ]);
+        await recordMediaFailures(db);
+        for (const url of ['old.png', 'big.tif']) {
+            const asset = await assets.findOne<AssetLibraryAsset>({ url });
+            expect(mediaStateHeaders(asset!)['X-Vizzy-Media-State']).toBe('failed');
+            expect(canPlaceAsset(asset!)).toBe(false);
+        }
+    } finally {
+        await db.dropDatabase();
+        await client.close();
+    }
+});
