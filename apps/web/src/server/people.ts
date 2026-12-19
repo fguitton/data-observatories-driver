@@ -64,3 +64,21 @@ export async function findPeople(
         .toArray();
     return records.slice(0, PEOPLE_RESULT_LIMIT).map(personForGrant);
 }
+
+/** Everyone who holds the grant now, for the list on Trusted publishers (flow review 27). */
+export async function trustedPublishers(
+    actor: { role?: unknown } | null | undefined,
+    people: PeopleSource
+): Promise<PersonForGrant[]> {
+    if (!mayFindPeople(actor)) throw new PeopleRefused('Forbidden');
+    const records = await people
+        .find(
+            { trustedPublisher: true },
+            {
+                projection: { _id: 1, id: 1, name: 1, email: 1, role: 1, trustedPublisher: 1 },
+                sort: { name: 1, email: 1 }
+            }
+        )
+        .toArray();
+    return records.map(personForGrant);
+}

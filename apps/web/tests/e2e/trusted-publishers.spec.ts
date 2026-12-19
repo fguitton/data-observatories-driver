@@ -50,6 +50,13 @@ test.describe('Trusted publishers in Operations', () => {
             person = await find();
             await expect(person).toContainText('Trusted publisher');
             await expect(person).not.toContainText('Not a trusted publisher');
+            // Flow review 27: the page lists who holds the grant, each with Remove.
+            const listed = page
+                .getByRole('list', { name: 'Current trusted publishers' })
+                .getByRole('listitem', { name: 'Viewer Test' });
+            await expect(
+                listed.getByRole('button', { name: 'Revoke Viewer Test’s grant' })
+            ).toHaveText('Remove');
 
             await person.getByRole('button', { name: 'Revoke Viewer Test’s grant' }).click();
             await expect(

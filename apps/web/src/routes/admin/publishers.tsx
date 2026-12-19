@@ -10,7 +10,11 @@ import { toast } from 'sonner';
 
 import { EmptyList } from '~/components/library/AdminFeedback';
 import { roleName } from '~/components/operations/roles';
-import { $adminSetUserTrustedPublisher, $operatorFindPeople } from '~/server/admin.fns';
+import {
+    $adminSetUserTrustedPublisher,
+    $operatorFindPeople,
+    $operatorTrustedPublishers
+} from '~/server/admin.fns';
 import { PEOPLE_QUERY_MIN, PEOPLE_RESULT_LIMIT, type PersonForGrant } from '~/server/people';
 
 export const Route = createFileRoute('/admin/publishers')({
@@ -22,6 +26,10 @@ const peopleQuery = (term: string) => ({
     queryKey: ['operations', 'people', term],
     queryFn: () => $operatorFindPeople({ data: { query: term } })
 });
+const trustedQuery = {
+    queryKey: ['operations', 'people', 'trusted'],
+    queryFn: () => $operatorTrustedPublishers()
+};
 
 /**
  * Trusted publishers (decision 97): operators find a person by name or email and grant or revoke
@@ -32,12 +40,40 @@ function TrustedPublishers() {
     const [term, setTerm] = useState('');
     const people = useQuery({ ...peopleQuery(term), enabled: term.length >= PEOPLE_QUERY_MIN });
     const tooShort = draft.trim().length < PEOPLE_QUERY_MIN;
+    const trusted = useQuery(trustedQuery);
     return (
         <>
             <PageHead
                 title="Trusted publishers"
                 description="Users on this list can publish the projects they own or edit, without changing their role."
             />
+            <section aria-labelledby="trusted-now" className="flex max-w-3xl flex-col gap-2">
+                <h2 id="trusted-now" className="text-body font-semibold">
+                    Current trusted publishers
+                    {trusted.data ? (
+                        <span className="ml-2 font-normal text-text-2">{trusted.data.length}</span>
+                    ) : null}
+                </h2>
+                {trusted.isError ? (
+                    <p role="alert" className="text-err">
+                        Could not load the list: {trusted.error.message}
+                    </p>
+                ) : !trusted.data ? (
+                    <p className="text-text-2">Loading the list…</p>
+                ) : trusted.data.length ? (
+                    <ul
+                        aria-label="Current trusted publishers"
+                        className="flex flex-col divide-y divide-line border-y border-line"
+                    >
+                        {trusted.data.map((person) => (
+                            <PersonRow key={person.id} person={person} />
+                        ))}
+                    </ul>
+                ) : (
+                    <p className="text-text-2">No one yet. Find a person below to add them.</p>
+                )}
+            </section>
+            <h2 className="text-body font-semibold">Add a person</h2>
             <form
                 aria-label="Find a person"
                 className="flex max-w-xl gap-2"
@@ -74,7 +110,7 @@ function TrustedPublishers() {
                         className="flex max-w-3xl flex-col divide-y divide-line border-y border-line"
                     >
                         {people.data.map((person) => (
-                            <PersonRow key={person.id} person={person} term={term} />
+                            <PersonRow key={person.id} person={person} />
                         ))}
                     </ul>
                     {people.data.length === PEOPLE_RESULT_LIMIT ? (
@@ -92,7 +128,7 @@ function TrustedPublishers() {
     );
 }
 
-function PersonRow({ person, term }: { person: PersonForGrant; term: string }) {
+function PersonRow({ person }: { person: PersonForGrant }) {
     const queryClient = useQueryClient();
     const name = person.name || person.email.split('@')[0];
     const trusted = person.trustedPublisher;
@@ -105,7 +141,8 @@ function PersonRow({ person, term }: { person: PersonForGrant; term: string }) {
                     ? `${name} is a trusted publisher`
                     : `${name} is no longer a trusted publisher`
             );
-            void queryClient.invalidateQueries({ queryKey: peopleQuery(term).queryKey });
+            // The search results and the list of trusted publishers both change.
+            void queryClient.invalidateQueries({ queryKey: ['operations', 'people'] });
             void queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
         },
         onError: (error) =>

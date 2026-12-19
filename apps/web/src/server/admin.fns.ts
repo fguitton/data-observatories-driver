@@ -50,7 +50,7 @@ import {
 } from './admin';
 import { logAuditSuccess } from './audit';
 import { collections } from './collections';
-import { PEOPLE_QUERY_MIN, findPeople } from './people';
+import { PEOPLE_QUERY_MIN, findPeople, trustedPublishers } from './people';
 
 function authContextFromServerFnContext(context: unknown): AuthContext {
     const c = context as
@@ -416,6 +416,10 @@ export const $operatorFindPeople = createServerFn({ method: 'GET' })
     .middleware([operatorMiddleware])
     .validator(z.object({ query: z.string().trim().min(PEOPLE_QUERY_MIN).max(120) }))
     .handler(({ data, context }) => findPeople(context.user, data.query, collections.users));
+
+export const $operatorTrustedPublishers = createServerFn({ method: 'GET' })
+    .middleware([operatorMiddleware])
+    .handler(({ context }) => trustedPublishers(context.user, collections.users));
 
 export const $adminImpersonateUser = createServerFn({ method: 'POST' })
     .middleware([adminMiddleware])

@@ -7,6 +7,7 @@ import {
     PEOPLE_RESULT_LIMIT,
     PeopleRefused,
     findPeople,
+    trustedPublishers,
     type PeopleSource
 } from './people';
 
@@ -115,5 +116,28 @@ describe('the operators’ person lookup', () => {
         expect(calls[0]!.options.limit).toBe(PEOPLE_RESULT_LIMIT);
         expect(PEOPLE_RESULT_LIMIT).toBe(20);
         expect(PEOPLE_QUERY_MIN).toBe(2);
+    });
+});
+
+// Flow review 27: the page lists who holds the grant now, not only a search box.
+describe('the list of trusted publishers', () => {
+    test('operators and admins see everyone holding the grant; others are refused', async () => {
+        const { source, calls } = accounts([
+            {
+                _id: 'a',
+                name: 'Ada',
+                email: 'ada@example.org',
+                role: 'user',
+                trustedPublisher: true
+            }
+        ]);
+        for (const actor of [{ role: 'user' }, null])
+            expect(await refused(trustedPublishers(actor, source))).toBe(true);
+        expect(calls).toHaveLength(0);
+        expect(await trustedPublishers(operator, source)).toEqual([
+            { id: 'a', name: 'Ada', email: 'ada@example.org', role: 'user', trustedPublisher: true }
+        ]);
+        expect(calls[0]!.filter).toEqual({ trustedPublisher: true });
+        expect(Object.keys(calls[0]!.options.projection)).not.toContain('password');
     });
 });
