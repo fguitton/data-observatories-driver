@@ -1,24 +1,23 @@
 import { WarningIcon, XCircleIcon } from '@phosphor-icons/react';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
+import type { StageLayout } from '@repo/db/schema';
 import { Button } from '@repo/ui/components/button';
 import { DateDisplay } from '@repo/ui/components/date-display';
 import { PageHead, SectionHead } from '@repo/ui/components/page-head';
 import { cn } from '@repo/ui/lib/utils';
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { useState } from 'react';
 
-import { ProjectForm } from '~/components/ProjectForm';
 import { PublishDialog, useMayPublish } from '~/components/PublishDialog';
 import { lastEditMode, STUDIO_PAGE, useStudioFormat } from '~/components/StudioShell';
 import { canViewProjectAudits, isAdmin } from '~/lib/authz';
 import { mediaFailureText } from '~/lib/mediaFailure';
-import { canEditIn } from '~/lib/projectRole';
+import { canEditIn, formatLabel } from '~/lib/projectRole';
 import { editLink } from '~/lib/studioLinks';
-import { releaseName, versionName, versionsOf } from '~/lib/versions';
+import { recentActivity, releaseName, versionsOf } from '~/lib/versions';
 import { workspace } from '~/lib/workspaceClient';
-import { $failedMedia, $updateProject } from '~/server/projects.fns';
+import { $failedMedia } from '~/server/projects.fns';
 import { commitsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 import type { deployment } from '~/server/workspace/deployment';
 import type { deploymentOverview } from '~/server/workspace/deploymentOverview';
@@ -40,11 +39,10 @@ type Deployment = ReturnType<typeof deploymentOverview<Awaited<ReturnType<typeof
 
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
-/** S04 Overview (decision 57): details beside what needs attention and recent activity. */
+/** S04 Overview (decision 57): presentations and details beside what needs attention and recent activity. */
 function Overview() {
     const { projectId } = Route.useParams();
     const { branch } = Route.useSearch();
-    const queryClient = useQueryClient();
     const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
     const { data: user } = useSuspenseQuery(authQueryOptions());
     const stageId = useStudioFormat(project);
@@ -54,18 +52,6 @@ function Overview() {
     const versions = commits.data ? versionsOf(commits.data, stage) : [];
     const release = versions.find((v) => v.id === stage.publishedCommitId);
     const draft = versions.find((v) => v.working && !v.workspaceBranch);
-
-    const baseline = useRef(project);
-    const mutation = useMutation({
-        mutationFn: (data: Parameters<typeof $updateProject>[0]['data']) =>
-            $updateProject({ data }),
-        onSuccess: (_result, data) => {
-            const { expected: _expected, id: _id, ...changes } = data;
-            baseline.current = { ...baseline.current, ...changes };
-            void queryClient.invalidateQueries({ queryKey: ['projects'] });
-        },
-        onError: (e) => toast.error(e.message)
-    });
 
     const releaseLine = !stage.publishedCommitId
         ? 'No release yet'
@@ -120,53 +106,10 @@ function Overview() {
                 }
             />
             <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
-                {editor ? (
-                    <ProjectForm
-                        key={projectId}
-                        projectId={projectId}
-                        defaultValues={{
-                            name: project.name,
-                            authorOrganisation: project.authorOrganisation,
-                            description: project.description,
-                            tags: project.tags,
-                            visibility: project.visibility,
-                            heroImages: project.heroImages,
-                            customControlUrl: project.customControlUrl ?? '',
-                            customRenderUrl: project.customRenderUrl ?? '',
-                            customRenderCompat: project.customRenderCompat ?? false,
-                            customRenderProxy: project.customRenderProxy ?? false,
-                            collaborators: project.collaborators
-                        }}
-                        onSubmit={({ collaborators: _collaborators, layout: _layout, ...data }) => {
-                            const patch = Object.fromEntries(
-                                Object.entries(data)
-                                    .map(([k, v]) => [k, v ?? ''] as const)
-                                    .filter(
-                                        ([k, v]) =>
-                                            JSON.stringify(v) !==
-                                            JSON.stringify(
-                                                Reflect.get(baseline.current, k) ??
-                                                    (typeof v === 'boolean' ? false : '')
-                                            )
-                                    )
-                            );
-                            if (!Object.keys(patch).length) return;
-                            const expected = Object.fromEntries(
-                                Object.keys(patch).map((k) => [
-                                    k,
-                                    Reflect.get(baseline.current, k) ?? null
-                                ])
-                            );
-                            mutation.mutate({ ...patch, id: projectId, expected });
-                        }}
-                        isSubmitting={mutation.isPending}
-                        submitLabel="Save changes"
-                        autoSave
-                        autoSaveDelayMs={1200}
-                    />
-                ) : (
-                    <ReadOnlyDetails project={project} />
-                )}
+                <div className="flex flex-col gap-8">
+                    <Presentations project={project} />
+                    <ReadOnlyDetails project={project} projectId={projectId} editor={editor} />
+                </div>
                 <aside className="flex flex-col gap-8">
                     {editor && <NeedsAttention projectId={projectId} stageId={stageId} />}
                     <section aria-labelledby="recent-activity">
@@ -198,22 +141,18 @@ function Overview() {
                             <p className="text-text-2">Loading recent versions…</p>
                         ) : (
                             <ul className="flex flex-col divide-y divide-line">
-                                {versions.slice(0, 5).map((v) => (
+                                {recentActivity(versions).map((line) => (
                                     <li
-                                        key={v.id}
+                                        key={line.id}
                                         className="flex items-baseline justify-between gap-3 py-2"
                                     >
                                         <span className="min-w-0">
-                                            <span className="font-medium">
-                                                {(v.authorEmail ?? 'Someone').split('@')[0]}
-                                            </span>{' '}
-                                            {v.working
-                                                ? 'edited the slides (not saved as a version yet)'
-                                                : 'saved ' + versionName(v).toLowerCase()}
+                                            <span className="font-medium">{line.who}</span>{' '}
+                                            {line.what}
                                         </span>
                                         <DateDisplay
                                             className="shrink-0 text-text-2"
-                                            value={v.updatedAt ?? v.createdAt}
+                                            value={line.at}
                                             fallback=""
                                         />
                                     </li>
@@ -230,15 +169,37 @@ function Overview() {
     );
 }
 
-/** Viewers read the details; only editors change them. */
+/**
+ * The project's details, read here; editors change them in Settings (flow review 17), so Overview
+ * never repeats the New project form.
+ */
 function ReadOnlyDetails({
-    project
+    project,
+    projectId,
+    editor
 }: {
     project: { authorOrganisation: string; description: string; tags: string[] };
+    projectId: string;
+    editor: boolean;
 }) {
     return (
         <section aria-labelledby="project-details" className="flex flex-col gap-4">
-            <SectionHead id="project-details" title="Details" />
+            <SectionHead
+                id="project-details"
+                title="Details"
+                aside={
+                    editor ? (
+                        <Link
+                            to="/quarry/projects/$projectId/settings"
+                            params={{ projectId }}
+                            hash="details"
+                            className="hover:text-text"
+                        >
+                            Change in Settings
+                        </Link>
+                    ) : undefined
+                }
+            />
             <dl className="grid gap-4 md:grid-cols-2">
                 <div>
                     <dt className="text-text-2">Organisation</dt>
@@ -253,6 +214,44 @@ function ReadOnlyDetails({
                     <dd className="whitespace-pre-wrap">{project.description || '—'}</dd>
                 </div>
             </dl>
+        </section>
+    );
+}
+
+/** The project's presentations, one per display size, each with what is in the Gallery. */
+function Presentations({
+    project
+}: {
+    project: {
+        stages: {
+            id: string;
+            name: string;
+            order: number;
+            archivedAt?: number | null;
+            publishedCommitId?: string | null;
+            layout: StageLayout;
+        }[];
+    };
+}) {
+    const stages = project.stages.filter((s) => !s.archivedAt).sort((a, b) => a.order - b.order);
+    return (
+        <section aria-labelledby="presentations" className="flex flex-col gap-3">
+            <SectionHead id="presentations" title="Presentations" />
+            <ul className="divide-y divide-line border-y border-line">
+                {stages.map((stage) => (
+                    <li key={stage.id} className="flex items-baseline justify-between gap-3 py-2">
+                        <span className="min-w-0 truncate">
+                            <span className="font-medium">{stage.name}</span>{' '}
+                            <span className="font-mono text-text-2">
+                                {formatLabel(stage.layout)}
+                            </span>
+                        </span>
+                        <span className="shrink-0 text-text-2">
+                            {stage.publishedCommitId ? 'In the Gallery' : 'No release yet'}
+                        </span>
+                    </li>
+                ))}
+            </ul>
         </section>
     );
 }

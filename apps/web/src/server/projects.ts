@@ -1000,9 +1000,18 @@ export async function getProjectCommits(projectId: string, stageId: string) {
     ]);
     const builds = new Map(releases.map((r) => [r._id, r.artifact.slice(0, 12)]));
     const names = new Map(sources.map((row) => [row._id.slice(projectId.length + 1), row.refName]));
+    // Flow review 17: people by their display name, never by the start of their address.
+    const emails = [...new Set(commits.flatMap((c) => (c.authorEmail ? [c.authorEmail] : [])))];
+    const people = emails.length
+        ? await collections.users
+              .find({ email: { $in: emails } }, { projection: { email: 1, name: 1 } })
+              .toArray()
+        : [];
+    const authors = new Map(people.map((p) => [p.email, p.name?.trim() || undefined]));
     return commits.map((commit) => ({
         ...commit,
         sourceName: commit.workspaceBranch ? names.get(commit.workspaceBranch) : undefined,
+        authorName: commit.authorEmail ? authors.get(commit.authorEmail) : undefined,
         pinnedBuild: builds.get(commit.id)
     }));
 }

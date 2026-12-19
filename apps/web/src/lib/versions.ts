@@ -1,7 +1,12 @@
 import type { PublicDoc } from '@repo/db/collections';
 import type { CommitDocument, ProjectStage } from '@repo/db/documents';
 
-export type Commit = PublicDoc<CommitDocument> & { sourceName?: string; pinnedBuild?: string };
+export type Commit = PublicDoc<CommitDocument> & {
+    sourceName?: string;
+    /** The author's display name, when they have one. */
+    authorName?: string;
+    pinnedBuild?: string;
+};
 
 export type Version = Commit & {
     /** Saved versions count up from 1 per format, oldest first. Working copies have none. */
@@ -96,4 +101,24 @@ export function publishChoices(
     const saved = versions.filter((v) => !v.working && v.id !== stage.publishedCommitId);
     const current = versions.find((v) => v.id === stage.headCommitId && v.working);
     return mainHasCode && current ? [current, ...saved] : saved;
+}
+
+/**
+ * Overview's recent activity (flow review 17): saved versions and working copies with edits not
+ * yet saved, newest first, each by the person's name. A working copy that matches its last saved
+ * version is not news: the save is.
+ */
+export function recentActivity(versions: Version[], limit = 5) {
+    return versions
+        .filter((v) => !v.working || v.unsaved)
+        .sort((a, b) => Number(b.updatedAt ?? b.createdAt) - Number(a.updatedAt ?? a.createdAt))
+        .slice(0, limit)
+        .map((v) => ({
+            id: v.id,
+            who: v.authorName || 'Someone',
+            what: v.working
+                ? 'edited the slides (not saved as a version yet)'
+                : 'saved ' + versionName(v).toLowerCase(),
+            at: v.updatedAt ?? v.createdAt
+        }));
 }

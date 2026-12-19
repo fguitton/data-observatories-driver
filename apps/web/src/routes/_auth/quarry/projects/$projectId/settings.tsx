@@ -32,9 +32,10 @@ import { WallGlyph } from '@repo/ui/components/wall-glyph';
 import { cn } from '@repo/ui/lib/utils';
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { ProjectForm } from '~/components/ProjectForm';
 import { PublishDialog, useMayPublish } from '~/components/PublishDialog';
 import { STUDIO_PAGE } from '~/components/StudioShell';
 import { WallPresetPicker } from '~/components/WallPresetPicker';
@@ -62,7 +63,7 @@ function useProject(projectId: string) {
     return useSuspenseQuery(projectQueryOptions(projectId)).data;
 }
 
-/** S04 settings: formats, people (decision 78: Make owner, last owner kept) and archiving. */
+/** S04 settings: details, formats, people (decision 78: Make owner, last owner kept) and archiving. */
 function Settings() {
     const { projectId } = Route.useParams();
     const project = useProject(projectId);
@@ -71,6 +72,7 @@ function Settings() {
     return (
         <div className={cn(STUDIO_PAGE, 'flex max-w-4xl flex-col gap-10')}>
             <PageHead title="Settings" />
+            {canEditIn(project, user) && <Details project={project} />}
             <Formats project={project} editor={canEditIn(project, user)} />
             <People project={project} owner={owner} self={user?.email ?? ''} />
             {isAdmin(user?.role) && (
@@ -95,6 +97,69 @@ function Settings() {
                 </section>
             )}
             {owner && <Archive project={project} />}
+        </div>
+    );
+}
+
+/**
+ * The project's details: the form a new project starts with, and its Gallery listing, images and
+ * addresses. They live here, not on Overview (flow review 17), and save as they are typed.
+ */
+function Details({ project }: { project: Project }) {
+    const queryClient = useQueryClient();
+    const baseline = useRef(project);
+    const mutation = useMutation({
+        mutationFn: (data: Parameters<typeof $updateProject>[0]['data']) =>
+            $updateProject({ data }),
+        onSuccess: (_result, data) => {
+            const { expected: _expected, id: _id, ...changes } = data;
+            baseline.current = { ...baseline.current, ...changes };
+            void queryClient.invalidateQueries({ queryKey: ['projects'] });
+        },
+        onError: (e) => toast.error(e.message)
+    });
+    return (
+        <div id="details" className="scroll-mt-4">
+            <ProjectForm
+                key={project.id}
+                projectId={project.id}
+                defaultValues={{
+                    name: project.name,
+                    authorOrganisation: project.authorOrganisation,
+                    description: project.description,
+                    tags: project.tags,
+                    visibility: project.visibility,
+                    heroImages: project.heroImages,
+                    customControlUrl: project.customControlUrl ?? '',
+                    customRenderUrl: project.customRenderUrl ?? '',
+                    customRenderCompat: project.customRenderCompat ?? false,
+                    customRenderProxy: project.customRenderProxy ?? false,
+                    collaborators: project.collaborators
+                }}
+                onSubmit={({ collaborators: _collaborators, layout: _layout, ...data }) => {
+                    const patch = Object.fromEntries(
+                        Object.entries(data)
+                            .map(([k, v]) => [k, v ?? ''] as const)
+                            .filter(
+                                ([k, v]) =>
+                                    JSON.stringify(v) !==
+                                    JSON.stringify(
+                                        Reflect.get(baseline.current, k) ??
+                                            (typeof v === 'boolean' ? false : '')
+                                    )
+                            )
+                    );
+                    if (!Object.keys(patch).length) return;
+                    const expected = Object.fromEntries(
+                        Object.keys(patch).map((k) => [k, Reflect.get(baseline.current, k) ?? null])
+                    );
+                    mutation.mutate({ ...patch, id: project.id, expected });
+                }}
+                isSubmitting={mutation.isPending}
+                submitLabel="Save changes"
+                autoSave
+                autoSaveDelayMs={1200}
+            />
         </div>
     );
 }

@@ -120,14 +120,24 @@ test('create, publish, rename, and archive transitions update the public gallery
             timeout: 20_000
         });
 
-        // Overview saves its details as they are typed.
+        // Flow review 17: Overview reads the details and names people; Settings changes them.
         await adminPage.goto(`/quarry/projects/${projectId}`);
+        await expect(adminPage.getByLabel('Name', { exact: true })).toHaveCount(0);
+        const activity = adminPage.getByRole('region', { name: 'Recent activity' });
+        await expect(activity).toContainText('saved version');
+        await expect(activity).not.toContainText('user_admin');
+        await expect(activity).not.toContainText('not saved as a version yet');
+        await adminPage.getByRole('link', { name: 'Change in Settings' }).click();
+        await expect(adminPage).toHaveURL(`/quarry/projects/${projectId}/settings#details`);
+        // Settings saves the details as they are typed.
         const nameInput = adminPage.getByLabel('Name', { exact: true });
         await expect(nameInput).toHaveValue(originalName);
         await nameInput.fill(renamedName);
-        await expect(adminPage.getByRole('heading', { name: renamedName, level: 1 })).toBeVisible({
-            timeout: 15_000
-        });
+        await expect(
+            adminPage
+                .getByRole('region', { name: 'Presentation' })
+                .getByRole('link', { name: renamedName })
+        ).toBeVisible({ timeout: 15_000 });
         await expect(adminPage.getByText('Saved just now')).toBeVisible({ timeout: 15_000 });
         await galleryPage.reload();
         await expect(galleryPage.getByText(renamedName, { exact: true }).first()).toBeVisible({

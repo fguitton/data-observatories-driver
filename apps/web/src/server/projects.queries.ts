@@ -120,6 +120,10 @@ export const auditsInfiniteQueryOptions = (projectId: string, filters: AuditHist
 export const commitsQueryOptions = (projectId: string, stageId: string) =>
     queryOptions({
         queryKey: ['projects', projectId, 'stages', stageId, 'commits'],
+        // Saves happen in the editor, which doesn't share this cache: every page that lists
+        // versions reads them afresh, so Overview and Versions agree (flow review 17).
+        staleTime: 0,
+        refetchOnMount: 'always',
         queryFn: () => $getProjectCommits({ data: { projectId, stageId } })
     });
 
