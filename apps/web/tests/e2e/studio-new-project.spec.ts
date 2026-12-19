@@ -54,7 +54,19 @@ test('a new project shows its missing fields, opens in the editor and can branch
     await expect(page.getByRole('list', { name: 'Main and experiments' })).toContainText('Main');
     await page.getByRole('button', { name: 'New experiment' }).click();
     const dialog = page.getByRole('dialog', { name: 'New experiment' });
-    await dialog.getByRole('textbox', { name: 'Name' }).fill('flow-check/topic');
+    // Flow review 24: the name is focused and suggested, in plain words, with no commit hash.
+    const experiment = dialog.getByRole('textbox', { name: 'Name' });
+    await expect(experiment).toBeFocused();
+    await expect(experiment).toHaveValue(/^[a-z0-9-]+\/idea$/);
+    await expect(
+        dialog.getByText(
+            'Starts as a copy of main’s latest version. Unsaved slide edits on main are saved as a version first, so it starts with them.'
+        )
+    ).toBeVisible();
+    await experiment.fill('');
+    await experiment.press('Enter');
+    await expect(dialog.getByText('Give the experiment a name.')).toBeVisible();
+    await experiment.fill('flow-check/topic');
     await expect(dialog.getByRole('button', { name: 'Create experiment' })).toBeEnabled();
     await dialog.getByRole('button', { name: 'Create experiment' }).click();
     await expect(page.getByRole('region', { name: 'History of flow-check/topic' })).toBeVisible({

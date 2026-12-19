@@ -43,7 +43,7 @@ import {
     useSuspenseQuery
 } from '@tanstack/react-query';
 import { createFileRoute, Link, useLocation, useNavigate } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { NewTabLink } from '~/components/NewTabLink';
@@ -68,6 +68,7 @@ import {
     shortCommit,
     type BranchDivergence
 } from '~/lib/branchState';
+import { suggestExperimentName } from '~/lib/experimentName';
 import { canEditIn, formatLabel } from '~/lib/projectRole';
 import { useActingAs } from '~/lib/signOut';
 import { editLink } from '~/lib/studioLinks';
@@ -1126,7 +1127,18 @@ function RenameBranch({
 
 /** New branch: a paired branch from main's latest code version, made in Vizzy and in Git. */
 function NewBranch({ projectId, onClose }: { projectId: string; onClose: (key?: string) => void }) {
-    const [name, setName] = useState('');
+    const { data: user } = useSuspenseQuery(authQueryOptions());
+    const branches = useBranches(projectId);
+    const [typed, setName] = useState<string | null>(null);
+    const [missing, setMissing] = useState(false);
+    const nameField = useRef<HTMLInputElement>(null);
+    const suggested = branches.data
+        ? suggestExperimentName(
+              user,
+              branches.data.map((branch) => branch.name)
+          )
+        : '';
+    const name = typed ?? suggested;
     const tree = useQuery({
         queryKey: ['workspace-tree', projectId],
         queryFn: () => workspace<Tree>(projectId, 'tree')
@@ -1135,7 +1147,7 @@ function NewBranch({ projectId, onClose }: { projectId: string; onClose: (key?: 
     const blocked = !tree.data || tree.data.dirty;
     return (
         <Dialog open onOpenChange={(open) => !open && onClose()}>
-            <DialogContent size="sm">
+            <DialogContent size="sm" initialFocus={nameField}>
                 <DialogHeader>
                     <DialogTitle>New experiment</DialogTitle>
                 </DialogHeader>
@@ -1144,25 +1156,30 @@ function NewBranch({ projectId, onClose }: { projectId: string; onClose: (key?: 
                         id="new-branch"
                         onSubmit={(event) => {
                             event.preventDefault();
-                            create.mutate(name.trim());
+                            if (!name.trim()) return setMissing(true);
+                            if (!blocked && !create.isPending) create.mutate(name.trim());
                         }}
                     >
                         <Field
                             id="branch-name"
                             label="Name"
+                            error={
+                                missing && !name.trim() ? 'Give the experiment a name.' : undefined
+                            }
                             help={
                                 !tree.data
                                     ? 'Checking main has a saved version…'
                                     : tree.data.dirty
                                       ? 'Save a version of main first. Your code changes are kept, but an experiment can only start from a saved version.'
-                                      : 'Starts from main’s latest version. Unsaved slide edits on main are saved as a version first, so it starts with them.'
+                                      : 'Starts as a copy of main’s latest version. Unsaved slide edits on main are saved as a version first, so it starts with them.'
                             }
                         >
                             <Input
                                 id="branch-name"
                                 aria-describedby={fieldDescription('branch-name')}
                                 className="font-mono"
-                                placeholder="your-name/topic"
+                                aria-invalid={missing && !name.trim()}
+                                ref={nameField}
                                 value={name}
                                 onChange={(e) => setName(e.target.value)}
                             />
@@ -1173,11 +1190,7 @@ function NewBranch({ projectId, onClose }: { projectId: string; onClose: (key?: 
                     <Button variant="outline" onClick={() => onClose()}>
                         Cancel
                     </Button>
-                    <Button
-                        type="submit"
-                        form="new-branch"
-                        disabled={blocked || !name.trim() || create.isPending}
-                    >
+                    <Button type="submit" form="new-branch" disabled={blocked || create.isPending}>
                         Create experiment
                     </Button>
                 </DialogFooter>
