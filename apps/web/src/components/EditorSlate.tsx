@@ -2565,7 +2565,7 @@ export function EditorSlate() {
                                     />
                                 ) : null}
                             </FastLayer>
-                            {/* A Viewer's slide takes no selection, drag or text editing. */}
+                            {/* A project viewer's slide takes no selection, drag or text editing. */}
                             <KonvaLayer listening={!readOnly}>
                                 {/* oxlint-disable-next-line react-hooks-js/refs */}
                                 {sortedLayers.map((layer) => {
