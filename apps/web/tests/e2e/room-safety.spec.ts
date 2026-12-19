@@ -612,7 +612,9 @@ test('Studio is told it cannot reach the room when a gateway’s presence is unk
         await other.getByRole('button', { name: new RegExp(wallName) }).click();
         await expect(other.getByText(`LIVE on ${wallName}`)).toBeVisible({ timeout: 15_000 });
 
-        // A second gateway registers that nobody can reach: its presence is unknown.
+        // A second gateway registers that nobody can reach: its presence is unknown. A real
+        // gateway serves no one until every member, this one included, has linked to it, and
+        // this one links only to members its heartbeat has seen; this row skips that admission.
         const self = await members.findOne({});
         await members.insertOne({
             _id: unreachable,
@@ -625,8 +627,8 @@ test('Studio is told it cannot reach the room when a gateway’s presence is unk
             seen: new Date(),
             expires: new Date(Date.now() + 120_000)
         } as never);
-        // Gateways learn of members on their heartbeat: wait until this one counts that gateway
-        // as not reporting, as Facility tells an administrator, before Studio asks.
+        // So wait until this gateway has seen the row and counts it as not reporting, as
+        // Facility tells an administrator, before Studio asks.
         const facility = await contexts[1].newPage();
         await facility.goto(`/admin/walls/${ownershipWallId}`);
         await expect(
