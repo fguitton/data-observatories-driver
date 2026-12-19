@@ -21,14 +21,16 @@ type Options = {
     job?: string;
     page: number;
 };
+/** What reading an image's text came to, in words. */
+const OCR_WORDS = { empty: 'No text found', indexed: 'Text read', cached: 'Text already read' };
 export function jobDetail(j: JobDocument) {
     if (j.status === 'stalled') return 'Worker stopped responding';
     if (j.status === 'completed') {
         if (!j.result || !('ocr' in j.result)) return 'Processed';
         // Only the fixed reason is shown. Stored text is never echoed.
-        return j.result.ocr === 'skipped' && j.result.reason === tooLargeReason
-            ? 'Skipped: ' + tooLargeReason
-            : j.result.ocr;
+        if (j.result.ocr === 'skipped')
+            return j.result.reason === tooLargeReason ? 'Skipped: ' + tooLargeReason : 'Skipped';
+        return OCR_WORDS[j.result.ocr];
     }
     if (!j.error) return j.status === 'running' ? 'Processing' : 'Waiting for a worker';
     // The image text worker stores one of a fixed set of short reasons.
@@ -56,42 +58,54 @@ export async function processingPage(db: Db, pool: string, options: Options, adm
             .find(where, { sort: { createdAt: -1, _id: -1 }, skip: options.page * 25, limit: 26 })
             .toArray()
     ]);
-    const videoUrl = (job: JobDocument) =>
-        job.type === 'process_video_asset' && 'uploadId' in job.payload
-            ? job.payload.uploadId + '.mp4'
-            : '';
-    const urls = admin ? list.map(videoUrl).filter(Boolean) : [];
-    const labels = new Map<string, string>();
-    if (urls.length) {
-        const videos = projectLibraryCollections(db).assets.find(
-            { url: { $in: urls }, deletedAt: null, hidden: { $ne: true } },
-            { projection: { url: 1, name: 1 } }
-        );
-        for await (const video of videos) labels.set(video.url, String(video.name));
-    }
-    // Name the image an image text job read or skipped, under the same rule as videos.
-    const imageIds = admin
-        ? list.flatMap((j) =>
-              j.type === 'recognize_image_text' &&
-              'assetId' in j.payload &&
-              ObjectId.isValid(j.payload.assetId)
-                  ? [new ObjectId(j.payload.assetId)]
-                  : []
-          )
-        : [];
-    const images = new Map<string, string>();
-    if (imageIds.length) {
+    // Name the file each job worked on and its project, for people who may manage processing.
+    const assetIdOf = (j: JobDocument) =>
+        'assetId' in j.payload && ObjectId.isValid(j.payload.assetId) ? j.payload.assetId : '';
+    const urlOf = (j: JobDocument) =>
+        j.type === 'process_video_asset' && 'uploadId' in j.payload
+            ? j.payload.uploadId + '.mp4'
+            : j.type === 'process_image_asset' && 'sourceFilename' in j.payload
+              ? j.payload.sourceFilename
+              : '';
+    const assetIds = admin ? [...new Set(list.map(assetIdOf).filter(Boolean))] : [];
+    const urls = admin ? [...new Set(list.map(urlOf).filter(Boolean))] : [];
+    const byId = new Map<string, { name: string; projectId: string }>();
+    const byUrl = new Map<string, { name: string; projectId: string }>();
+    if (assetIds.length || urls.length) {
         const rows = projectLibraryCollections(db).assets.find(
-            { _id: { $in: imageIds }, deletedAt: null, hidden: { $ne: true } },
+            {
+                $or: [
+                    { _id: { $in: assetIds.map((id) => new ObjectId(id)) } },
+                    { url: { $in: urls } }
+                ],
+                deletedAt: null,
+                hidden: { $ne: true }
+            },
+            { projection: { url: 1, name: 1, projectId: 1 } }
+        );
+        for await (const row of rows) {
+            const file = { name: String(row.name), projectId: String(row.projectId ?? '') };
+            byId.set(String(row._id), file);
+            if (row.url) byUrl.set(String(row.url), file);
+        }
+    }
+    const projectIds = [...new Set([...byId.values()].map((f) => f.projectId))].filter((id) =>
+        ObjectId.isValid(id)
+    );
+    const projects = new Map<string, string>();
+    if (projectIds.length) {
+        const rows = projectLibraryCollections(db).projects.find(
+            { _id: { $in: projectIds.map((id) => new ObjectId(id)) } },
             { projection: { name: 1 } }
         );
-        for await (const image of rows) images.set(String(image._id), String(image.name));
+        for await (const row of rows) projects.set(String(row._id), String(row.name));
     }
+    const fileOf = (j: JobDocument) => byId.get(assetIdOf(j)) ?? byUrl.get(urlOf(j));
     return {
         counts: processingStates.map((status) => ({ status, count: groups.get(status) ?? 0 })),
         workers: workers.map((w) => ({
             id: String(w._id),
-            name: admin ? String(w.host) : String(w._id).slice(0, 8),
+            host: admin ? String(w.host) : undefined,
             kind: String(w.kind),
             slots: Number(w.slots),
             seen: Number(w.seen),
@@ -120,11 +134,8 @@ export async function processingPage(db: Db, pool: string, options: Options, adm
             duration: j.startedAt
                 ? Math.max(0, Number(j.completedAt ?? Date.now()) - Number(j.startedAt))
                 : null,
-            videoName: labels.get(videoUrl(j)),
-            imageName:
-                j.type === 'recognize_image_text' && 'assetId' in j.payload
-                    ? images.get(j.payload.assetId)
-                    : undefined,
+            file: fileOf(j)?.name,
+            project: projects.get(fileOf(j)?.projectId ?? ''),
             reencode:
                 admin &&
                 j.nodeId === pool &&
@@ -133,7 +144,7 @@ export async function processingPage(db: Db, pool: string, options: Options, adm
                 'pooled' in j.payload &&
                 !!j.payload.pooled &&
                 j.payload.keepOriginal !== false &&
-                labels.has(videoUrl(j)) &&
+                !!fileOf(j) &&
                 !j.payload.reencodeOf,
             detail: jobDetail(j),
             available: workers.some(

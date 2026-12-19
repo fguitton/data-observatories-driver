@@ -109,21 +109,15 @@ export function ConfirmTask({
             onOpenChange={(open) => {
                 if (!open) close();
             }}
-            title={
-                encode
-                    ? 'Re-encode a copy?'
-                    : refresh
-                      ? 'Look for unread images?'
-                      : 'Try this job again?'
-            }
+            title={encode ? 'Re-encode a copy?' : refresh ? 'Scan images?' : 'Try this job again?'}
             description={
                 encode
                     ? 'Make a new copy of this video from its original file, with the current video settings. Slides and releases keep the file they use now.'
                     : refresh
                       ? 'Check every project for images whose text hasn’t been read yet, and read them. This can take a while on a large library.'
-                      : `Try job ${job} again from the start. This works only if the original file still exists.`
+                      : 'Try this job again from the start. This works only if the original file still exists.'
             }
-            confirmLabel={encode ? 'Re-encode copy' : refresh ? 'Start check' : 'Try again'}
+            confirmLabel={encode ? 'Re-encode copy' : refresh ? 'Scan images' : 'Try again'}
             onConfirm={submit}
         />
     );

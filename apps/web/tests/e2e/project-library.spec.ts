@@ -451,8 +451,8 @@ test.describe('admin navigation', () => {
     });
     test('confirms a full check and signals an offline browser', async ({ page, context }) => {
         await page.goto('/admin/processing');
-        await page.getByRole('button', { name: 'Look for unread images' }).click();
-        await expect(page.getByRole('alertdialog')).toContainText('Look for unread images?');
+        await page.getByRole('button', { name: 'Scan images', exact: true }).click();
+        await expect(page.getByRole('alertdialog')).toContainText('Scan images?');
         await page.getByRole('button', { name: 'Cancel' }).click();
         await expect(page.getByRole('alertdialog')).toHaveCount(0);
         await context.setOffline(true);

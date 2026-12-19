@@ -5,7 +5,7 @@ import { PageHead } from '@repo/ui/components/page-head';
 import { Status } from '@repo/ui/components/status';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 
 import { Notice, EmptyList, ConfirmTask } from '~/components/library/AdminFeedback';
 import { useAdminState } from '~/components/library/AdminMemory';
@@ -81,7 +81,7 @@ function JobList() {
                         onClick={() => setConfirm('refresh')}
                     >
                         <ArrowClockwiseIcon />
-                        {c?.requested ? 'Already queued' : 'Look for unread images'}
+                        {c?.requested ? 'Already queued' : 'Scan images'}
                     </Button>
                 )
             }
@@ -249,10 +249,12 @@ function JobList() {
                                 <span className="font-medium">
                                     {w.kind === 'tiles' ? 'Deep Zoom' : 'Media and image text'}
                                 </span>
-                                <span className="min-w-0 truncate font-mono text-text-2">
-                                    {w.name}
-                                    {admin ? ' · ' + w.id.slice(0, 6) : ''}
-                                </span>
+                                <IdDetails
+                                    ids={[
+                                        ...(w.host ? [['Host', w.host] as const] : []),
+                                        ['Worker', w.id] as const
+                                    ]}
+                                />
                                 <Status
                                     className="ml-auto shrink-0"
                                     tone={w.live ? 'neutral' : 'warn'}
@@ -328,17 +330,14 @@ function JobList() {
                     {
                         header: 'Job',
                         cell: ({ row: { original: j } }) => (
-                            <div>
-                                <div className="font-medium">{names[j.type]}</div>
-                                {(j.videoName ?? j.imageName) && (
-                                    <div
-                                        className="max-w-56 truncate text-ui"
-                                        title={j.videoName ?? j.imageName}
-                                    >
-                                        {j.videoName ?? j.imageName}
-                                    </div>
-                                )}
-                                <div className="font-mono text-xs text-text-3">{j.id}</div>
+                            <div className="max-w-72">
+                                <div className="truncate font-medium" title={j.file}>
+                                    {j.file ?? names[j.type]}
+                                </div>
+                                <div className="truncate text-ui text-text-2">
+                                    {names[j.type]}
+                                    {j.project ? ' · ' + j.project : ''}
+                                </div>
                             </div>
                         )
                     },
@@ -374,10 +373,16 @@ function JobList() {
                     },
                     {
                         header: 'Details',
-                        cell: ({ row: { original: j } }) =>
-                            !j.available && j.status === 'queued'
-                                ? 'Waiting for an eligible worker'
-                                : j.detail
+                        cell: ({ row: { original: j } }) => (
+                            <div className="flex flex-col items-start gap-1">
+                                <span>
+                                    {!j.available && j.status === 'queued'
+                                        ? 'Waiting for an eligible worker'
+                                        : j.detail}
+                                </span>
+                                <IdDetails ids={[['Job', j.id]]} />
+                            </div>
+                        )
                     },
                     {
                         id: 'retry',
@@ -408,5 +413,22 @@ function JobList() {
             />
             <Pages page={page} more={data.more} change={change} />
         </>
+    );
+}
+
+/** Identifiers for whoever needs them, folded under *Details* (A06). */
+function IdDetails({ ids }: { ids: readonly (readonly [string, string])[] }) {
+    return (
+        <details className="min-w-0 text-xs text-text-2">
+            <summary className="cursor-pointer select-none">Details</summary>
+            <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 font-mono">
+                {ids.map(([label, value]) => (
+                    <Fragment key={label}>
+                        <dt className="font-sans">{label}</dt>
+                        <dd className="truncate">{value}</dd>
+                    </Fragment>
+                ))}
+            </dl>
+        </details>
     );
 }
