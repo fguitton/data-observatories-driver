@@ -63,6 +63,7 @@ import { MediaLayout, NoMedia } from '~/components/media/MediaLayout';
 import { mediaRow, useMediaSelection } from '~/components/media/mediaRows';
 import { ProjectTrash, useMediaTrash } from '~/components/media/MediaTrash';
 import { useMediaFolders } from '~/components/media/useMediaFolders';
+import { VideoThumb } from '~/components/media/VideoThumb';
 import { STUDIO_PAGE } from '~/components/StudioShell';
 import { UploadDialog } from '~/components/UploadDialog';
 import { mediaFailureText, retryHelps } from '~/lib/mediaFailure';
@@ -518,6 +519,16 @@ function Thumb({ asset, className }: { asset: Asset; className?: string }) {
             </div>
         );
     }
+    if (isVideoAsset(asset))
+        return (
+            <VideoThumb
+                url={asset.url}
+                previewUrl={asset.previewUrl}
+                blurhash={asset.blurhash ?? undefined}
+                duration={asset.duration ?? undefined}
+                className={className}
+            />
+        );
     return (
         <ProjectImage
             src={asset.previewUrl ?? asset.url}

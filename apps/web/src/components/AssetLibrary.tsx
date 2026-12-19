@@ -32,6 +32,7 @@ import { AssetPreviewPortal, downloadAsset, isVideoAsset } from './AssetPreviewO
 import { FolderList, MoveToFolderDialog, folderLabel } from './media/MediaFolders';
 import { ProjectTrash, useMediaTrash } from './media/MediaTrash';
 import { useMediaFolders } from './media/useMediaFolders';
+import { VideoThumb } from './media/VideoThumb';
 import { UploadDialog } from './UploadDialog';
 
 interface AssetLibraryProps {
@@ -339,6 +340,13 @@ export function AssetLibrary({
                                                     {asset.name.replace(/\.woff2$/i, '')}
                                                 </span>
                                             </div>
+                                        ) : isVideo && thumbIdentifier ? (
+                                            <VideoThumb
+                                                url={asset.url}
+                                                previewUrl={asset.previewUrl}
+                                                blurhash={asset.blurhash}
+                                                className="aspect-square"
+                                            />
                                         ) : thumbIdentifier ? (
                                             <ProjectImage
                                                 src={thumbIdentifier}
