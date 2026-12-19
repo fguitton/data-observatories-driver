@@ -604,12 +604,25 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
             const findBranch = branchPage.getByRole('textbox', {
                 name: 'Find main or an experiment, or name a new one'
             });
-            // Typing a new name offers Create; Enter makes the branch and switches to it.
+            // Main has no experiment chip (decision 109): experiments start from Versions.
+            await branchPage.locator('button[data-node="elements/Clock.tsx"]').waitFor();
+            assert.equal(await branches.count(), 0);
+            await branchPage.goto(new URL('versions', codeUrl).href);
+            await branchPage.getByRole('button', { name: 'New experiment' }).click();
+            const dialog = branchPage.getByRole('dialog', { name: 'New experiment' });
+            await dialog.getByRole('textbox', { name: 'Name' }).fill('feat/studio');
+            await dialog.getByRole('button', { name: 'Create experiment' }).click();
+            await branchPage
+                .getByRole('region', { name: 'History of feat/studio' })
+                .waitFor({ timeout: 10000 });
+            const studio = (await request('branches')).find(
+                (r: { name: string }) => r.name === 'feat/studio'
+            );
+            const studioUrl = new URL(codeUrl);
+            studioUrl.searchParams.set('branch', studio.key);
+            await branchPage.goto(studioUrl.href);
+            // Off main the chip names the experiment; choosing another switches to it.
             await branches.click({ timeout: 10000 });
-            await findBranch.fill('feat/studio');
-            await findBranch.press('Enter');
-            await branchPage.waitForURL('**/source?branch=*', { timeout: 10000 });
-            await branches.click();
             await findBranch.fill('feat/chart');
             await findBranch.press('Enter');
             await branchPage.waitForURL('**/source?branch=' + named.key, { timeout: 10000 });
