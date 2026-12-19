@@ -519,11 +519,23 @@ test('Studio asks a Gallery that is reloading, and goes live directly once it is
         await expect(takeover).toBeVisible({ timeout: 15_000 });
         await takeover.getByRole('button', { name: 'Hand over the display' }).click();
         await expect(live).toBeVisible({ timeout: 15_000 });
-        await stopLive();
+        // Stop live gives the display back to the presentation it replaced (AUT-47).
+        await studio.getByRole('button', { name: 'Stop live' }).click();
+        await expect(studio.getByRole('alertdialog')).toContainText(
+            new RegExp(
+                `The display returns to ${PUBLIC_PROJECT}, (Release \\d+, )?slide \\d+, from the Gallery\\. Your draft stays saved\\.`
+            )
+        );
+        await studio.getByRole('alertdialog').getByRole('button', { name: 'Stop live' }).click();
+        await expect(live).toBeHidden({ timeout: 15_000 });
+        await expect(gallery.getByText('Presenting', { exact: true }).first()).toBeVisible({
+            timeout: 15_000
+        });
 
         // Gone past the grace: someone else's live session holds the wall and there is nobody
         // to ask, so Studio goes live at once and says why (no 20 s wait for a timeout).
         await gallery.close();
+        await studio.waitForTimeout(GALLERY_GRACE_MS + 1_000);
         const other = await (
             await newContext(browser, manifest, { storageState: actorStorageState('user_admin') })
         ).newPage();
@@ -532,7 +544,6 @@ test('Studio asks a Gallery that is reloading, and goes live directly once it is
         await other.locator('button[title="Show on display"]').click();
         await other.getByRole('button', { name: new RegExp(wallName) }).click();
         await expect(other.getByText(`LIVE on ${wallName}`)).toBeVisible({ timeout: 15_000 });
-        await studio.waitForTimeout(GALLERY_GRACE_MS + 1_000);
         await ask(live);
         await expect(
             studio

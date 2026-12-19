@@ -361,7 +361,8 @@ async function performLiveBindNow(
                 launchId,
                 bindingTime,
                 boundByEmail,
-                source
+                source,
+                previous: source === 'live' ? replacedBinding(wallExists) : null
             }))
         )
             return { ok: false, error: 'stale_binding' };
@@ -483,17 +484,75 @@ export async function performLiveBind(
     );
 }
 
-export function releaseBinding(wallId: string, expectedRevision?: number) {
-    return queueWall(wallId, async () => {
+type StoredWall = NonNullable<Awaited<ReturnType<typeof dbCol.walls.findByWallId>>>;
+
+/**
+ * What a live binding replaces, to give back when it ends (AUT-47): a Gallery presentation, or
+ * what the live session it continues had replaced. A signage loop resumes by itself.
+ */
+export function replacedBinding(wall: StoredWall): StoredWall['previousBinding'] {
+    if (wall.boundSource === 'live') return wall.previousBinding ?? null;
+    if (wall.boundSource !== 'gallery') return null;
+    const { boundProjectId: projectId, boundCommitId: commitId, boundSlideId: slideId } = wall;
+    return projectId && commitId && slideId
+        ? { projectId, commitId, slideId, source: 'gallery' }
+        : null;
+}
+
+/**
+ * The Gallery presentation a live binding gives back when it ends (AUT-47), while its release is
+ * still published and has the slide; otherwise null, and the display is cleared.
+ */
+export async function givenBack(wall: StoredWall) {
+    const previous = wall.boundSource === 'live' ? wall.previousBinding : null;
+    if (!previous) return null;
+    const [project, commit] = await Promise.all([
+        dbCol.projects.findById(previous.projectId),
+        dbCol.commits.findById(previous.commitId)
+    ]);
+    const published =
+        !!project &&
+        !project.deletedAt &&
+        project.stages.some((s) => !s.archivedAt && s.publishedCommitId === previous.commitId);
+    const slide = commit?.content.slides.findIndex((s) => s.id === previous.slideId) ?? -1;
+    if (!published || !commit || slide < 0) return null;
+    return {
+        ...previous,
+        projectName: project.name,
+        releaseNumber: commit.releaseNumber ?? null,
+        slideNumber: slide + 1
+    };
+}
+
+/**
+ * End what the wall shows. With `giveBack`, a live binding returns the display to the Gallery
+ * presentation it replaced, as a new launch (AUT-47); anything else is cleared.
+ */
+export async function releaseBinding(wallId: string, expectedRevision?: number, giveBack = false) {
+    let restored = false;
+    const released = await queueWall(wallId, async () => {
         const wall = await dbCol.walls.findByWallId(wallId);
         if (!wall) return false;
         const revision = wall.bindingRevision ?? 0;
         if (expectedRevision !== undefined && expectedRevision !== revision) return false;
-        if (!(await dbCol.walls.changeBinding(wallId, revision, null))) return false;
-        applyUnbound(wallId, revision + 1);
+        const back = giveBack ? await givenBack(wall) : null;
+        const next = back && {
+            projectId: back.projectId,
+            commitId: back.commitId,
+            slideId: back.slideId,
+            source: back.source,
+            launchId: crypto.randomUUID(),
+            bindingTime: Date.now()
+        };
+        if (!(await dbCol.walls.changeBinding(wallId, revision, next))) return false;
+        if (next) restored = true;
+        else applyUnbound(wallId, revision + 1);
         getCluster()?.relay({ kind: 'binding', wallId });
         return true;
     });
+    // The given-back presentation loads like any binding read from the database.
+    if (restored) await refreshBinding(wallId);
+    return released;
 }
 
 // Retain the launch and binding owner while advancing the navigation sequence.
@@ -580,11 +639,14 @@ export function refreshBinding(wallId: string, minRevision?: number) {
  * binding is loaded from it first, and a release refused for a stale revision reads it once more
  * and decides against that, so a binding never sticks after a restart or a missed relay.
  */
-export async function releaseWallBinding(wallId: string, liveOnly = false) {
+export async function releaseWallBinding(
+    wallId: string,
+    { liveOnly = false, giveBack = false }: { liveOnly?: boolean; giveBack?: boolean } = {}
+) {
     for (let attempt = 0; attempt < 2; attempt++) {
         await refreshBinding(wallId);
         if (liveOnly && wallBindingSources.get(wallId) !== 'live') return false;
-        if (await releaseBinding(wallId, wallRevisions.get(wallId))) return true;
+        if (await releaseBinding(wallId, wallRevisions.get(wallId), giveBack)) return true;
     }
     return false;
 }

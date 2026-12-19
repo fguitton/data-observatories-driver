@@ -194,6 +194,8 @@ export class WallsCollection extends BaseCollection<WallDocument> {
             bindingTime?: number;
             boundByEmail?: string;
             programPreview?: WallDocument['programPreview'];
+            /** What this binding replaced, given back when it ends; cleared otherwise. */
+            previous?: WallDocument['previousBinding'];
             source: NonNullable<WallDocument['boundSource']>;
         } | null
     ): Promise<boolean> {
@@ -219,6 +221,7 @@ export class WallsCollection extends BaseCollection<WallDocument> {
                 $set: {
                     boundByEmail: next?.source === 'live' ? (next.boundByEmail ?? null) : null,
                     programPreview: next?.programPreview ?? null,
+                    previousBinding: next?.previous ?? null,
                     launchId: next?.launchId ?? null,
                     bindingTime: next?.bindingTime ?? Date.now(),
                     boundProjectId: next?.projectId ?? null,

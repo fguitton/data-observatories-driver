@@ -391,9 +391,9 @@ test('live code survives a bad edit and follows two gateways without publishing'
         await visual.close();
         await expect(page.getByText('Live · ' + wall)).toBeVisible();
         await page.getByRole('button', { name: 'Stop live' }).click();
-        // Stop live only clears the binding; nothing earlier comes back (AUT-47).
+        // The display showed nothing before this live session, so Stop live clears it (AUT-47).
         const stop = page.getByRole('alertdialog', { name: /^Stop live on / });
-        await expect(stop).toContainText('The display is cleared.');
+        await expect(stop).toContainText('The display is cleared. Your draft stays saved.');
         await stop.getByRole('button', { name: 'Stop live', exact: true }).click();
         await expect(stop).toBeHidden();
         await expect(second.getByText('Live · ' + wall)).toBeHidden({ timeout: 12000 });

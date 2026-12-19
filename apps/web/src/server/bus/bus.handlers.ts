@@ -1123,14 +1123,17 @@ handlers.set('bind_override_decision', ({ entry, data }) => {
     applyDecision(decision);
 });
 
-handlers.set('unbind_wall', ({ data }) => {
+handlers.set('unbind_wall', ({ entry, data }) => {
+    // Studio's Stop live gives the display back to what the live session replaced (AUT-47); a
+    // Gallery's or controller's End clears it.
+    const giveBack = entry.meta.specimen === 'editor';
     void (async () => {
         if (await isWallTargetedBySignage(data.wallId)) {
-            await releaseWallBinding(data.wallId, true);
+            await releaseWallBinding(data.wallId, { liveOnly: true });
             process.__SIGNAGE_CONFIG_CHANGED__?.();
             return;
         }
-        await releaseWallBinding(data.wallId);
+        await releaseWallBinding(data.wallId, { giveBack });
     })().catch((error) => console.warn('[WS] Unbind failed', error));
 });
 
