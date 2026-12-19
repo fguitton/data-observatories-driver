@@ -28,8 +28,8 @@ test('repeated wall registration keeps one indexed entry per socket', () => {
     const peer = fakePeer('test-repeat-registration-peer');
     const before = peerCounts.wall;
     try {
-        registerPeer(peer, { specimen: 'wall', wallId, col: 0, row: 0 });
-        registerPeer(peer, { specimen: 'wall', wallId, col: 0, row: 0 });
+        registerPeer(peer, { specimen: 'wall', wallId, col: 0, row: 0, since: 1 });
+        registerPeer(peer, { specimen: 'wall', wallId, col: 0, row: 0, since: 1 });
         assert.equal(wallsByWallId.get(wallId)?.size, 1);
         assert.equal(peerCounts.wall, before + 1);
     } finally {
@@ -44,7 +44,7 @@ test('reaper requests cleanup when a wall transport closed without a close hook'
     const peer = fakePeer('test-closed-transport-peer');
     const before = peerCounts.wall;
     try {
-        registerPeer(peer, { specimen: 'wall', wallId, col: 0, row: 0 });
+        registerPeer(peer, { specimen: 'wall', wallId, col: 0, row: 0, since: 1 });
         peer.peers.delete(peer);
         const reaped = reapStalePeers((peerId) => unregisterPeer(peerId));
         assert.equal(reaped, 1);

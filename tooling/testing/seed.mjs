@@ -1056,6 +1056,24 @@ async function seed() {
             createdAt: now,
             updatedAt: now,
             _version: 2
+        },
+        {
+            _id: new ObjectId('000000000000000000000308'),
+            wallId: 'test-wall-operations',
+            allowLivePreview: false,
+            name: 'Test Operations Wall',
+            connectedNodes: 0,
+            lastSeen: now,
+            boundProjectId: null,
+            boundCommitId: null,
+            boundSlideId: null,
+            boundSource: null,
+            layoutTemplate: multiPanelLayout,
+            site: 'Harness Operations',
+            notes: 'Wall reserved for reloading, identifying and reporting screens from Operations',
+            createdAt: now,
+            updatedAt: now,
+            _version: 2
         }
     ]);
 
@@ -1162,6 +1180,18 @@ async function seed() {
             kind: 'wall',
             status: 'active',
             assignedWallId: 'test-wall-media'
+        },
+        {
+            deviceId: 'dev_wall_operations_00',
+            kind: 'wall',
+            status: 'active',
+            assignedWallId: 'test-wall-operations'
+        },
+        {
+            deviceId: 'dev_wall_operations_10',
+            kind: 'wall',
+            status: 'active',
+            assignedWallId: 'test-wall-operations'
         }
     ];
 
@@ -1239,7 +1269,8 @@ async function seed() {
             galleryAlternateSlideId: 'slide-public-2',
             controllerWallId: 'test-wall-controller',
             ownershipWallId: 'test-wall-ownership',
-            mediaWallId: 'test-wall-media'
+            mediaWallId: 'test-wall-media',
+            operationsWallId: 'test-wall-operations'
         },
         devices: deviceManifest
     };

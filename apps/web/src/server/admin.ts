@@ -1151,7 +1151,10 @@ export async function adminSendSmtpTest(
     return { ok: true };
 }
 
-/** Reloads a wall's screens, or one screen, on every gateway. Returns how many screens were asked. */
+/**
+ * Reloads a wall's screens, or one screen, on every gateway. Returns how many screens were asked
+ * and when, so the recovery check waits for pages that connect after it (OPS-20).
+ */
 export async function reloadWallScreens(
     wallId: string,
     node: { c: number; r: number } | undefined,
@@ -1161,6 +1164,7 @@ export async function reloadWallScreens(
     if (!wall) throw Error('This display no longer exists. Refresh the list.');
     const reboot = process.__REBOOT_WALL__;
     if (!reboot) throw Error('Screens cannot be reached from this server right now.');
+    const at = Date.now();
     const sent = await rebootAcrossGateways(reboot, String(wall.wallId), node);
     await logAuditSuccess({
         action: 'WALL_SCREENS_RELOADED',
@@ -1169,7 +1173,7 @@ export async function reloadWallScreens(
         resourceId: String(wall.wallId),
         changes: { node: node ?? null, sent }
     });
-    return sent;
+    return { sent, at };
 }
 
 export async function setTimingProbe(wallId: string, enabled: boolean, actor: string) {

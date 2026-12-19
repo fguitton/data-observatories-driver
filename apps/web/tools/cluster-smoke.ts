@@ -147,7 +147,7 @@ async function parent() {
             .heartbeat({
                 _id: randomUUID(),
                 node: 'future',
-                protocol: 6,
+                protocol: 7,
                 endpoint: 'ws://127.0.0.1:1/'
             })
             .then(async (members) => {

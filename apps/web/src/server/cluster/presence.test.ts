@@ -25,6 +25,7 @@ function screen(wallId: string, col: number, row: number, device: string): PeerE
             wallId,
             col,
             row,
+            since: 1000 + col,
             authContext: { device: { kind: 'wall', id: device } }
         } as PeerEntry['meta']
     };
@@ -56,7 +57,7 @@ test('the wall page and Run counts see screens and controllers on every gateway'
         const members: Member[] = nodes.map(({ port }, i) => ({
             _id: ids[i],
             node: String(i),
-            protocol: 6,
+            protocol: 7,
             endpoint: 'ws://127.0.0.1:' + port,
             seen: new Date(),
             expires: new Date(Date.now() + 5000)
@@ -77,17 +78,19 @@ test('the wall page and Run counts see screens and controllers on every gateway'
             expect(lobby.screens.find((s) => s.deviceId === 'b3')).toEqual({
                 col: 3,
                 row: 0,
-                deviceId: 'b3'
+                deviceId: 'b3',
+                // When it connected crosses the mesh, for a reload's recovery check (OPS-20).
+                since: 1003
             });
             expect(lobby.controllers).toBe(1);
             expect(lobby.complete).toBe(true);
             expect(mergeWallPresence('atrium', local, remote, complete).screens.length).toBe(1);
         }
 
-        // A registered peer that never reports (crashed, an old boot) and a protocol-5 peer this
+        // A registered peer that never reports (crashed, an old boot) and a protocol-6 peer this
         // gateway does not link to: the healthy peer's screens still count, marked partial.
         const silent: Member = { ...members[0], _id: randomUUID(), node: 'silent' };
-        const older: Member = { ...members[0], _id: randomUUID(), node: 'older', protocol: 5 };
+        const older: Member = { ...members[0], _id: randomUUID(), node: 'older', protocol: 6 };
         for (const [i, local] of [gatewayA, gatewayB].entries()) {
             for (const absent of [silent, older]) {
                 const { reports: remote, complete } = peersOf(i, [...members, absent]);
@@ -116,10 +119,10 @@ test('a stale registry is partial even when every link has reported', () => {
 
 test('a peer that has not reported yet leaves the counts marked incomplete', () => {
     const local = new Map<string, WallPresence>([
-        ['lobby', { screens: [{ col: 0, row: 0, deviceId: null }], controllers: 0 }]
+        ['lobby', { screens: [{ col: 0, row: 0, deviceId: null, since: 1 }], controllers: 0 }]
     ]);
     expect(mergeWallPresence('lobby', local, [], false)).toEqual({
-        screens: [{ col: 0, row: 0, deviceId: null }],
+        screens: [{ col: 0, row: 0, deviceId: null, since: 1 }],
         controllers: 0,
         complete: false
     });
@@ -127,7 +130,10 @@ test('a peer that has not reported yet leaves the counts marked incomplete', () 
 });
 
 test('more walls than one ping carries are reported in part, keeping the link', async () => {
-    const one: WallPresence = { screens: [{ col: 0, row: 0, deviceId: null }], controllers: 0 };
+    const one: WallPresence = {
+        screens: [{ col: 0, row: 0, deviceId: null, since: 1 }],
+        controllers: 0
+    };
     const many = new Map<string, WallPresence>(
         Array.from({ length: WALL_PRESENCE_WALLS + 1 }, (_, i) => [
             'wall-' + String(i).padStart(5, '0'),
@@ -155,7 +161,7 @@ test('more walls than one ping carries are reported in part, keeping the link', 
         const members: Member[] = nodes.map(({ port }, i) => ({
             _id: ids[i],
             node: String(i),
-            protocol: 6,
+            protocol: 7,
             endpoint: 'ws://127.0.0.1:' + port,
             seen: new Date(),
             expires: new Date(Date.now() + 5000)

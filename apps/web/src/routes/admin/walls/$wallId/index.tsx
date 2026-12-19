@@ -1,5 +1,6 @@
 import {
     ArrowClockwiseIcon,
+    ArrowLeftIcon,
     MonitorIcon,
     QrCodeIcon,
     StackIcon,
@@ -7,6 +8,7 @@ import {
 } from '@phosphor-icons/react';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import { Button } from '@repo/ui/components/button';
+import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
 import { DateDisplay } from '@repo/ui/components/date-display';
 import { EmptyState } from '@repo/ui/components/feedback';
 import { PageHead, SectionHead } from '@repo/ui/components/page-head';
@@ -16,11 +18,20 @@ import { WallGlyph } from '@repo/ui/components/wall-glyph';
 import { cn } from '@repo/ui/lib/utils';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, useHydrated } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
 import { KIND_ICON, KIND_NAME, ForgetDevice, deviceState } from '~/components/operations/devices';
 import { EnrolDevicesDialog } from '~/components/operations/EnrolDevices';
+import {
+    RECOVERY_MS,
+    recoveryOf,
+    reloadConsequence,
+    screenNumber,
+    screensNamed,
+    type Position,
+    type Reload
+} from '~/components/operations/screens';
 import {
     ShowingError,
     WallMenu,
@@ -61,12 +72,47 @@ type WallDetail = Awaited<ReturnType<typeof $adminGetWall>>;
 
 function WallPage() {
     const { wallId } = Route.useParams();
-    const { data: wall } = useSuspenseQuery(adminWallQueryOptions(wallId));
+    const [reload, setReload] = useState<Reload | null>(null);
+    const [now, setNow] = useState(() => Date.now());
+    const checking = !!reload && now - reload.started < RECOVERY_MS;
+    const { data: wall } = useSuspenseQuery({
+        ...adminWallQueryOptions(wallId),
+        // While a reload's screens are rejoining, look more often.
+        refetchInterval: checking ? 1500 : 5000
+    });
     const { data: user } = useSuspenseQuery(authQueryOptions());
     const { data: walls = [] } = useQuery(adminWallsQueryOptions());
     const [enrolling, setEnrolling] = useState(false);
+    const [selected, setSelected] = useState<Position | null>(null);
+    const [asking, setAsking] = useState<Position | 'all' | null>(null);
     const geometry = wallGeometry(wall);
     const name = wallName(wall);
+    const recovery = reload ? recoveryOf(reload, wall.connectedScreens, now) : null;
+    useEffect(() => {
+        if (!reload || recovery?.done) return;
+        const timer = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(timer);
+    }, [reload, recovery?.done]);
+    const reloading = useMutation({
+        mutationFn: ({ node }: { targets: Position[]; node?: Position }) =>
+            $adminReloadScreens({ data: { wallId: wall.wallId, node } }),
+        onSuccess: ({ sent, at }, { targets }) => {
+            setAsking(null);
+            if (!sent) {
+                toast.warning('No screen answered', {
+                    description: 'The screen is not connected to Vizzy.'
+                });
+                return;
+            }
+            const started = Date.now();
+            setNow(started);
+            setReload({ targets, at, started });
+        },
+        onError: (e: Error) => toast.error(e.message || 'Couldn’t reload. Try again.')
+    });
+    const connected = distinctPositions(wall.connectedScreens);
+    const askedNumber =
+        asking && asking !== 'all' && geometry ? screenNumber(asking, geometry.columns) : null;
     return (
         <>
             <nav aria-label="Displays" className="-mb-2 flex gap-1 overflow-x-auto">
@@ -131,40 +177,83 @@ function WallPage() {
             />
             <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
                 <div className="flex min-w-0 flex-col gap-8">
-                    <ScreenMap wall={wall} />
+                    {reload && recovery && geometry ? (
+                        <RecoveryNotice
+                            reload={reload}
+                            recovery={recovery}
+                            columns={geometry.columns}
+                        />
+                    ) : null}
+                    <ScreenMap
+                        wall={wall}
+                        selected={selected}
+                        onSelect={setSelected}
+                        reloadAll={() => setAsking('all')}
+                        busy={reloading.isPending}
+                    />
                     <WallFacts wall={wall} />
                     <Diagnostics wall={wall} />
                 </div>
                 <div className="flex min-w-0 flex-col gap-8">
-                    <Devices
-                        wallId={wall.wallId}
-                        connected={wall.connectedScreens}
-                        waiting={wall.screens.waiting}
-                        enrol={() => setEnrolling(true)}
-                    />
-                    {user?.role === 'admin' ? (
-                        <section aria-labelledby="h-recent">
-                            <SectionHead
-                                id="h-recent"
-                                title="Recent"
-                                aside={
-                                    <Link
-                                        to="/admin/audit"
-                                        search={{ resource: 'wall' }}
-                                        className="text-accent-text hover:underline"
-                                    >
-                                        Activity
-                                    </Link>
-                                }
+                    {selected && geometry ? (
+                        <ScreenPanel
+                            wall={wall}
+                            position={selected}
+                            columns={geometry.columns}
+                            busy={reloading.isPending}
+                            reload={() => setAsking(selected)}
+                            close={() => setSelected(null)}
+                        />
+                    ) : (
+                        <>
+                            <Devices
+                                wallId={wall.wallId}
+                                connected={wall.connectedScreens}
+                                waiting={wall.screens.waiting}
+                                enrol={() => setEnrolling(true)}
                             />
-                            <p className="text-text-2">
-                                Screen history isn’t available yet. Changes to this display are
-                                listed in Activity.
-                            </p>
-                        </section>
-                    ) : null}
+                            {user?.role === 'admin' ? (
+                                <section aria-labelledby="h-recent">
+                                    <SectionHead
+                                        id="h-recent"
+                                        title="Recent"
+                                        aside={
+                                            <Link
+                                                to="/admin/audit"
+                                                search={{ resource: 'wall' }}
+                                                className="text-accent-text hover:underline"
+                                            >
+                                                Activity
+                                            </Link>
+                                        }
+                                    />
+                                    <p className="text-text-2">
+                                        Screen history isn’t available yet. Changes to this display
+                                        are listed in Activity.
+                                    </p>
+                                </section>
+                            ) : null}
+                        </>
+                    )}
                 </div>
             </div>
+            <ConfirmDialog
+                open={!!asking}
+                onOpenChange={(open) => !open && setAsking(null)}
+                title={askedNumber ? `Reload screen ${askedNumber}?` : `Reload ${name}?`}
+                description={reloadConsequence(askedNumber, connected.length)}
+                confirmLabel={askedNumber ? 'Reload screen' : 'Reload all screens'}
+                pendingLabel="Reloading…"
+                pending={reloading.isPending}
+                onConfirm={() =>
+                    asking &&
+                    reloading.mutate(
+                        asking === 'all'
+                            ? { targets: connected }
+                            : { targets: [asking], node: asking }
+                    )
+                }
+            />
             <EnrolDevicesDialog
                 wallId={wall.wallId}
                 wallName={name}
@@ -175,29 +264,31 @@ function WallPage() {
     );
 }
 
-/** The wall's screens at their positions; connected screens bright, the others crossed out. */
-function ScreenMap({ wall }: { wall: WallDetail }) {
+/** Each position once, from the screens connected to it (a duplicated tab counts once). */
+function distinctPositions(screens: readonly { col: number; row: number }[]) {
+    const seen = new Map<string, Position>();
+    for (const s of screens) seen.set(`${s.col}:${s.row}`, { c: s.col, r: s.row });
+    return [...seen.values()];
+}
+
+/**
+ * The wall's screens at their positions; connected screens bright, the others crossed out. A
+ * screen is picked to see it and act on it, never reloaded by the click itself (OPS-18, OPS-20).
+ */
+function ScreenMap({
+    wall,
+    selected,
+    onSelect,
+    reloadAll,
+    busy
+}: {
+    wall: WallDetail;
+    selected: Position | null;
+    onSelect: (position: Position | null) => void;
+    reloadAll: () => void;
+    busy: boolean;
+}) {
     const geometry = wallGeometry(wall);
-    const reload = useMutation({
-        mutationFn: ({ node }: { node?: { c: number; r: number }; n?: number }) =>
-            $adminReloadScreens({ data: { wallId: wall.wallId, node } }),
-        onSuccess: (sent, { n }) =>
-            sent
-                ? toast.info(
-                      n
-                          ? `Reloading screen ${n}`
-                          : `Reloading ${sent} ${sent === 1 ? 'screen' : 'screens'}`,
-                      {
-                          description: n
-                              ? 'Its page reloads and rejoins the slide. The other screens keep showing.'
-                              : 'Their pages reload and rejoin the slide.'
-                      }
-                  )
-                : toast.warning('No screen answered', {
-                      description: 'The screen is not connected to Vizzy.'
-                  }),
-        onError: (e: Error) => toast.error(e.message || 'Could not reload')
-    });
     if (!geometry)
         return (
             <EmptyState
@@ -208,37 +299,31 @@ function ScreenMap({ wall }: { wall: WallDetail }) {
         );
     const online = new Set(wall.connectedScreens.map((s) => `${s.col}:${s.row}`));
     const cells = Array.from({ length: geometry.rows * geometry.columns }, (_, i) => {
-        const col = i % geometry.columns;
-        const row = Math.floor(i / geometry.columns);
-        const on = online.has(`${col}:${row}`);
-        const n = row * geometry.columns + col + 1;
-        const cell = cn(
-            'relative flex size-full items-start p-1 font-mono text-on-stage-2',
-            on
-                ? 'bg-surround'
-                : 'bg-stage bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--surround-line)_6px_7px)]'
-        );
+        const c = i % geometry.columns;
+        const r = Math.floor(i / geometry.columns);
+        const on = online.has(`${c}:${r}`);
+        const n = screenNumber({ c, r }, geometry.columns);
+        const picked = selected?.c === c && selected.r === r;
         return (
             <li
-                key={`${col}:${row}`}
+                key={`${c}:${r}`}
                 style={{ aspectRatio: `${geometry.screenWidth} / ${geometry.screenHeight}` }}
             >
-                {on ? (
-                    <button
-                        type="button"
-                        className={cn(cell, 'hover:bg-hover focus-visible:z-10')}
-                        aria-label={`Reload screen ${n}`}
-                        title={`Reload screen ${n}`}
-                        disabled={reload.isPending}
-                        onClick={() => reload.mutate({ node: { c: col, r: row }, n })}
-                    >
-                        {n}
-                    </button>
-                ) : (
-                    <span className={cell} role="img" aria-label={`Screen ${n}, not connected`}>
-                        {n}
-                    </span>
-                )}
+                <button
+                    type="button"
+                    aria-label={`Screen ${n}, ${on ? 'connected' : 'not connected'}`}
+                    aria-pressed={picked}
+                    className={cn(
+                        'relative flex size-full items-start p-1 font-mono text-on-stage-2 hover:bg-hover focus-visible:z-10',
+                        on
+                            ? 'bg-surround'
+                            : 'bg-stage bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--surround-line)_6px_7px)]',
+                        picked && 'z-10 outline-2 outline-accent'
+                    )}
+                    onClick={() => onSelect(picked ? null : { c, r })}
+                >
+                    {n}
+                </button>
             </li>
         );
     });
@@ -259,8 +344,8 @@ function ScreenMap({ wall }: { wall: WallDetail }) {
                         <Button
                             variant="outline"
                             size="sm"
-                            disabled={!wall.connectedScreens.length || reload.isPending}
-                            onClick={() => reload.mutate({})}
+                            disabled={!wall.connectedScreens.length || busy}
+                            onClick={reloadAll}
                         >
                             <ArrowClockwiseIcon />
                             Reload all
@@ -289,10 +374,143 @@ function ScreenMap({ wall }: { wall: WallDetail }) {
                     />
                     Not connected
                 </span>
-                {wall.connectedScreens.length ? (
-                    <span>Pick a connected screen to reload it.</span>
-                ) : null}
+                <span>Pick a screen to see it and act on it.</span>
             </p>
+        </section>
+    );
+}
+
+/** The recovery check after a reload (OPS-20): which screens rejoined, and which have not. */
+function RecoveryNotice({
+    reload,
+    recovery,
+    columns
+}: {
+    reload: Reload;
+    recovery: ReturnType<typeof recoveryOf>;
+    columns: number;
+}) {
+    const total = reload.targets.length;
+    const one = total === 1 ? screenNumber(reload.targets[0]!, columns) : null;
+    const missing = recovery.waiting.map((p) => screenNumber(p, columns));
+    const text = !recovery.done
+        ? one
+            ? `Reloading screen ${one}. Waiting for it to rejoin…`
+            : `Reloading ${total} screens. ${recovery.rejoined.length} of ${total} rejoined so far…`
+        : !missing.length
+          ? one
+              ? `Screen ${one} rejoined.`
+              : `All ${total} screens rejoined.`
+          : `${screensNamed(missing)} ${missing.length === 1 ? 'has' : 'have'} not rejoined after ${RECOVERY_MS / 1000} s. A reload can’t restart a browser that stopped or a computer that is off.`;
+    return (
+        <p
+            role="status"
+            className={cn(
+                'flex items-center gap-2 rounded-box border px-3 py-2',
+                recovery.done && missing.length ? 'border-warn text-text' : 'border-line'
+            )}
+        >
+            <ArrowClockwiseIcon
+                aria-hidden
+                className={cn('size-4 shrink-0', !recovery.done && 'animate-spin')}
+            />
+            {text}
+        </p>
+    );
+}
+
+/** One screen picked on the map (A03 `screen-selected`): where it is, its state and its actions. */
+function ScreenPanel({
+    wall,
+    position,
+    columns,
+    busy,
+    reload,
+    close
+}: {
+    wall: WallDetail;
+    position: Position;
+    columns: number;
+    busy: boolean;
+    reload: () => void;
+    close: () => void;
+}) {
+    const devices = useQuery(adminDevicesForWallQueryOptions(wall.wallId));
+    const n = screenNumber(position, columns);
+    const here = wall.connectedScreens.filter((s) => s.col === position.c && s.row === position.r);
+    const on = here.length > 0;
+    const since = on ? Math.min(...here.map((s) => s.since)) : null;
+    const ids = new Set(here.flatMap((s) => (s.deviceId ? [s.deviceId] : [])));
+    const enrolled = ((devices.data ?? []) as Device[]).filter((d) => ids.has(d.id));
+    return (
+        <section aria-labelledby="h-screen" className="flex flex-col gap-4">
+            <div>
+                <SectionHead
+                    id="h-screen"
+                    title={`Screen ${n}`}
+                    aside={
+                        on ? (
+                            <Status tone="ok">Connected</Status>
+                        ) : (
+                            <Status tone="err">Not connected</Status>
+                        )
+                    }
+                />
+                <p className="text-text-2">
+                    Column {position.c + 1}, row {position.r + 1} of {wallName(wall)}
+                </p>
+            </div>
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
+                {since ? (
+                    <>
+                        <dt className="text-text-2">Connected since</dt>
+                        <dd>
+                            <DateDisplay value={since} />
+                        </dd>
+                    </>
+                ) : null}
+                {enrolled.map((device) => (
+                    <div key={device.id} className="contents">
+                        <dt className="text-text-2">Device</dt>
+                        <dd className="min-w-0">
+                            <span className="block truncate">
+                                {device.label || KIND_NAME[device.kind as keyof typeof KIND_NAME]}
+                            </span>
+                            <span className="block font-mono text-text-2" title={device.id}>
+                                {shortId(device.id)}
+                            </span>
+                        </dd>
+                    </div>
+                ))}
+                {on && !enrolled.length && !devices.isPending ? (
+                    <>
+                        <dt className="text-text-2">Device</dt>
+                        <dd className="text-text-2">Not enrolled on this display</dd>
+                    </>
+                ) : null}
+            </dl>
+            {on ? null : (
+                <p className="text-text-2">
+                    Vizzy can’t reach this screen, so it can’t reload it. Check that the screen and
+                    its computer are on and that Vizzy is open on it.
+                </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+                {on ? (
+                    <Button variant="outline" disabled={busy} onClick={reload}>
+                        <ArrowClockwiseIcon />
+                        Reload screen
+                    </Button>
+                ) : null}
+            </div>
+            <button
+                type="button"
+                className="flex items-center gap-1.5 self-start text-accent-text hover:underline"
+                onClick={close}
+            >
+                <ArrowLeftIcon className="size-3.5" aria-hidden />
+                All screens and devices
+            </button>
         </section>
     );
 }

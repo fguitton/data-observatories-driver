@@ -70,6 +70,7 @@ export interface HarnessManifest {
         controllerWallId: string;
         ownershipWallId: string;
         mediaWallId: string;
+        operationsWallId: string;
     };
     devices: Record<string, HarnessDevice>;
 }

@@ -311,6 +311,7 @@ export async function completeHelloRegistration(
             wallId: effectiveWallId,
             col: parsed.col,
             row: parsed.row,
+            since: Date.now(),
             authContext
         });
 

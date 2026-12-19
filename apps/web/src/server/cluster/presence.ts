@@ -32,7 +32,9 @@ export const wallPresence = z.object({
             z.object({
                 col: z.number().int().nonnegative(),
                 row: z.number().int().nonnegative(),
-                deviceId: z.string().max(256).nullable()
+                deviceId: z.string().max(256).nullable(),
+                /** When the page connected, on its gateway's clock. */
+                since: z.number().int().nonnegative()
             })
         )
         .max(WALL_PRESENCE_SCREENS),
@@ -55,7 +57,8 @@ export function localWallPresence(
                       {
                           col: entry.meta.col,
                           row: entry.meta.row,
-                          deviceId: entry.meta.authContext?.device?.id ?? null
+                          deviceId: entry.meta.authContext?.device?.id ?? null,
+                          since: entry.meta.since
                       }
                   ]
                 : []

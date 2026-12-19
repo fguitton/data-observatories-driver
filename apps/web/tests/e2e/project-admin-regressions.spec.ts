@@ -213,8 +213,12 @@ test.describe('wall administration form', () => {
         await dialog.getByRole('button', { name: 'Add display' }).click();
         await expect(page).toHaveURL(new RegExp(`/admin/walls/${wallSlug}$`));
         const screens = page.getByRole('region', { name: 'Screens' });
-        await expect(screens.getByRole('img', { name: 'Screen 1, not connected' })).toBeVisible();
-        await expect(screens.getByRole('img', { name: 'Screen 2, not connected' })).toBeVisible();
+        await expect(
+            screens.getByRole('button', { name: 'Screen 1, not connected' })
+        ).toBeVisible();
+        await expect(
+            screens.getByRole('button', { name: 'Screen 2, not connected' })
+        ).toBeVisible();
     });
 
     test('Needs attention shows the services check as the server answers it', async ({ page }) => {

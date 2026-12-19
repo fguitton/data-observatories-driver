@@ -23,6 +23,8 @@ export type PeerMeta =
           wallId: string;
           col: number;
           row: number;
+          /** When this page connected: a reload's recovery check waits for a later one (OPS-20). */
+          since: number;
           authContext?: AuthContext;
       }
     | { specimen: 'controller'; wallId: string; authContext?: AuthContext }

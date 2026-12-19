@@ -42,7 +42,7 @@ async function withGateway(
                 _id: 'boot',
                 node: 'gateway-a',
                 endpoint: 'ws://a',
-                protocol: 6,
+                protocol: 7,
                 metrics: { editors: editors() } as GatewayMetrics
             });
             await new Promise((resolve) => setTimeout(resolve, 50));
@@ -107,7 +107,7 @@ test.skipIf(!uri)(
                     _id: 'silent',
                     node: 'gateway-b',
                     endpoint: 'ws://b',
-                    protocol: 6,
+                    protocol: 7,
                     seen: new Date(Date.now() - 5000),
                     expires: new Date(Date.now() + 60_000)
                 });

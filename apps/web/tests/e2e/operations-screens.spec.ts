@@ -1,0 +1,92 @@
+import {
+    actorStorageState,
+    installDeviceIdentity,
+    readHarnessManifest,
+    waitForWallBusReady,
+    type HarnessManifest
+} from '../support/harness';
+import { expect, test, type Browser, type Page } from '../support/test';
+
+// A03: an operator picks a screen of a display and acts on it with Vizzy's own actions (OPS-18).
+// Screens 1 and 2 of the seeded 2 × 2 operations display are open; screens 3 and 4 are not.
+
+const WALL = 'Test Operations Wall';
+
+async function openScreens(browser: Browser, manifest: HarnessManifest) {
+    const wallId = manifest.fixtures.operationsWallId;
+    const context = await browser.newContext({
+        baseURL: manifest.baseUrl,
+        viewport: { width: 960, height: 540 },
+        reducedMotion: 'reduce'
+    });
+    const screens: Page[] = [];
+    for (const [col, key] of [
+        [0, 'dev_wall_operations_00'],
+        [1, 'dev_wall_operations_10']
+    ] as const) {
+        await installDeviceIdentity(context, {
+            kind: 'wall',
+            device: manifest.devices[key]!,
+            wallId,
+            col,
+            row: 0
+        });
+        const screen = await context.newPage();
+        await screen.goto(`/wall?w=${wallId}&c=${col}&r=0`);
+        await waitForWallBusReady(screen);
+        // Gone once the page reloads.
+        await screen.evaluate(() => ((window as { stayed?: boolean }).stayed = true));
+        screens.push(screen);
+    }
+    return { context, screens };
+}
+
+const stayed = (screen: Page) => screen.evaluate(() => !!(window as { stayed?: boolean }).stayed);
+
+test.describe('screens of a display in Operations', () => {
+    test.use({ storageState: actorStorageState('user_operator') });
+
+    test('reloads one screen after saying what the room sees, and checks it rejoined (OPS-20)', async ({
+        browser,
+        page
+    }) => {
+        test.setTimeout(90_000);
+        const manifest = readHarnessManifest();
+        const { context, screens } = await openScreens(browser, manifest);
+        try {
+            await page.goto(`/admin/walls/${manifest.fixtures.operationsWallId}`);
+            const map = page.getByRole('region', { name: 'Screens' });
+            const first = map.getByRole('button', { name: 'Screen 1, connected' });
+            await expect(first).toBeVisible({ timeout: 20_000 });
+
+            // A screen that is not connected can't be reloaded: Vizzy can't reach it.
+            await map.getByRole('button', { name: 'Screen 3, not connected' }).click();
+            const panel = page.getByRole('region', { name: 'Screen 3' });
+            await expect(panel).toContainText(`Column 1, row 2 of ${WALL}`);
+            await expect(panel).toContainText('Not connected');
+            await expect(panel.getByRole('button', { name: 'Reload screen' })).toHaveCount(0);
+
+            // Picking a screen shows it; it does not reload it.
+            await first.click();
+            const one = page.getByRole('region', { name: 'Screen 1' });
+            await expect(one).toContainText(`Column 1, row 1 of ${WALL}`);
+            await expect(first).toHaveAttribute('aria-pressed', 'true');
+            expect(await stayed(screens[0]!)).toBe(true);
+
+            await one.getByRole('button', { name: 'Reload screen' }).click();
+            const confirm = page.getByRole('alertdialog', { name: 'Reload screen 1?' });
+            await expect(confirm).toContainText(
+                'Screen 1 goes dark for a few seconds while its page reloads, then rejoins what the display shows. The other connected screen keeps showing.'
+            );
+            await confirm.getByRole('button', { name: 'Reload screen' }).click();
+
+            await expect(
+                page.getByRole('status').filter({ hasText: 'Screen 1 rejoined.' })
+            ).toBeVisible({ timeout: 30_000 });
+            expect(await stayed(screens[0]!)).toBe(false);
+            expect(await stayed(screens[1]!)).toBe(true);
+        } finally {
+            await context.close();
+        }
+    });
+});

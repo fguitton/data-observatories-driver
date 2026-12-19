@@ -48,8 +48,8 @@ export async function startCluster(options: {
     const identity = {
         _id: boot,
         node: options.node,
-        // 6: the ping reports each wall's screens and controllers, not a screen count.
-        protocol: 6,
+        // 7: each reported screen says when it connected, and screens answer Identify.
+        protocol: 7,
         build: buildInfo.commitSha,
         draining: false,
         endpoint: 'ws://' + options.advertise + ':' + mesh.port + '/'
