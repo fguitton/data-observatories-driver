@@ -125,4 +125,51 @@ test.describe('screens of a display in Operations', () => {
             await context.close();
         }
     });
+    test('marks a screen that is not connected as reported until it connects again (OPS-28)', async ({
+        browser,
+        page
+    }) => {
+        test.setTimeout(60_000);
+        const manifest = readHarnessManifest();
+        const wallId = manifest.fixtures.operationsWallId;
+        await page.goto(`/admin/walls/${wallId}`);
+        const map = page.getByRole('region', { name: 'Screens' });
+        await map.getByRole('button', { name: /^Screen 3, not connected/ }).click();
+        const panel = page.getByRole('region', { name: 'Screen 3' });
+        await panel.getByRole('button', { name: 'Mark as reported' }).click();
+        const dialog = page.getByRole('dialog', { name: 'Mark screen 3 as reported' });
+        await expect(dialog).toContainText('Vizzy sends nothing.');
+        await dialog.getByRole('textbox', { name: 'Reference' }).fill('FM-20418');
+        await dialog.getByRole('button', { name: 'Mark as reported' }).click();
+        await expect(dialog).toBeHidden();
+        await expect(panel).toContainText('Reported to the facility team by');
+        await expect(panel).toContainText('Reference FM-20418.');
+        await expect(
+            map.getByRole('button', { name: 'Screen 3, not connected, reported' })
+        ).toBeVisible();
+
+        // A page connects at screen 3's position: the screen is back, so the report ends.
+        const context = await browser.newContext({ baseURL: manifest.baseUrl });
+        try {
+            await installDeviceIdentity(context, {
+                kind: 'wall',
+                device: manifest.devices.dev_wall_operations_00!,
+                wallId,
+                col: 0,
+                row: 1
+            });
+            const screen = await context.newPage();
+            await screen.goto(`/wall?w=${wallId}&c=0&r=1`);
+            await waitForWallBusReady(screen);
+            await expect(map.getByRole('button', { name: 'Screen 3, connected' })).toBeVisible({
+                timeout: 20_000
+            });
+        } finally {
+            await context.close();
+        }
+        await expect(map.getByRole('button', { name: 'Screen 3, not connected' })).toBeVisible({
+            timeout: 20_000
+        });
+        await expect(panel).not.toContainText('Reported to the facility team');
+    });
 });

@@ -281,13 +281,18 @@ Removed:
 
 - Run the updated Playwright specs in the harness and regenerate the `admin-walls-*` visual
   baselines.
-- Mark as reported and gateway restarts do not exist in today's app (68b610ec); a gateway restart
-  is only the host's `vizzy-agent restart` command. They are new features, not parity rows. Reload
-  screen does exist (the `reboot` bus message) and is now on A03. Identify is new on A03 (OPS-19):
-  the `identify` bus message, relayed to every gateway as `wall_identify`, shows each screen its
-  number and position for 30 s; each screen answers, the page names the ones that did not, and
-  each use is audited as `WALL_IDENTIFY` (or `WALL_IDENTIFY_STOPPED`). Also new and not built: Services and tasks, Integrations, Incidents, Settings → Storage, a
-  Trash screen, usage counts and "Who can use it", and the Lobby signage
+- Gateway restarts do not exist in today's app (68b610ec); a gateway restart is only the host's
+  `vizzy-agent restart` command. It is a new feature, not a parity row. Reload screen does exist
+  (the `reboot` bus message) and is now on A03. Identify is new on A03 (OPS-19): the `identify`
+  bus message, relayed to every gateway as `wall_identify`, shows each screen its number and
+  position for 30 s; each screen answers, the page names the ones that did not, and each use is
+  audited as `WALL_IDENTIFY` (or `WALL_IDENTIFY_STOPPED`). Mark as reported is new on A03 (OPS-28):
+  a screen that is not connected can be marked as reported to the facility team, with an optional
+  reference, kept in `screenReports` and audited as `WALL_SCREEN_REPORTED`. Vizzy sends nothing.
+  The report ends when a page connects at that position again, and while every missing screen of
+  a display is reported its Needs attention item is for review only. No due time is kept yet.
+- Also new and not built: Services and tasks, Integrations, Incidents, Settings → Storage, usage
+  counts and "Who can use it", and the Lobby signage
   schedule (prototype A09).
 - Not built in S16: its week schedule and "Requested time" (scheduling stays with Operations,
   A09), "Publish loop" (the model has no draft or published loop: a loop plays once Operations

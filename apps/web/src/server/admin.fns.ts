@@ -10,12 +10,14 @@ import { Collaborator } from '@repo/db/schema';
 import { StageLayout } from '@repo/db/schema';
 import { createServerFn } from '@tanstack/react-start';
 
+import { REPORT_REFERENCE_LENGTH } from '~/lib/screenReport';
 import { z } from '~/lib/zod';
 
 import {
     adminCreateWall,
     setTimingProbe,
     identifyScreens,
+    markScreenReported,
     reloadWallScreens,
     adminDeleteWall,
     adminDevicesEnrollBySignature,
@@ -459,6 +461,22 @@ export const $adminIdentifyScreens = createServerFn({ method: 'POST' })
     )
     .handler(({ data, context }) =>
         identifyScreens(data.wallId, data.node, data.stop, context.user.email)
+    );
+
+export const $adminReportScreen = createServerFn({ method: 'POST' })
+    .middleware([requirePermission('walls.manage')])
+    .validator(
+        z.object({
+            wallId: z.string(),
+            node: z.object({ c: z.int().nonnegative(), r: z.int().nonnegative() }),
+            reference: z.string().trim().max(REPORT_REFERENCE_LENGTH).nullable()
+        })
+    )
+    .handler(({ data, context }) =>
+        markScreenReported(data.wallId, data.node, data.reference, {
+            email: context.user.email,
+            name: context.user.name || null
+        })
     );
 
 export const $adminReloadScreens = createServerFn({ method: 'POST' })

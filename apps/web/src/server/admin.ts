@@ -32,6 +32,7 @@ import { clusterWallPresence, distinctScreens, wallScreenCounts } from '~/server
 import { dbCol, collections } from '~/server/collections';
 import { adminEnrollDeviceBySignature, adminListDevices } from '~/server/devices';
 import { getStageLayoutLimits } from '~/server/projects';
+import { reportScreen, screenReports } from '~/server/screenReports';
 
 import { presenterOf, stopPresentation, type StopPath, type StopSources } from './presentationStop';
 
@@ -282,7 +283,10 @@ export async function adminGetStats() {
 
 /** Every wall with its screens counted across the cluster (decisions 95; OPS-02, OPS-17). */
 export async function adminListWalls() {
-    const wallDocs = await dbCol.walls.find({}, { sort: { lastSeen: -1 } });
+    const [wallDocs, reports] = await Promise.all([
+        dbCol.walls.find({}, { sort: { lastSeen: -1 } }),
+        screenReports(roleDb)
+    ]);
     const presence = new Map(
         wallDocs.map((wall) => [String(wall.wallId), clusterWallPresence(String(wall.wallId))])
     );
@@ -299,8 +303,18 @@ export async function adminListWalls() {
     ) as Map<string, string>;
     return wallDocs.map((wall) => {
         const wallId = String(wall.wallId);
+        const online = new Set(presence.get(wallId)!.screens.map((s) => `${s.col}:${s.row}`));
         return {
             ...wall,
+            // Screens not connected that someone reported to the facility team (OPS-28).
+            reported: reports.filter(
+                (report) =>
+                    report.wallId === wallId &&
+                    !online.has(`${report.c}:${report.r}`) &&
+                    (!wall.layoutTemplate ||
+                        (report.c < wall.layoutTemplate.columns &&
+                            report.r < wall.layoutTemplate.rows))
+            ).length,
             screens: wallScreenCounts(
                 wallId,
                 presence.get(wallId)!,
@@ -374,11 +388,12 @@ export async function adminGetWall(wallId: string) {
     // Every screen of the wall, whichever gateway it is connected to (decision 95).
     const presence = clusterWallPresence(String(wall.wallId));
     const connectedPeers = presence.screens;
-    const [enrolled, assignments] = await Promise.all([
+    const [enrolled, assignments, reports] = await Promise.all([
         dbCol.devices.aggregateCountByWall(),
         dbCol.devices.findWallAssignmentsByIds([
             ...new Set(connectedPeers.flatMap((s) => (s.deviceId ? [s.deviceId] : [])))
-        ])
+        ]),
+        screenReports(roleDb, String(wall.wallId))
     ]);
     const assignedWallOf = new Map(
         assignments.flatMap((d) => (d.id && d.assignedWallId ? [[d.id, d.assignedWallId]] : []))
@@ -406,6 +421,7 @@ export async function adminGetWall(wallId: string) {
         boundSource: wall.boundSource ?? null,
         bindingTime: wall.bindingTime ?? null,
         connectedScreens: connectedPeers,
+        reports,
         // False while a gateway has not reported: some screens may be missing (decision 95).
         presenceComplete: presence.complete,
         screens: wallScreenCounts(
@@ -1224,6 +1240,32 @@ export async function identifyScreens(
         changes: { node: node ?? null, replied: replied.length, silent }
     });
     return { until, silent };
+}
+
+/** Mark as reported (OPS-28): only a screen of the display that is not connected now. */
+export async function markScreenReported(
+    wallId: string,
+    screen: { c: number; r: number },
+    reference: string | null,
+    actor: { email: string; name: string | null }
+) {
+    const wall = await findWallById(wallId);
+    if (!wall) throw Error('This display no longer exists. Refresh the list.');
+    const layout = wall.layoutTemplate;
+    if (!layout || screen.c >= layout.columns || screen.r >= layout.rows)
+        throw Error('This display has no such screen. Refresh the page.');
+    const id = String(wall.wallId);
+    if (clusterWallPresence(id).screens.some((s) => s.col === screen.c && s.row === screen.r))
+        throw Error('This screen is connected again, so there is nothing to report.');
+    const report = await reportScreen(roleDb, id, screen, reference, actor);
+    await logAuditSuccess({
+        action: 'WALL_SCREEN_REPORTED',
+        actorId: actor.email,
+        resourceType: 'wall',
+        resourceId: id,
+        changes: { node: screen, reference: report.reference }
+    });
+    return report;
 }
 
 export async function setTimingProbe(wallId: string, enabled: boolean, actor: string) {

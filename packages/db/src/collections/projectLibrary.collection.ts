@@ -71,7 +71,17 @@ export function operationsCollections<Job extends Document = Document>(db: Db) {
             host: string;
             seen: Date;
             slots: number;
-        }>('processingWorkers')
+        }>('processingWorkers'),
+        /** Screens a person told the facility team about (OPS-28), one per screen position. */
+        screenReports: db.collection<{
+            _id: string;
+            wallId: string;
+            c: number;
+            r: number;
+            reference: string | null;
+            by: { email: string; name: string | null };
+            at: number;
+        }>('screenReports')
     };
 }
 

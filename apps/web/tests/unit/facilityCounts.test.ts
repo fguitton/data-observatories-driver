@@ -44,6 +44,28 @@ describe('Facility counts across the cluster (decision 95; OPS-02, OPS-13, OPS-1
             '0 of 1 screen connected. The display is showing something right now, so the room can see the gap.'
         );
     });
+    test('a screen reported to the facility team stays listed, for review once all are reported (OPS-28)', () => {
+        const counts = { total: 4, connected: 2, waiting: 0, complete: true };
+        const some = wallAttention({
+            wallId: 'lab',
+            boundProjectId: 'p',
+            reported: 1,
+            screens: counts
+        });
+        expect(some?.level).toBe('warn');
+        expect(some?.body).toBe(
+            '2 of 4 screens connected. The display is showing something right now, so the room can see the gap. 1 of the 2 missing screens is reported to the facility team.'
+        );
+        const all = wallAttention({ wallId: 'lab', reported: 2, screens: counts });
+        expect(all?.level).toBe('info');
+        expect(all?.body).toBe(
+            '2 of 4 screens connected. The 2 missing screens are reported to the facility team.'
+        );
+        const none = { total: 1, connected: 0, waiting: 0, complete: true };
+        expect(
+            wallAttention({ wallId: 'lab', boundProjectId: 'p', reported: 1, screens: none })
+        ).toMatchObject({ level: 'info', title: 'lab: no screens connected' });
+    });
     test('counts are per wall against its screens, and enrolled screens never wait to enrol (flow review 48)', () => {
         // A 2 × 2 wall with eight stale enrolments, its four screens connected, one duplicated
         // tab and one browser not enrolled.

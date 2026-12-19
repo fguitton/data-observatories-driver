@@ -25,6 +25,7 @@ import { toast } from 'sonner';
 import { KIND_ICON, KIND_NAME, ForgetDevice, deviceState } from '~/components/operations/devices';
 import { EnrolDevicesDialog } from '~/components/operations/EnrolDevices';
 import { useIdentify } from '~/components/operations/identify';
+import { ReportedLine, ReportScreen } from '~/components/operations/ReportScreen';
 import {
     RECOVERY_MS,
     recoveryOf,
@@ -321,6 +322,7 @@ function ScreenMap({
         const on = online.has(`${c}:${r}`);
         const n = screenNumber({ c, r }, geometry.columns);
         const picked = selected?.c === c && selected.r === r;
+        const reported = !on && wall.reports.some((report) => report.c === c && report.r === r);
         return (
             <li
                 key={`${c}:${r}`}
@@ -328,7 +330,7 @@ function ScreenMap({
             >
                 <button
                     type="button"
-                    aria-label={`Screen ${n}, ${on ? 'connected' : 'not connected'}`}
+                    aria-label={`Screen ${n}, ${on ? 'connected' : reported ? 'not connected, reported' : 'not connected'}`}
                     aria-pressed={picked}
                     className={cn(
                         'relative flex size-full items-start p-1 font-mono text-on-stage-2 hover:bg-hover focus-visible:z-10',
@@ -418,7 +420,7 @@ function RecoveryNotice({
           ? one
               ? `Screen ${one} rejoined.`
               : `All ${total} screens rejoined.`
-          : `${screensNamed(missing)} ${missing.length === 1 ? 'has' : 'have'} not rejoined after ${RECOVERY_MS / 1000} s. A reload can’t restart a browser that stopped or a computer that is off.`;
+          : `${screensNamed(missing)} ${missing.length === 1 ? 'has' : 'have'} not rejoined after ${RECOVERY_MS / 1000} s. A reload can’t restart a browser that stopped or a computer that is off. If it stays dark, mark it as reported.`;
     return (
         <output
             className={cn(
@@ -460,6 +462,7 @@ function ScreenPanel({
     const since = on ? Math.min(...here.map((s) => s.since)) : null;
     const ids = new Set(here.flatMap((s) => (s.deviceId ? [s.deviceId] : [])));
     const enrolled = ((devices.data ?? []) as Device[]).filter((d) => ids.has(d.id));
+    const report = on ? null : wall.reports.find((r) => r.c === position.c && r.r === position.r);
     return (
         <section aria-labelledby="h-screen" className="flex flex-col gap-4">
             <div>
@@ -510,9 +513,11 @@ function ScreenPanel({
             {on ? null : (
                 <p className="text-text-2">
                     Vizzy can’t reach this screen, so it can’t reload it. Check that the screen and
-                    its computer are on and that Vizzy is open on it.
+                    its computer are on and that Vizzy is open on it. If it stays dark, tell the
+                    facility team and mark it as reported.
                 </p>
             )}
+            {report ? <ReportedLine report={report} /> : null}
             <div className="flex flex-wrap gap-2">
                 {on ? (
                     <Button variant="outline" disabled={busy} onClick={reload}>
@@ -520,6 +525,14 @@ function ScreenPanel({
                         Reload screen
                     </Button>
                 ) : null}
+                {on ? null : (
+                    <ReportScreen
+                        wallId={wall.wallId}
+                        screen={position}
+                        number={n}
+                        reported={!!report}
+                    />
+                )}
                 {identify ? (
                     <Button variant="outline" onClick={identify}>
                         <EyeIcon />

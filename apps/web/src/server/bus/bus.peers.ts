@@ -1,3 +1,4 @@
+import { db } from '@repo/db';
 import type { Peer } from 'crossws';
 
 import {
@@ -30,6 +31,7 @@ import { collections, dbCol } from '~/server/collections';
 import { ensureDeviceByPublicKey } from '~/server/devices';
 import { canEditProject, canViewProject } from '~/server/projectAuthz';
 import { resolveAuthContextFromRequest, type AuthContext } from '~/server/requestAuthContext';
+import { screenRejoined } from '~/server/screenReports';
 
 import { editorProjectPermissions } from './bus.authz';
 import {
@@ -314,6 +316,10 @@ export async function completeHelloRegistration(
             since: Date.now(),
             authContext
         });
+        // The screen is back, so a report that it was not ends (OPS-28).
+        void screenRejoined(db, effectiveWallId, { c: parsed.col, r: parsed.row }).catch((error) =>
+            console.warn('[Bus] Could not end the screen report', error)
+        );
 
         await refreshBinding(effectiveWallId);
         const boundScope = wallBindings.get(effectiveWallId);

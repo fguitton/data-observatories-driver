@@ -17,6 +17,8 @@ type WallScreens = {
     name?: string | null;
     boundProjectId?: string | null;
     presenceUnknownSince?: number | null;
+    /** Screens not connected that someone reported to the facility team (OPS-28). */
+    reported?: number;
     screens: WallScreenCounts;
 };
 
@@ -24,20 +26,28 @@ type WallScreens = {
  * A wall whose screens are not all connected, counted across the cluster (decision 95). While a
  * gateway has not reported, the count is only a lower bound, so no wall is called disconnected:
  * `partialCounts` says so once instead. The Facility filter and the attention list share this rule.
+ * Once every missing screen is reported to the facility team it stays listed, for review only:
+ * someone is already on it (OPS-28).
  */
 export function wallAttention(wall: WallScreens): AttentionItem | null {
     const { total, connected, complete } = wall.screens;
     if (!complete || !total || connected >= total) return null;
     const name = wall.name || wall.wallId;
     const missing = total - connected;
+    const reported = Math.min(wall.reported ?? 0, missing);
     return {
         id: 'wall:' + wall.wallId,
-        level: connected === 0 && wall.boundProjectId ? 'error' : 'warn',
+        level:
+            reported === missing
+                ? 'info'
+                : connected === 0 && wall.boundProjectId
+                  ? 'error'
+                  : 'warn',
         title:
             connected === 0
                 ? `${name}: no screens connected`
                 : `${name}: ${missing} ${missing === 1 ? 'screen' : 'screens'} not connected`,
-        body: `${connected} of ${total} ${total === 1 ? 'screen' : 'screens'} connected.${wall.boundProjectId ? ' The display is showing something right now, so the room can see the gap.' : ''}`,
+        body: `${connected} of ${total} ${total === 1 ? 'screen' : 'screens'} connected.${wall.boundProjectId ? ' The display is showing something right now, so the room can see the gap.' : ''}${reported ? ` ${reported === missing ? (missing === 1 ? 'The missing screen is' : `The ${missing} missing screens are`) : `${reported} of the ${missing} missing screens ${reported === 1 ? 'is' : 'are'}`} reported to the facility team.` : ''}`,
         to: { to: '/admin/walls/$wallId', params: { wallId: wall.wallId } },
         action: 'Investigate'
     };
