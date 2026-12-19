@@ -1,5 +1,6 @@
 import {
     CircleNotchIcon,
+    EyeIcon,
     InfoIcon,
     PlayIcon,
     SignInIcon,
@@ -11,6 +12,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObjec
 import { cn } from '../lib/utils';
 import { Badge } from './badge';
 import { Button, buttonVariants } from './button';
+import { CardPreview } from './card-preview';
 import {
     ControllerActions,
     GALLERY_CONTROLLER_MESSAGE,
@@ -336,6 +338,10 @@ function ProjectCardDialogBody({
     const [showError, setShowError] = useState<string | null>(null);
     const [activeWallId, setActiveWallId] = useState<string | null>(null);
     const [aboutOpen, setAboutOpen] = useState(false);
+    const [previewing, setPreviewing] = useState(false);
+    const previewImages =
+        project.images ??
+        (project.imageUrl ? [{ src: project.imageUrl, blurhash: project.blurhash }] : []);
 
     const hasController = Boolean(activeWallId);
     const isFullscreen = state === 'fullscreen';
@@ -497,15 +503,19 @@ function ProjectCardDialogBody({
     return (
         <>
             <div className="relative">
-                <MorphingDialogImage
-                    src={project.imageUrl}
-                    blurhash={project.blurhash}
-                    sizes={project.sizes}
-                    images={project.images}
-                    alt={project.name}
-                    state="opened"
-                    className="aspect-[2.15/1] h-auto w-full object-cover"
-                />
+                {previewing && previewImages.length ? (
+                    <CardPreview images={previewImages} name={project.name} />
+                ) : (
+                    <MorphingDialogImage
+                        src={project.imageUrl}
+                        blurhash={project.blurhash}
+                        sizes={project.sizes}
+                        images={project.images}
+                        alt={project.name}
+                        state="opened"
+                        className="aspect-[2.15/1] h-auto w-full object-cover"
+                    />
+                )}
                 {format ? <FormatChip format={format} /> : null}
                 {presenting ? <PresentingChip overImage /> : null}
                 <button
@@ -517,12 +527,12 @@ function ProjectCardDialogBody({
                     <XIcon className="size-5" />
                 </button>
             </div>
-            <div className="flex flex-col gap-3 p-6">
+            <div className="flex flex-col gap-4 p-8">
                 <div>
-                    <MorphingDialogTitle className="text-title font-semibold">
+                    <MorphingDialogTitle className="text-display font-semibold">
                         {project.name}
                     </MorphingDialogTitle>
-                    <MorphingDialogSubtitle className="text-ui text-text-2">
+                    <MorphingDialogSubtitle className="text-body text-text-2">
                         {project.author}
                     </MorphingDialogSubtitle>
                 </div>
@@ -546,6 +556,25 @@ function ProjectCardDialogBody({
                         </div>
                     ) : null}
                     <div className="mt-2 flex min-h-touch-primary items-center justify-end gap-4">
+                        {/* Flow review 16: Preview beside Show on display, never silently absent. */}
+                        <Button
+                            variant="outline"
+                            size="touch-primary"
+                            aria-pressed={previewing}
+                            disabled={!previewImages.length}
+                            aria-describedby={
+                                previewImages.length ? undefined : reasonId + '-preview'
+                            }
+                            onClick={() => setPreviewing(!previewing)}
+                        >
+                            <EyeIcon />
+                            Preview
+                        </Button>
+                        {previewImages.length ? null : (
+                            <span id={reasonId + '-preview'} className="sr-only">
+                                This presentation has no preview images yet.
+                            </span>
+                        )}
                         {onShowOnWall && wallId ? (
                             isShowing ? (
                                 <p
@@ -755,7 +784,7 @@ export function ProjectCard({
             <MorphingDialogContainer>
                 <MorphingDialogContent
                     style={{ borderRadius: '16px' }}
-                    className="pointer-events-auto relative isolate mx-auto flex h-auto w-[min(40rem,calc(100vw-2rem))] flex-col overflow-hidden bg-raised text-text shadow-sheet"
+                    className="pointer-events-auto relative isolate mx-auto flex h-auto w-[min(56rem,calc(100vw-2rem),calc((100dvh-22rem)*2.15))] flex-col overflow-hidden bg-raised text-text shadow-sheet"
                     minimizedImage={
                         project.images?.[0] ??
                         (project.imageUrl
