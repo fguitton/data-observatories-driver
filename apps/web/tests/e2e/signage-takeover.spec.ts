@@ -82,7 +82,7 @@ async function askForWall(studio: Page) {
 async function request(operator: Page) {
     await operator.goto('/admin/signage');
     const row = operator
-        .getByRole('region', { name: 'Takeover requests' })
+        .getByRole('region', { name: 'Requests to present on signage displays' })
         .getByRole('listitem')
         .filter({ hasText: `Editor Test asks to take over ${WALL}` });
     await expect(row).toBeVisible({ timeout: 15_000 });
@@ -124,7 +124,9 @@ test('an operator approves, then declines, Studio on a signage wall (GAL-66, OPS
         await askForWall(studio);
         let row = await request(operator);
         await row.getByRole('button', { name: 'Approve' }).click();
-        await expect(operator.getByText('Approved. They are live.')).toBeVisible();
+        await expect(
+            operator.getByText('Approved. They are now presenting on the display.')
+        ).toBeVisible();
         await expect(studio.getByText(`LIVE on ${WALL}`)).toBeVisible({ timeout: 15_000 });
         await expect(
             studio.getByText('An operator approved. Your slides are on the display.').first()
@@ -139,13 +141,15 @@ test('an operator approves, then declines, Studio on a signage wall (GAL-66, OPS
         await askForWall(studio);
         row = await request(operator);
         await row.getByRole('button', { name: 'Decline' }).click();
-        await expect(operator.getByText('Declined. The loop plays on.')).toBeVisible();
+        await expect(operator.getByText('Declined. The loop keeps playing.')).toBeVisible();
         await expect(
             studio.getByText('An operator declined. The loop keeps playing.').first()
         ).toBeVisible({ timeout: 15_000 });
         await expect(studio.getByText(`Not shown on ${WALL}`)).toBeVisible();
         await expect(studio.getByText(`LIVE on ${WALL}`)).toHaveCount(0);
-        await expect(operator.getByRole('region', { name: 'Takeover requests' })).toHaveCount(0, {
+        await expect(
+            operator.getByRole('region', { name: 'Requests to present on signage displays' })
+        ).toHaveCount(0, {
             timeout: 15_000
         });
     } finally {

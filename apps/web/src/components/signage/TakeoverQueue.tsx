@@ -20,16 +20,21 @@ export function TakeoverQueue() {
             $decideSignageTakeover({ data: input }),
         onSuccess: (_, input) =>
             toast.success(
-                input.allow ? 'Approved. They are live.' : 'Declined. The loop plays on.'
+                input.allow
+                    ? 'Approved. They are now presenting on the display.'
+                    : 'Declined. The loop keeps playing.'
             ),
-        onError: (e: Error) => toast.error('Nothing changed', { description: e.message }),
+        onError: (e: Error) =>
+            toast.error('Couldn’t send your answer. The display is unchanged. Try again.', {
+                description: e.message
+            }),
         onSettled: () => queryClient.invalidateQueries({ queryKey: ['signage', 'takeovers'] })
     });
     if (requests.length === 0) return null;
     return (
         <section aria-labelledby="takeover-queue" className="mb-6">
             <h2 id="takeover-queue" className="mb-2 font-semibold">
-                Takeover requests
+                Requests to present on signage displays
             </h2>
             <ul className="flex flex-col divide-y divide-line rounded-box border border-line">
                 {requests.map((r) => (
