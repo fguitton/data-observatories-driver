@@ -43,7 +43,8 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
         get(target, key, receiver) {
             if (key === 'replaceOne' && fault.codeWrite)
                 return (...args: Parameters<typeof target.replaceOne>) => {
-                    if (!String(args[0]._id).includes(':')) throw Error('The server stopped.');
+                    if (!((args[0] as { _id?: string })._id ?? '').includes(':'))
+                        throw Error('The server stopped.');
                     return target.replaceOne(...args);
                 };
             const value = Reflect.get(target, key, receiver) as unknown;
@@ -392,14 +393,13 @@ test.skipIf(!uri)(
             const expected = await t.expected();
             // The merged slides are written, then main's code write fails.
             t.fault.codeWrite = true;
-            await expect(
-                mergeIntoMain(t.deps, {
-                    project: t.info,
-                    branch: t.key,
-                    expected,
-                    actor: 'amira@example.test'
-                })
-            ).rejects.toThrow('The server stopped.');
+            const failed = await mergeIntoMain(t.deps, {
+                project: t.info,
+                branch: t.key,
+                expected,
+                actor: 'amira@example.test'
+            }).catch((e: Error) => e);
+            expect(failed).toMatchObject({ message: 'The server stopped.' });
             t.fault.codeWrite = false;
             const after = (await t.commits.findById(t.mainHead))!;
             expect(after.parentId).toBe(head.parentId);
@@ -540,14 +540,16 @@ test.skipIf(!uri)(
                     choices
                 });
             // A choice for only one of them still refuses, listing the other.
-            await expect(merge({ 'code:src/a.ts': 'branch' })).rejects.toMatchObject({
-                conflicts: [
-                    {
-                        key: 'slides:wide:intro/layer/1',
-                        what: 'Wide, slide “Intro”: the shape layer’s position'
-                    }
-                ]
-            });
+            expect(await merge({ 'code:src/a.ts': 'branch' }).catch((e: Error) => e)).toMatchObject(
+                {
+                    conflicts: [
+                        {
+                            key: 'slides:wide:intro/layer/1',
+                            what: 'Wide, slide “Intro”: the shape layer’s position'
+                        }
+                    ]
+                }
+            );
             const merged = await merge({
                 'slides:wide:intro/layer/1': 'main',
                 'code:src/a.ts': 'branch'

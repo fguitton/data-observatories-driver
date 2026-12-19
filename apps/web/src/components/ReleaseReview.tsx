@@ -512,10 +512,10 @@ export function ReleaseReview({
                         </div>
                     )}
                     {step && (
-                        <div role="status">
+                        <output className="block">
                             <progress className="mr-3" />
                             {step}…
-                        </div>
+                        </output>
                     )}
                     {error && (
                         <p role="alert" className="text-sm text-err">
