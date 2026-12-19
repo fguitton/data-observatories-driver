@@ -289,6 +289,17 @@ function defaultStageLayout(project: Document) {
     return layout.success ? layout.data : null;
 }
 
+/**
+ * Where a signage loop names a project: what plays, the owner's draft and a draft waiting for
+ * Operations (GAL-63). A project any of them uses is in signage, so it cannot be archived while a
+ * pending publish would put its slides on a display.
+ */
+const SIGNAGE_PROJECT_PATHS = [
+    'entries.projectId',
+    'draft.entries.projectId',
+    'review.content.entries.projectId'
+] as const;
+
 export async function staffDetail(db: Db, id: string) {
     const _id = new ObjectId(id);
     const [project, meta, signage] = await Promise.all([
@@ -308,7 +319,7 @@ export async function staffDetail(db: Db, id: string) {
         metadata(db).findOne({ _id }),
         projectLibraryCollections(db).signage.countDocuments({
             deletedAt: null,
-            'entries.projectId': id
+            $or: SIGNAGE_PROJECT_PATHS.map((path) => ({ [path]: id }))
         })
     ]);
     if (!project) throw new Error('Project no longer exists');
@@ -406,10 +417,16 @@ export async function applyBatch(
     const byId = new Map(records.map((p) => [String(p._id), p]));
     const referenced =
         a.type === 'archive'
-            ? await projectLibraryCollections(db).signage.distinct<string>('entries.projectId', {
-                  deletedAt: null,
-                  'entries.projectId': { $in: targets }
-              })
+            ? (
+                  await Promise.all(
+                      SIGNAGE_PROJECT_PATHS.map((path) =>
+                          projectLibraryCollections(db).signage.distinct<string>(path, {
+                              deletedAt: null,
+                              [path]: { $in: targets }
+                          })
+                      )
+                  )
+              ).flat()
             : [];
     const assignments =
         a.type === 'label' ? [...new Set(a.ids)] : a.type === 'collection' ? [a.id] : [];

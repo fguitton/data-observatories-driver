@@ -198,6 +198,77 @@ test.skipIf(!uri)('staff library pagination, isolation, views and batch safeguar
     }
 });
 
+test.skipIf(!uri)(
+    'a project in a loop’s draft or waiting request is in signage (GAL-63)',
+    async () => {
+        const client = new MongoClient(uri!);
+        const db = client.db('library_signage_' + new ObjectId().toHexString());
+        const actor = { email: 'op@example.org', role: 'operator' };
+        const ids = Array.from({ length: 4 }, () => new ObjectId());
+        const [playing, drafted, waiting, free] = ids.map(String) as [
+            string,
+            string,
+            string,
+            string
+        ];
+        const loop = (projectId: string) => ({
+            entries: [{ id: projectId, projectId, slideId: 's' }]
+        });
+        const run = (preview: boolean) =>
+            applyBatch(
+                db,
+                actor,
+                {
+                    ids: ids.map(String),
+                    preview,
+                    operation: crypto.randomUUID(),
+                    action: { type: 'archive' }
+                },
+                async () => {}
+            );
+        try {
+            await projectLibraryCollections(db).projects.insertMany(
+                ids.map((_id) => ({
+                    _id,
+                    name: 'Demo',
+                    createdBy: actor.email,
+                    updatedAt: 100,
+                    createdAt: 90,
+                    collaborators: [{ email: actor.email, role: 'owner' }],
+                    defaultStageId: 'main',
+                    stages: [{ id: 'main', publishedCommitId: null, headCommitId: null }]
+                }))
+            );
+            await projectLibraryCollections(db).signage.insertOne({
+                deletedAt: null,
+                ...loop(playing),
+                draft: { ...loop(drafted), defaultGapDurationMs: 0, gapMode: 'hold' },
+                review: {
+                    id: 'request',
+                    content: { ...loop(waiting), defaultGapDurationMs: 0, gapMode: 'hold' }
+                }
+            });
+            for (const [id, count] of [
+                [playing, 1],
+                [drafted, 1],
+                [waiting, 1],
+                [free, 0]
+            ] as const)
+                expect((await staffDetail(db, id)).signage).toBe(count);
+            const preview = await run(true);
+            expect(Object.fromEntries(preview.map((r) => [r.id, r.reason ?? null]))).toEqual({
+                [playing]: 'Used in signage',
+                [drafted]: 'Used in signage',
+                [waiting]: 'Used in signage',
+                [free]: null
+            });
+        } finally {
+            await db.dropDatabase();
+            await client.close();
+        }
+    }
+);
+
 test.skipIf(!uri)('content scope, mutable heads, metadata and conditional undo', async () => {
     const client = new MongoClient(uri!);
     const db = client.db('pilot_test_' + new ObjectId().toHexString());
