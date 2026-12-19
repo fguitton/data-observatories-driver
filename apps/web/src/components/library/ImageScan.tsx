@@ -39,7 +39,7 @@ export function ImageScan({
     );
     async function start() {
         setRunning(true);
-        setProgress('Finding accessible slides…');
+        setProgress('Finding slides you can open…');
         setError('');
         stop.current = false;
         let scanned = 0,
@@ -67,9 +67,9 @@ export function ImageScan({
                             targets.length +
                             ' · ' +
                             scanned +
-                            ' scanned · ' +
+                            ' read · ' +
                             cached +
-                            ' cached'
+                            ' already read'
                     );
                     const batch = await $scanLibraryImages({
                         data: { ids, archived: !!filters.archived, after }
@@ -86,11 +86,11 @@ export function ImageScan({
                 (stop.current ? 'Stopped. ' : '') +
                     (scanned + failed + cached + skipped
                         ? scanned +
-                          ' scanned · ' +
+                          ' read · ' +
                           withText +
                           ' with new text · ' +
                           cached +
-                          ' cached · ' +
+                          ' already read · ' +
                           skipped +
                           ' skipped · ' +
                           failed +
@@ -98,7 +98,9 @@ export function ImageScan({
                         : 'No supported images found.')
             );
             if (failed)
-                setError('Some files could not be read. Check their availability, then retry.');
+                setError(
+                    'Some images could not be opened. Check that their files still exist, then scan again.'
+                );
         } catch (e) {
             setProgress('');
             setError(e instanceof Error ? e.message : 'Could not complete the scan.');
@@ -137,8 +139,8 @@ export function ImageScan({
                                 ? 'Scan all matching projects.'
                                 : selected.size
                                   ? 'Scan ' + selected.size + ' selected projects.'
-                                  : 'Scan projects in the current filters, ignoring the search text and scope.'}{' '}
-                            Only accessible slides in current drafts and published versions are
+                                  : 'Scan projects that match the current filters. The search box and “Search in” are ignored.'}{' '}
+                            Only slides you can open, in current drafts and published versions, are
                             included.
                         </p>
                         <p className="text-text-2">
@@ -170,7 +172,7 @@ export function ImageScan({
                                     setProgress('Stopping after the current batch…');
                                 }}
                             >
-                                Stop after batch
+                                Stop after these 20 projects
                             </Button>
                         ) : (
                             <>

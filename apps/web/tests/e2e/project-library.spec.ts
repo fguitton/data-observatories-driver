@@ -12,7 +12,9 @@ test.describe('project library pilot', () => {
         await expect(page.getByRole('columnheader', { name: 'Owner', exact: true })).toBeVisible();
         await page.goto('/admin/projects');
         await page.getByRole('tab', { name: /Bulk history/ }).click();
-        await expect(page.getByText(/Latest 100 bulk changes/)).toBeVisible();
+        await expect(
+            page.getByText(/The last 100 changes made to several projects at once/)
+        ).toBeVisible();
         await page.getByRole('tab', { name: /Health/ }).click();
         await expect(page.getByRole('columnheader', { name: 'Flags' })).toBeVisible();
         await page.goto('/admin/processing');
@@ -413,7 +415,7 @@ test.describe('admin navigation', () => {
     test('confirms a full check and signals an offline browser', async ({ page, context }) => {
         await page.goto('/admin/processing');
         await page.getByRole('button', { name: 'Check library' }).click();
-        await expect(page.getByRole('alertdialog')).toContainText('Check the library?');
+        await expect(page.getByRole('alertdialog')).toContainText('Look for unread images?');
         await page.getByRole('button', { name: 'Cancel' }).click();
         await expect(page.getByRole('alertdialog')).toHaveCount(0);
         await context.setOffline(true);

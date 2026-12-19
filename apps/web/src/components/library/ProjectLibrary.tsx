@@ -41,7 +41,7 @@ export function Publication({ row }: { row: ProjectRow }) {
         <span
             title={
                 row.publication === 'changes'
-                    ? 'The draft and published version have different revision IDs. Their content may be identical.'
+                    ? 'The slides were edited after publishing. The changes may be small or none.'
                     : undefined
             }
             className={row.publication === 'draft' ? 'text-text-2' : 'text-text'}
@@ -49,7 +49,7 @@ export function Publication({ row }: { row: ProjectRow }) {
             {row.publication === 'draft'
                 ? 'Draft'
                 : row.publication === 'changes'
-                  ? 'Published · separate draft'
+                  ? 'Published · edited since'
                   : 'Published'}
         </span>
     );
@@ -345,7 +345,7 @@ export function ProjectLibrary<T extends ProjectRow>({
                     <option value="">Publication</option>
                     <option value="draft">Draft</option>
                     <option value="published">Published</option>
-                    <option value="changes">Separate draft</option>
+                    <option value="changes">Edited since publishing</option>
                 </select>
                 <Button
                     variant="outline"
@@ -493,7 +493,7 @@ export function ProjectLibrary<T extends ProjectRow>({
                 {display && (
                     <span className="mr-auto hidden text-ui text-text-3 xl:block">
                         / Search · ↑ ↓ Projects · Enter Open · Ctrl/⌘ A Select page · ← → Pages ·
-                        Esc Clear
+                        Esc to clear
                     </span>
                 )}
                 <Button

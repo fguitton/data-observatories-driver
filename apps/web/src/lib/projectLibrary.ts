@@ -38,7 +38,7 @@ export const reportOptions = z.object({
 });
 export type ReportOptions = z.infer<typeof reportOptions>;
 export const reviewLabels = {
-    missing: 'Broken references',
+    missing: 'Missing media',
     failed: 'Processing failures',
     duplicates: 'Possible duplicates',
     inactive: 'Inactive for 180 days',

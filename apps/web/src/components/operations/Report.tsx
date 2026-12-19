@@ -21,9 +21,9 @@ export const reportQuery = (account: unknown[], options: ReportOptions) => ({
 });
 
 const intro: Record<Section, string> = {
-    health: 'Projects with broken references, failed processing, no owner or no change in 180 days. Media checks cover accessible slides and uploaded files.',
+    health: 'Projects with missing media, files that failed to process, no owner or no change in 180 days. Media checks cover the slides you can open and uploaded files.',
     duplicates:
-        'Projects that share slide text or files up to 64 MiB. Pick a code to see its group, then compare.',
+        'Projects that may be copies of each other: they share slide text or files (up to 64 MB). Select a match code to see its group, then compare.',
     storage:
         'Original files only; generated variants and tiles are not counted. Shared ownership splits bytes equally.'
 };
@@ -278,8 +278,9 @@ export function BulkHistory({ account }: { account: unknown[] }) {
     return (
         <div className="flex flex-col gap-4">
             <p className="text-ui text-text-2">
-                Latest 100 bulk changes, newest first. Dry runs are not listed. Label and collection
-                changes can be undone from the confirmation that follows them.
+                The last 100 changes made to several projects at once, newest first. Checks without
+                changes are not listed. Label and collection changes can be undone from the
+                confirmation that follows them.
             </p>
             <RequestStatus
                 error={history.error}

@@ -24,6 +24,17 @@ import { $libraryBatch, $libraryMatchingIds } from '~/server/projectLibrary.fns'
 import { CollectionPicker, LabelPicker } from './LibraryPickers';
 import { field } from './ProjectLibrary';
 
+const metadataFieldNames = {
+    description: 'description',
+    authorOrganisation: 'organisation',
+    tags: 'public tags'
+} as const;
+const bulkActionNames: Record<string, string> = {
+    archive: 'Archive',
+    restore: 'Restore',
+    undo: 'Undo'
+};
+
 type Mode = Exclude<BulkAction['type'], 'undo'>;
 const titles: Record<Mode, string> = {
     collection: 'Collections',
@@ -81,7 +92,13 @@ export function BulkActions({
                     : [...ids]
                 : eligible.map((r) => r.id);
             for (let i = 0; i < targets.length && !stop.current; i += 50) {
-                setProgress((preview ? 'Checking ' : 'Applying ') + i + ' / ' + targets.length);
+                setProgress(
+                    (preview ? 'Checking ' : 'Applying ') +
+                        i +
+                        ' of ' +
+                        targets.length +
+                        ' projects…'
+                );
                 const chunk = targets.slice(i, i + 50);
                 const rows = await $libraryBatch({
                     data: { action: a, operation, ids: chunk, preview }
@@ -103,14 +120,19 @@ export function BulkActions({
                 ]);
             }
         } catch (e) {
-            toast.error(e instanceof Error ? e.message : 'Could not complete batch');
+            toast.error(
+                e instanceof Error
+                    ? e.message
+                    : 'Couldn’t finish the change. Some projects may already be updated; check the list before trying again.'
+            );
             if (!preview)
                 setResults([
                     ...results.filter((r) => r.reason),
                     ...collected,
-                    ...eligible
-                        .slice(collected.length)
-                        .map((r) => ({ ...r, reason: 'Unconfirmed · check before retrying' }))
+                    ...eligible.slice(collected.length).map((r) => ({
+                        ...r,
+                        reason: 'Not confirmed. Check this project before trying again.'
+                    }))
                 ]);
         } finally {
             if (!preview) {
@@ -189,7 +211,7 @@ export function BulkActions({
                     <SheetContent size="md">
                         <SheetHeader closeLabel={progress ? null : 'Close'}>
                             <SheetTitle>
-                                {complete ? 'Done' : action ? 'Check, then apply' : titles[mode]}
+                                {complete ? 'Done' : action ? 'Review changes' : titles[mode]}
                             </SheetTitle>
                             <SheetDescription className="text-ui">
                                 {all ? 'All ' + count + ' matching projects' : count + ' selected'}
@@ -207,7 +229,7 @@ export function BulkActions({
                                             stop.current = true;
                                         }}
                                     >
-                                        Stop after this batch
+                                        Stop after the current 50 projects
                                     </Button>
                                 </SheetFooter>
                             </>
@@ -305,9 +327,10 @@ export function BulkActions({
                                                 />
                                             </label>
                                             <p className="text-text-2">
-                                                This replaces the field for every eligible project.
-                                                Separate tags with commas. A blank value clears the
-                                                description or tags. Organisation is required.
+                                                This replaces the value in every selected project
+                                                you can edit. Separate tags with commas. A blank
+                                                value clears the description or tags. Organisation
+                                                is required.
                                             </p>
                                         </>
                                     )}
@@ -350,7 +373,7 @@ export function BulkActions({
                                     <p>
                                         {action.type === 'metadata'
                                             ? 'Replace ' +
-                                              action.field +
+                                              metadataFieldNames[action.field] +
                                               ' with ' +
                                               (action.value || 'a blank value')
                                             : action.type === 'access'
@@ -364,7 +387,8 @@ export function BulkActions({
                                                 : 'id' in action
                                                   ? (action.remove ? 'Remove ' : 'Add ') +
                                                     items.find((i) => i.id === action.id)?.name
-                                                  : action.type}{' '}
+                                                  : (bulkActionNames[action.type] ??
+                                                    action.type)}{' '}
                                         · {eligible.length} {complete ? 'updated' : 'eligible'} ·{' '}
                                         {results.length - eligible.length} skipped
                                     </p>

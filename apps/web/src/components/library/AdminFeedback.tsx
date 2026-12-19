@@ -101,14 +101,18 @@ export function ConfirmTask({
                 if (!open) close();
             }}
             title={
-                encode ? 'Re-encode a copy?' : refresh ? 'Check the library?' : 'Retry this job?'
+                encode
+                    ? 'Re-encode a copy?'
+                    : refresh
+                      ? 'Look for unread images?'
+                      : 'Retry this job?'
             }
             description={
                 encode
-                    ? `Use the original kept for job ${job.slice(7)} to make a separate copy with the current encoding settings. Slides and releases keep the file they use now.`
+                    ? 'Make a new copy of this video from its original file, with the current video settings. Slides and releases keep the file they use now.'
                     : refresh
-                      ? 'Check every project again and queue scans for images not yet read. This may take a while on a large library.'
-                      : `Reset the tries and queue job ${job} again. The worker needs the original file.`
+                      ? 'Check every project for images whose text hasn’t been read yet, and read them. This can take a while on a large library.'
+                      : `Try job ${job} again from the start. This works only if the original file still exists.`
             }
             confirmLabel={encode ? 'Re-encode copy' : refresh ? 'Start check' : 'Retry job'}
             onConfirm={submit}

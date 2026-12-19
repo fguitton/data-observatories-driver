@@ -113,7 +113,7 @@ export function Collaborators({
         >
             <DialogContent className="max-h-[90vh] w-full max-w-2xl overflow-auto p-6">
                 <div className="flex justify-between">
-                    <DialogTitle>Collaborator Access</DialogTitle>
+                    <DialogTitle>Collaborators</DialogTitle>
                     <Button size="sm" variant="ghost" onClick={closeEditor}>
                         Done
                     </Button>
@@ -151,7 +151,7 @@ export function Collaborators({
                                 </SelectTrigger>
                                 <SelectContent>
                                     <SelectGroup>
-                                        <SelectLabel>Permission</SelectLabel>
+                                        <SelectLabel>Role</SelectLabel>
                                         {roleItems.map((item) => (
                                             <SelectItem key={item.value} value={item.value}>
                                                 {item.label}
@@ -202,7 +202,7 @@ export function Collaborators({
                                                 </SelectTrigger>
                                                 <SelectContent>
                                                     <SelectGroup>
-                                                        <SelectLabel>Permission</SelectLabel>
+                                                        <SelectLabel>Role</SelectLabel>
                                                         {roleItems.map((item) => (
                                                             <SelectItem
                                                                 key={item.value}

@@ -51,7 +51,7 @@ const tabs = [
 ] as const;
 type Tab = (typeof tabs)[number][0];
 const scopes = [
-    ['metadata', 'Project metadata'],
+    ['metadata', 'Project details'],
     ['draft', 'Draft slides'],
     ['published', 'Published slides'],
     ['images', 'Image text'],
@@ -167,6 +167,7 @@ function StaffLibrary({
         <>
             <PageHead
                 title="Projects"
+                description="Every project in Vizzy. Find, label and tidy projects and check which need repair."
                 actions={
                     <Button variant="outline" onClick={() => edit('label')}>
                         Manage labels

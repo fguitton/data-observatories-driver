@@ -438,8 +438,8 @@ export function DefinitionDialog({
                                         <span>
                                             Smart collection
                                             <span className="block text-ui text-text-2">
-                                                Keeps the current filters. Its projects update by
-                                                themselves, within each person’s access.
+                                                Saves the current filters. Matching projects appear
+                                                in it automatically, within each person’s access.
                                             </span>
                                         </span>
                                     </label>
@@ -610,7 +610,7 @@ export function ProjectDrawer({
                                 </div>
                             )}
                             <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-3 border-y border-line py-5">
-                                <Fact term="Made for">
+                                <Fact term="Display size">
                                     {layout ? (
                                         <span className="inline-flex items-center gap-2">
                                             <WallGlyph wall={layout} boxed />
@@ -625,7 +625,7 @@ export function ProjectDrawer({
                                         'Not set'
                                     )}
                                 </Fact>
-                                <Fact term="Publication">
+                                <Fact term="Release">
                                     <Publication row={row} />
                                 </Fact>
                                 <Fact term="Gallery listing">
@@ -667,7 +667,7 @@ export function ProjectDrawer({
                             </div>
                             <section className="flex flex-col gap-3 rounded-box border border-line p-4">
                                 <h3 className={caption + ' flex items-center gap-2'}>
-                                    Internal
+                                    Staff only
                                     <Tooltip>
                                         <TooltipTrigger
                                             render={<span tabIndex={0} className="rounded-sm" />}
