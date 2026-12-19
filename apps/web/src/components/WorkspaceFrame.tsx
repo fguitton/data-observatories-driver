@@ -27,6 +27,8 @@ type Props = {
     context?: Record<string, unknown>;
     slide?: SlideEvent;
     ready?: () => void;
+    /** The code has mounted in the frame and drawn its first frames. */
+    started?: () => void;
     stillPreview?: boolean;
 };
 type Install = {
@@ -140,7 +142,8 @@ function Frame({
     context,
     slide,
     stillPreview,
-    ready
+    ready,
+    started
 }: Props & { draft?: string; prepared?: () => void }) {
     const frame = useRef<HTMLIFrameElement>(null);
     const [loaded, setLoaded] = useState<{
@@ -148,12 +151,12 @@ function Frame({
         code: string;
         defaults?: Record<string, unknown>;
     }>();
-    const refs = useRef({ ready, context, slide, prepared, actions });
+    const refs = useRef({ ready, context, slide, prepared, actions, started });
     const unsubscribe = useRef<() => void>(undefined);
     const port = useRef<MessagePort | null>(null);
     useEffect(() => {
-        refs.current = { ready, context, slide, prepared, actions };
-    }, [ready, context, slide, prepared, actions]);
+        refs.current = { ready, context, slide, prepared, actions, started };
+    }, [ready, context, slide, prepared, actions, started]);
     useEffect(() => {
         if (slide) port.current?.postMessage({ type: 'slide_change', slide });
     }, [slide]);
@@ -244,6 +247,7 @@ function Frame({
                     if (data?.type === 'studio_ready') {
                         if (!draft) visibility?.ready();
                         refs.current.prepared?.();
+                        refs.current.started?.();
                         return;
                     }
                     if (data?.type === 'read_clock') {

@@ -609,6 +609,7 @@ function CodeWorkspace({
     }, [link, hasBackend, refreshRuntime]);
     const [checkpoints] = useState(() => new Map<string, unknown>());
     const [session, setSession] = useState<Session>();
+    const [startedPreview, setStartedPreview] = useState<string>();
     const live = useLiveSessions(
         embedded ? undefined : link,
         preview ? preview.kind + '/' + preview.name : undefined,
@@ -756,6 +757,10 @@ function CodeWorkspace({
             setBusy(false);
         }
     };
+    const shownPreview =
+        draft.hash && runtime.data?.rejected === draft.hash && runtime.data.active
+            ? runtime.data.active
+            : draft.hash;
     const previewStatus = (
         <output
             className="flex min-w-0 items-center gap-1.5 truncate text-text-2"
@@ -776,7 +781,12 @@ function CodeWorkspace({
                         : 'Preview couldn’t update'}
                 </button>
             ) : draft.hash ? (
-                'Preview ready'
+                // Built is not yet shown: ready once the code has drawn in the frame.
+                startedPreview === shownPreview ? (
+                    'Preview ready'
+                ) : (
+                    'Starting preview…'
+                )
             ) : (
                 'Preview'
             )}
@@ -1278,13 +1288,8 @@ function CodeWorkspace({
                                             key={path}
                                             project={id}
                                             continuous={runtime.data?.generation}
-                                            preview={
-                                                draft.hash &&
-                                                runtime.data?.rejected === draft.hash &&
-                                                runtime.data.active
-                                                    ? runtime.data.active
-                                                    : draft.hash
-                                            }
+                                            preview={shownPreview}
+                                            onStart={setStartedPreview}
                                             entry={preview.kind + '/' + preview.name}
                                             waiting={previewWaiting(draft.error, showError)}
                                         />
