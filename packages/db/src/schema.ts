@@ -89,12 +89,33 @@ export const ImageTileSource = z.object({
 });
 export type ImageTileSource = z.infer<typeof ImageTileSource>;
 
+// How far tiling got. A failure is the asset's `mediaFailure`, as for every other upload.
 export const ImageDeepZoomAsset = z.discriminatedUnion('status', [
     ImageDeepZoomDimensions.extend({ status: z.enum(['queued', 'processing']) }),
-    ImageDeepZoomDimensions.extend({ status: z.literal('ready'), tiles: ImageTileSource }),
-    ImageDeepZoomDimensions.extend({ status: z.literal('failed'), error: z.string().min(1) })
+    ImageDeepZoomDimensions.extend({ status: z.literal('ready'), tiles: ImageTileSource })
 ]);
 export type ImageDeepZoomAsset = z.infer<typeof ImageDeepZoomAsset>;
+
+/** Why an upload could not be prepared (AUT-54). Person-visible text is keyed by the code. */
+export const mediaFailureCodes = [
+    'truncated',
+    'corrupt',
+    'unsupported',
+    'too-large',
+    'timeout',
+    'worker-interrupted',
+    'source-missing',
+    'tool-unavailable',
+    'unknown'
+] as const;
+export type MediaFailureCode = (typeof mediaFailureCodes)[number];
+/** Stored on the asset when its processing failed for good; removed when it is processed again. */
+export type MediaFailure = {
+    code: MediaFailureCode;
+    /** The job that failed, for a retry; null when no job records it. */
+    jobId: string | null;
+    at: number;
+};
 
 // A layer carries only a ready snapshot, never job status. Its existing `url`
 // continues to identify the original asset; config still owns all transforms.

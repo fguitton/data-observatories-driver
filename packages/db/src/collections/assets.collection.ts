@@ -4,7 +4,7 @@ import { ObjectId as OID } from 'mongodb';
 
 import type { AssetDocument } from '../documents';
 import { folderTree, moveFolderPath, removeFolderPath } from '../mediaFolders';
-import type { ImageDeepZoomAsset } from '../schema';
+import type { ImageDeepZoomAsset, MediaFailure } from '../schema';
 import { type MigrationMap, type PublicDoc, toEpoch, BaseCollection } from './_base';
 
 /**
@@ -61,10 +61,7 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
                                 branches: [
                                     {
                                         case: {
-                                            $or: [
-                                                { $eq: ['$deepZoom.status', 'failed'] },
-                                                { $eq: ['$mediaFailed', true] }
-                                            ]
+                                            $eq: [{ $type: '$mediaFailure' }, 'object']
                                         },
                                         then: 'failed'
                                     },
@@ -105,6 +102,36 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
         };
     }
 
+    /**
+     * A project's own uploads whose processing failed, for the overview's Needs attention
+     * (AUT-91): how many, and the newest few with their reasons. Two bounded queries.
+     */
+    async failedMedia(projectId: string, limit = 3) {
+        const filter = {
+            projectId: new OID(projectId),
+            hidden: { $ne: true },
+            public: { $ne: true },
+            deletedAt: null,
+            mediaFailure: { $type: 'object' }
+        };
+        const [count, newest] = await Promise.all([
+            this.raw.countDocuments(filter),
+            this.raw
+                .find(filter, { projection: { name: 1, mediaFailure: 1 } })
+                .sort({ 'mediaFailure.at': -1, _id: -1 })
+                .limit(limit)
+                .toArray()
+        ]);
+        return {
+            count,
+            newest: newest.map((doc) => ({
+                id: String(doc._id),
+                name: String(doc.name),
+                code: (doc.mediaFailure as MediaFailure).code
+            }))
+        };
+    }
+
     async ensureMediaIndexQueue() {
         await this.raw.createIndex({ url: 1 });
         await this.raw.createIndex({ previewUrl: 1 });
@@ -116,7 +143,7 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
                 ...(id ? { _id: new OID(id) } : {}),
                 'mediaIndex.version': null,
                 mediaProcessing: { $ne: true },
-                mediaFailed: { $ne: true },
+                mediaFailure: null,
                 hidden: { $ne: true },
                 public: { $ne: true },
                 deletedAt: null,
@@ -271,7 +298,7 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
     async updateDeepZoomJob(
         id: string,
         deepZoom: ImageDeepZoomAsset,
-        fields: { previewUrl?: string; blurhash?: string },
+        fields: { previewUrl?: string; blurhash?: string; mediaFailure?: MediaFailure },
         session: ClientSession
     ) {
         const result = await this.raw.updateOne(

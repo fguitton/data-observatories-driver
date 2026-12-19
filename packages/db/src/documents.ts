@@ -4,6 +4,7 @@ import type { Binary, ObjectId } from 'mongodb';
 import type {
     CollaboratorRole,
     ImageDeepZoomAsset,
+    MediaFailure,
     ProjectStage,
     ProjectVisibility,
     StageLayout
@@ -132,7 +133,8 @@ export interface AssetDocument {
     mediaIndex?: { version: string; index: string };
     videoOriginal?: { file: string; bytes: number };
     mediaProcessing?: boolean;
-    mediaFailed?: boolean;
+    /** Processing failed for good, and why (AUT-54). Absent while processing or once ready. */
+    mediaFailure?: MediaFailure | null;
     mediaProgress?: number;
     /** Folder path in its library (a project or shared media; see mediaFolders.ts). Missing when unfiled. */
     folder?: string;

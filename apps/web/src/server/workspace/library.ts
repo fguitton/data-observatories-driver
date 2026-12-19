@@ -125,7 +125,7 @@ export async function indexLibrary(repo: Repository, bindings: Record<string, st
             const row = await dbCol.assets.findById(id);
             if (!row || row.projectId !== repo.id || row.deletedAt || row.public || row.hidden)
                 throw new WorkspaceError('Choose a project upload for ' + path, 409);
-            if (!row.mediaIndex || row.mediaProcessing || row.mediaFailed)
+            if (!row.mediaIndex || row.mediaProcessing || row.mediaFailure)
                 throw new WorkspaceError(
                     path + ' is still being prepared. Try again when it’s ready.',
                     409

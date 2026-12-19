@@ -71,7 +71,7 @@ export async function indexDeletedUpload(db: Db, location: Location, id: string,
         asset.mediaIndex ||
         asset.mediaIndexOwner ||
         asset.mediaProcessing ||
-        asset.mediaFailed ||
+        asset.mediaFailure ||
         !asset.projectId ||
         asset.public ||
         asset.hidden ||
@@ -133,7 +133,7 @@ export async function inspectRetirement(db: Db, location: Location, id: string) 
         asset.public ||
         asset.hidden ||
         asset.mediaProcessing ||
-        asset.mediaFailed ||
+        asset.mediaFailure ||
         asset.mediaIndexOwner ||
         !hash.test(asset.mediaIndex?.index) ||
         !hash.test(asset.mediaIndex?.version)

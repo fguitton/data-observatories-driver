@@ -3,6 +3,7 @@ import { ObjectId, type Db } from 'mongodb';
 
 import { imageTextDetail } from '../lib/jobs/imageTextFailure';
 import type { JobDocument } from '../lib/jobs/types';
+import { classifyMediaError, mediaFailureText } from '../lib/mediaFailure';
 import { tooLargeReason } from './imageTextPolicy';
 import { jobCounts } from './jobCounts';
 import { maintenance } from './libraryMaintenance';
@@ -32,14 +33,8 @@ export function jobDetail(j: JobDocument) {
     if (!j.error) return j.status === 'running' ? 'Processing' : 'Waiting for a worker';
     // The image text worker stores one of a fixed set of short reasons.
     if (j.type === 'recognize_image_text') return imageTextDetail(j.error);
-    // Child process stderr can contain local paths. Only expose a diagnosis.
-    if (/ENOENT|not found|unavailable|missing/i.test(j.error))
-        return 'Original file or processing tool missing';
-    if (/timeout|timed out/i.test(j.error)) return 'Processing timed out';
-    if (/lease|heartbeat/i.test(j.error)) return 'Worker interrupted';
-    if (/ffmpeg/i.test(j.error)) return 'Video conversion failed';
-    if (/tile/i.test(j.error)) return 'Couldn’t prepare the deep-zoom tiles';
-    return 'Processing failed. Check server logs with the job ID.';
+    // Child process stderr can contain local paths. Only the classified reason is shown.
+    return mediaFailureText(classifyMediaError(j.error)).title;
 }
 export async function processingPage(db: Db, pool: string, options: Options, admin: boolean) {
     const jobs = operationsCollections<JobDocument>(db).jobs;
@@ -168,11 +163,11 @@ export async function retryJob(db: Db, id: string) {
                         _id: new ObjectId(job.payload.assetId),
                         deepZoomJobId: id,
                         deletedAt: null,
-                        'deepZoom.status': { $in: ['processing', 'failed', 'queued'] }
+                        'deepZoom.status': { $in: ['processing', 'queued'] }
                     },
                     {
                         $set: { 'deepZoom.status': 'queued', updatedAt: Date.now() },
-                        $unset: { 'deepZoom.error': '' }
+                        $unset: { mediaFailure: '' }
                     },
                     { session }
                 );
@@ -185,8 +180,8 @@ export async function retryJob(db: Db, id: string) {
                         ? job.payload.uploadId + '.mp4'
                         : job.payload.sourceFilename;
                 await projectLibraryCollections(db).assets.updateMany(
-                    { url, deletedAt: null, mediaFailed: true },
-                    { $set: { mediaProcessing: true }, $unset: { mediaFailed: '' } },
+                    { url, deletedAt: null, mediaFailure: { $ne: null } },
+                    { $set: { mediaProcessing: true }, $unset: { mediaFailure: '' } },
                     { session }
                 );
             }

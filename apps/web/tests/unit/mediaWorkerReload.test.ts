@@ -42,7 +42,7 @@ await fake('../../src/lib/jobs/mediaPool', {
     adoptJobs: async () => {},
     startWorkerPresence: () => async () => {}
 });
-await fake('../../src/lib/jobs/mediaResults', { reconcileMedia: async () => {} });
+await fake('../../src/lib/jobs/mediaReconcile', { reconcileMedia: async () => {} });
 // An image text job is in flight until the worker that started it stops.
 await fake('../../src/lib/jobs/imageTextWorker', {
     drainImageTextQueue: (_node: string, signal: AbortSignal) =>

@@ -12,6 +12,7 @@ import { dbCol, collections } from '~/server/collections';
 
 import { publishAsset } from '../assetStorage';
 import { PUBLIC_ASSET_PROJECT_ID } from '../constants';
+import { classifyMediaError } from '../mediaFailure';
 import { ASSET_DIR } from '../serverVariables';
 import type { ImageTileUploadSettings } from './imageTileRuntime';
 import type {
@@ -485,14 +486,16 @@ export async function failImageTileJob(
             };
             await dbCol.assets.updateDeepZoomJob(
                 payload.assetId,
+                { ...dimensions, status: 'queued' },
                 retry
-                    ? { ...dimensions, status: 'queued' }
+                    ? {}
                     : {
-                          ...dimensions,
-                          status: 'failed',
-                          error: 'Couldn’t prepare this image for displays. Your other media are fine. Ask a facility operator to retry it.'
+                          mediaFailure: {
+                              code: classifyMediaError(error),
+                              jobId: String(job._id),
+                              at: now.getTime()
+                          }
                       },
-                {},
                 session
             );
             await collections.jobs.updateOne(
@@ -545,10 +548,15 @@ export async function reconcileStalledImageTiles(nodeId: string) {
                         schemaVersion: 1,
                         width: payload.width,
                         height: payload.height,
-                        status: 'failed',
-                        error: 'Couldn’t prepare this image: processing was interrupted several times. Ask a facility operator to retry it.'
+                        status: 'queued'
                     },
-                    {},
+                    {
+                        mediaFailure: {
+                            code: 'worker-interrupted',
+                            jobId: String(job._id),
+                            at: Date.now()
+                        }
+                    },
                     session
                 );
             })

@@ -1,5 +1,6 @@
 import { ImageDeepZoomLayer, type ImageDeepZoomAsset } from '@repo/db/schema';
 
+import { mediaFailureText, type MediaFailure } from './mediaFailure';
 import type { Layer } from './types';
 
 export function deriveVideoStillImageFilename(url: string): string | null {
@@ -64,7 +65,7 @@ export type AssetLibraryAsset = {
     sizes?: number[];
     previewUrl?: string;
     mediaProcessing?: boolean;
-    mediaFailed?: boolean;
+    mediaFailure?: MediaFailure;
     mediaProgress?: number;
     deepZoom?: ImageDeepZoomAsset;
 };
@@ -79,7 +80,7 @@ export function toLibraryAsset(asset: {
     sizes?: number[] | null;
     previewUrl?: string | null;
     mediaProcessing?: boolean;
-    mediaFailed?: boolean;
+    mediaFailure?: MediaFailure | null;
     mediaProgress?: number;
     deepZoom?: ImageDeepZoomAsset;
 }): AssetLibraryAsset {
@@ -94,18 +95,18 @@ export function toLibraryAsset(asset: {
         previewUrl: asset.previewUrl ?? undefined,
         ...(asset.mediaProcessing ? { mediaProcessing: true } : {}),
         ...(asset.mediaProgress != null ? { mediaProgress: asset.mediaProgress } : {}),
-        ...(asset.mediaFailed ? { mediaFailed: true } : {}),
+        ...(asset.mediaFailure ? { mediaFailure: asset.mediaFailure } : {}),
         ...(asset.deepZoom ? { deepZoom: asset.deepZoom } : {})
     };
 }
 
 export function isAssetProcessing(asset: {
     mediaProcessing?: boolean;
-    mediaFailed?: boolean;
+    mediaFailure?: MediaFailure | null;
     mediaProgress?: number;
     deepZoom?: ImageDeepZoomAsset;
 }) {
-    if (asset.mediaFailed) return false;
+    if (asset.mediaFailure) return false;
     return (
         asset.mediaProcessing === true ||
         asset.deepZoom?.status === 'queued' ||
@@ -117,7 +118,11 @@ export function canPlaceAsset(
     asset: AssetLibraryAsset,
     { allowProcessing = false }: { allowProcessing?: boolean } = {}
 ) {
-    if (asset.mediaProcessing || asset.mediaFailed || asset.mimeType === 'application/octet-stream')
+    if (
+        asset.mediaProcessing ||
+        asset.mediaFailure ||
+        asset.mimeType === 'application/octet-stream'
+    )
         return false;
     return (
         !asset.deepZoom ||
@@ -126,8 +131,9 @@ export function canPlaceAsset(
     );
 }
 
+/** What a card says while an upload is not ready: its step, or why it failed (AUT-54). */
 export function assetProcessingLabel(asset: AssetLibraryAsset) {
-    if (asset.mediaFailed) return 'Processing failed';
+    if (asset.mediaFailure) return mediaFailureText(asset.mediaFailure.code).title;
     if (asset.mediaProcessing)
         return asset.mimeType?.startsWith('video/')
             ? 'Preparing video' +
@@ -138,8 +144,6 @@ export function assetProcessingLabel(asset: AssetLibraryAsset) {
             return 'Queued';
         case 'processing':
             return 'Processing';
-        case 'failed':
-            return 'Processing failed';
         case 'ready':
             return asset.previewUrl ? undefined : 'Preview unavailable';
         default:
@@ -252,11 +256,11 @@ export function createImageDeepZoomLayerDescriptor(asset: {
     id: string;
     previewUrl?: string | null;
     deepZoom?: ImageDeepZoomAsset;
+    mediaFailure?: MediaFailure | null;
 }): ImageDeepZoomLayer | undefined {
     const image = asset.deepZoom;
     if (!image) return undefined;
-    if (image.status === 'failed')
-        throw new Error('This zoomable image couldn’t be prepared. Upload it again.');
+    if (asset.mediaFailure) throw new Error(mediaFailureText(asset.mediaFailure.code).title + '.');
     if (image.status !== 'ready')
         throw new Error('This zoomable image is still being prepared. Add it when it’s ready.');
     return ImageDeepZoomLayer.parse({

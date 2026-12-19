@@ -14,7 +14,8 @@ import {
     TrashIcon,
     ArrowClockwiseIcon,
     UploadSimpleIcon,
-    VideoCameraIcon
+    VideoCameraIcon,
+    WarningCircleIcon
 } from '@phosphor-icons/react';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import type { AssetDocument } from '@repo/db/documents';
@@ -24,13 +25,20 @@ import { Checkbox } from '@repo/ui/components/checkbox';
 import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
 import { DateDisplay } from '@repo/ui/components/date-display';
 import {
+    Dialog,
+    DialogBody,
+    DialogContent,
+    DialogHeader,
+    DialogTitle
+} from '@repo/ui/components/dialog';
+import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
     DropdownMenuSeparator,
     DropdownMenuTrigger
 } from '@repo/ui/components/dropdown-menu';
-import { EmptyState } from '@repo/ui/components/feedback';
+import { EmptyState, ErrorNotice } from '@repo/ui/components/feedback';
 import { PageHead } from '@repo/ui/components/page-head';
 import { ProjectImage } from '@repo/ui/components/project-image';
 import { SegmentedControl, SegmentedControlItem } from '@repo/ui/components/segmented-control';
@@ -61,6 +69,7 @@ import {
 import { mediaRow, useMediaSelection } from '~/components/media/mediaRows';
 import { STUDIO_PAGE } from '~/components/StudioShell';
 import { UploadDialog } from '~/components/UploadDialog';
+import { mediaFailureText, retryHelps } from '~/lib/mediaFailure';
 import {
     assetProcessingLabel,
     isFontAsset,
@@ -157,6 +166,7 @@ function MediaPage() {
         sizes?: number[] | null;
     } | null>(null);
     const [deleting, setDeleting] = useState<Asset | null>(null);
+    const [failed, setFailed] = useState<Asset | null>(null);
     const [moving, setMoving] = useState<{ ids: string[]; title: string; current?: string } | null>(
         null
     );
@@ -183,9 +193,7 @@ function MediaPage() {
         return sorted(filtered as Asset[], sort);
     }, [assets, kind, place, inPlace, sort]);
     const selection = useMediaSelection(shown.filter(own).map((a) => a.id));
-    const attention = assets.filter(
-        (a) => assetProcessingLabel(toLibraryAsset(a)) === 'Processing failed'
-    ).length;
+    const attention = assets.filter((a) => a.mediaFailure).length;
 
     const refresh = useCallback(() => {
         void queryClient.invalidateQueries({
@@ -206,6 +214,7 @@ function MediaPage() {
         mutationFn: (asset: Asset) => $retryAssetProcessing({ data: { id: asset.id } }),
         onSuccess: (_, asset) => {
             refresh();
+            setFailed(null);
             toast.success('Processing ' + asset.name + ' again');
         },
         onError: (e) => toast.error(e.message)
@@ -231,9 +240,11 @@ function MediaPage() {
         remove: canEdit && ((asset: Asset) => setDeleting(asset)),
         retry: (asset: Asset) =>
             !!user &&
-            processing(asset) === 'Processing failed' &&
+            !!asset.mediaFailure &&
+            retryHelps(asset.mediaFailure.code) &&
             mayRetryProcessing(user, asset.createdBy, canEdit) &&
             (() => retry.mutate(asset)),
+        failure: (asset: Asset) => setFailed(asset),
         own,
         select: canEdit ? selection : null,
         drag: (e: DragEvent, asset: Asset) =>
@@ -440,6 +451,12 @@ function MediaPage() {
                 danger
                 onConfirm={() => deleting && remove.mutate({ data: { id: deleting.id } })}
             />
+            <FailureDetail
+                asset={failed}
+                retry={failed ? actions.retry(failed) : false}
+                retrying={retry.isPending}
+                onClose={() => setFailed(null)}
+            />
         </div>
     );
 }
@@ -449,8 +466,10 @@ type Actions = {
     download: (asset: Asset) => void;
     move: false | ((asset: Asset) => void);
     remove: false | ((asset: Asset) => void);
-    /** Retries failed processing, when this person may (decision 103). */
+    /** Retries failed processing, when this person may (decision 103) and it can help. */
     retry: (asset: Asset) => false | (() => void);
+    /** Shows why a file failed and what to do (S11 failed detail). */
+    failure: (asset: Asset) => void;
     own: (asset: Asset) => boolean;
     select: ReturnType<typeof useMediaSelection> | null;
     drag: (e: DragEvent, asset: Asset) => void;
@@ -491,7 +510,11 @@ function rowOf(asset: Asset, actions: Actions) {
     return {
         ...mediaRow({
             name: asset.name,
-            open: viewable ? () => actions.preview(asset) : undefined,
+            open: viewable
+                ? () => actions.preview(asset)
+                : asset.mediaFailure
+                  ? () => actions.failure(asset)
+                  : undefined,
             select: select ? (range: boolean) => select.toggle(asset.id, range) : undefined
         }),
         ...(select
@@ -535,7 +558,42 @@ function Thumb({ asset, className }: { asset: Asset; className?: string }) {
 function State({ asset }: { asset: Asset }) {
     const label = processing(asset);
     if (!label) return null;
-    return <Status tone={label === 'Processing failed' ? 'err' : 'neutral'}>{label}</Status>;
+    return <Status tone={asset.mediaFailure ? 'err' : 'neutral'}>{label}</Status>;
+}
+
+/** Why a file failed, that nothing else is affected, and what to do next (AUT-54). */
+function FailureDetail({
+    asset,
+    retry,
+    retrying,
+    onClose
+}: {
+    asset: Asset | null;
+    retry: false | (() => void);
+    retrying: boolean;
+    onClose: () => void;
+}) {
+    const failure = asset?.mediaFailure;
+    const text = failure && mediaFailureText(failure.code);
+    return (
+        <Dialog open={!!text} onOpenChange={(open) => !open && onClose()}>
+            <DialogContent size="md">
+                <DialogHeader>
+                    <DialogTitle>{asset?.name}</DialogTitle>
+                </DialogHeader>
+                <DialogBody>
+                    {text && (
+                        <ErrorNotice
+                            title={text.title}
+                            body={text.body}
+                            onRetry={retry || undefined}
+                            retrying={retrying}
+                        />
+                    )}
+                </DialogBody>
+            </DialogContent>
+        </Dialog>
+    );
 }
 
 function More({ asset, actions }: { asset: Asset; actions: Actions }) {
@@ -562,6 +620,11 @@ function More({ asset, actions }: { asset: Asset; actions: Actions }) {
                 <DropdownMenuItem onClick={() => actions.download(asset)}>
                     <DownloadIcon aria-hidden /> Download original
                 </DropdownMenuItem>
+                {asset.mediaFailure && (
+                    <DropdownMenuItem onClick={() => actions.failure(asset)}>
+                        <WarningCircleIcon aria-hidden /> Why it failed
+                    </DropdownMenuItem>
+                )}
                 {retry && (
                     <DropdownMenuItem onClick={retry}>
                         <ArrowClockwiseIcon aria-hidden /> Try again

@@ -435,9 +435,7 @@ test.describe('admin navigation', () => {
         });
         try {
             await page.goto('/admin/processing?job=' + id.toHexString());
-            const row = page
-                .getByRole('row')
-                .filter({ hasText: 'Original file or processing tool missing' });
+            const row = page.getByRole('row').filter({ hasText: 'The uploaded file is missing' });
             await expect(row.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
             await expect(page.getByRole('button', { name: /Retry/ })).toHaveCount(0);
             await row.getByRole('button', { name: 'Try again', exact: true }).click();

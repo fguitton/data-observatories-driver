@@ -329,7 +329,7 @@ export function AssetLibrary({
                                 });
                                 const processingLabel = assetProcessingLabel(asset);
                                 const previewFilename =
-                                    asset.mediaProcessing || asset.mediaFailed
+                                    asset.mediaProcessing || asset.mediaFailure
                                         ? undefined
                                         : assetPreviewFilename(asset);
                                 const isSelected =
@@ -338,7 +338,7 @@ export function AssetLibrary({
                                         .map(normalizeAssetUrl)
                                         .includes(normalizeAssetUrl(assetPickerFilename(asset)));
                                 const thumbIdentifier =
-                                    asset.mediaProcessing || asset.mediaFailed
+                                    asset.mediaProcessing || asset.mediaFailure
                                         ? undefined
                                         : isVideo
                                           ? (asset.previewUrl ?? asset.url)
@@ -495,11 +495,7 @@ export function AssetLibrary({
                                                   ? 'border-accent ring-2 ring-accent'
                                                   : 'border-line'
                                         }`}
-                                        title={
-                                            asset.deepZoom?.status === 'failed'
-                                                ? `${asset.name}: ${asset.deepZoom.error}`
-                                                : `${asset.name}${processingLabel ? ` — ${processingLabel}` : ''}`
-                                        }
+                                        title={`${asset.name}${processingLabel ? ` — ${processingLabel}` : ''}`}
                                         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
                                         role="button"
                                         data-asset-id={asset.id}

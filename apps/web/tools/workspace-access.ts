@@ -25,7 +25,7 @@ export async function checkWorkspaceAccess(
     const file = ASSET_DIR + '/' + filename;
     await Bun.write(file, bytes);
     const { db } = await import('@repo/db');
-    const { reconcileMedia } = await import('../src/lib/jobs/mediaResults');
+    const { reconcileMedia } = await import('../src/lib/jobs/mediaReconcile');
     const upload = await dbCol.assets.insert({
         mediaProcessing: true,
         projectId: project,

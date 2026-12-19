@@ -23,7 +23,7 @@ process.env.SERVER_AUTH_SECRET = randomUUID();
 process.env.SERVER_CONFIG_ENCRYPTION_KEY = randomUUID();
 delete process.env.VIZZY_S3_ENDPOINT;
 try {
-    const { reconcileMedia } = await import('../src/lib/jobs/mediaResults');
+    const { reconcileMedia } = await import('../src/lib/jobs/mediaReconcile');
     const jobs = operationsCollections(db).jobs;
     const assets = projectLibraryCollections(db).assets;
     const run = () => reconcileMedia(db, ['fixture'], dir);
@@ -47,7 +47,10 @@ try {
     await run();
     for (const status of ['failed', 'stalled', 'expired']) {
         const asset = await assets.findOne({ url: status + '.mp4' });
-        assert.equal(asset?.mediaFailed, true);
+        assert.equal(
+            asset?.mediaFailure?.code,
+            status === 'stalled' ? 'worker-interrupted' : 'unknown'
+        );
         assert.equal(asset?.mediaProcessing, undefined);
         assert.equal(asset?.mediaProgress, undefined);
     }
@@ -60,7 +63,7 @@ try {
         { $unset: { assetStateRetryAt: '' } }
     );
     await run();
-    assert.equal((await assets.findOne({ url: 'early.mp4' }))?.mediaFailed, true);
+    assert.equal((await assets.findOne({ url: 'early.mp4' }))?.mediaFailure?.code, 'unknown');
     const ready = await assets.findOne({ url: 'completed.mp4' });
     assert.equal(ready?.mediaProcessing, undefined);
     assert.equal(ready?.mediaProgress, undefined);

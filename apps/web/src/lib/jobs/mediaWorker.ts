@@ -20,7 +20,8 @@ import { objectStore, videoKey } from '../assetStorage';
 import { SharedUploads } from '../sharedUploads';
 import { drainImageTextQueue } from './imageTextWorker';
 import { mediaPool, adoptJobs, startWorkerPresence, videoInputs } from './mediaPool';
-import { publishMedia, reconcileMedia, stageSource } from './mediaResults';
+import { reconcileMedia } from './mediaReconcile';
+import { publishMedia, stageSource } from './mediaResults';
 import {
     claimNextJob,
     completeJob,

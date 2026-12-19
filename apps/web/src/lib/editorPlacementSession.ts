@@ -1,5 +1,6 @@
 import type { EditorState } from './editorStore.types';
 import { fitSizeToViewport } from './fitSizeToViewport';
+import { mediaFailureText } from './mediaFailure';
 import { canPlaceAsset, type AssetLibraryAsset } from './mediaUtils';
 import type { LayerWithEditorState } from './types';
 
@@ -146,8 +147,8 @@ export async function waitForMediaReady(input: {
         if (asset) {
             seen = true;
             missing = 0;
-            if (asset.mediaFailed) throw new Error('Media processing failed. Check Media.');
-            if (asset.deepZoom?.status === 'failed') throw new Error(asset.deepZoom.error);
+            if (asset.mediaFailure)
+                throw new Error(mediaFailureText(asset.mediaFailure.code).title + '. Check Media.');
             input.onUpdate?.(asset);
             if (canPlaceAsset(asset)) return asset;
         } else if (seen || ++missing >= 3) {

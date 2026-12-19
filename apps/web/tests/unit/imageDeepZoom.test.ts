@@ -25,6 +25,7 @@ import {
     type ImageAffine
 } from '../../src/lib/imageTiles';
 import {
+    assetProcessingLabel,
     canPreviewImageLocally,
     createImageDeepZoomLayerDescriptor,
     assetPickerFilename,
@@ -112,9 +113,10 @@ describe('Deep Zoom resource contract', () => {
         expect(() =>
             createImageDeepZoomLayerDescriptor({
                 ...asset,
-                deepZoom: { ...dimensions, status: 'failed', error: 'decode failed' }
+                deepZoom: { ...dimensions, status: 'ready', tiles: asset.deepZoom.tiles },
+                mediaFailure: { code: 'corrupt', jobId: null, at: 1 }
             })
-        ).toThrow('couldn’t be prepared');
+        ).toThrow('The file is corrupt or incomplete.');
         expect(() =>
             createImageDeepZoomLayerDescriptor({ ...asset, previewUrl: undefined })
         ).toThrow();
@@ -217,7 +219,8 @@ describe('Image placement and scope', () => {
 
     const failed: AssetLibraryAsset = {
         ...ready,
-        deepZoom: { ...queued.deepZoom!, status: 'failed', error: 'decode failed' }
+        deepZoom: queued.deepZoom,
+        mediaFailure: { code: 'corrupt', jobId: null, at: 1 }
     };
 
     test('library mapping preserves processing state and never substitutes a Deep Zoom original for a missing preview', () => {
@@ -227,6 +230,9 @@ describe('Image placement and scope', () => {
         expect(assetPreviewFilename(queued)).toBeUndefined();
         expect(canPlaceAsset(queued)).toBe(false);
         expect(canPlaceAsset(failed)).toBe(false);
+        // A failed tiling keeps its last step; the stored failure decides (AUT-54).
+        expect(isAssetProcessing(failed)).toBe(false);
+        expect(assetProcessingLabel(failed)).toBe('The file is corrupt or incomplete');
         expect(canPlaceAsset({ ...ready, previewUrl: undefined })).toBe(false);
         expect(isAssetProcessing(queued)).toBe(true);
         const legacy = toLibraryAsset({ id: 'old', name: 'old.png', url: 'old.png', public: null });
@@ -314,7 +320,7 @@ describe('Image placement and scope', () => {
                 read: async () => failed,
                 signal: new AbortController().signal
             }),
-            /decode failed/
+            /The file is corrupt or incomplete\. Check Media\./
         );
         let reads = 0;
         await rejects(

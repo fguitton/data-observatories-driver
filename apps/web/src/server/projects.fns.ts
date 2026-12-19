@@ -218,6 +218,26 @@ export const $listAssets = createServerFn({ method: 'GET' })
         return listAssets(data.projectId);
     });
 
+/** Failed media for the overview's Needs attention (AUT-91), for anyone who sees the project. */
+export const $failedMedia = createServerFn({ method: 'GET' })
+    .validator(z.object({ projectId: z.string() }))
+    .middleware([authMiddleware])
+    .handler(async ({ context, data }) => {
+        const actor = actorFromAuthContext(context);
+        if (!actor || !(await canViewProject(actor, data.projectId))) {
+            await denyProjectFn({
+                context,
+                operation: '$failedMedia',
+                reasonCode: actor ? 'PROJECT_VIEW_FORBIDDEN' : 'MISSING_ACTOR',
+                projectId: data.projectId,
+                resourceType: 'project',
+                resourceId: data.projectId
+            });
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
+        }
+        return dbCol.assets.failedMedia(data.projectId);
+    });
+
 export const $listAssetsByUrlsForPicker = createServerFn({ method: 'POST' })
     .validator(
         z.object({

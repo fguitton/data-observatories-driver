@@ -10,35 +10,15 @@ import type { canEditProject } from '~/server/projectAuthz';
 import { retryJob } from './operations';
 
 type Actor = Parameters<typeof canEditProject>[0];
-type Failed = Pick<AssetDocument, 'url' | 'createdBy' | 'projectId' | 'deepZoomJobId'> & {
-    mediaFailed?: boolean;
-    deepZoom?: { status?: string };
-};
+type Failed = Pick<AssetDocument, 'createdBy' | 'projectId' | 'mediaFailure'>;
 
-/** The failed job behind an asset's "Processing failed", or null when none is retryable. */
+/** The failed job behind an asset's stored failure, or null when none is retryable. */
 export async function failedJobOf(db: Db, asset: Failed): Promise<string | null> {
-    const jobs = operationsCollections<JobDocument>(db).jobs;
-    const failed = { status: { $in: ['failed', 'stalled'] as JobDocument['status'][] } };
-    if (asset.deepZoom?.status === 'failed' && asset.deepZoomJobId) {
-        const job = await jobs.findOne(
-            { _id: new ObjectId(asset.deepZoomJobId), ...failed },
-            { projection: { _id: 1 } }
-        );
-        return job ? String(job._id) : null;
-    }
-    if (!asset.mediaFailed) return null;
-    const job = await jobs.findOne(
-        {
-            ...failed,
-            $or: [
-                { type: 'process_image_asset', 'payload.sourceFilename': asset.url },
-                {
-                    type: 'process_video_asset',
-                    'payload.uploadId': asset.url.replace(/\.mp4$/, '')
-                }
-            ]
-        },
-        { sort: { createdAt: -1 }, projection: { _id: 1 } }
+    const id = asset.mediaFailure?.jobId;
+    if (!id || !ObjectId.isValid(id)) return null;
+    const job = await operationsCollections<JobDocument>(db).jobs.findOne(
+        { _id: new ObjectId(id), status: { $in: ['failed', 'stalled'] } },
+        { projection: { _id: 1 } }
     );
     return job ? String(job._id) : null;
 }

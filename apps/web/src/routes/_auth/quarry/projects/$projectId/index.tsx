@@ -13,11 +13,12 @@ import { ProjectForm } from '~/components/ProjectForm';
 import { PublishDialog, useMayPublish } from '~/components/PublishDialog';
 import { lastEditMode, STUDIO_PAGE, useStudioFormat } from '~/components/StudioShell';
 import { canViewProjectAudits, isAdmin } from '~/lib/authz';
+import { mediaFailureText } from '~/lib/mediaFailure';
 import { canEditIn } from '~/lib/projectRole';
 import { editLink } from '~/lib/studioLinks';
 import { releaseName, versionName, versionsOf } from '~/lib/versions';
 import { workspace } from '~/lib/workspaceClient';
-import { $updateProject } from '~/server/projects.fns';
+import { $failedMedia, $updateProject } from '~/server/projects.fns';
 import { commitsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 import type { deployment } from '~/server/workspace/deployment';
 import type { deploymentOverview } from '~/server/workspace/deploymentOverview';
@@ -270,12 +271,42 @@ function NeedsAttention({ projectId, stageId }: { projectId: string; stageId: st
         refetchInterval: 30000,
         retry: false
     });
-    if (error) return null;
+    const media = useQuery({
+        queryKey: ['projects', projectId, 'failed-media'],
+        queryFn: () => $failedMedia({ data: { projectId } }),
+        refetchInterval: 30000
+    });
+    const failed = media.data;
+    const first = failed?.newest[0];
     const released = new Set(data?.stages.map((s) => s.commit).filter(Boolean));
     const earlier = data?.walls.filter((w) => !released.has(w.commit)).length ?? 0;
     const problems = data?.revisions.filter((r) => r.problem) ?? [];
     const running = data?.services.filter((s) => s.status === 'Running').length ?? 0;
     const items = [
+        ...(failed && first
+            ? [
+                  {
+                      key: 'media',
+                      tone: 'err' as const,
+                      text: `${failed.count} media ${failed.count === 1 ? 'file' : 'files'} failed: ${first.name} ${mediaFailureText(first.code).about}.`,
+                      action: (
+                          <Button
+                              variant="outline"
+                              size="sm"
+                              nativeButton={false}
+                              render={
+                                  <Link
+                                      to="/quarry/projects/$projectId/media"
+                                      params={{ projectId }}
+                                  />
+                              }
+                          >
+                              Review
+                          </Button>
+                      )
+                  }
+              ]
+            : []),
         ...(earlier
             ? [
                   {
@@ -308,32 +339,36 @@ function NeedsAttention({ projectId, stageId }: { projectId: string; stageId: st
             )
         }))
     ];
+    // Without the runtime overview only media failures can be listed.
+    if (error && !items.length) return null;
     return (
         <section aria-labelledby="needs-attention">
             <SectionHead id="needs-attention" title="Needs attention" />
-            {!data ? (
+            {!data && !error ? (
                 <p className="text-text-2">Checking which displays show this project…</p>
             ) : (
                 <>
-                    <p className="mb-2 text-text-2">
-                        {data.walls.length
-                            ? `Showing on ${data.walls.length} ${data.walls.length === 1 ? 'display' : 'displays'} now`
-                            : 'Not showing on any display right now'}
-                        {data.services.length > 0 &&
-                            ` · ${running} of ${data.services.length} background ${data.services.length === 1 ? 'service' : 'services'} running`}
-                        {isAdmin(user?.role) && (
-                            <>
-                                {' · '}
-                                <Link
-                                    to="/quarry/projects/$projectId/run"
-                                    params={{ projectId }}
-                                    className="underline hover:text-text"
-                                >
-                                    Server code
-                                </Link>
-                            </>
-                        )}
-                    </p>
+                    {data && (
+                        <p className="mb-2 text-text-2">
+                            {data.walls.length
+                                ? `Showing on ${data.walls.length} ${data.walls.length === 1 ? 'display' : 'displays'} now`
+                                : 'Not showing on any display right now'}
+                            {data.services.length > 0 &&
+                                ` · ${running} of ${data.services.length} background ${data.services.length === 1 ? 'service' : 'services'} running`}
+                            {isAdmin(user?.role) && (
+                                <>
+                                    {' · '}
+                                    <Link
+                                        to="/quarry/projects/$projectId/run"
+                                        params={{ projectId }}
+                                        className="underline hover:text-text"
+                                    >
+                                        Server code
+                                    </Link>
+                                </>
+                            )}
+                        </p>
+                    )}
                     {items.length ? (
                         <ul className="flex flex-col divide-y divide-line">
                             {items.map((item) => (

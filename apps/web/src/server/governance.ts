@@ -109,7 +109,7 @@ export async function projectReport(db: Db, actor: Actor, archived = false) {
     }
     const assets = projectLibraryCollections(db).assets.aggregate([
         { $match: { deletedAt: null, hidden: { $ne: true } } },
-        { $project: { projectId: 1, name: 1, url: 1, size: 1, 'deepZoom.status': 1 } },
+        { $project: { projectId: 1, name: 1, url: 1, size: 1, mediaFailure: 1 } },
         { $lookup: { from: inspections, localField: '_id', foreignField: '_id', as: 'files' } }
     ]);
     for await (const asset of assets) {
@@ -120,12 +120,7 @@ export async function projectReport(db: Db, actor: Actor, archived = false) {
         if (!row.readable) continue;
         const name = String(asset.name || asset.url);
         const jobId = failed.get(String(asset._id)) ?? failed.get(asset.url);
-        if (
-            asset.mediaFailed ||
-            asset.deepZoom?.status === 'failed' ||
-            failed.has(String(asset._id)) ||
-            failed.has(asset.url)
-        ) {
+        if (asset.mediaFailure || failed.has(String(asset._id)) || failed.has(asset.url)) {
             row.failed++;
             if (row.details.length < 10) row.details.push('Processing failed · ' + name);
             if (jobId && row.jobs.length < 10) row.jobs.push(jobId);

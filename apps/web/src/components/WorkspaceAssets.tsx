@@ -181,7 +181,7 @@ export function WorkspaceAssets({
     }, [id]);
     const library = config?.value.library ?? {};
     const suggestions = librarySuggestions(options, library).filter(([, id]) =>
-        options.some((a) => a.id === id && !isAssetProcessing(a) && !a.mediaFailed)
+        options.some((a) => a.id === id && !isAssetProcessing(a) && !a.mediaFailure)
     );
     const files = tree.files.filter((f) => f.path.startsWith('assets/'));
     async function save(next: Record<string, string>) {

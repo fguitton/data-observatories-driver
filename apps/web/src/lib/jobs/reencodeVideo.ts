@@ -63,7 +63,7 @@ export async function reencodeVideo(
                             url: input.uploadId + '.mp4',
                             deletedAt: null,
                             hidden: { $ne: true },
-                            mediaFailed: { $ne: true },
+                            mediaFailure: null,
                             mediaProcessing: { $ne: true }
                         },
                         { session }

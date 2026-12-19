@@ -44,7 +44,7 @@ const asset = {
     url: 'clip.mp4',
     createdBy: 'uploader@example.test',
     projectId: 'p1',
-    mediaFailed: true
+    mediaFailure: { code: 'unknown' as const, jobId: job, at: 1 }
 };
 const signedIn = (email: string, role: AccountRole) => ({ email, role });
 
