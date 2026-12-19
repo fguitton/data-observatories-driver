@@ -28,7 +28,9 @@ export const Route = createFileRoute('/_auth/quarry/projects/$projectId/audits')
     loader: async ({ context, params }) => {
         const user = await context.queryClient.ensureQueryData(authQueryOptions());
         if (!canViewProjectAudits(user)) {
-            throw new Response('Unauthorized', { status: 401 });
+            throw new Response('You don’t have access to this project’s activity.', {
+                status: 401
+            });
         }
         const project = await context.queryClient.ensureQueryData(
             projectQueryOptions(params.projectId)
@@ -44,11 +46,11 @@ export const Route = createFileRoute('/_auth/quarry/projects/$projectId/audits')
 });
 
 const OUTCOME_FILTERS = [
-    { value: 'non_success', label: 'Non-success (issues)' },
+    { value: 'non_success', label: 'Problems only' },
     { value: 'all', label: 'All outcomes' },
     { value: 'success', label: 'Success' },
-    { value: 'denied', label: 'Denied' },
-    { value: 'failure', label: 'Failure' },
+    { value: 'denied', label: 'Not allowed' },
+    { value: 'failure', label: 'Failed' },
     { value: 'error', label: 'Error' }
 ] as const;
 const ALL_AUDIT_OUTCOMES: Array<'success' | 'denied' | 'failure' | 'error'> = [
@@ -64,16 +66,16 @@ const NON_SUCCESS_AUDIT_OUTCOMES: Array<'denied' | 'failure' | 'error'> = [
 ];
 
 const RESOURCE_FILTERS = [
-    { value: 'all', label: 'All resources' },
+    { value: 'all', label: 'Everything' },
     { value: 'project', label: 'Project' },
-    { value: 'commit', label: 'Commit' },
-    { value: 'asset', label: 'Asset' },
-    { value: 'upload_token', label: 'Upload token' },
+    { value: 'commit', label: 'Version' },
+    { value: 'asset', label: 'Media' },
+    { value: 'upload_token', label: 'Phone upload link' },
     { value: 'device', label: 'Device' },
     { value: 'wall', label: 'Wall' },
     { value: 'user', label: 'User' },
-    { value: 'bootstrap', label: 'Bootstrap' },
-    { value: 'config', label: 'Config' }
+    { value: 'bootstrap', label: 'Initial setup' },
+    { value: 'config', label: 'Settings' }
 ] as const;
 
 function labelize(raw: string | null | undefined): string {
@@ -217,7 +219,7 @@ function AuditsTab() {
 
     return (
         <div className={cn(STUDIO_PAGE, 'flex flex-col gap-4')}>
-            <PageHead title="Audit log" />
+            <PageHead title="Audit log" description="Who changed what in this project, and when." />
             <div className="sticky top-2 z-10 rounded-box border bg-panel p-3 backdrop-blur">
                 <div className="flex items-center justify-between gap-2">
                     <span className="font-medium text-text">Filters</span>
@@ -301,8 +303,8 @@ function AuditsTab() {
             <div className="space-y-3">
                 {logs.length === 0 && (
                     <div className="flex flex-col items-center justify-center gap-2 rounded-box border border-dashed border-line p-12 text-text-2">
-                        <p>No audit events found</p>
-                        <p>Try other filters, or perform an action on this project.</p>
+                        <p>No activity matches these filters</p>
+                        <p>Try other filters. Changes to this project appear here.</p>
                     </div>
                 )}
                 {groupedLogs.map((group) => {
@@ -356,44 +358,52 @@ function AuditsTab() {
                                     Actor:{' '}
                                     {typeof log.actorId === 'string'
                                         ? log.actorId
-                                        : 'Unknown actor'}
+                                        : 'Unknown person'}
                                 </p>
-                                {(log.executionContext?.operation ||
-                                    log.executionContext?.method ||
-                                    log.executionContext?.path ||
-                                    log.reasonCode) && (
+                                {log.reasonCode && (
                                     <p className="mt-1 text-text-2">
-                                        {log.executionContext?.operation
-                                            ? `Operation: ${log.executionContext.operation}`
-                                            : ''}
-                                        {log.executionContext?.method
-                                            ? `${log.executionContext?.operation ? ' · ' : ''}Method: ${log.executionContext.method}`
-                                            : ''}
-                                        {log.executionContext?.path
-                                            ? `${log.executionContext?.operation || log.executionContext?.method ? ' · ' : ''}Path: ${log.executionContext.path}`
-                                            : ''}
-                                        {log.reasonCode
-                                            ? `${log.executionContext?.operation || log.executionContext?.method || log.executionContext?.path ? ' · ' : ''}Reason: ${labelize(log.reasonCode)}`
-                                            : ''}
+                                        Reason: {labelize(log.reasonCode)}
                                     </p>
                                 )}
-                                {hasPayload(log) && (
+                                {(hasPayload(log) ||
+                                    log.executionContext?.operation ||
+                                    log.executionContext?.method ||
+                                    log.executionContext?.path) && (
                                     <details className="mt-2">
                                         <summary className="cursor-pointer text-text-2">
-                                            View payload
+                                            Show technical details
                                         </summary>
-                                        <pre className="mt-2 max-h-40 max-w-full overflow-auto rounded-ctl bg-hover p-2 break-words whitespace-pre-wrap select-text">
-                                            {JSON.stringify(
-                                                {
-                                                    changes: log.changes ?? null,
-                                                    error: log.error ?? null,
-                                                    authContext: log.authContext ?? null,
-                                                    executionContext: log.executionContext ?? null
-                                                },
-                                                null,
-                                                2
-                                            )}
-                                        </pre>
+                                        {(log.executionContext?.operation ||
+                                            log.executionContext?.method ||
+                                            log.executionContext?.path) && (
+                                            <p className="mt-2 text-text-2">
+                                                {[
+                                                    log.executionContext?.operation &&
+                                                        `Operation: ${log.executionContext.operation}`,
+                                                    log.executionContext?.method &&
+                                                        `Method: ${log.executionContext.method}`,
+                                                    log.executionContext?.path &&
+                                                        `Path: ${log.executionContext.path}`
+                                                ]
+                                                    .filter(Boolean)
+                                                    .join(' · ')}
+                                            </p>
+                                        )}
+                                        {hasPayload(log) && (
+                                            <pre className="mt-2 max-h-40 max-w-full overflow-auto rounded-ctl bg-hover p-2 break-words whitespace-pre-wrap select-text">
+                                                {JSON.stringify(
+                                                    {
+                                                        changes: log.changes ?? null,
+                                                        error: log.error ?? null,
+                                                        authContext: log.authContext ?? null,
+                                                        executionContext:
+                                                            log.executionContext ?? null
+                                                    },
+                                                    null,
+                                                    2
+                                                )}
+                                            </pre>
+                                        )}
                                     </details>
                                 )}
                                 {isCollapsedGroup && (
@@ -484,10 +494,10 @@ function AuditsTab() {
                 <div ref={sentinelRef} className="h-10" />
                 <div className="pb-6 text-center text-text-2">
                     {isFetchingNextPage
-                        ? 'Loading more events...'
+                        ? 'Loading earlier activity…'
                         : hasNextPage
                           ? 'Scroll for more'
-                          : 'End of audit log'}
+                          : 'That’s everything'}
                 </div>
             </div>
         </div>

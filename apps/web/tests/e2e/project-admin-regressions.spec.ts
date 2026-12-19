@@ -46,7 +46,7 @@ test.describe('project scoped audits tab access control', () => {
             const response = await page.goto(`/quarry/projects/${projectId}/audits`);
             expect(response?.status()).toBeGreaterThanOrEqual(400);
             await expect(page.getByRole('heading', { name: 'Audit log' })).toHaveCount(0);
-            await expect(page.getByText('No audit events found')).toHaveCount(0);
+            await expect(page.getByText('No activity matches these filters')).toHaveCount(0);
         });
     });
 
@@ -68,7 +68,7 @@ test.describe('project scoped audits tab access control', () => {
             await expect(
                 page
                     .getByText('Filters', { exact: true })
-                    .or(page.getByText('No audit events found'))
+                    .or(page.getByText('No activity matches these filters'))
                     .first()
             ).toBeVisible();
         });
