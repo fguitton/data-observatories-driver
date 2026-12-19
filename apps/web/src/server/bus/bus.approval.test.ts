@@ -22,18 +22,43 @@ test('Studio goes live directly only on an idle wall, its own session, or with n
     });
 });
 
-test('a busy wall is the room’s while a Gallery is there or presence is unknown', () => {
-    // A Gallery in the room (or within its reconnect grace), or presence unknown (fails closed).
+test('a busy wall is the room’s while a Gallery is there', () => {
+    // A Gallery in the room, or within its reconnect grace.
     for (const holder of ['gallery', 'live'] as const)
-        for (const otherGalleries of [true, null])
-            expect(requiresRoomApproval(wall({ holder, otherGalleries }), 'studio')).toEqual({
-                route: 'approve-in-room'
-            });
+        expect(requiresRoomApproval(wall({ holder, otherGalleries: true }), 'studio')).toEqual({
+            route: 'approve-in-room'
+        });
     // Nobody in the room on any gateway: nobody to ask, so it does not wait out a timeout.
     expect(requiresRoomApproval(wall({ holder: 'gallery' }), 'studio')).toEqual({
         route: 'direct',
         reason: 'no_gallery'
     });
+});
+
+// AUT-45: a Gallery whose presence is unknown is not an approver. Nothing binds and nobody waits.
+test('a busy wall whose room nobody can reach refuses, from Studio and from a Gallery', () => {
+    for (const holder of ['gallery', 'live'] as const)
+        expect(requiresRoomApproval(wall({ holder, otherGalleries: null }), 'studio')).toEqual({
+            route: 'unreachable'
+        });
+    expect(
+        requiresRoomApproval(wall({ holder: 'gallery', otherGalleries: null }), 'gallery')
+    ).toEqual({ route: 'unreachable' });
+    // An idle wall, the requester's own session and another Gallery's request on a wall that
+    // Studio holds ask nobody, so unknown presence changes nothing there.
+    expect(requiresRoomApproval(wall({ otherGalleries: null }), 'studio')).toEqual({
+        route: 'direct',
+        reason: 'idle'
+    });
+    expect(
+        requiresRoomApproval(
+            wall({ holder: 'live', ownedByRequester: true, otherGalleries: null }),
+            'studio'
+        )
+    ).toEqual({ route: 'direct', reason: 'own' });
+    expect(requiresRoomApproval(wall({ holder: 'live', otherGalleries: null }), 'gallery')).toEqual(
+        { route: 'direct', reason: 'room' }
+    );
 });
 
 // GAL-66, OPS-89: no direct path onto a signage wall, with or without a Gallery.

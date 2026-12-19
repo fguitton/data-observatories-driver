@@ -82,7 +82,8 @@ export class StudioLink {
                     });
                 if (data.type === 'studio_reply')
                     this.pending.get(data.request)?.(data.result, data.status);
-                if (data.type === 'bind_override_pending') this.results.forEach((fn) => fn(data));
+                if (data.type === 'bind_takeover_confirm' || data.type === 'bind_override_pending')
+                    this.results.forEach((fn) => fn(data));
                 if (data.type === 'bind_override_result') {
                     this.results.forEach((fn) => fn(data));
                     this.onSessions?.();
@@ -132,7 +133,13 @@ export class StudioLink {
         this.scope = next;
         if (this.bus.ready) this.join();
     }
-    bindWall(wallId: string, projectId: string, commitId: string, slideId: string) {
+    bindWall(
+        wallId: string,
+        projectId: string,
+        commitId: string,
+        slideId: string,
+        confirmTakeover = false
+    ) {
         const requestId = crypto.randomUUID();
         this.requestId = requestId;
         this.bus.sendJSON({
@@ -141,7 +148,8 @@ export class StudioLink {
             wallId,
             projectId,
             commitId,
-            slideId
+            slideId,
+            ...(confirmTakeover ? { confirmTakeover } : {})
         });
     }
     unbindWall(wallId?: string) {

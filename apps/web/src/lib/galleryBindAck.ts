@@ -66,7 +66,9 @@ export function bindFailureMessage(reason: BindWallFailure | null, wall?: WallSh
         bind_failed: 'the display did not respond',
         room_kept: 'the Gallery presenting on this display kept it',
         no_answer: 'nobody at the other Gallery answered',
-        replaced: 'a newer request for this display replaced yours'
+        replaced: 'a newer request for this display replaced yours',
+        room_unreachable:
+            'the Gallery presenting on this display can’t be reached. Try again in a moment'
     } satisfies Record<BindWallFailure, string>;
     return `Nothing changed, because ${reason ? because[reason] : because.bind_failed}.`;
 }

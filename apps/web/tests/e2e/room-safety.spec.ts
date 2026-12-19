@@ -1,3 +1,8 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+import { ObjectId, type Db, type Document } from 'mongodb';
+
 import {
     actorStorageState,
     endGalleryPresentation,
@@ -543,5 +548,280 @@ test('Studio asks a Gallery that is reloading, and goes live directly once it is
         await studioContext.close();
         await galleryContext.close();
         await wallContext.close();
+    }
+});
+
+// AUT-45: a Gallery whose presence is unknown is not an approver. A gateway the cluster cannot
+// reach leaves the room's presence unknown: Studio is told at once and nothing binds.
+test('Studio is told it cannot reach the room when a gateway’s presence is unknown (AUT-45)', async ({
+    browser,
+    harnessDatabase
+}) => {
+    test.setTimeout(90_000);
+    const manifest = readHarnessManifest();
+    const {
+        ownershipWallId,
+        publicProjectId,
+        publicCommitId,
+        publicSlideId,
+        galleryAlternateSlideId
+    } = manifest.fixtures;
+    const wallName = 'Test Ownership Wall';
+    // oxlint-disable-next-line repo/no-direct-db-collection -- Playwright has no in-process gateway.
+    const members = harnessDatabase.collection<{ _id: string; protocol: number }>(
+        'vizzyClusterMembers'
+    );
+    const unreachable = 'unreachable-' + crypto.randomUUID();
+    const contexts = [
+        await newContext(browser, manifest),
+        await newContext(browser, manifest, { storageState: actorStorageState('user_admin') }),
+        await newContext(browser, manifest, { storageState: actorStorageState('user_editor') })
+    ];
+    await installDeviceIdentity(contexts[0], {
+        kind: 'wall',
+        device: manifest.devices.dev_wall_ownership,
+        wallId: ownershipWallId
+    });
+    try {
+        const screen = await contexts[0].newPage();
+        await screen.goto(`/wall?w=${ownershipWallId}&c=0&r=0`);
+        await waitForWallBusReady(screen);
+        // Someone else's live session holds the wall; with every gateway known and no Gallery,
+        // it went live directly.
+        const other = await contexts[1].newPage();
+        await other.goto(`/quarry/editor/${publicProjectId}/${publicCommitId}/${publicSlideId}`);
+        await waitForCanvasReady(other, '#slate canvas');
+        await other.locator('button[title="Show on display"]').click();
+        await other.getByRole('button', { name: new RegExp(wallName) }).click();
+        await expect(other.getByText(`LIVE on ${wallName}`)).toBeVisible({ timeout: 15_000 });
+
+        // A second gateway registers that nobody can reach: its presence is unknown.
+        const self = await members.findOne({});
+        await members.insertOne({
+            _id: unreachable,
+            node: unreachable,
+            endpoint: 'ws://127.0.0.1:9/',
+            protocol: self!.protocol,
+            build: 'unreachable',
+            draining: false,
+            metrics: null,
+            seen: new Date(),
+            expires: new Date(Date.now() + 120_000)
+        } as never);
+
+        const studio = await contexts[2].newPage();
+        await studio.goto(
+            `/quarry/editor/${publicProjectId}/${publicCommitId}/${galleryAlternateSlideId}`
+        );
+        await waitForCanvasReady(studio, '#slate canvas');
+        await studio.locator('button[title="Show on display"]').click();
+        await studio.getByRole('button', { name: new RegExp(wallName) }).click();
+        await expect(
+            studio.getByText('Cannot reach the room’s Gallery. Try again in a moment.').first()
+        ).toBeVisible({ timeout: 15_000 });
+        await expect(studio.getByText(`Not shown on ${wallName}`)).toBeVisible();
+        await expect(studio.getByText(`Asking the room on ${wallName}`)).toHaveCount(0);
+        await expect(studio.getByText(`LIVE on ${wallName}`)).toHaveCount(0);
+        // The other session keeps the wall.
+        await expect(other.getByText(`LIVE on ${wallName}`)).toBeVisible();
+
+        await other.getByRole('button', { name: 'Stop live' }).click();
+        await other.getByRole('alertdialog').getByRole('button', { name: 'Stop live' }).click();
+        await expect(other.getByText(`LIVE on ${wallName}`)).toBeHidden({ timeout: 15_000 });
+    } finally {
+        await members.deleteOne({ _id: unreachable });
+        for (const context of contexts) await context.close();
+    }
+});
+
+/**
+ * A saved version of a project with its pinned release, as Publish leaves them, so it can be tried
+ * on a display. Returns the version's id, the release's build and a cleanup.
+ */
+async function pinnedVersion(db: Db, project: string) {
+    const commit = new ObjectId();
+    const id = commit.toHexString();
+    const sdk = readFileSync('packages/sdk/index.js', 'utf8').replaceAll(/^export /gm, '');
+    const bundle = Buffer.from(
+        JSON.stringify({
+            sdk: 1,
+            commit: 'b'.repeat(40),
+            configVersion: 0,
+            schedules: {},
+            programs: [{ kind: 'slide', name: 'Atlas', code: sdk }]
+        })
+    );
+    const artifact = createHash('sha256').update(bundle).digest('hex');
+    const key = 'workspaces/' + project + '/objects/' + artifact;
+    // oxlint-disable-next-line repo/no-direct-db-collection -- Playwright has no in-process gateway.
+    const collection = <T extends Document>(name: string) => db.collection<T>(name);
+    await collection<{ _id: string }>('workspaceObjects').updateOne(
+        { _id: key },
+        { $setOnInsert: { data: bundle.toString('base64') } },
+        { upsert: true }
+    );
+    await collection('commits').insertOne({
+        _id: commit,
+        stageId: 'main',
+        projectId: new ObjectId(project),
+        message: 'Try-out ' + id,
+        isMutableHead: false,
+        isAutoSave: false,
+        createdAt: Date.now(),
+        _version: 3,
+        content: {
+            slides: [
+                {
+                    id: 'Europe',
+                    name: 'Europe',
+                    order: 0,
+                    program: { kind: 'slide', name: 'Atlas', cue: 'Europe' },
+                    layers: []
+                }
+            ]
+        }
+    });
+    await collection<Document & { _id: string }>('workspaceReleases').insertOne({
+        _id: id,
+        project,
+        stage: 'main',
+        source: 'b'.repeat(40),
+        configVersion: 0,
+        artifact,
+        tasks: [],
+        backend: false,
+        created: new Date()
+    });
+    return {
+        id,
+        artifact,
+        remove: async () => {
+            await collection<{ _id: string }>('workspaceReleases').deleteOne({ _id: id });
+            await collection('commits').deleteOne({ _id: commit });
+        }
+    };
+}
+
+// GAL-47, decision 5: *Try on the display* never replaces a Gallery presentation unasked. The room
+// is asked; it keeps the display or hands it over, and the try-out then gives it back.
+test('Try on the display asks the room before replacing a Gallery presentation (GAL-47)', async ({
+    browser,
+    harnessDatabase
+}) => {
+    test.setTimeout(120_000);
+    const manifest = readHarnessManifest();
+    const { ownershipWallId, convergenceProjectId } = manifest.fixtures;
+    // oxlint-disable-next-line repo/no-direct-db-collection -- Playwright has no in-process gateway.
+    const walls = harnessDatabase.collection<{
+        wallId: string;
+        boundSource?: string | null;
+        boundProjectId?: string | null;
+        bindingRevision?: number;
+    }>('walls');
+    const version = await pinnedVersion(harnessDatabase, convergenceProjectId);
+    const galleryContext = await newContext(browser, manifest);
+    await installDeviceIdentity(galleryContext, {
+        kind: 'gallery',
+        device: manifest.devices.dev_gallery_ownership,
+        wallId: ownershipWallId
+    });
+    const wallContext = await newContext(browser, manifest);
+    await installDeviceIdentity(wallContext, {
+        kind: 'wall',
+        device: manifest.devices.dev_wall_ownership,
+        wallId: ownershipWallId
+    });
+    const authorContext = await newContext(browser, manifest, {
+        storageState: actorStorageState('user_admin')
+    });
+    try {
+        const screen = await wallContext.newPage();
+        await screen.goto(`/wall?w=${ownershipWallId}&c=0&r=0`);
+        await waitForWallBusReady(screen);
+        const gallery = await galleryContext.newPage();
+        await openGallery(gallery, ownershipWallId);
+        await clearWall(gallery, ownershipWallId);
+        await expect(gallery.getByText('Presenting', { exact: true })).toHaveCount(0, {
+            timeout: 10_000
+        });
+        await gallery.reload();
+        await openGallery(gallery, ownershipWallId);
+        await showProject(gallery, { hasText: PUBLIC_PROJECT });
+        await expect(gallery.getByText('Presenting', { exact: true }).first()).toBeVisible({
+            timeout: 20_000
+        });
+        const presenting = await walls.findOne({ wallId: ownershipWallId });
+        expect(presenting?.boundSource).toBe('gallery');
+
+        const author = await authorContext.newPage();
+        const tryOn = async () => {
+            const wall = await walls.findOne({ wallId: ownershipWallId });
+            const response = await author.request.post(
+                '/api/projects/' + convergenceProjectId + '/workspace/wall-preview',
+                {
+                    headers: { 'x-vizzy-workspace': '1' },
+                    data: {
+                        wall: ownershipWallId,
+                        revision: wall?.bindingRevision ?? 0,
+                        commit: version.id,
+                        slide: 'Europe',
+                        artifact: version.artifact
+                    },
+                    timeout: 60_000
+                }
+            );
+            return { status: response.status(), body: await response.json() };
+        };
+        const card = gallery.getByRole('alertdialog', { name: 'Admin Test wants the display' });
+
+        // The room keeps it: nothing changes and the author is told why.
+        const kept = tryOn();
+        await expect(card).toBeVisible({ timeout: 15_000 });
+        expect((await walls.findOne({ wallId: ownershipWallId }))?.boundSource).toBe('gallery');
+        await card.getByRole('button', { name: 'Keep the display' }).click();
+        expect(await kept).toEqual({
+            status: 409,
+            body: { error: 'The room kept the display. Nothing changed.' }
+        });
+        expect(await walls.findOne({ wallId: ownershipWallId })).toMatchObject({
+            boundSource: 'gallery',
+            boundProjectId: presenting?.boundProjectId
+        });
+
+        // The room hands it over: the try-out shows, then gives the presentation back.
+        const handed = tryOn();
+        await expect(card).toBeVisible({ timeout: 15_000 });
+        await card.getByRole('button', { name: 'Hand over the display' }).click();
+        const shown = await handed;
+        expect(shown.status).toBe(200);
+        expect(await walls.findOne({ wallId: ownershipWallId })).toMatchObject({
+            boundSource: 'live',
+            boundProjectId: convergenceProjectId
+        });
+        const wall = await walls.findOne({ wallId: ownershipWallId });
+        const ended = await author.request.post(
+            '/api/projects/' + convergenceProjectId + '/workspace/wall-preview',
+            {
+                headers: { 'x-vizzy-workspace': '1' },
+                data: {
+                    wall: ownershipWallId,
+                    revision: wall?.bindingRevision ?? 0,
+                    commit: version.id,
+                    slide: 'Europe',
+                    artifact: version.artifact,
+                    token: shown.body.token
+                }
+            }
+        );
+        expect(ended.status()).toBe(200);
+        await expect
+            .poll(async () => (await walls.findOne({ wallId: ownershipWallId }))?.boundSource)
+            .toBe('gallery');
+        await endGalleryPresentation(gallery);
+    } finally {
+        await version.remove();
+        await galleryContext.close();
+        await wallContext.close();
+        await authorContext.close();
     }
 });

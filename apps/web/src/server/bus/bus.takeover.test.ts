@@ -7,6 +7,7 @@ import { galleriesByWallId, peers, type PeerEntry } from '~/lib/busState.state';
 import {
     askOperators,
     askTheRoom,
+    askTheRoomAndWait,
     BIND_OVERRIDE_TIMEOUT_MS,
     OPERATOR_TAKEOVER_TIMEOUT_MS,
     bindOverridePending,
@@ -30,6 +31,8 @@ function entry(id: string, meta: PeerEntry['meta']) {
 
 const wallId = 'takeover-test-wall';
 let fired = false;
+/** What a yes would show; these tests never grant. */
+const grant = async () => ({ ok: false as const, error: 'bind_failed' as const });
 
 function ask(requestId: string, requesterPeerId: string) {
     const expiresAt = Date.now() + BIND_OVERRIDE_TIMEOUT_MS;
@@ -44,7 +47,8 @@ function ask(requestId: string, requesterPeerId: string) {
         expiresAt,
         timer: setTimeout(() => (fired = true), 50),
         approver: 'room',
-        source: 'live'
+        source: 'live',
+        grant
     });
     pendingBindOverrideByWall.set(wallId, requestId);
     return expiresAt;
@@ -96,7 +100,8 @@ const request = (requestId: string) => ({
     commitId: 'c',
     slideId: 's',
     revision: 1,
-    source: 'live' as const
+    source: 'live' as const,
+    grant
 });
 
 test('Cancel before the room is asked: the room is never prompted and nothing can bind', () => {
@@ -319,4 +324,33 @@ test('a request is live only on the gateway that still holds it', () => {
     } finally {
         delete cluster.__vizzyCluster;
     }
+});
+
+// GAL-47: *Try on the display* waits over HTTP for the room. The room is prompted like any other
+// request; leaving withdraws it, and the room's prompt goes.
+test('a requester waiting for the room hears the answer, and leaving withdraws its request', async () => {
+    const gallery = entry('gallery', { specimen: 'gallery', wallId });
+    galleriesByWallId.set(wallId, new Set([gallery.entry]));
+    const leave = new AbortController();
+    const answer = askTheRoomAndWait(request('w1'), 'Ada', leave.signal);
+    expect(gallery.sent).toEqual([
+        expect.objectContaining({
+            type: 'bind_override_requested',
+            requestId: 'w1',
+            requesterName: 'Ada'
+        })
+    ]);
+    expect(pendingBindOverrides.get('w1')?.approver).toBe('room');
+    leave.abort();
+    expect(await answer).toEqual(
+        expect.objectContaining({ requestId: 'w1', allow: false, reason: 'withdrawn' })
+    );
+    expect(pendingBindOverrides.has('w1')).toBe(false);
+    expect(gallery.sent[1]).toEqual(
+        expect.objectContaining({
+            type: 'bind_override_result',
+            requestId: 'w1',
+            reason: 'withdrawn'
+        })
+    );
 });

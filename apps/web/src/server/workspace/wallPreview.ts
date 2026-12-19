@@ -39,6 +39,11 @@ export async function expirePreviews() {
     for (const wall of expired)
         if (wall.programPreview) await restore(wall.wallId, wall.programPreview.id);
 }
+/**
+ * Try a saved slide on a display for 5 minutes, then give back what it showed. A Gallery
+ * presentation is the room's to give away: the room is asked first and the request waits for its
+ * answer (GAL-47, decision 5); nothing replaces it unasked.
+ */
 export async function previewWall(
     repo: Repository,
     base: Head,
@@ -49,7 +54,8 @@ export async function previewWall(
         artifact: string;
         slide: string;
         token?: string;
-    }
+    },
+    requester: { email: string; signal?: AbortSignal }
 ) {
     const { wall: wallId, commit, slide, artifact } = input;
     const wall = await dbCol.walls.findByWallId(wallId);
@@ -75,20 +81,23 @@ export async function previewWall(
         !target.content.slides.some((s) => s.id === slide)
     )
         throw new WorkspaceError('Select a saved slide');
-    const assertAvailable = async () => {
+    /** The display as it is now, or a refusal when it cannot take a try-out. */
+    const available = async () => {
         const { isWallTargetedBySignage } = await import('../bus/bus.binding');
+        const current = await dbCol.walls.findByWallId(wallId);
         if (
-            !wall.allowLivePreview ||
-            wall.boundSource === 'live' ||
-            wall.boundSource === 'signage' ||
-            wall.programPreview ||
+            !current?.allowLivePreview ||
+            current.boundSource === 'live' ||
+            current.boundSource === 'signage' ||
+            current.programPreview ||
             (await isWallTargetedBySignage(wallId)) ||
-            input.revision !== (wall.bindingRevision ?? 0) ||
-            (wall.layoutTemplate && !stageLayoutsEqual(stage.layout, wall.layoutTemplate))
+            input.revision !== (current.bindingRevision ?? 0) ||
+            (current.layoutTemplate && !stageLayoutsEqual(stage.layout, current.layoutTemplate))
         )
             throw new WorkspaceError('The display is unavailable or its size changed.', 409);
+        return current;
     };
-    await assertAvailable();
+    await available();
     const pinned = await collections.workspace.releases.findOne({ _id: commit, project: repo.id });
     if (pinned) {
         if (pinned.artifact !== artifact)
@@ -100,32 +109,93 @@ export async function previewWall(
             throw new WorkspaceError('The code changed. Review again.', 409);
         checkPrograms(target.content, build.programs);
     }
-    await assertAvailable();
-    const previous =
-        wall.boundSource === 'gallery' &&
-        wall.boundProjectId &&
-        wall.boundCommitId &&
-        wall.boundSlideId
-            ? {
-                  projectId: wall.boundProjectId,
-                  commitId: wall.boundCommitId,
-                  slideId: wall.boundSlideId,
-                  source: 'gallery' as const
-              }
-            : null;
-    const id = crypto.randomUUID(),
+    const id = crypto.randomUUID();
+    let until = 0;
+    /** Show the try-out, keeping what the room was watching to give back afterwards. */
+    const show = async () => {
+        const current = await available();
+        const previous =
+            current.boundSource === 'gallery' &&
+            current.boundProjectId &&
+            current.boundCommitId &&
+            current.boundSlideId
+                ? {
+                      projectId: current.boundProjectId,
+                      commitId: current.boundCommitId,
+                      slideId: current.boundSlideId,
+                      source: 'gallery' as const
+                  }
+                : null;
         until = Date.now() + 300000;
-    if (
-        !(await dbCol.walls.changeBinding(wallId, input.revision, {
+        if (
+            !(await dbCol.walls.changeBinding(wallId, input.revision, {
+                projectId: repo.id,
+                commitId: commit,
+                slideId: slide,
+                source: 'live',
+                launchId: id,
+                programPreview: { artifact, id, until, previous }
+            }))
+        )
+            throw new WorkspaceError(
+                'Someone else changed what this display shows. Try again.',
+                409
+            );
+        await refresh(wallId);
+    };
+    const current = await available();
+    const { requiresRoomApproval } = await import('../bus/bus.approval');
+    const takeover = await import('../bus/bus.takeover');
+    const approval = requiresRoomApproval(
+        {
+            signage: false,
+            holder: current.boundProjectId ? (current.boundSource ?? null) : null,
+            ownedByRequester: false,
+            otherGalleries: takeover.roomPresence(wallId)
+        },
+        'studio'
+    );
+    if (approval.route === 'unreachable')
+        throw new WorkspaceError('Cannot reach the room’s Gallery. Try again in a moment.', 409);
+    if (approval.route === 'direct') {
+        await show();
+        return { token: id, until };
+    }
+    if (approval.route !== 'approve-in-room')
+        throw new WorkspaceError('The display is unavailable or its size changed.', 409);
+    // Room devices see the requester's name, never their email (GAL-40, GAL-45).
+    const name = (
+        await collections.users.findOne({ email: requester.email }, { projection: { name: 1 } })
+    )?.name?.trim();
+    const answer = await takeover.askTheRoomAndWait(
+        {
+            requestId: id,
+            revision: input.revision,
+            requesterEmail: requester.email,
+            wallId,
             projectId: repo.id,
             commitId: commit,
             slideId: slide,
             source: 'live',
-            launchId: id,
-            programPreview: { artifact, id, until, previous }
-        }))
-    )
-        throw new WorkspaceError('Someone else changed what this display shows. Try again.', 409);
-    await refresh(wallId);
+            grant: () =>
+                show().then(
+                    () => ({ ok: true as const, resolvedSlideId: slide }),
+                    () => ({ ok: false as const, error: 'stale_binding' as const })
+                )
+        },
+        name && !name.includes('@') ? name : null,
+        requester.signal
+    );
+    if (!answer.allow)
+        throw new WorkspaceError(
+            answer.reason === 'denied'
+                ? 'The room kept the display. Nothing changed.'
+                : answer.reason === 'timeout'
+                  ? `Nobody in the room answered within ${takeover.BIND_OVERRIDE_TIMEOUT_MS / 1000} seconds. Nothing changed.`
+                  : answer.reason === 'withdrawn'
+                    ? 'A newer request for this display replaced yours. Nothing changed.'
+                    : 'Someone else changed what this display shows. Try again.',
+            409
+        );
     return { token: id, until };
 }

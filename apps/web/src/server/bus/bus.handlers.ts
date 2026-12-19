@@ -106,9 +106,11 @@ import {
     closeBindRequest,
     gatewayBoot,
     openBindRequest,
+    OPERATOR_TAKEOVER_TIMEOUT_MS,
     pendingBindOverrides,
     roomPresence,
     sendBindOverrideResult,
+    SIGNAGE_RESUME_MS,
     withdrawBindOverride
 } from './bus.takeover';
 import {
@@ -814,6 +816,9 @@ handlers.set('bind_wall', ({ entry, data }) => {
                 },
                 'gallery'
             );
+            // The Gallery presenting there may be on a gateway nobody can reach (AUT-45).
+            if (approval.route === 'unreachable')
+                return reply({ ok: false, error: 'room_unreachable' });
             if (approval.route === 'approve-in-room') {
                 const slideId = await resolveBoundSlideId(
                     data.projectId,
@@ -821,16 +826,30 @@ handlers.set('bind_wall', ({ entry, data }) => {
                     data.slideId
                 );
                 if (!slideId) return reply({ ok: false, error: 'invalid_slide' });
+                const revision = wallRevisions.get(data.wallId) ?? 0;
                 askTheRoom(
                     entry.peer.id,
                     {
                         requestId: data.requestId,
-                        revision: wallRevisions.get(data.wallId) ?? 0,
+                        revision,
                         wallId: data.wallId,
                         projectId: data.projectId,
                         commitId: data.commitId,
                         slideId,
-                        source: 'gallery'
+                        source: 'gallery',
+                        grant: async () => {
+                            const outcome = await performLiveBind(
+                                data.wallId,
+                                data.projectId,
+                                data.commitId,
+                                slideId,
+                                'gallery',
+                                false,
+                                revision
+                            );
+                            if (outcome.ok) galleryPresenters.set(data.wallId, entry.peer.id);
+                            return outcome;
+                        }
                     },
                     'Another Gallery'
                 );
@@ -961,6 +980,40 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
             return;
         }
 
+        // Nobody can tell whether the room's Gallery is there: do not bind, and do not wait 20 s
+        // for a Gallery that may not exist (AUT-45).
+        if (approval.route === 'unreachable') {
+            if (withdrawn()) return;
+            sendBindOverrideResult(entry.peer.id, {
+                type: 'bind_override_result',
+                requestId: data.requestId,
+                wallId: data.wallId,
+                allow: false,
+                reason: 'room_unreachable'
+            });
+            return;
+        }
+
+        const loopName =
+            approval.route === 'approve-by-operator'
+                ? ((await dbCol.signageSlideshows.findEnabledByTargetWall(data.wallId))?.name ??
+                  null)
+                : null;
+        // A signage takeover is the author's explicit choice: name the loop and ask them to
+        // confirm before any operator is asked (AUT-46).
+        if (approval.route === 'approve-by-operator' && data.confirmTakeover !== true) {
+            if (withdrawn()) return;
+            sendJSON(entry.peer, {
+                type: 'bind_takeover_confirm',
+                requestId: data.requestId,
+                wallId: data.wallId,
+                ...(loopName ? { loopName } : {}),
+                waitMs: OPERATOR_TAKEOVER_TIMEOUT_MS,
+                resumeMs: SIGNAGE_RESUME_MS
+            });
+            return;
+        }
+
         // Room devices see the requester's name, never their email (GAL-40, GAL-45).
         const requesterName = userEmail
             ? (
@@ -980,18 +1033,55 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
         };
 
         if (approval.route === 'approve-in-room') {
-            askTheRoom(entry.peer.id, request, roomName);
+            askTheRoom(
+                entry.peer.id,
+                {
+                    ...request,
+                    grant: () =>
+                        performLiveBind(
+                            data.wallId,
+                            data.projectId,
+                            data.commitId,
+                            resolvedSlideId,
+                            'live',
+                            false,
+                            revision,
+                            userEmail
+                        )
+                },
+                roomName
+            );
             return;
         }
 
         // A signage wall: an operator approves within 30 minutes (GAL-66, GAL-88, OPS-77).
-        const loopName =
-            (await dbCol.signageSlideshows.findEnabledByTargetWall(data.wallId))?.name ?? null;
-        const expiresAt = askOperators(entry.peer.id, { ...request, loopName }, () => {
-            void dbCol.walls
-                .closeTakeoverRequest(data.wallId, data.requestId)
-                .catch((error) => console.warn('[WS] Could not close a takeover request', error));
-        });
+        const expiresAt = askOperators(
+            entry.peer.id,
+            {
+                ...request,
+                loopName,
+                // An approved signage takeover suspends the loop; the loop advances the wall's
+                // revision while the request waits, so the operator's answer is the fence.
+                grant: () =>
+                    performLiveBind(
+                        data.wallId,
+                        data.projectId,
+                        data.commitId,
+                        resolvedSlideId,
+                        'live',
+                        true,
+                        undefined,
+                        userEmail
+                    )
+            },
+            () => {
+                void dbCol.walls
+                    .closeTakeoverRequest(data.wallId, data.requestId)
+                    .catch((error) =>
+                        console.warn('[WS] Could not close a takeover request', error)
+                    );
+            }
+        );
         if (expiresAt === null) return;
         await dbCol.walls.openTakeoverRequest(data.wallId, {
             requestId: data.requestId,

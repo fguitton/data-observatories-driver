@@ -10,6 +10,7 @@ import { wallBindingSources } from '~/lib/busState';
 import { wallRevisions } from '~/lib/busState.state';
 
 import { refreshBinding, releaseBinding, releaseIfVacant } from './bus/bus.binding';
+import { SIGNAGE_RESUME_MS } from './bus/bus.takeover';
 import { getCluster } from './cluster/access';
 import { dbCol } from './collections';
 import { holdProcessSlot } from './processSlot';
@@ -124,7 +125,7 @@ async function reconcile() {
         if (revision === undefined) continue;
         const seen = liveSince.get(id);
         if (seen?.revision !== revision) liveSince.set(id, { revision, at: Date.now() });
-        else if (Date.now() - seen.at > 15000 && getCluster()?.remotePresence())
+        else if (Date.now() - seen.at > SIGNAGE_RESUME_MS && getCluster()?.remotePresence())
             releaseIfVacant(id, revision);
     }
     const waits = await Promise.all(

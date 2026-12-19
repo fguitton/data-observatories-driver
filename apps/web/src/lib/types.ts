@@ -361,7 +361,9 @@ export const BindWallFailureSchema = z.enum([
     // A Gallery asked the Gallery presenting on its wall (flow review #12).
     'room_kept',
     'no_answer',
-    'replaced'
+    'replaced',
+    // Nobody can tell whether that Gallery is there, so it cannot answer (AUT-45).
+    'room_unreachable'
 ]);
 export type BindWallFailure = z.infer<typeof BindWallFailureSchema>;
 
@@ -674,7 +676,23 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
         wallId: z.string(),
         projectId: z.string(),
         commitId: z.string(),
-        slideId: z.string()
+        slideId: z.string(),
+        /** The author confirmed taking a signage display over (AUT-46). */
+        confirmTakeover: z.boolean().optional()
+    }),
+    z.object({
+        /**
+         * A signage loop holds the display: the author confirms before an operator is asked
+         * (AUT-46). Nothing was asked yet; `request_bind_wall` with `confirmTakeover` asks.
+         */
+        type: z.literal('bind_takeover_confirm'),
+        requestId: z.string(),
+        wallId: z.string(),
+        loopName: z.string().optional(),
+        /** How long the operator has to answer. */
+        waitMs: z.number().int().nonnegative(),
+        /** How soon the loop plays again after the author stops. */
+        resumeMs: z.number().int().nonnegative()
     }),
     z.object({
         type: z.literal('bind_override_requested'),
@@ -724,6 +742,7 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
                 'withdrawn',
                 'not_required',
                 'no_gallery',
+                'room_unreachable',
                 'invalid',
                 'unknown_wall'
             ])

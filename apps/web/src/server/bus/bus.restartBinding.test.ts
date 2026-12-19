@@ -258,7 +258,8 @@ run('an operator answering a request its gateway lost is told it has ended', asy
                 commitId: commitId.toHexString(),
                 slideId: 'one',
                 revision: 0,
-                source: 'live'
+                source: 'live',
+                grant: async () => ({ ok: false, error: 'bind_failed' })
             },
             () => undefined
         );

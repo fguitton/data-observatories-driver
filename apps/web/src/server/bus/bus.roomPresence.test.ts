@@ -80,14 +80,15 @@ test('a Gallery offline past the grace, with every gateway known, lets Studio go
     expect(studio(past)).toEqual({ route: 'approve-in-room' });
 });
 
-// GAL-48: unknown presence fails closed.
-test('unknown or incomplete presence on any gateway counts as a Gallery in the room', () => {
+// AUT-45, GAL-48: unknown presence fails closed. Nothing binds, and nobody waits for a Gallery
+// nobody can reach.
+test('unknown or incomplete presence on any gateway refuses a busy wall', () => {
     peerGateway(null);
     expect(roomPresence(wallId)).toBeNull();
-    expect(studio(Date.now())).toEqual({ route: 'approve-in-room' });
+    expect(studio(Date.now())).toEqual({ route: 'unreachable' });
     peerGateway([{ walls: [], editors: [], galleries: [] }], false);
     expect(roomPresence(wallId)).toBeNull();
-    expect(studio(Date.now())).toEqual({ route: 'approve-in-room' });
+    expect(studio(Date.now())).toEqual({ route: 'unreachable' });
     // A single gateway knows its own room.
     delete processSlots[clusterSlot];
     expect(studio(Date.now())).toEqual({ route: 'direct', reason: 'no_gallery' });

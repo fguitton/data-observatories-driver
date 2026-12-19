@@ -8,9 +8,16 @@ import { galleriesByWallId, galleryLeftAt, markOutgoing, peers } from '~/lib/bus
 import type { GSMessage } from '~/lib/types';
 import { getCluster } from '~/server/cluster/access';
 
+import type { BindOutcome } from './bus.binding';
+
 export const BIND_OVERRIDE_TIMEOUT_MS = 20_000;
 /** Decision 24: a signage takeover request waits this long for an operator. Not a setting. */
 export const OPERATOR_TAKEOVER_TIMEOUT_MS = 30 * 60_000;
+/**
+ * A signage loop plays again once its display has had no Studio editor for this long (the signage
+ * runner's check). The author is told it before taking the display over (AUT-46).
+ */
+export const SIGNAGE_RESUME_MS = 15_000;
 /**
  * GAL-47: a wall's Gallery that left this recently still counts as the room. A kiosk reload or a
  * network blip reconnects within a few seconds; 15 s covers a slow kiosk reload plus the cluster's
@@ -69,6 +76,8 @@ export interface PendingBindOverride {
     requesterName?: string | null;
     /** Runs once when the request settles, however it settles. */
     onClose?: () => void;
+    /** What the approver's yes does: show the request on the wall. */
+    grant: () => Promise<BindOutcome>;
 }
 
 export const pendingBindOverrides = new Map<string, PendingBindOverride>();
@@ -121,6 +130,7 @@ export function sendBindOverrideResult(
         markOutgoing(1, 0);
         requester.peer.send(raw);
     }
+    waitingRequesters.get(requesterPeerId)?.(payload);
     if (approver === 'room')
         for (const gallery of galleriesByWallId.get(payload.wallId) ?? [])
             if (gallery.peer.id !== requesterPeerId) gallery.peer.send(raw);
@@ -255,6 +265,36 @@ export function askTheRoom(
     for (const gallery of galleriesByWallId.get(request.wallId) ?? [])
         if (gallery.peer.id !== requesterPeerId) gallery.peer.send(prompt);
     return true;
+}
+
+/** Requesters with no bus connection, waiting for the room's answer: how each hears it. */
+const waitingRequesters = new Map<
+    string,
+    (answer: Extract<GSMessage, { type: 'bind_override_result' }>) => void
+>();
+
+/**
+ * Ask the room for a requester with no bus connection, such as *Try on the display* (GAL-47),
+ * and resolve with the room's answer once the request settles: granted, declined, lapsed or
+ * replaced. Aborting withdraws the request, and the room's prompt goes at once.
+ */
+export function askTheRoomAndWait(
+    request: TakeoverRequest,
+    requesterName: string | null,
+    signal?: AbortSignal
+): Promise<Extract<GSMessage, { type: 'bind_override_result' }>> {
+    const requester = 'waiting:' + request.requestId;
+    return new Promise((resolve) => {
+        const withdraw = () => withdrawBindOverride(requester, request.requestId, request.wallId);
+        waitingRequesters.set(requester, (answer) => {
+            waitingRequesters.delete(requester);
+            signal?.removeEventListener('abort', withdraw);
+            resolve(answer);
+        });
+        signal?.addEventListener('abort', withdraw, { once: true });
+        askTheRoom(requester, request, requesterName);
+        if (signal?.aborted) withdraw();
+    });
 }
 
 function roomPrompt(

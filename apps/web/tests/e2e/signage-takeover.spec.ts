@@ -8,8 +8,9 @@ import {
 } from '../support/harness';
 import { expect, test, type Browser, type Page } from '../support/test';
 
-// A signage wall is an operator's to give away (GAL-66, OPS-77): Studio's request waits in
-// Operations → Signage, where an operator approves or declines it. The 30-minute expiry is
+// A signage wall is an operator's to give away (GAL-66, OPS-77): the author confirms the takeover
+// (AUT-46), then Studio's request waits in Operations → Signage, where an operator approves or
+// declines it. The 30-minute expiry is
 // covered by the bus.takeover unit tests.
 
 const WALL = 'Test Ownership Wall';
@@ -65,18 +66,36 @@ async function removeLoop(operator: Page, page: string) {
     await operator.waitForURL(/\/admin\/signage$/, { timeout: 10_000 });
 }
 
-async function askForWall(studio: Page) {
+/**
+ * Studio asks for the signage wall. The author first confirms the takeover, which names the loop
+ * (AUT-46); `confirm: false` cancels there instead, and nobody is asked.
+ */
+async function askForWall(studio: Page, loopName: string, confirm = true) {
     await studio.locator('button[title="Show on display"]').click();
     const wall = studio.getByRole('button', { name: new RegExp(WALL) });
     await wall.click();
     // No screen of the wall is connected: the picker asks for a second click.
-    const waiting = studio.getByText(`Waiting for an operator to approve ${WALL}`);
+    const takeover = studio.getByRole('alertdialog', { name: `Take over ${WALL}?` });
     const offline = studio.getByText(
         'No screens are connected. Click again to show on this display anyway; it appears when the screens come back.'
     );
-    await expect(waiting.or(offline)).toBeVisible({ timeout: 15_000 });
+    await expect(takeover.or(offline)).toBeVisible({ timeout: 15_000 });
     if (await offline.isVisible()) await wall.click();
-    await expect(waiting).toBeVisible({ timeout: 15_000 });
+    await expect(takeover).toBeVisible({ timeout: 15_000 });
+    await expect(takeover).toContainText(
+        `The ${loopName} loop is playing there. An operator approves, and your request waits up to 30 minutes. The loop resumes 15 s after you stop.`
+    );
+    // Nothing waits for an operator until the author confirms.
+    await expect(studio.getByText(`Waiting for an operator to approve ${WALL}`)).toHaveCount(0);
+    if (!confirm) {
+        await takeover.getByRole('button', { name: 'Cancel' }).click();
+        await expect(takeover).toBeHidden();
+        return;
+    }
+    await takeover.getByRole('button', { name: 'Ask an operator' }).click();
+    await expect(studio.getByText(`Waiting for an operator to approve ${WALL}`)).toBeVisible({
+        timeout: 15_000
+    });
 }
 
 async function request(operator: Page) {
@@ -108,11 +127,12 @@ test('an operator approves, then declines, Studio on a signage wall (GAL-66, OPS
     });
     const operator = await operatorContext.newPage();
     let loop: string | null = null;
+    const loopName = `Takeover loop ${Date.now()}`;
     try {
         const screen = await wallContext.newPage();
         await screen.goto(`/wall?w=${ownershipWallId}&c=0&r=0`);
         await waitForWallBusReady(screen);
-        loop = await playLoopOnWall(operator, ownershipWallId, `Takeover loop ${Date.now()}`);
+        loop = await playLoopOnWall(operator, ownershipWallId, loopName);
 
         const studio = await studioContext.newPage();
         await studio.goto(
@@ -120,8 +140,16 @@ test('an operator approves, then declines, Studio on a signage wall (GAL-66, OPS
         );
         await waitForCanvasReady(studio, '#slate canvas');
 
+        // AUT-46: cancelling the confirmation asks nobody; the operators' queue stays empty.
+        await askForWall(studio, loopName, false);
+        await operator.goto('/admin/signage');
+        await expect(operator.getByText(`Editor Test asks to take over ${WALL}`)).toHaveCount(0);
+        await expect(
+            operator.getByRole('region', { name: 'Requests to present on signage displays' })
+        ).toHaveCount(0);
+
         // Approve: Studio goes live.
-        await askForWall(studio);
+        await askForWall(studio, loopName);
         let row = await request(operator);
         await row.getByRole('button', { name: 'Approve' }).click();
         await expect(
@@ -138,7 +166,7 @@ test('an operator approves, then declines, Studio on a signage wall (GAL-66, OPS
         await expect(studio.getByText(`LIVE on ${WALL}`)).toBeHidden({ timeout: 15_000 });
 
         // Decline: the loop plays on and Studio says so.
-        await askForWall(studio);
+        await askForWall(studio, loopName);
         row = await request(operator);
         await row.getByRole('button', { name: 'Decline' }).click();
         await expect(operator.getByText('Declined. The loop keeps playing.')).toBeVisible();

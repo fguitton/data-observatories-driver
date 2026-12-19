@@ -104,7 +104,7 @@ Within a launch each screen retains the same background when the next slide uses
 
 ## Wall preview
 
-Studio review approximates a single screen. External embeds may appear as placeholders. For a closer check, choose a layout-compatible test wall with live preview enabled and confirm **Preview selected slide on wall**. This takes over the display for one slide. Live sessions and signage are excluded. Preview does not start production tasks or provide production backend calls. Choose **End wall preview** or let it expire after five minutes. A previous gallery binding can be restored if still published and no newer binding has taken over. Check restoration on staging before using this on an occupied display.
+Studio review approximates a single screen. External embeds may appear as placeholders. For a closer check, choose a layout-compatible test wall with live preview enabled and confirm **Try this slide on the display**. This takes over the display for one slide. Live sessions and signage are excluded. When a Gallery presentation holds the display and a Gallery is in the room, the room is asked first and the request waits up to 20 seconds for its answer; nothing replaces it unasked. When the room's presence is unknown, the request is refused. Preview does not start production tasks or provide production backend calls. Choose **Stop trying on the display** or let it expire after five minutes. A previous gallery binding can be restored if still published and no newer binding has taken over. Check restoration on staging before using this on an occupied display.
 
 ## Source layout and SDK v1
 

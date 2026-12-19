@@ -343,7 +343,7 @@ export function ReleaseReview({
                     target.name +
                     ' for 5 minutes? ' +
                     (target.occupied
-                        ? 'What the room is watching stops for that time.'
+                        ? 'Something is showing there. A Gallery in the room is asked first, and what it shows comes back after 5 minutes.'
                         : 'The display will show the selected slide.')
             )
         )
@@ -351,7 +351,13 @@ export function ReleaseReview({
         setError('');
         try {
             const id = await snapshot(plan);
-            setStep(token ? 'Stopping the try-out' : 'Preparing the try-out');
+            setStep(
+                token
+                    ? 'Stopping the try-out'
+                    : target.occupied
+                      ? 'Asking the room on ' + target.name
+                      : 'Preparing the try-out'
+            );
             const result = await workspace<{ token?: string }>(source, 'wall-preview', 'POST', {
                 commit: id,
                 wall,

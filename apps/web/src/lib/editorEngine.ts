@@ -39,9 +39,15 @@ type PlaybackCallback = (
 ) => void;
 type PointerCallback = (data: Extract<GSMessage, { type: 'pointer' }>) => void;
 type ConnectionStatusCallback = (status: ConnectionStatus) => void;
-/** The server's takeover request: asked (with its expiry), then its result (decision 93). */
+/**
+ * The server's takeover request: a signage takeover to confirm (AUT-46), asked (with its expiry),
+ * then its result (decision 93).
+ */
 export type BindOverrideCallback = (
-    data: Extract<GSMessage, { type: 'bind_override_pending' | 'bind_override_result' }>
+    data: Extract<
+        GSMessage,
+        { type: 'bind_takeover_confirm' | 'bind_override_pending' | 'bind_override_result' }
+    >
 ) => void;
 
 /** How long to wait for the server to confirm a layer reached the commit. */
@@ -256,7 +262,11 @@ export class EditorEngine {
                 return;
             }
 
-            if (data.type === 'bind_override_pending' || data.type === 'bind_override_result') {
+            if (
+                data.type === 'bind_takeover_confirm' ||
+                data.type === 'bind_override_pending' ||
+                data.type === 'bind_override_result'
+            ) {
                 this.bindOverrideCallbacks.forEach((cb) => cb(data));
                 return;
             }
@@ -508,8 +518,17 @@ export class EditorEngine {
         }
     }
 
-    /** Bind a wall to follow this editor's current scope */
-    public bindWall(wallId: string, projectId: string, commitId: string, slideId: string) {
+    /**
+     * Bind a wall to follow this editor's current scope. `confirmTakeover` is the author's
+     * confirmation that a signage display may be taken over (AUT-46).
+     */
+    public bindWall(
+        wallId: string,
+        projectId: string,
+        commitId: string,
+        slideId: string,
+        confirmTakeover = false
+    ) {
         this.boundWallId = wallId;
         const requestId = this.makeBindRequestId();
         this.lastBindRequestId = requestId;
@@ -519,7 +538,8 @@ export class EditorEngine {
             wallId,
             projectId,
             commitId,
-            slideId
+            slideId,
+            ...(confirmTakeover ? { confirmTakeover } : {})
         });
     }
 

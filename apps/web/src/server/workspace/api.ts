@@ -658,7 +658,11 @@ async function handleRequest(
                         token: z.string().optional()
                     })
                     .parse(JSON.parse(raw));
-                return json(await (await import('./wallPreview')).previewWall(repo, base, input));
+                return json(
+                    await (
+                        await import('./wallPreview')
+                    ).previewWall(repo, base, input, { email: actor.email, signal: request.signal })
+                );
             }
             if (path === 'settings' && method === 'PUT') {
                 const input = z

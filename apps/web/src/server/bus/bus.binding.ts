@@ -690,21 +690,7 @@ export function applyDecision(data: {
     }
 
     void (async () => {
-        const operator = pending.approver === 'operator';
-        const result = await performLiveBind(
-            pending.wallId,
-            pending.projectId,
-            pending.commitId,
-            pending.slideId,
-            pending.source,
-            // An approved signage takeover suspends the loop; the loop advances the wall's
-            // revision while the request waits, so the operator's answer is the fence.
-            operator,
-            operator ? undefined : pending.revision,
-            pending.source === 'live' ? pending.requesterEmail : undefined
-        );
-        if (result.ok && pending.source === 'gallery')
-            galleryPresenters.set(pending.wallId, pending.requesterPeerId);
+        const result = await pending.grant();
         sendBindOverrideResult(
             pending.requesterPeerId,
             {

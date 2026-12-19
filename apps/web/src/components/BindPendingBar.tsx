@@ -7,6 +7,7 @@ export type BindApprover = 'room' | 'operator';
 export type BindOutcome =
     | 'approved'
     | 'no_gallery'
+    | 'unreachable'
     | 'timeout'
     | 'denied'
     | 'withdrawn'
@@ -54,6 +55,8 @@ export function bindOutcomeAnnouncement(
                 : 'The room accepted. Your slides are on the display.';
         case 'no_gallery':
             return 'No one is using the Gallery in that room, so your slides show straight away.';
+        case 'unreachable':
+            return 'Cannot reach the room’s Gallery. Try again in a moment.';
         case 'timeout':
             return operator
                 ? `No operator answered in 30 minutes. ${loopName ? `The ${loopName} loop` : 'The loop'} keeps playing.`

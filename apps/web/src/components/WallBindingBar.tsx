@@ -61,6 +61,16 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
         at?: string;
     } | null>(null);
     const [stopping, setStopping] = useState(false);
+    /** A signage display: the author confirms the takeover before an operator is asked (AUT-46). */
+    const [takeover, setTakeover] = useState<{
+        wallId: string;
+        projectId: string;
+        commitId: string;
+        slideId: string;
+        loopName?: string;
+        waitMs: number;
+        resumeMs: number;
+    } | null>(null);
     /** An administrator's stop of someone else's presentation, then the offer to show (102). */
     const [override, setOverride] = useState<{
         wallId: string;
@@ -113,6 +123,16 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
         }
     };
 
+    // The author confirmed taking the signage display over: now an operator is asked.
+    const confirmTakeover = () => {
+        if (!engine || !takeover) return;
+        const { wallId, projectId, commitId, slideId } = takeover;
+        setTakeover(null);
+        engine.bindWall(wallId, projectId, commitId, slideId, true);
+        const requestId = engine.getLastBindRequestId();
+        if (requestId) setBindPending({ requestId, wallId });
+    };
+
     // Withdraw the request on the server; the room's prompt goes at once (decision 93).
     const cancelPendingBind = () => {
         if (bindPending) {
@@ -132,6 +152,20 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
             if (ignoredBindRequestIdsRef.current.has(result.requestId)) return;
             const request = answeredRequest(result.requestId, bindPending, overtakenRef.current);
             if (!request) return;
+            if (result.type === 'bind_takeover_confirm') {
+                setBindPending(null);
+                if (!lastBindAttempt || lastBindAttempt.wallId !== result.wallId) return;
+                setTakeover({
+                    wallId: result.wallId,
+                    projectId: lastBindAttempt.projectId,
+                    commitId: lastBindAttempt.commitId,
+                    slideId: lastBindAttempt.slideId,
+                    loopName: result.loopName,
+                    waitMs: result.waitMs,
+                    resumeMs: result.resumeMs
+                });
+                return;
+            }
             if (result.type === 'bind_override_pending') {
                 if (!bindPending) return;
                 const clock = takeoverDeadline(result, Date.now());
@@ -172,11 +206,12 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
             if (result.reason === 'timeout') toast.error(say('timeout'));
             else if (result.reason === 'denied') toast.error(say('denied'));
             else if (result.reason === 'withdrawn') toast.error(say('withdrawn'));
+            else if (result.reason === 'room_unreachable') toast.error(say('unreachable'));
             else if (result.reason === 'unknown_wall')
                 toast.error('This display no longer exists.');
             else toast.error(say('failed'));
         });
-    }, [engine, bindPending, walls]);
+    }, [engine, bindPending, lastBindAttempt, walls]);
 
     useEffect(() => {
         if (boundWallId) {
@@ -275,6 +310,16 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                     </Button>
                 }
             />
+            {takeover ? (
+                <ConfirmDialog
+                    open
+                    onOpenChange={(open) => !open && setTakeover(null)}
+                    title={`Take over ${wallName(takeover.wallId)}?`}
+                    description={`${takeover.loopName ? `The ${takeover.loopName} loop` : 'A signage loop'} is playing there. An operator approves, and your request waits up to ${Math.round(takeover.waitMs / 60_000)} minutes. The loop resumes ${Math.round(takeover.resumeMs / 1000)} s after you stop.`}
+                    confirmLabel="Ask an operator"
+                    onConfirm={confirmTakeover}
+                />
+            ) : null}
             {override ? (
                 <>
                     <StopPresentationDialog
