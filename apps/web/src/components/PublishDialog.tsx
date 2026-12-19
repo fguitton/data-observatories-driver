@@ -222,36 +222,37 @@ export function PublishDialog({
                                         <fieldset className="flex flex-col gap-1" disabled={acting}>
                                             <legend className="mb-1 font-medium">Version</legend>
                                             {shown.map((v) => (
-                                                <label
+                                                <div
                                                     key={v.id}
                                                     className={cn(
-                                                        'flex cursor-pointer items-start gap-3 rounded-ctl px-3 py-2 hover:bg-hover',
+                                                        'flex items-start gap-3 rounded-ctl px-3 py-2 hover:bg-hover',
                                                         selected?.id === v.id && 'bg-press'
                                                     )}
                                                 >
                                                     <input
+                                                        id={'publish-version-' + v.id}
                                                         type="radio"
                                                         name="publish-version"
                                                         className="mt-1 accent-(--accent)"
                                                         checked={selected?.id === v.id}
                                                         onChange={() => setChosen(v.id)}
                                                     />
-                                                    <span className="min-w-0 flex-1">
-                                                        <span className="block font-medium">
-                                                            {v.working
-                                                                ? 'Current slides with the latest code'
-                                                                : versionName(v)}
-                                                            {v.number &&
-                                                                v.branchName !== 'main' && (
-                                                                    <span className="font-normal text-text-2">
-                                                                        {' · made on experiment '}
-                                                                        <span className="font-mono">
-                                                                            {v.branchName}
-                                                                        </span>
-                                                                    </span>
-                                                                )}
-                                                        </span>
-                                                        <span className="block truncate text-text-2">
+                                                    <label
+                                                        htmlFor={'publish-version-' + v.id}
+                                                        className="min-w-0 flex-1 cursor-pointer font-medium"
+                                                    >
+                                                        {v.working
+                                                            ? 'Current slides with the latest code'
+                                                            : versionName(v)}
+                                                        {v.number && v.branchName !== 'main' && (
+                                                            <span className="font-normal text-text-2">
+                                                                {' · made on experiment '}
+                                                                <span className="font-mono">
+                                                                    {v.branchName}
+                                                                </span>
+                                                            </span>
+                                                        )}
+                                                        <span className="block truncate font-normal text-text-2">
                                                             {v.working
                                                                 ? 'Saved as a new version when you publish'
                                                                 : v.message}
@@ -261,8 +262,8 @@ export function PublishDialog({
                                                                 fallback="-"
                                                             />
                                                         </span>
-                                                    </span>
-                                                </label>
+                                                    </label>
+                                                </div>
                                             ))}
                                             {candidates.length > shown.length && (
                                                 <Button
