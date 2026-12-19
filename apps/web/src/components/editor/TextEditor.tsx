@@ -159,7 +159,7 @@ export function TextEditor({
                                     onClick={onRetryHydration}
                                     className="rounded-md border border-white/30 px-3 py-1 text-xs hover:bg-white/10"
                                 >
-                                    Retry
+                                    Try again
                                 </button>
                             </div>
                         ) : (

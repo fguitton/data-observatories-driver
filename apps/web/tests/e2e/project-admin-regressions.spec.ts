@@ -261,7 +261,7 @@ test.describe('wall administration form', () => {
     });
 
     test('says when what a wall shows cannot be loaded, and retries', async ({ page }) => {
-        // Only the request for what the wall shows fails, until Retry.
+        // Only the request for what the wall shows fails, until Try again.
         let failing = true;
         await page.route(/\/_serverFn\/.*boundCommitId/, (route) =>
             failing ? route.abort('failed') : route.continue()
@@ -272,7 +272,24 @@ test.describe('wall administration form', () => {
             .filter({ has: page.getByText('Couldn’t load what this display shows') });
         await expect(showing).toBeVisible({ timeout: 20000 });
         failing = false;
-        await showing.getByRole('button', { name: 'Retry' }).click();
+        await showing.getByRole('button', { name: 'Try again', exact: true }).click();
         await expect(page.getByText('Harness Public Project', { exact: true })).toBeVisible();
+    });
+});
+
+test.describe('image text scan', () => {
+    test.use({ storageState: actorStorageState('user_admin') });
+
+    test('a failed scan offers Try again', async ({ page }) => {
+        await page.goto('/admin/projects');
+        await page.getByLabel('Search in').selectOption('images');
+        await page.getByRole('button', { name: 'Read text in images' }).click();
+        const scan = page.getByRole('dialog', { name: 'Read text in images' });
+        await expect(scan.getByRole('button', { name: 'Start scan' })).toBeVisible();
+        // Only the scan's own requests are in flight once the dialog is open.
+        await page.route(/\/_serverFn\//, (route) => route.abort('failed'));
+        await scan.getByRole('button', { name: 'Start scan' }).click();
+        await expect(scan.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
     });
 });

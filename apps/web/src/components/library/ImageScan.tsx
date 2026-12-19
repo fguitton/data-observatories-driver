@@ -181,7 +181,7 @@ export function ImageScan({
                                 </Button>
                                 {(!progress || error) && (
                                     <Button onClick={() => void start()}>
-                                        {error ? 'Retry scan' : 'Start scan'}
+                                        {error ? 'Try again' : 'Start scan'}
                                     </Button>
                                 )}
                                 {progress && (

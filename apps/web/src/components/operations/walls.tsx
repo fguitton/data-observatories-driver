@@ -79,7 +79,7 @@ export function wallMode(wall: { boundProjectId?: string | null; boundSource?: s
     return 'Presenting';
 }
 
-/** What a wall shows could not be read: say so, with Retry, instead of loading forever. */
+/** What a wall shows could not be read: say so, with Try again, instead of loading forever. */
 export function ShowingError({ retry, retrying }: { retry: () => unknown; retrying: boolean }) {
     return (
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -88,7 +88,7 @@ export function ShowingError({ retry, retrying }: { retry: () => unknown; retryi
             </Status>
             <Button variant="outline" size="sm" disabled={retrying} onClick={() => void retry()}>
                 <ArrowClockwiseIcon className={retrying ? 'animate-spin' : undefined} />
-                Retry
+                Try again
             </Button>
         </span>
     );

@@ -96,11 +96,11 @@ export const useEditorStore =
                       (message) => engine.sendJSON(message),
                       (retry) => {
                           toast.error(
-                              'Slide list changes were not confirmed. Retry or reload to check the saved list.',
+                              'Slide list changes were not confirmed. Try again, or reload to check the saved list.',
                               {
                                   id: 'slide-list-save',
                                   duration: Infinity,
-                                  action: { label: 'Retry', onClick: retry }
+                                  action: { label: 'Try again', onClick: retry }
                               }
                           );
                       },

@@ -16,9 +16,12 @@ export function WorkspaceActivity({ id, version }: { id: string; version: number
     });
     if (activity.isError)
         return (
-            <Button size="xs" variant="outline" onClick={() => activity.refetch()}>
-                Retry loading activity
-            </Button>
+            <p className="flex items-center gap-2">
+                Couldn’t load the activity.
+                <Button size="xs" variant="outline" onClick={() => activity.refetch()}>
+                    Try again
+                </Button>
+            </p>
         );
     if (!activity.data?.pages[0].length) return null;
     return (

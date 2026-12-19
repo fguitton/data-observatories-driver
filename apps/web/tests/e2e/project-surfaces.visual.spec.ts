@@ -154,7 +154,9 @@ test.describe('Project management', () => {
             process.env.TEST_WORKSPACE_RUNNER === '1' ? ready : ready.or(unavailable)
         ).toBeVisible({ timeout: 30000 });
         if (await unavailable.isVisible()) {
-            await expect(page.getByRole('button', { name: 'Retry preview' })).toBeEnabled();
+            await expect(
+                page.getByRole('alert').getByRole('button', { name: 'Try again', exact: true })
+            ).toBeEnabled();
             await expect(page).toHaveScreenshot('studio-code-unavailable.png', { stylePath });
         } else {
             await expect(

@@ -1082,7 +1082,7 @@ function CodeWorkspace({
                                             {draft.error}
                                         </pre>
                                         <Button size="sm" variant="outline" onClick={draft.retry}>
-                                            Retry preview
+                                            Try again
                                         </Button>
                                         <Button
                                             size="icon-sm"

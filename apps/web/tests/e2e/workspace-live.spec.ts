@@ -302,9 +302,13 @@ test('live code survives a bad edit and follows two gateways without publishing'
         });
         expect(await top()).toBe(before);
         await page.getByRole('button', { name: 'Hide the preview error', exact: true }).click();
-        await expect(page.getByRole('button', { name: 'Retry preview' })).toBeHidden();
+        await expect(
+            page.getByRole('alert').getByRole('button', { name: 'Try again', exact: true })
+        ).toBeHidden();
         await lastGood.click();
-        await expect(page.getByRole('button', { name: 'Retry preview' })).toBeVisible();
+        await expect(
+            page.getByRole('alert').getByRole('button', { name: 'Try again', exact: true })
+        ).toBeVisible();
         await editor.focus();
         await page.keyboard.press('Control+End');
         await page.keyboard.press('Control+Space');
