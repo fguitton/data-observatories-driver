@@ -107,6 +107,12 @@ test('colour and size inputs keep focus until an explicit valid commit @visual',
     await resetEditorViewportScroll(page, editor);
     const dialogBox = await bar.boundingBox();
     if (!dialogBox) throw new Error('The text bar was not measurable');
+    // All of the bar, Done included, stays on the visible slide, not under the inspector.
+    const slate = await page.locator('#slate').boundingBox();
+    if (!slate) throw new Error('The slide area was not measurable');
+    expect(dialogBox.x).toBeGreaterThanOrEqual(slate.x);
+    expect(dialogBox.x + dialogBox.width).toBeLessThanOrEqual(slate.x + slate.width);
+    await expect(bar.getByRole('button', { name: 'Done' })).toBeInViewport({ ratio: 1 });
     await expect(page).toHaveScreenshot('text-colour-input-selection.png', {
         clip: dialogBox,
         stylePath: screenshotStyle

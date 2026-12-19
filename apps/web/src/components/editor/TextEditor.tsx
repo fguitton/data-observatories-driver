@@ -7,10 +7,11 @@ import { CircleNotchIcon } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
 import { cn } from '@repo/ui/lib/utils';
 import { $selectAll } from 'lexical';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
 import { useEditorStore } from '~/lib/editorStore';
+import { textBarPlacement } from '~/lib/textBarPlacement';
 import { measureDocumentHeight } from '~/lib/textLayerFit';
 import { TEXT_BASE_STYLE } from '~/lib/textRenderConfig';
 
@@ -86,6 +87,36 @@ export function TextEditor({
         };
     }, [editor, onMeasuredHeight, safeWidth, safeHeight]);
 
+    // The bar starts under the text, then moves sideways to stay whole on the visible slide.
+    const bar = useRef<HTMLFieldSetElement>(null);
+    const [placement, setPlacement] = useState<{ shift: number; maxWidth: number }>();
+    useLayoutEffect(() => {
+        const element = bar.current;
+        const area = element?.closest('#slate');
+        if (!element || !area) return;
+        let shift = 0;
+        const fit = () => {
+            const next = textBarPlacement(
+                element.getBoundingClientRect(),
+                area.getBoundingClientRect(),
+                shift
+            );
+            shift = next.shift;
+            setPlacement((old) =>
+                old?.shift === next.shift && old.maxWidth === next.maxWidth ? old : next
+            );
+        };
+        fit();
+        const resize = new ResizeObserver(fit);
+        resize.observe(element);
+        resize.observe(area);
+        area.addEventListener('scroll', fit, true);
+        return () => {
+            resize.disconnect();
+            area.removeEventListener('scroll', fit, true);
+        };
+    }, [scaleX, scaleY, safeWidth, safeHeight, barAbove]);
+
     const isSynced = hydrationState === 'synced';
     // A text just placed opens with its placeholder selected, so the first key replaces it.
     useEffect(() => {
@@ -155,11 +186,18 @@ export function TextEditor({
                 )}
             </div>
             <fieldset
+                ref={bar}
                 aria-label="Text formatting"
                 className={cn(
                     'absolute left-0 z-10 m-0 flex w-max max-w-[min(48rem,90vw)] items-start gap-1 rounded-lg border-0 bg-panel p-0 shadow-sheet',
                     barAbove ? 'bottom-full mb-4' : 'top-full mt-4'
                 )}
+                style={
+                    placement && {
+                        translate: placement.shift + 'px',
+                        maxWidth: `min(48rem, 90vw, ${placement.maxWidth}px)`
+                    }
+                }
             >
                 {/* Formatting an unsynced document would be lost on hydrate. */}
                 <div
