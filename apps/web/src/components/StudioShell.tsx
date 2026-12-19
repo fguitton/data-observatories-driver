@@ -6,6 +6,7 @@ import {
     FolderIcon,
     GearIcon,
     GitBranchIcon,
+    MonitorIcon,
     PencilSimpleIcon,
     PresentationIcon,
     PlusIcon,
@@ -35,6 +36,7 @@ import {
     createContext,
     use,
     useEffect,
+    useId,
     useMemo,
     useRef,
     useState,
@@ -187,6 +189,40 @@ export function StudioBarSave({
         >
             Save version
         </Button>
+    );
+}
+
+/** Why the bar's slide actions wait on a page that is not the editor (flow review 21). */
+export const SHOW_ELSEWHERE = 'Open Slides to show this project on a display.';
+export const SAVE_ELSEWHERE = 'Open Slides or Source to save a version.';
+
+/**
+ * On Overview, Media, Versions and Settings the bar keeps *Show on display* and *Save version*
+ * where the editor has them, disabled, each saying where it works, so the bar never changes shape.
+ */
+export function StudioBarElsewhere() {
+    const id = useId();
+    return (
+        <>
+            <span title={SHOW_ELSEWHERE} className="shrink-0">
+                <Button variant="outline" disabled aria-describedby={id + '-show'}>
+                    <MonitorIcon />
+                    <span className="max-xl:sr-only">Show on display</span>
+                    <CaretDownIcon />
+                </Button>
+                <span id={id + '-show'} className="sr-only">
+                    {SHOW_ELSEWHERE}
+                </span>
+            </span>
+            <span title={SAVE_ELSEWHERE} className="shrink-0 max-lg:hidden">
+                <Button variant="outline" disabled aria-describedby={id + '-save'}>
+                    Save version
+                </Button>
+                <span id={id + '-save'} className="sr-only">
+                    {SAVE_ELSEWHERE}
+                </span>
+            </span>
+        </>
     );
 }
 
@@ -416,6 +452,7 @@ export function StudioShell({
                     {/* The note takes what is left and truncates; nothing here wraps or shrinks. */}
                     <div className="ml-auto flex flex-1 items-center justify-end gap-2">
                         <div ref={setSlot} className="flex flex-1 items-center justify-end gap-2" />
+                        {!mode && editor && <StudioBarElsewhere />}
                         {editor && (
                             <Button
                                 variant="outline"

@@ -103,3 +103,29 @@ test('the bar note gives way first and keeps its full text as a tooltip', async 
     expect(shown.title).toBe(shown.text);
     expect(shown.truncates).toBe(true);
 });
+
+// Flow review 21: every project page keeps the bar's actions, disabled with where they work.
+test('the Studio bar keeps Show on display and Save version on every project page', async ({
+    page
+}) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const project = readHarnessManifest().fixtures.interactionProjectId;
+    const publishAt: number[] = [];
+    for (const path of ['', '/media', '/versions', '/settings']) {
+        await page.goto(`/quarry/projects/${project}${path}`);
+        const bar = page.getByRole('region', { name: 'Presentation' });
+        const show = bar.getByRole('button', { name: 'Show on display' });
+        const save = bar.getByRole('button', { name: 'Save version' });
+        await expect(show, path).toBeDisabled();
+        await expect(show, path).toHaveAccessibleDescription(
+            'Open Slides to show this project on a display.'
+        );
+        await expect(save, path).toBeDisabled();
+        await expect(save, path).toHaveAccessibleDescription(
+            'Open Slides or Source to save a version.'
+        );
+        const publish = (await bar.getByRole('button', { name: 'Publish…' }).boundingBox())!;
+        publishAt.push(Math.round(publish.x));
+    }
+    expect(new Set(publishAt).size).toBe(1);
+});
