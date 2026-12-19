@@ -99,15 +99,21 @@ function WallPage() {
             <PageHead
                 title={name}
                 description={
-                    <span className="flex flex-wrap gap-x-2">
-                        {wall.site ? <span>{wall.site}</span> : null}
-                        <span className="font-mono">{wall.wallId}</span>
-                        {geometry ? (
-                            <span className="font-mono">
-                                {geometry.columns} × {geometry.rows} · {geometry.screenWidth} ×{' '}
-                                {geometry.screenHeight}
-                            </span>
-                        ) : null}
+                    <span className="flex flex-col gap-1">
+                        <span>
+                            See what this display is showing and which screens are connected, and
+                            enrol or reload its screens.
+                        </span>
+                        <span className="flex flex-wrap gap-x-2">
+                            {wall.site ? <span>{wall.site}</span> : null}
+                            <span className="font-mono">{wall.wallId}</span>
+                            {geometry ? (
+                                <span className="font-mono">
+                                    {geometry.columns} × {geometry.rows} · {geometry.screenWidth} ×{' '}
+                                    {geometry.screenHeight}
+                                </span>
+                            ) : null}
+                        </span>
                     </span>
                 }
                 actions={
@@ -152,7 +158,8 @@ function WallPage() {
                                 }
                             />
                             <p className="text-text-2">
-                                Screen heartbeats and hardware events need the facility connection.
+                                Screen history isn’t available yet. Changes to this display are
+                                listed in Activity.
                             </p>
                         </section>
                     ) : null}
@@ -176,11 +183,16 @@ function ScreenMap({ wall }: { wall: WallDetail }) {
             $adminReloadScreens({ data: { wallId: wall.wallId, node } }),
         onSuccess: (sent, { n }) =>
             sent
-                ? toast.info(n ? `Reloading screen ${n}` : `Reloading ${sent} screens`, {
-                      description: n
-                          ? 'Its page reloads and rejoins the slide. The other screens keep showing.'
-                          : 'Their pages reload and rejoin the slide.'
-                  })
+                ? toast.info(
+                      n
+                          ? `Reloading screen ${n}`
+                          : `Reloading ${sent} ${sent === 1 ? 'screen' : 'screens'}`,
+                      {
+                          description: n
+                              ? 'Its page reloads and rejoins the slide. The other screens keep showing.'
+                              : 'Their pages reload and rejoin the slide.'
+                      }
+                  )
                 : toast.warning('No screen answered', {
                       description: 'The screen is not connected to Vizzy.'
                   }),
@@ -325,7 +337,7 @@ function WallFacts({ wall }: { wall: WallDetail }) {
                 </dd>
             </div>
             <div>
-                <dt className="text-text-2">Mode</dt>
+                <dt className="text-text-2">Started from</dt>
                 <dd>{wallMode(wall)}</dd>
             </div>
             <div>
@@ -356,9 +368,8 @@ function Diagnostics({ wall }: { wall: WallDetail }) {
         <section aria-labelledby="h-timing" className="flex flex-col gap-3">
             <SectionHead id="h-timing" title="Playback timing" />
             <p className="max-w-160 text-text-2">
-                Shows timing and estimated movement traffic on each screen for up to five minutes.
-                Every update still arrives. Missing, stale and drift counts compare the simulated
-                filtering with the layers shown. Changes take a few seconds.
+                Shows on each screen how smoothly it plays and how much movement data it receives,
+                for up to 5 minutes. Nothing the room sees changes. Changes take a few seconds.
             </p>
             <div className="flex flex-wrap items-center gap-3">
                 <Button

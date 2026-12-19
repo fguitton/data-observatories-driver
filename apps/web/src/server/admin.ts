@@ -1157,9 +1157,10 @@ export async function setTimingProbe(wallId: string, enabled: boolean, actor: st
     const wall = await findWallById(wallId);
     if (!wall) throw Error('Wall not found');
     if (enabled && !wall.launchId)
-        throw Error('Launch a presentation before starting diagnostics.');
+        throw Error('Show something on this display first, then turn on timing.');
     const timingProbe = enabled ? { launch: wall.launchId!, until: Date.now() + 300000 } : null;
-    if (!(await dbCol.walls.update(wall.id, { timingProbe }))) throw Error('Wall update failed');
+    if (!(await dbCol.walls.update(wall.id, { timingProbe })))
+        throw Error('Couldn’t change the timing display. Try again.');
     await logAuditSuccess({
         action: 'WALL_TIMING_PROBE_UPDATED',
         actorId: actor,
