@@ -25,7 +25,7 @@ const readStill = () => window.matchMedia(REDUCED).matches || window.location.ha
 /**
  * The landing (D00, decision 80): the Observatory as a model in a dark room, its wall assembling
  * release covers with their titles beneath. Drag to orbit and tilt, pinch or wheel to zoom, arrow
- * keys, plus, minus and Home; a tap (or *Touch to open projects*) moves towards the entrance as the
+ * keys, plus, minus and Home; a tap (or *Step inside*) moves towards the entrance as the
  * screen fades to black, and the Gallery fades in. Reduced motion, or `#still`, holds the assembled
  * cover and opens the Gallery with the fade alone. The room is dark in both themes, so its caption
  * and button take the dark tokens.
@@ -346,7 +346,7 @@ export function LandingRoom({
                         className="pointer-events-auto relative inline-flex h-touch-primary items-center gap-3 rounded-full border border-text-3 px-6 text-body font-medium whitespace-nowrap text-text transition-[transform,border-color] duration-200 hover:-translate-y-0.5 hover:border-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent active:scale-97"
                     >
                         <HandTapIcon className="size-5" />
-                        Touch to open projects
+                        Step inside
                     </button>
                 </div>
             </div>
