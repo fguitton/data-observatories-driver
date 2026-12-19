@@ -450,7 +450,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         // The publication overview lives in Overview's Needs attention (STU-P-18); the walls and
         // the release each shows are in Run's Walls tab.
         const summary = overview.getByRole('region', { name: 'Needs attention' });
-        await expect(summary).toContainText('On 2 walls');
+        await expect(summary).toContainText('Showing on 2 displays now');
         await summary.getByRole('link', { name: 'Run', exact: true }).click();
         await overview.getByRole('tab', { name: /^Walls/ }).click();
         // The panel being left stays mounted while it animates out, so name the one shown.
@@ -780,8 +780,12 @@ test('Runtime separates canvas-only, missing code and unavailable presentation r
         // revision has no problem, so it gets no notice.
         const notice = (index: number) =>
             page.getByRole('alert').filter({ hasText: ids[index].toHexString().slice(-8) });
-        await expect(notice(1)).toContainText('Missing code release');
-        await expect(notice(2)).toContainText('Presentation revision unavailable');
+        await expect(notice(1)).toContainText(
+            'The published version is missing its code. Publish it again.'
+        );
+        await expect(notice(2)).toContainText(
+            'A published version of this presentation can’t be found. Publish it again.'
+        );
         await expect(notice(0)).toHaveCount(0);
         await page.getByRole('tab', { name: /^Walls/ }).click();
         for (const wall of walls)

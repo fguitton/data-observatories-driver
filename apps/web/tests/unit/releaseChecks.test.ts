@@ -95,10 +95,14 @@ test('release comparison distinguishes slide edits, executable changes and task 
 test('a slides-only release has no code to miss', () => {
     expect(revisionProblem('canvas', undefined)).toBeNull();
     expect(revisionProblem(null, undefined)).toBeNull();
-    expect(revisionProblem(undefined, undefined)).toBe('Presentation revision unavailable');
-    expect(revisionProblem('bundle-a', undefined)).toBe('Missing code release');
+    expect(revisionProblem(undefined, undefined)).toBe(
+        'A published version of this presentation can’t be found. Publish it again.'
+    );
+    expect(revisionProblem('bundle-a', undefined)).toBe(
+        'The published version is missing its code. Publish it again.'
+    );
     expect(revisionProblem('bundle-a', { artifact: 'bundle-b' })).toBe(
-        'Build differs from sealed revision'
+        'The published code doesn’t match what was reviewed. Publish it again.'
     );
     expect(revisionProblem('bundle-a', { artifact: 'bundle-a' })).toBeNull();
 });

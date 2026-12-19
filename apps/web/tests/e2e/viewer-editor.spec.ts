@@ -22,7 +22,7 @@ test('a project viewer opens the editor read-only, and the server still refuses 
         const viewer = await viewerContext.newPage();
         await viewer.goto(`/quarry/projects/${privateProjectId}`);
         await expect(
-            viewer.getByRole('button', { name: /Open editor|Resume editing/ })
+            viewer.getByRole('button', { name: /Edit slides|Continue editing slides/ })
         ).toHaveCount(0);
         await viewer.getByRole('button', { name: 'View slides' }).click();
         await viewer.waitForURL(/\/quarry\/editor\/[^/]+\/[^/]+\/[^/?]+/, { timeout: 20_000 });
@@ -74,7 +74,9 @@ test('a project viewer opens the editor read-only, and the server still refuses 
                 request.url().includes('/_serverFn/') &&
                 (request.postData() ?? '').includes(privateProjectId)
         );
-        await editor.getByRole('button', { name: /^(Open editor|Resume editing)$/ }).click();
+        await editor
+            .getByRole('button', { name: /^(Edit slides|Continue editing slides)$/ })
+            .click();
         const request = await opening;
         await waitForCanvasReady(editor, '#slate canvas');
         // The same platform role edits where the project role allows it.

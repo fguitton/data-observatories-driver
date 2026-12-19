@@ -110,9 +110,12 @@ describe('Run leases table (OPS-P-177)', () => {
 test('a revision problem names its release, so each notice says which it is about', () => {
     const html = renderToStaticMarkup(
         <RevisionProblem
-            revision={{ commit: 'c'.repeat(16) + '1234abcd', problem: 'Missing code release' }}
+            revision={{
+                commit: 'c'.repeat(16) + '1234abcd',
+                problem: 'The published version is missing its code. Publish it again.'
+            }}
         />
     );
-    expect(html).toContain('Missing code release');
+    expect(html).toContain('The published version is missing its code. Publish it again.');
     expect(html).toContain('1234abcd');
 });

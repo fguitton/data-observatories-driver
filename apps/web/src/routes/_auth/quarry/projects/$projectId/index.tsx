@@ -67,7 +67,7 @@ function Overview() {
     const releaseLine = !stage.publishedCommitId
         ? 'No release yet'
         : project.customRenderUrl || !release
-          ? 'In the Gallery'
+          ? 'Visitors can choose it in the Gallery'
           : releaseName(release) + ' is in the Gallery';
 
     return (
@@ -100,7 +100,7 @@ function Overview() {
                                 />
                             }
                         >
-                            {draft?.updatedAt ? 'Resume editing' : 'Open editor'}
+                            {draft?.updatedAt ? 'Continue editing slides' : 'Edit slides'}
                         </Button>
                     ) : (
                         // A project viewer looks at the slides in a read-only editor (decision 100).
@@ -178,7 +178,7 @@ function Overview() {
                                         params={{ projectId }}
                                         className="hover:text-text"
                                     >
-                                        View all
+                                        See all versions
                                     </Link>
                                     {canViewProjectAudits(user) && (
                                         <Link
@@ -193,7 +193,7 @@ function Overview() {
                             }
                         />
                         {commits.isPending ? (
-                            <p className="text-text-2">Loading…</p>
+                            <p className="text-text-2">Loading recent versions…</p>
                         ) : (
                             <ul className="flex flex-col divide-y divide-line">
                                 {versions.slice(0, 5).map((v) => (
@@ -206,7 +206,7 @@ function Overview() {
                                                 {(v.authorEmail ?? 'Someone').split('@')[0]}
                                             </span>{' '}
                                             {v.working
-                                                ? 'edited the shared draft'
+                                                ? 'edited the slides (not saved as a version yet)'
                                                 : 'saved ' + versionName(v).toLowerCase()}
                                         </span>
                                         <DateDisplay
@@ -280,7 +280,7 @@ function NeedsAttention({ projectId, stageId }: { projectId: string; stageId: st
                   {
                       key: 'earlier',
                       tone: 'warn' as const,
-                      text: `${earlier} ${earlier === 1 ? 'wall shows' : 'walls show'} an earlier release.`,
+                      text: `${earlier} ${earlier === 1 ? 'display still shows' : 'displays still show'} an earlier release. Publish again to update ${earlier === 1 ? 'it' : 'them'}.`,
                       action: mayPublish && (
                           <Button variant="outline" size="sm" onClick={() => setPublishing(true)}>
                               Publish…
@@ -311,15 +311,15 @@ function NeedsAttention({ projectId, stageId }: { projectId: string; stageId: st
         <section aria-labelledby="needs-attention">
             <SectionHead id="needs-attention" title="Needs attention" />
             {!data ? (
-                <p className="text-text-2">Checking walls and services…</p>
+                <p className="text-text-2">Checking which displays show this project…</p>
             ) : (
                 <>
                     <p className="mb-2 text-text-2">
                         {data.walls.length
-                            ? `On ${data.walls.length} ${data.walls.length === 1 ? 'wall' : 'walls'}`
-                            : 'Not on any wall'}
+                            ? `Showing on ${data.walls.length} ${data.walls.length === 1 ? 'display' : 'displays'} now`
+                            : 'Not showing on any display right now'}
                         {data.services.length > 0 &&
-                            ` · ${running} of ${data.services.length} services running`}
+                            ` · ${running} of ${data.services.length} background ${data.services.length === 1 ? 'service' : 'services'} running`}
                         {isAdmin(user?.role) && (
                             <>
                                 {' · '}

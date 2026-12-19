@@ -40,7 +40,7 @@ test.describe('project scoped audits tab access control', () => {
                     .getByRole('navigation', { name: 'Project' })
                     .getByRole('link', { name: 'Overview' })
             ).toHaveAttribute('aria-current', 'page');
-            await expect(page.getByRole('link', { name: 'View all' })).toBeVisible();
+            await expect(page.getByRole('link', { name: 'See all versions' })).toBeVisible();
             await expect(page.getByRole('link', { name: 'Audit log' })).toHaveCount(0);
 
             const response = await page.goto(`/quarry/projects/${projectId}/audits`);

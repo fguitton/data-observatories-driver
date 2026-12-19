@@ -85,8 +85,11 @@ export function revisionProblem(
     seal: string | null | undefined,
     pin: { artifact: string } | undefined
 ): string | null {
-    if (seal === undefined) return 'Presentation revision unavailable';
+    if (seal === undefined)
+        return 'A published version of this presentation can’t be found. Publish it again.';
     if (!seal || seal === CANVAS_SEAL) return null;
-    if (!pin) return 'Missing code release';
-    return seal !== pin.artifact ? 'Build differs from sealed revision' : null;
+    if (!pin) return 'The published version is missing its code. Publish it again.';
+    return seal !== pin.artifact
+        ? 'The published code doesn’t match what was reviewed. Publish it again.'
+        : null;
 }

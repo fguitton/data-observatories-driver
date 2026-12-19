@@ -181,8 +181,9 @@ export function RevisionProblem({
             title={revision.problem}
             body={
                 <>
-                    Release <span className="font-mono">{revision.commit.slice(-8)}</span>. Check
-                    the published version’s code in Source, then publish it again from Versions.
+                    Release <span className="font-mono">{revision.commit.slice(-8)}</span> has a
+                    problem in its code. Displays keep showing it. Fix the code in Source, then
+                    publish again from Versions.
                 </>
             }
         />
