@@ -60,7 +60,11 @@ test.describe('canonical rendering @visual', () => {
         });
         await page.goto(`/wall?w=${manifest.fixtures.wallId}&c=0&r=0`);
 
-        await expect(page.getByText('Scan to enrol this screen')).toBeHidden();
+        await expect(
+            page.getByText(
+                'Screen not set up. A facility operator can scan this code to set it up.'
+            )
+        ).toBeHidden();
         const editorPage = await context.newPage();
         await editorPage.goto(
             `/quarry/editor/${manifest.fixtures.renderingProjectId}/${manifest.fixtures.renderingCommitId}/${manifest.fixtures.renderingSlideId}`

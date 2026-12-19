@@ -15,7 +15,7 @@ function WebRefused() {
     return (
         <WallNotice
             icon={<LockSimpleIcon weight="thin" />}
-            message="This site refuses to be shown here"
+            message="This website doesn’t allow itself to be shown on the display"
         />
     );
 }

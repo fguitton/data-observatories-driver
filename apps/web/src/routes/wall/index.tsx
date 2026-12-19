@@ -54,7 +54,7 @@ type HydrateStagePayload = {
 
 export const Route = createFileRoute('/wall/')({
     head: () => ({
-        meta: [{ title: 'Wall Display · Vizzy Studio' }]
+        meta: [{ title: 'Display screen · Vizzy Studio' }]
     }),
     component: WallApp
 });
@@ -595,7 +595,7 @@ function WallApp() {
                         className="size-[37vmin]"
                     />
                 }
-                message="Scan to enrol this screen"
+                message="Screen not set up. A facility operator can scan this code to set it up."
                 detail={
                     <span className="font-mono text-[2.4vmin]">
                         {deviceEnrollmentId.slice(0, 8)}
@@ -609,8 +609,8 @@ function WallApp() {
         return (
             <WallNotice
                 icon={<GridFourIcon weight="thin" />}
-                message="This screen has no position yet"
-                detail="Place it on a wall in Operations."
+                message="This screen isn’t placed on a display yet"
+                detail="A facility operator can place it in Operations."
             />
         );
 
@@ -976,7 +976,7 @@ function WallApp() {
         return (
             <iframe
                 key={`custom-render:${iframeGateCycle}`}
-                title="Custom Render Wall"
+                title="Project display"
                 src={finalSrc}
                 sandbox={resolveIframeSandbox(finalSrc)}
                 style={{

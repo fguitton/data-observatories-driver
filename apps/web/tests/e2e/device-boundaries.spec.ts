@@ -68,7 +68,9 @@ test('a pending wall remains in the enrollment posture', async ({ context, page 
     await page.goto(`/wall?w=${manifest.fixtures.wallId}&c=0&r=0`);
     await waitForWallBusReady(page);
 
-    await expect(page.getByText('Scan to enrol this screen')).toBeVisible();
+    await expect(
+        page.getByText('Screen not set up. A facility operator can scan this code to set it up.')
+    ).toBeVisible();
     // The code is drawn in muted text, straight on the stage (decision 96).
     const code = page.getByAltText('Enrolment code');
     await expect(code).toBeVisible();

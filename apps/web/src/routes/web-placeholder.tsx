@@ -12,5 +12,10 @@ export const Route = createFileRoute('/web-placeholder')({
 
 /** Shown inside a web layer that has no address. */
 function WebPlaceholder() {
-    return <WallNotice icon={<GlobeSimpleIcon weight="thin" />} message="No address set" />;
+    return (
+        <WallNotice
+            icon={<GlobeSimpleIcon weight="thin" />}
+            message="No web address yet. Add one in Studio."
+        />
+    );
 }
