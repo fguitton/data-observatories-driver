@@ -19,7 +19,7 @@ export const Route = createFileRoute('/admin/media')({
             )
         ),
     component: MediaAndStorage,
-    head: () => ({ meta: [{ title: 'Media and storage · Operations · Vizzy Studio' }] })
+    head: () => ({ meta: [{ title: 'Storage · Operations · Vizzy Studio' }] })
 });
 
 function MediaAndStorage() {
@@ -31,7 +31,7 @@ function MediaAndStorage() {
     return (
         <>
             <PageHead
-                title="Media and storage"
+                title="Storage"
                 description="How much storage each project, owner and organisation uses, and which projects need repair."
             />
             <div className="grid grid-cols-2 overflow-hidden rounded-box border border-line md:grid-cols-4 md:divide-x md:divide-line">

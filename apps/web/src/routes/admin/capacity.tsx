@@ -133,18 +133,20 @@ function Capacity() {
                 </Notice>
             )}
             <section aria-labelledby="cap-programs" className="flex flex-col gap-2">
-                <SectionHead id="cap-programs" title="Programmable services" />
+                <SectionHead id="cap-programs" title="Project code" />
                 {health.isError || h?.state === 'unavailable' ? (
                     <Status tone="err" icon={WarningCircleIcon}>
                         {health.isError
-                            ? 'Cannot verify programmable services'
+                            ? 'Can’t check whether project code can run'
                             : 'Builds unavailable · ' + h?.mode}
                     </Status>
                 ) : (
                     <p className="text-body text-text-2">
-                        {h
-                            ? `${h.mode} · ${h.state} · ${h.free} free ${h.free === 1 ? 'slot' : 'slots'}`
-                            : 'Checking project code services…'}
+                        {!h
+                            ? 'Checking project code services…'
+                            : h.state === 'busy'
+                              ? 'Project code is at capacity. New previews wait until a slot is free.'
+                              : 'Project code can run.'}
                     </p>
                 )}
                 {!!h?.stopped.length && (
@@ -185,6 +187,12 @@ function Capacity() {
                             </li>
                         ))}
                     </ul>
+                )}
+                {h && (
+                    <details className="text-ui text-text-2">
+                        <summary className="cursor-pointer">Details</summary>
+                        {`${h.mode} · ${h.state} · ${h.free} free ${h.free === 1 ? 'slot' : 'slots'}`}
+                    </details>
                 )}
                 {h?.cannotStart && (
                     <p className="text-ui text-text-2">

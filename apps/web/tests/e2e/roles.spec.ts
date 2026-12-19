@@ -89,7 +89,7 @@ test('People grants and removes the trusted-publisher grant per person (OPS-P-62
     const grant = await menu();
     await expect(grant).not.toBeChecked();
     await grant.click();
-    await page.getByRole('button', { name: 'Grant', exact: true }).click();
+    await page.getByRole('button', { name: 'Make trusted publisher', exact: true }).click();
     await expect(page.getByText('Viewer Test is a trusted publisher')).toBeVisible();
     // The grant is stored: it is still shown after a fresh load.
     await page.reload();
@@ -97,7 +97,7 @@ test('People grants and removes the trusted-publisher grant per person (OPS-P-62
     const revoke = await menu();
     await expect(revoke).toBeChecked();
     await revoke.click();
-    await page.getByRole('button', { name: 'Remove grant', exact: true }).click();
+    await page.getByRole('button', { name: 'Remove trusted publisher', exact: true }).click();
     await expect(page.getByText('Viewer Test is no longer a trusted publisher')).toBeVisible();
     await page.reload();
     await expect(row().getByRole('cell').nth(1)).toHaveText('User');

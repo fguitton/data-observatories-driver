@@ -388,7 +388,9 @@ function PersonMenu({ person, self }: { person: Person; self: boolean }) {
                             ? 'They keep editing but can no longer publish. Releases already published stay. Recorded in Activity.'
                             : `Their ${roleName(role)} role still publishes. Recorded in Activity.`
                 }
-                confirmLabel={confirm === 'grant' ? 'Grant' : 'Remove grant'}
+                confirmLabel={
+                    confirm === 'grant' ? 'Make trusted publisher' : 'Remove trusted publisher'
+                }
                 pending={grant.isPending}
                 onConfirm={() => grant.mutate(confirm === 'grant')}
             />

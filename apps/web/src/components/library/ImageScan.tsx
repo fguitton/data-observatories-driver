@@ -121,7 +121,7 @@ export function ImageScan({
                 }}
             >
                 <ScanIcon />
-                Scan existing images
+                Read text in images
             </Button>
             <Dialog
                 open={open}
@@ -131,7 +131,7 @@ export function ImageScan({
             >
                 <DialogContent size="sm">
                     <DialogHeader closeLabel={running ? null : 'Close'}>
-                        <DialogTitle>Scan existing images</DialogTitle>
+                        <DialogTitle>Read text in images</DialogTitle>
                     </DialogHeader>
                     <DialogBody className="flex flex-col gap-4">
                         <p>

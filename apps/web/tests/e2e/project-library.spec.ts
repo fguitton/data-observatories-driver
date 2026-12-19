@@ -7,7 +7,7 @@ test.describe('project library pilot', () => {
         page
     }) => {
         await page.goto('/admin/media');
-        await expect(page.getByRole('heading', { name: 'Media and storage' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Storage', exact: true })).toBeVisible();
         await page.getByLabel('Group storage by').selectOption('owner');
         await expect(page.getByRole('columnheader', { name: 'Owner', exact: true })).toBeVisible();
         await page.goto('/admin/projects');
@@ -112,7 +112,7 @@ test.describe('project library pilot', () => {
         await expect(dialog.locator('a[href*="#slide=slide-public-1"]')).toBeVisible();
         await button('Close project').click();
         const downloaded = page.waitForEvent('download');
-        await button('Export CSV').click();
+        await button('Download as spreadsheet (CSV)').click();
         const csv = await (await downloaded).createReadStream();
         let body = '';
         for await (const data of csv) body += data.toString();
@@ -414,7 +414,7 @@ test.describe('admin navigation', () => {
     });
     test('confirms a full check and signals an offline browser', async ({ page, context }) => {
         await page.goto('/admin/processing');
-        await page.getByRole('button', { name: 'Check library' }).click();
+        await page.getByRole('button', { name: 'Look for unread images' }).click();
         await expect(page.getByRole('alertdialog')).toContainText('Look for unread images?');
         await page.getByRole('button', { name: 'Cancel' }).click();
         await expect(page.getByRole('alertdialog')).toHaveCount(0);

@@ -39,8 +39,8 @@ type Mode = Exclude<BulkAction['type'], 'undo'>;
 const titles: Record<Mode, string> = {
     collection: 'Collections',
     label: 'Labels',
-    metadata: 'Metadata',
-    access: 'Add access',
+    metadata: 'Edit details',
+    access: 'Add collaborator',
     archive: 'Archive',
     restore: 'Restore'
 };
@@ -191,8 +191,8 @@ export function BulkActions({
                         [
                             'Collections',
                             'Labels',
-                            'Metadata',
-                            'Add access',
+                            'Edit details',
+                            'Add collaborator',
                             filters.archived ? 'Restore' : 'Archive'
                         ][j]
                     }

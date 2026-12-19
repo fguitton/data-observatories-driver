@@ -81,7 +81,7 @@ function JobList() {
                         onClick={() => setConfirm('refresh')}
                     >
                         <ArrowClockwiseIcon />
-                        {c?.requested ? 'Check queued' : 'Check library'}
+                        {c?.requested ? 'Already queued' : 'Look for unread images'}
                     </Button>
                 )
             }
@@ -114,15 +114,17 @@ function JobList() {
                 />
             )}
             {waiting ? (
-                <Notice state="degraded">
+                <Notice state="degraded" affects="jobs are waiting">
                     Some jobs are waiting because no worker can take them. Check the worker pool and
                     shared storage.
                 </Notice>
             ) : !data.workers.some((w) => w.live) ? (
-                <Notice state="degraded">No worker has checked in recently.</Notice>
+                <Notice state="degraded" affects="no workers">
+                    No worker has checked in recently.
+                </Notice>
             ) : null}
             {c.error ? (
-                <Notice state="degraded">
+                <Notice state="degraded" affects="image text search">
                     The library check failed. It will try again by itself.
                 </Notice>
             ) : c.checked && report.dataUpdatedAt - c.checked > 1200000 ? (

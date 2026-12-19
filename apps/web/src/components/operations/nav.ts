@@ -10,7 +10,7 @@ import {
 
 /**
  * The Operations navigation (prototype `VK.OPS_NAV`, decision 7): one area in six groups.
- * Operators see Facility, Content and Execution; administrators also see People, Activity and
+ * Operators see Facility, Content and System; administrators also see People, Activity and
  * Settings (A04 role matrix). Operations opens on Facility (decision 56). Content's *Trusted
  * publishers* lets operators give and take back that grant without People (decision 97).
  */
@@ -44,14 +44,14 @@ export const OPS_GROUPS: OpsGroup[] = [
         links: [
             { to: '/admin/projects', label: 'Projects' },
             { to: '/admin/shared-media', label: 'Shared media' },
-            { to: '/admin/media', label: 'Media and storage' },
+            { to: '/admin/media', label: 'Storage' },
             { to: '/admin/processing', label: 'Processing' },
             { to: '/admin/publishers', label: 'Trusted publishers' }
         ]
     },
     {
         id: 'execution',
-        label: 'Execution',
+        label: 'System',
         icon: CpuIcon,
         admin: false,
         links: [{ to: '/admin/capacity', label: 'Capacity' }]
@@ -62,7 +62,7 @@ export const OPS_GROUPS: OpsGroup[] = [
         icon: UsersIcon,
         admin: true,
         links: [
-            { to: '/admin/users', label: 'Users' },
+            { to: '/admin/users', label: 'People' },
             { to: '/admin/roles', label: 'Roles' }
         ]
     },

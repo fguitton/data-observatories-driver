@@ -52,7 +52,11 @@ export function ExportProjects({
             disabled={disabled || working}
             onClick={() => void download()}
         >
-            {working ? 'Exporting…' : selection ? 'Export selected CSV' : 'Export CSV'}
+            {working
+                ? 'Exporting…'
+                : selection
+                  ? 'Download selected as spreadsheet (CSV)'
+                  : 'Download as spreadsheet (CSV)'}
         </Button>
     );
 }

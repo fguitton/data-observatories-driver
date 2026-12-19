@@ -133,7 +133,7 @@ function PersonRow({ person, term }: { person: PersonForGrant; term: string }) {
                 aria-label={trusted ? `Revoke ${name}’s grant` : `Make ${name} a trusted publisher`}
                 onClick={() => grant.mutate(!trusted)}
             >
-                {trusted ? 'Revoke' : 'Grant'}
+                {trusted ? 'Remove' : 'Add to trusted publishers'}
             </Button>
         </li>
     );

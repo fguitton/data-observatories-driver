@@ -11,10 +11,13 @@ export { SkeletonRows } from '@repo/ui/components/skeleton';
 /** "Could not load" (with Retry) or a warning that does not block. */
 export function Notice({
     state,
+    affects,
     children,
     retry
 }: {
     state: 'delayed' | 'degraded' | 'error';
+    /** For a degraded state: what is affected, shown beside "Degraded" (decision 109). */
+    affects?: string;
     children: ReactNode;
     retry?: () => void;
 }) {
@@ -22,7 +25,13 @@ export function Notice({
         <ErrorNotice
             tone={state === 'error' ? 'err' : 'warn'}
             title={
-                state === 'error' ? 'Could not load' : state === 'delayed' ? 'Delayed' : 'Degraded'
+                state === 'error'
+                    ? 'Could not load'
+                    : state === 'delayed'
+                      ? 'Delayed'
+                      : affects
+                        ? 'Degraded · ' + affects
+                        : 'Degraded'
             }
             body={children}
             onRetry={retry}
@@ -114,7 +123,7 @@ export function ConfirmTask({
                       ? 'Check every project for images whose text hasn’t been read yet, and read them. This can take a while on a large library.'
                       : `Try job ${job} again from the start. This works only if the original file still exists.`
             }
-            confirmLabel={encode ? 'Re-encode copy' : refresh ? 'Start check' : 'Retry job'}
+            confirmLabel={encode ? 'Re-encode copy' : refresh ? 'Start check' : 'Try again'}
             onConfirm={submit}
         />
     );
