@@ -289,7 +289,10 @@ export function createPreviewRuntime(available: () => boolean) {
                                   }
                               },
                               async () => {
-                                  throw new WorkspaceError('Preview capacity unavailable', 503);
+                                  throw new WorkspaceError(
+                                      'No room to start a test run right now. Try again shortly.',
+                                      503
+                                  );
                               }
                           );
                     const state = wall ? (out as Output).result : out;
@@ -397,8 +400,8 @@ export function createPreviewRuntime(available: () => boolean) {
                     {
                         $set: {
                             error: temporary
-                                ? 'Waiting for preview capacity'
-                                : 'Preview failed. Check the server entry or reset state.',
+                                ? 'Waiting for a free slot to run the test'
+                                : 'The test run failed. Check your server code or reset the test data.',
                             ...(candidate && !temporary ? { rejected: hash } : {})
                         }
                     },

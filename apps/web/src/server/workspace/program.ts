@@ -16,7 +16,7 @@ import { settings } from './settings';
 import { editorLimit, digest, WorkspaceError, type Head, type Repository } from './store';
 import { observe } from './trace';
 
-const forbidden = () => new WorkspaceError('Program unavailable', 403);
+const forbidden = () => new WorkspaceError('This code isn’t available', 403);
 export async function pin(
     repo: Repository,
     head: Head,
@@ -35,7 +35,7 @@ export async function pin(
         content.isMutableHead ||
         content.isAutoSave
     )
-        throw new WorkspaceError('Select a saved, immutable stage revision');
+        throw new WorkspaceError('Choose a saved version of the presentation.');
     if (artifact) {
         const prior = await collections.workspace.releases.findOne(
             {
@@ -55,11 +55,14 @@ export async function pin(
         project.stages.some((s) => s.publishedCommitId === commit) ||
         (await dbCol.walls.count({ boundCommitId: commit }))
     )
-        throw new WorkspaceError('Choose an unpublished, inactive stage revision', 409);
+        throw new WorkspaceError('Choose a version that hasn’t been published yet.', 409);
     const config = await settings(repo);
     const built = await buildRevision(repo, head, config);
     if (!artifact || built.hash !== artifact)
-        throw new WorkspaceError('Build changed. Preview again before pinning.', 409);
+        throw new WorkspaceError(
+            'The code changed since you reviewed it. Review it again before publishing.',
+            409
+        );
     try {
         checkPrograms(content.content, built.programs);
     } catch (error) {
@@ -69,7 +72,10 @@ export async function pin(
         (await repo.head()).version !== head.version ||
         (await settings(repo)).version !== config.version
     )
-        throw new WorkspaceError('Source or settings changed. Preview again.', 409);
+        throw new WorkspaceError(
+            'The code or its settings changed. Review the preview again.',
+            409
+        );
 
     const release: Release = {
         _id: commit,
@@ -260,7 +266,7 @@ export async function program(
         if (name === '#public')
             return { result: (await runtime.previewState(source, hash, target))?.value ?? null };
         if (!bundle.programs.some((p) => p.kind === 'backend'))
-            throw new WorkspaceError('Launch a backend to send commands', 409);
+            throw new WorkspaceError('Start a test run before sending commands.', 409);
         if (name === '#dispatchOnce' && typeof input?.key !== 'string')
             throw new WorkspaceError('Invalid command key');
         return {
@@ -281,7 +287,7 @@ export async function program(
     }
     if (name === '#dispatch' || name === '#dispatchOnce') {
         if (preview || !bundle.programs.some((p) => p.kind === 'backend'))
-            throw new WorkspaceError('Launch a backend to send commands', 409);
+            throw new WorkspaceError('Start a test run before sending commands.', 409);
         const once = name === '#dispatchOnce';
         if (once && (typeof input?.key !== 'string' || !input.key.length || input.key.length > 128))
             throw new WorkspaceError('Invalid command key');
@@ -329,7 +335,11 @@ export async function program(
                 );
             if (receipt) return { result: { queued: true } };
         }
-        if (!queued.matchedCount) throw new WorkspaceError('Backend busy or starting', 503);
+        if (!queued.matchedCount)
+            throw new WorkspaceError(
+                'The server code is busy or still starting. Try again in a moment.',
+                503
+            );
         routing.send({ type: 'wake', id: commit + ':backend:' + wall });
         return { result: { queued: true } };
     }

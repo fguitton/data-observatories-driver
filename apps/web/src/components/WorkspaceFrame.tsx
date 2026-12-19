@@ -201,7 +201,7 @@ function Frame({
                 : undefined
         )
             .then(async (res) => {
-                if (!res.ok) throw Error('Program unavailable');
+                if (!res.ok) throw Error('This code isn’t available');
                 const data = await res.json();
                 if (live) {
                     setLoaded({

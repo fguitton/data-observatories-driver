@@ -52,8 +52,9 @@ export function WorkspaceDebug({
         <section aria-label="Test server entry" className="space-y-2 rounded border p-3 text-sm">
             <h3 className="font-medium">Test {path}</h3>
             <p>
-                Runs once in a fresh guest. Supply an event or function input, previous state, mock
-                records and task results. Proposed writes are returned without saving.
+                Runs this file once, on its own, with the sample below. Add an event or input,
+                earlier state, sample records and task results. Anything it would save is shown here
+                instead.
             </p>
             <div className="grid gap-3 md:grid-cols-2">
                 <label>
@@ -72,7 +73,7 @@ export function WorkspaceDebug({
                         aria-live="polite"
                         className="max-h-72 overflow-auto rounded border bg-bg p-2 text-xs break-all whitespace-pre-wrap"
                     >
-                        {result || 'Run a test to inspect this build.'}
+                        {result || 'Run a test to see the output here.'}
                     </pre>
                 </div>
             </div>
@@ -108,7 +109,7 @@ export function WorkspaceDebug({
                             setResume(false);
                         }}
                     >
-                        Forget checkpoint
+                        Forget last test state
                     </Button>
                 </>
             )}

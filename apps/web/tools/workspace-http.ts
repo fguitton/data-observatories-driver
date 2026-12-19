@@ -554,7 +554,7 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
             await page.waitForURL('**/run**', { timeout: 10000 });
             const runtimeTab = page;
             await runtimeTab.getByRole('tab', { name: 'Feeds' }).click();
-            const feed = runtimeTab.getByRole('switch', { name: 'Feed ticker' });
+            const feed = runtimeTab.getByRole('switch', { name: 'Allow data source ticker' });
             await feed.waitFor();
             assert.ok(await feed.isEnabled());
             assert.ok(!(await feed.isChecked()));
@@ -569,7 +569,11 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
                 ]);
                 assert.ok(saved.ok());
                 await runtimeTab
-                    .getByRole('switch', { name: 'Feed ticker', checked: enabled, disabled: false })
+                    .getByRole('switch', {
+                        name: 'Allow data source ticker',
+                        checked: enabled,
+                        disabled: false
+                    })
                     .waitFor();
                 assert.equal((await request('inputs')).inputs[0].enabled, enabled);
             }

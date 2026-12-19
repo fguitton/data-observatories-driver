@@ -104,7 +104,7 @@ export async function updateSession(
     }
     const draft = await collections.draftPreviews.findOne({ _id: source }, { session });
     if (!draft?.hash || draft.error || draft.owner)
-        throw new WorkspaceError('Wait for a working draft', 409);
+        throw new WorkspaceError('Wait until the preview works, then start.', 409);
     const mode = action === 'reset' ? prior?.mode : action;
     if (!mode) throw new WorkspaceError('No preview to reset', 409);
     const row: PreviewSession = {

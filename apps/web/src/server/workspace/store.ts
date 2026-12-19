@@ -54,7 +54,8 @@ export class WorkspaceError extends Error {
         super(message);
     }
 }
-export const conflict = () => new WorkspaceError('Workspace changed. Refresh before saving.', 409);
+export const conflict = () =>
+    new WorkspaceError('Someone else changed the code. Reload, then save again.', 409);
 export const digest = (bytes: Uint8Array | string) =>
     createHash('sha256').update(bytes).digest('hex');
 export function checkPath(path: string) {
@@ -337,7 +338,10 @@ export function repository(
         session: ClientSession
     ) {
         if (!branch || !base.refName || base._id !== headId)
-            throw new WorkspaceError('Main and stage refs are protected', 409);
+            throw new WorkspaceError(
+                'Main and the version a display uses can’t be changed here. Start an experiment, then merge it.',
+                409
+            );
         const name = 'name' in change ? change.name : base.refName;
         await reserveRef(name, session, headId);
         const next = {

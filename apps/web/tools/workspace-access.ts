@@ -52,7 +52,7 @@ export async function checkWorkspaceAccess(
         }
     });
     const bindings = { [path]: upload.id, [mural]: tiled.id };
-    await assert.rejects(indexLibrary(repo, bindings), /indexing is incomplete/);
+    await assert.rejects(indexLibrary(repo, bindings), /is still being prepared/);
     assert.equal((await dbCol.assets.mediaIndexStatus(project)).processing, 1);
     assert.equal(await indexNextUpload(upload.id), false);
     // Finish a non-blocking upload, even when processing yielded no poster or widths.

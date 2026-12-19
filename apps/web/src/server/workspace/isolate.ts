@@ -32,8 +32,7 @@ test "$quota" -le "$period"
 cd /
 exec "$@"
 `;
-const unavailable = () =>
-    new WorkspaceError('Isolated Bun execution unavailable on this gateway', 503);
+const unavailable = () => new WorkspaceError('Server code can’t run on this Vizzy server.', 503);
 function command() {
     if (
         process.platform !== 'linux' ||
@@ -359,10 +358,11 @@ function refusal(key: string) {
     if (b.reason)
         return !b.pending && (b.permit || health.permit)
             ? undefined
-            : 'Server code stopped on this gateway: ' + b.reason;
+            : 'Server code stopped on one of Vizzy’s servers: ' + b.reason;
     if (b.failures) {
-        if (b.pending) return 'Container engine is not answering; one start is checking it';
-        if (Date.now() < b.retryAt) return 'Container engine is not answering; retrying shortly';
+        if (b.pending) return 'Server code can’t start right now. Vizzy is trying one start now.';
+        if (Date.now() < b.retryAt)
+            return 'Server code can’t start right now. Vizzy tries again shortly.';
         return undefined;
     }
     const cap = singleFlight.has(key) ? 1 : b.confirmed ? Infinity : engineBounds.unconfirmedStarts;
@@ -591,7 +591,7 @@ async function start(
     const refused = container && refusal(key);
     if (refused) throw new GuestRefused(refused);
     if (!hasRuntimeCapacity(project, kind))
-        throw new GuestRefused('Local runtime capacity reached');
+        throw new GuestRefused('No room to run more server code right now. Try again shortly.');
     const remote = socket ? createConnection(socket) : null;
     const name = container ? 'vizzy-dev-guest-' + randomUUID() : undefined;
     const probing = !!(container && breakers.get(key)?.reason);
@@ -678,7 +678,7 @@ async function start(
         } catch (error) {
             channel.close();
             if (error instanceof Error && error.message === 'Runtime deadline exceeded')
-                throw new WorkspaceError('Guest exceeded execution budget', 504);
+                throw new WorkspaceError('Your server code ran too long and was stopped.', 504);
             throw unavailable();
         }
     }
@@ -701,7 +701,7 @@ async function start(
     }
     channel.close();
     // The guest's own protocol error is not an engine failure.
-    if (breaker && started) throw new WorkspaceError('Guest failed to start', 422);
+    if (breaker && started) throw new WorkspaceError('Your server code couldn’t start.', 422);
     if (breaker) {
         failed(
             key,
@@ -761,7 +761,7 @@ async function launch(
         );
         if (loaded !== 'loaded') {
             if (observe && loaded.startsWith('{')) observe(JSON.parse(loaded));
-            throw new WorkspaceError('Guest failed to start', 422);
+            throw new WorkspaceError('Your server code couldn’t start.', 422);
         }
     } catch (e) {
         child.close();
@@ -771,11 +771,11 @@ async function launch(
         async invoke(...args: unknown[]): Promise<unknown> {
             const packet = JSON.stringify({ args } satisfies GuestRequest);
             if (Buffer.byteLength(packet) > (compiler ? maxPacket : limits.input))
-                throw new WorkspaceError('Guest input too large', 413);
+                throw new WorkspaceError('The data sent to your server code is too large.', 413);
             const response = await child.exchange(packet);
             if (!compiler && !observe && Buffer.byteLength(response) > limits.output) {
                 child.close();
-                throw new WorkspaceError('Guest output too large', 413);
+                throw new WorkspaceError('Your server code returned too much data.', 413);
             }
             try {
                 const message = JSON.parse(response);
@@ -785,12 +785,15 @@ async function launch(
                     observe &&
                     Buffer.byteLength(JSON.stringify({ result: message.result })) > limits.output
                 )
-                    throw new WorkspaceError('Guest output too large', 413);
+                    throw new WorkspaceError('Your server code returned too much data.', 413);
                 return message.result;
             } catch (error) {
                 child.close();
                 if (error instanceof WorkspaceError) throw error;
-                throw new WorkspaceError('Guest failed or returned an invalid result', 422);
+                throw new WorkspaceError(
+                    'Your server code failed or returned something Vizzy can’t read.',
+                    422
+                );
             }
         },
         close: child.close

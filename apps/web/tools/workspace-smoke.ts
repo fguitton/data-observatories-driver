@@ -168,10 +168,13 @@ export async function smokeWorkspace(store: ObjectStore | null = null) {
                     session.withTransaction(() => repo.changeRef(base, input, session))
                 );
             const initial = await source.head();
-            await assert.rejects(change(a, await a.head(), { hidden: true }), /protected/);
+            await assert.rejects(
+                change(a, await a.head(), { hidden: true }),
+                /Main and the version a display uses can’t be changed here/
+            );
             await assert.rejects(
                 change(a.at(stage), await a.at(stage).head(), { name: 'feat/invalid' }),
-                /protected/
+                /Main and the version a display uses can’t be changed here/
             );
             const renamed = await change(source, initial, { name: 'feat/moved' });
             assert.equal(renamed._id, initial._id);

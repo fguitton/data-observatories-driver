@@ -86,17 +86,18 @@ export async function previewWall(
             input.revision !== (wall.bindingRevision ?? 0) ||
             (wall.layoutTemplate && !stageLayoutsEqual(stage.layout, wall.layoutTemplate))
         )
-            throw new WorkspaceError('Wall unavailable or layout changed', 409);
+            throw new WorkspaceError('The display is unavailable or its size changed.', 409);
     };
     await assertAvailable();
     const pinned = await collections.workspace.releases.findOne({ _id: commit, project: repo.id });
     if (pinned) {
-        if (pinned.artifact !== artifact) throw new WorkspaceError('Pinned release changed', 409);
+        if (pinned.artifact !== artifact)
+            throw new WorkspaceError('The published release changed. Review again.', 409);
         await validatePinned(repo.id, target.content, pinned);
     } else {
         const build = await buildRevision(repo, base, await settings(repo));
         if (build.hash !== artifact || base.version !== (await repo.head()).version)
-            throw new WorkspaceError('Build changed. Review again.', 409);
+            throw new WorkspaceError('The code changed. Review again.', 409);
         checkPrograms(target.content, build.programs);
     }
     await assertAvailable();
@@ -124,7 +125,7 @@ export async function previewWall(
             programPreview: { artifact, id, until, previous }
         }))
     )
-        throw new WorkspaceError('Wall binding changed', 409);
+        throw new WorkspaceError('Someone else changed what this display shows. Try again.', 409);
     await refresh(wallId);
     return { token: id, until };
 }

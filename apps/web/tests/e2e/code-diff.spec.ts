@@ -109,7 +109,7 @@ test('code differences show syntax colours, changed lines and characters', async
     await page.goto('/quarry/projects/' + id + '/source?file=' + file);
     await expect(page.locator('.cm-content')).toContainText('Ocean currents');
     await write(after);
-    await expect(page.getByText(/updated automatically/)).toBeVisible();
+    await expect(page.getByText(/was updated with someone else’s edits/)).toBeVisible();
     await page.getByRole('button', { name: 'View changes' }).click();
     const review = page.getByRole('dialog', { name: 'Review file changes' });
     for (const dark of [false, true]) {

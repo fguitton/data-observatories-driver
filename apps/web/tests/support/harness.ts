@@ -83,7 +83,7 @@ const manifestPath = resolve(process.cwd(), 'apps/web/tests/.fixtures/seed-manif
  */
 export function sourceEditor(page: Page) {
     return page
-        .getByRole('region', { name: /^Source of / })
+        .getByRole('region', { name: /^Code on / })
         .getByRole('textbox', { name: /^Code editor, / });
 }
 

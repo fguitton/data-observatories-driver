@@ -52,7 +52,7 @@ export async function checkRecovery(
         const issued = await response;
         expect(issued.status()).toBe(200);
         expect(issued.headers()['cache-control']).toContain('no-store');
-        const copy = editor.getByRole('button', { name: 'Review local copy' });
+        const copy = editor.getByRole('button', { name: 'Review these edits' });
         await expect(copy).toBeVisible();
         const checkRecord = async () =>
             editor.evaluate(
@@ -136,7 +136,7 @@ export async function checkRecovery(
         const confirmSignOut = logout.getByRole('alertdialog', { name: 'Sign out?' });
         await expect(confirmSignOut).toContainText('admin@test.local');
         await confirmSignOut.getByRole('button', { name: 'Sign out', exact: true }).click();
-        await expect(editor.getByText('Code editor locked')).toBeVisible();
+        await expect(editor.getByText('Code editor paused')).toBeVisible();
         await expect(editor.getByLabel('Combined result')).toHaveCount(0);
         await logout.close();
 
@@ -172,12 +172,14 @@ export async function checkRecovery(
         // A denied renewal (revocation while open) must clear the result immediately.
         await editor.route('**/recovery-key', (route) => route.fulfill({ status: 403 }));
         await editor.evaluate(() => window.dispatchEvent(new Event('focus')));
-        await expect(editor.getByText('Code editor locked')).toBeVisible();
+        await expect(editor.getByText('Code editor paused')).toBeVisible();
         await expect(editor.getByLabel('Combined result')).toHaveCount(0);
         await editor.unroute('**/recovery-key');
         await editor.route('**/recovery-key', (route) => route.fulfill({ status: 503 }));
         await editor.goto(url);
-        await expect(editor.getByText(/Encrypted recovery unavailable/)).toBeVisible();
+        await expect(
+            editor.getByText(/This browser can’t keep a protected backup of your edits/)
+        ).toBeVisible();
         await expect(copy).toHaveCount(0);
         expect(await checkRecord()).toBe(true);
     } finally {

@@ -107,16 +107,16 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
             { scope, file }
         );
         await page.goto(url);
-        const restore = page.getByRole('button', { name: 'Review local copy' });
+        const restore = page.getByRole('button', { name: 'Review these edits' });
         await expect(restore).toHaveCount(1);
         // The old unprefixed theme key is never read, so it is not carried over.
         expect(await page.evaluate(() => localStorage.getItem('vizzy:browser:theme'))).toBeNull();
         expect(await page.evaluate(() => localStorage.getItem('theme'))).toBe('dark');
         const other = await page.context().newPage();
         await other.goto(url);
-        await expect(other.getByRole('button', { name: 'Review local copy' })).toBeEnabled();
+        await expect(other.getByRole('button', { name: 'Review these edits' })).toBeEnabled();
         await restore.click();
-        await other.getByRole('button', { name: 'Review local copy' }).click();
+        await other.getByRole('button', { name: 'Review these edits' }).click();
         await expect(other.getByText(/already in use/).first()).toBeVisible();
         await other.close();
         await page.getByRole('button', { name: 'Resolve conflict' }).click();
@@ -130,7 +130,7 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
         await git('push', 'origin', name);
         await expect(sourceEditor(second)).toContainText('second');
         await expect(
-            second.getByText(/updated automatically.*admin@test.local pushed/)
+            second.getByText(/was updated with someone else’s edits.*admin@test.local pushed/)
         ).toBeVisible();
         await second.getByRole('button', { name: 'View changes' }).click();
         const review = second.getByRole('dialog', { name: 'Review file changes' });
@@ -213,7 +213,7 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
         await second.getByLabel('Combined result').fill('third Bob');
         second.once('dialog', (dialog) => dialog.accept());
         await second.reload();
-        await second.getByRole('button', { name: 'Review local copy' }).click();
+        await second.getByRole('button', { name: 'Review these edits' }).click();
         await second.getByRole('button', { name: 'Resolve conflict' }).click();
         await expect(second.getByLabel('Combined result')).toHaveValue('third Bob');
         // A write to another file must not invalidate the reviewed file.
@@ -229,7 +229,7 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
         if (!(await retry.isVisible()))
             await second.getByRole('button', { name: 'Save shared draft' }).click();
         await retry.click();
-        await expect(review).toContainText('admin@test.local reconciled');
+        await expect(review).toContainText('admin@test.local combined edits');
         await expect(review).toContainText('third Alice');
         await expect(second.getByLabel('Combined result')).toHaveValue('third Bob');
         await second.getByLabel('Combined result').fill('third Alice Bob');

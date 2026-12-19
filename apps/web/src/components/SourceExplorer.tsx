@@ -114,8 +114,8 @@ export function NewSource({
                     <input
                         ref={input}
                         className="min-w-0 flex-1 rounded border bg-bg px-1.5 py-1 font-mono focus:outline-primary-bg"
-                        aria-label={kind === 'file' ? 'File path' : 'Entry name'}
-                        placeholder={kind === 'file' ? 'name.ts or dir/name.ts' : 'Entry name'}
+                        aria-label={kind === 'file' ? 'File path' : 'Name'}
+                        placeholder={kind === 'file' ? 'name.ts or dir/name.ts' : 'Name'}
                         autoComplete="off"
                         spellCheck={false}
                         value={value}

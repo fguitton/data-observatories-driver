@@ -193,7 +193,7 @@ test('after an engine failure a program has at most one start pending', async ()
     for (let i = 0; i < 5; i++)
         await assert.rejects(isolate('x', p1), {
             status: 503,
-            message: 'Container engine is not answering; one start is checking it'
+            message: 'Server code can’t start right now. Vizzy is trying one start now.'
         });
     expect(fake.state.created).toHaveLength(2);
     // Another program is not held back by the probing one.
@@ -212,7 +212,7 @@ test('a confirmed probe returns the program to concurrent starts', async () => {
     fake.state.run = 'start';
     // The probe counts as pending from the moment it is launched.
     const probe = isolate('x', p1);
-    await assert.rejects(isolate('x', p1), /one start is checking it/);
+    await assert.rejects(isolate('x', p1), /Vizzy is trying one start now/);
     (await probe).close();
     const guests = await Promise.all([isolate('x', p1), isolate('x', p1)]);
     for (const guest of guests) guest.close();
@@ -225,7 +225,7 @@ test('retries back off per program and engine checks stop growing at the ceiling
     expect(fake.state.created).toHaveLength(1);
     // First failure: wait retryMs.
     await advance(engineBounds.retryMs - 1);
-    await assert.rejects(isolate('x', p1), /retrying shortly/);
+    await assert.rejects(isolate('x', p1), /Vizzy tries again shortly/);
     await advance(1);
     await assert.rejects(isolate('x', p1), { status: 503 });
     expect(fake.state.created).toHaveLength(2);
@@ -275,7 +275,7 @@ test('a program stops after repeated engine failures and resumes only when a pro
     expect(hasRuntimeCapacity(p1)).toBe(false);
     await assert.rejects(isolate('x', p1), {
         message:
-            'Server code stopped on this gateway: the container engine refused to start a guest (exit code 125)'
+            'Server code stopped on one of Vizzy’s servers: the container engine refused to start a guest (exit code 125)'
     });
     expect(fake.state.created).toHaveLength(engineBounds.failuresBeforeStop);
     // A passing check after cleanup permits one probe start but closes nothing by itself.
@@ -302,7 +302,7 @@ test('a probe permit goes to one start only, and a failed probe keeps the progra
     await advance(engineBounds.retryCeilingMs + engineBounds.commandMs);
     const before = fake.state.created.length;
     await assert.rejects(isolate('x', p1), { status: 503 });
-    await assert.rejects(isolate('x', p1), /stopped on this gateway/);
+    await assert.rejects(isolate('x', p1), /stopped on one of Vizzy’s servers/);
     expect(fake.state.created).toHaveLength(before + 1);
     expect(engineStatus().stopped.map((s) => s.program)).toEqual([p1]);
 });
@@ -317,7 +317,7 @@ test('a failed cleanup keeps stopped programs closed even though the engine answ
     expect(removals(fake.state.calls).length).toBeGreaterThan(0);
     expect(engineStatus().stranded).toBe(engineBounds.failuresBeforeStop);
     expect(hasRuntimeCapacity(p1)).toBe(false);
-    await assert.rejects(isolate('x', p1), /stopped on this gateway/);
+    await assert.rejects(isolate('x', p1), /stopped on one of Vizzy’s servers/);
     expect(fake.state.created).toHaveLength(engineBounds.failuresBeforeStop);
     // Once removal works the cleanup completes first, then one probe may start.
     fake.state.rm = 'answer';
@@ -356,7 +356,10 @@ test('a guest protocol error is reported to the caller and does not stop the pro
     fake.state.run = 'garbage';
     fake.state.rm = 'answer';
     for (let i = 0; i < engineBounds.failuresBeforeStop + 2; i++)
-        await assert.rejects(isolate('x', p1), { status: 422, message: 'Guest failed to start' });
+        await assert.rejects(isolate('x', p1), {
+            status: 422,
+            message: 'Your server code couldn’t start.'
+        });
     await settle();
     expect(fake.state.created).toHaveLength(engineBounds.failuresBeforeStop + 2);
     expect(engineStatus()).toEqual({ stopped: [], retrying: 0, stranded: 0, cannotStart: null });

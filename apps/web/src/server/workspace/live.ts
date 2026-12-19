@@ -75,7 +75,7 @@ export async function compileDraft(repo: Repository, base: Head) {
             const error =
                 e instanceof WorkspaceError && e.status !== 503
                     ? e.message
-                    : 'Preview compiler unavailable. You can keep editing.';
+                    : 'The preview can’t update right now. You can keep editing; your edits are still saved.';
             await drafts.updateOne(
                 { ...key, owner },
                 { $set: { error, until: Date.now() + 750 }, $unset: { owner: '' } }
@@ -106,7 +106,7 @@ export async function compileDraft(repo: Repository, base: Head) {
             await coordinate(_id, { type: 'built', hash, at, version, id: randomUUID() });
         return { hash, version };
     }
-    throw new WorkspaceError('Compiler busy', 409);
+    throw new WorkspaceError('The preview is busy. Try again in a moment.', 409);
 }
 
 // A visual-editor bind must work before anyone opens Studio Code.

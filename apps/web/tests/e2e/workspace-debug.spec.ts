@@ -143,7 +143,7 @@ test('draft backend and service tests restore only their isolated state', async 
         await expect(page.getByRole('region', { name: 'Test server entry' })).toContainText(
             '"count": 2'
         );
-        await page.getByRole('button', { name: 'Forget checkpoint' }).click();
+        await page.getByRole('button', { name: 'Forget last test state' }).click();
         await expect(page.getByRole('button', { name: 'Load last test state' })).toHaveCount(0);
     }
     expect((await tree()).commit).toBe(before.commit);

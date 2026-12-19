@@ -80,7 +80,7 @@ test('release comparison distinguishes slide edits, executable changes and task 
     expect(compareRevision(before, after).map((c) => c.label)).toEqual([
         'Slide 1 · Revised',
         'element/Clock',
-        'Schedule · Summary every 120s'
+        'Schedule · Summary every 120 s'
     ]);
     expect(describePrograms(before)[0]).toMatchObject({
         uses: ['First · layer 5'],

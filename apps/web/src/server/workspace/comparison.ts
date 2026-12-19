@@ -35,8 +35,8 @@ function inventory({ content, bundle }: Snapshot) {
                 name +
                 ' every ' +
                 seconds +
-                's' +
-                (bundle?.boundTasks?.includes(name) ? ' while bound' : ''),
+                ' s' +
+                (bundle?.boundTasks?.includes(name) ? ' while on a display' : ''),
             [seconds, !!bundle?.boundTasks?.includes(name)]
         );
     return { items, labels };

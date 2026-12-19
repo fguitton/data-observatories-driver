@@ -130,10 +130,11 @@ test.describe('Project management', () => {
         await expect(page.getByText('Saved as a version', { exact: true })).toBeVisible();
         const preview = page.locator('#code-preview');
         const ready = preview.getByText('Preview ready', { exact: true });
-        // The build error bar; the empty preview also gives the reason, in a longer sentence.
-        const unavailable = page.getByText('Preview compiler unavailable. You can keep editing.', {
-            exact: true
-        });
+        // The build error bar; the empty preview points to it rather than repeating it.
+        const unavailable = page.getByText(
+            'The preview can’t update right now. You can keep editing; your edits are still saved.',
+            { exact: true }
+        );
         // The standard Compose harness has no execution supervisor. The two-gateway
         // acceptance harness must always render the actual program.
         await expect(
@@ -232,7 +233,9 @@ test.describe('Project management', () => {
         await filter.clear();
         await page.getByRole('button', { name: 'New file', exact: true }).click();
         await page.getByLabel('File type').selectOption('element');
-        await page.getByLabel('Entry name').fill('OceanTemperatureAcrossTheContinentalShelf');
+        await page
+            .getByLabel('Name', { exact: true })
+            .fill('OceanTemperatureAcrossTheContinentalShelf');
         await page.getByRole('button', { name: 'Create file' }).click();
         await expect(editor).toContainText('OceanTemperatureAcrossTheContinentalShelf');
         await expect(page.getByRole('button', { name: 'Save version', exact: true })).toBeEnabled();

@@ -276,7 +276,7 @@ export function validateBranch(name: string) {
             )
     )
         throw new WorkspaceError(
-            'Use a new branch name such as feat/chart. Main and stage refs are reserved.',
+            'Use a new branch name such as feat/chart. Main and presentation branch names are reserved.',
             409
         );
 }
@@ -431,7 +431,8 @@ export function gitHttp(
                 )
                     return reject('Conflicting branch name');
             } else {
-                if (current.dirty) return reject('Commit the shared draft in Studio first');
+                if (current.dirty)
+                    return reject('Save the shared draft as a version in Studio first.');
                 if (
                     change.old !== (current.commit || zero) ||
                     (existing && current.version !== existing.version)

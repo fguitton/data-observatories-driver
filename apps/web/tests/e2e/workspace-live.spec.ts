@@ -292,14 +292,14 @@ test('live code survives a bad edit and follows two gateways without publishing'
         await page.keyboard.insertText('\nconst broken = ; defineElement(ctx=>{ctx.layout?.');
         // The preview status keeps the last good build and toggles the build error.
         const lastGood = page.getByRole('button', {
-            name: 'Showing the last good build',
+            name: 'Preview shows your last working code',
             exact: true
         });
         await expect(lastGood).toBeVisible({
             timeout: 15000
         });
         expect(await top()).toBe(before);
-        await page.getByRole('button', { name: 'Dismiss the build error', exact: true }).click();
+        await page.getByRole('button', { name: 'Hide the preview error', exact: true }).click();
         await expect(page.getByRole('button', { name: 'Retry preview' })).toBeHidden();
         await lastGood.click();
         await expect(page.getByRole('button', { name: 'Retry preview' })).toBeVisible();

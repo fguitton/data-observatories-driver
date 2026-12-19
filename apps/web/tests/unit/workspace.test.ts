@@ -50,7 +50,7 @@ test('bundles JSX, functions and shared modules entirely in memory', async () =>
         ]
     ]);
     if (!(await executionAvailable())) {
-        await assert.rejects(compile(files), /unavailable/);
+        await assert.rejects(compile(files), /Server code can’t run on this Vizzy server/);
         return;
     }
     const result = await compile(files);
@@ -69,7 +69,10 @@ test('bundles JSX, functions and shared modules entirely in memory', async () =>
 });
 test('isolated Bun has private scratch space, no host environment or host networking and a deadline', async () => {
     if (!(await executionAvailable())) {
-        await assert.rejects(isolate('globalThis.invoke=()=>true'), /unavailable/);
+        await assert.rejects(
+            isolate('globalThis.invoke=()=>true'),
+            /Server code can’t run on this Vizzy server/
+        );
         return;
     }
     const host = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('host') });
@@ -103,7 +106,10 @@ test('isolated Bun has private scratch space, no host environment or host networ
         vm.close();
         host.stop(true);
     }
-    await assert.rejects(invoke('globalThis.invoke=()=>{while(true){}}'), /budget/);
+    await assert.rejects(
+        invoke('globalThis.invoke=()=>{while(true){}}'),
+        /ran too long and was stopped/
+    );
 }, 15000);
 
 test('project guest reservations keep short calls independent and release exactly once', () => {

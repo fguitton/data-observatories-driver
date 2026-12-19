@@ -118,7 +118,7 @@ test('two gateways share a preview, hot replace a backend and preserve the prior
         await expect(frame.locator('output')).toHaveText('First 42 1');
         await build(backend('Second'));
         await expect(second.locator('output')).toHaveText('Second 42 1', { timeout: 18000 });
-        await page.getByRole('button', { name: 'Server test running' }).click();
+        await page.getByRole('button', { name: 'Test run on' }).click();
         await page.getByRole('button', { name: 'Reset test data' }).click();
         await expect(frame.locator('output')).toHaveText('Second 42 0', { timeout: 15000 });
         expect((await status()).generation).not.toBe(first.generation);

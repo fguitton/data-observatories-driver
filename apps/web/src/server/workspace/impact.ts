@@ -12,7 +12,7 @@ export async function publicationImpact(
 ) {
     const row = await dbCol.projects.findById(project);
     const stage = row?.stages.find((s) => s.id === stageId && !s.archivedAt);
-    if (!row || !stage || row.deletedAt) throw new WorkspaceError('Stage unavailable', 404);
+    if (!row || !stage || row.deletedAt) throw new WorkspaceError('Presentation unavailable', 404);
     const authority = row.stages.find((s) => s.id === row.defaultStageId && !s.archivedAt);
     const primary = stageId === row.defaultStageId;
     const lookup = async (s: typeof authority) =>

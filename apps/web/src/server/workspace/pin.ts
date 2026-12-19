@@ -36,7 +36,7 @@ export async function persistRelease(
         );
         if (existing) return existing;
         throw new WorkspaceError(
-            'Stage revision already pinned. Save a new stage revision to change code.',
+            'This version already has its code fixed. Save a new version to change the code.',
             409
         );
     }

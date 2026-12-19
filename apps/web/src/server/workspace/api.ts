@@ -236,15 +236,20 @@ async function handleRequest(
         if ((path === 'program' && method === 'GET') || (path === 'call' && method === 'POST'))
             return json(await program(repo, request, auth, path === 'call', audit));
         if (!actor || !(await canEditProject(actor, id)))
-            return json({ error: 'Project editor access required' }, 403);
+            return json({ error: 'You need edit access to this project.' }, 403);
         if (
             method === 'POST' &&
             ['freeze', 'wall-preview', 'releases'].includes(path) &&
             (!canPublishProject(actor) || auth.user?.impersonatedBy)
         )
-            return json({ error: 'Publisher access required' }, 403);
+            return json({ error: 'Only people who can publish this project can do this.' }, 403);
         if (branch && !(await repo.head()).version)
-            return json({ error: 'Unknown source branch' }, 404);
+            return json(
+                {
+                    error: 'This experiment no longer exists. Reload to see the current experiments.'
+                },
+                404
+            );
         if (path === 'recovery-key' && method === 'POST') {
             if (!auth.user || auth.device || auth.portal || auth.user.impersonatedBy)
                 throw new WorkspaceError('Draft recovery locked', 403);
@@ -290,7 +295,10 @@ async function handleRequest(
                 !current.value.library?.[input.path] ||
                 bundle.media?.[input.path]?.id !== current.value.library[input.path]
             )
-                throw new WorkspaceError('Rebuild to use current library bindings', 409);
+                throw new WorkspaceError(
+                    'Media links changed. Wait for the preview to update, then try again.',
+                    409
+                );
             return json(await libraryCall(repo, bundle.media, name, input));
         }
         if (method === 'GET' && path === 'branches') {
@@ -418,7 +426,7 @@ async function handleRequest(
                 (body.action === 'sandbox' || body.action === 'reset' || body.action === 'renew') &&
                 (body.action === 'sandbox' || (await preview.status(source)).mode === 'sandbox')
             )
-                return json({ error: 'Input management permission required' }, 403);
+                return json({ error: 'Only people who manage data sources can do this.' }, 403);
             if (body.action === 'renew') {
                 audit.readOnly = true;
                 return json(await preview.updateSession(source, body));
@@ -457,7 +465,8 @@ async function handleRequest(
             const admin = hasPermission(actor, 'inputs.manage') && !auth.user?.impersonatedBy;
             let change;
             if (method === 'PUT') {
-                if (!admin) return json({ error: 'Input management permission required' }, 403);
+                if (!admin)
+                    return json({ error: 'Only people who manage data sources can do this.' }, 403);
                 const { name, enabled } = z
                     .object({ name: z.string(), enabled: z.boolean() })
                     .strict()
@@ -605,7 +614,10 @@ async function handleRequest(
         } else {
             if (path === 'token' && method === 'POST') {
                 if (auth.user?.impersonatedBy)
-                    return json({ error: 'Impersonation cannot issue credentials' }, 403);
+                    return json(
+                        { error: 'You can’t create Git passwords while acting as someone else.' },
+                        403
+                    );
                 const token = randomBytes(32).toString('hex');
                 await tokens.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
                 await tokens.insertOne({
@@ -680,7 +692,10 @@ async function handleRequest(
             if (!(resolving && body.revision) && body.version !== base.version) throw conflict();
             if (path === 'initialize' && method === 'POST') {
                 if (branch || auth.user?.impersonatedBy)
-                    return json({ error: 'Initialize main as yourself' }, 403);
+                    return json(
+                        { error: 'Stop acting as someone else to add the first code.' },
+                        403
+                    );
                 return json(
                     summary(
                         await initializeWorkspace(
@@ -696,7 +711,10 @@ async function handleRequest(
             }
             if (path === 'branch-ref' && method === 'PUT') {
                 if (!branch || auth.user?.impersonatedBy || !canPublishProject(actor))
-                    return json({ error: 'Publisher access required' }, 403);
+                    return json(
+                        { error: 'Only people who can publish this project can do this.' },
+                        403
+                    );
                 const change = z
                     .union([
                         z.object({ version: z.number(), name: z.string() }).strict(),
@@ -802,6 +820,6 @@ async function handleRequest(
         if (e instanceof SyntaxError || e instanceof z.ZodError)
             return json({ error: 'Invalid workspace data' }, 400);
         console.warn('[Workspace] Operation failed', e instanceof Error ? e.name : 'error');
-        return json({ error: 'Workspace operation failed' }, 500);
+        return json({ error: 'Couldn’t finish that. Try again.' }, 500);
     }
 }

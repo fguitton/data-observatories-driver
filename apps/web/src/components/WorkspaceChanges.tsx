@@ -32,7 +32,7 @@ export function snapshot(id: string, path: string) {
 }
 
 function attribution(file: Snapshot) {
-    if (file.resolvedBy) return file.resolvedBy + ' reconciled this file in Studio.';
+    if (file.resolvedBy) return file.resolvedBy + ' combined edits to this file in Studio.';
     const push = file.lastPush;
     if (push && push.commit === file.commit)
         return push.by + ' pushed ' + push.commit.slice(0, 8) + '.';
@@ -139,12 +139,12 @@ export function WorkspaceChanges({
                 <span className="min-w-0 flex-1 break-words">
                     <strong>{path}</strong>{' '}
                     {conflict
-                        ? 'has conflicting edits. Autosave paused.'
+                        ? 'has edits that clash with someone else’s. Saving is paused until you choose what to keep.'
                         : deleted
                           ? 'was deleted.'
                           : large
                             ? 'is now too large to edit.'
-                            : 'updated automatically.'}{' '}
+                            : 'was updated with someone else’s edits.'}{' '}
                     {attribution(file)}
                 </span>
                 <Button
@@ -202,7 +202,8 @@ export function WorkspaceChanges({
                     )}
                     {large ? (
                         <p>
-                            This file now exceeds the editor limit. Reconcile it locally with Git.
+                            This file is now too large to edit here. Combine the edits on your
+                            computer with Git.
                         </p>
                     ) : (
                         <CodeDiff
@@ -299,7 +300,7 @@ export function WorkspaceChanges({
                                 onClick={() => {
                                     if (
                                         confirm(
-                                            'Discard unsent edits in this tab and follow the shared branch?'
+                                            'Discard your unsaved edits in this tab and use the shared version?'
                                         )
                                     )
                                         finish(file, target);

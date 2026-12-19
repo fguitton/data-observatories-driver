@@ -61,7 +61,11 @@ if (app)
             // Membership can change between opening the dialog and the independent API review.
             // Only retry a read-only review blocked by the peer confirmation barrier.
             for (let attempt = 0; attempt < 4 && path === 'review' && !r.ok(); attempt++) {
-                if (!(await r.text()).includes('Unable to confirm edits on every gateway. Retry.'))
+                if (
+                    !(await r.text()).includes(
+                        'Couldn’t confirm everyone’s latest edits. Try again.'
+                    )
+                )
                     break;
                 await page.waitForTimeout(1000);
                 r = await send();
@@ -200,7 +204,7 @@ if (app)
                 await own.getByRole('combobox', { name: 'Runs' }).click();
                 await page.getByRole('option', { name: 'Always', exact: true }).click();
                 await expect(own.getByRole('combobox', { name: 'Runs' })).toHaveText('Always');
-                await own.getByRole('checkbox', { name: /^Warm standby/ }).check();
+                await own.getByRole('checkbox', { name: /^Keep a backup ready/ }).check();
                 await modes.getByRole('button', { name: 'Save', exact: true }).click();
                 await expect(modes).toBeHidden();
                 const saved = await (await page.request.get(base + 'settings')).json();
@@ -212,7 +216,10 @@ if (app)
                 if (inputs.length)
                     await page.getByRole('tab', { name: 'Feeds', exact: true }).click();
                 for (const name of inputs) {
-                    const feed = page.getByRole('switch', { name: 'Feed ' + name, exact: true });
+                    const feed = page.getByRole('switch', {
+                        name: 'Allow data source ' + name,
+                        exact: true
+                    });
                     if (!(await feed.isChecked())) await feed.click();
                     await expect(feed).toBeEnabled();
                     await expect(feed).toBeChecked();
@@ -265,7 +272,7 @@ if (app)
                             { $set: { 'content.slides': slides } }
                         );
                 }
-                const pendingPeers = 'Unable to confirm edits on every gateway. Retry.';
+                const pendingPeers = 'Couldn’t confirm everyone’s latest edits. Try again.';
                 await saveCanvasVersion();
                 await openReview();
                 const preview = page

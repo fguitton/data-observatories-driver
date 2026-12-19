@@ -9,6 +9,16 @@ import { workspace } from '~/lib/workspaceClient';
 
 import { WorkspaceFrame } from './WorkspaceFrame';
 
+/**
+ * What the preview panel says when its build failed. The header already says the preview couldn’t
+ * update; while the error is shown under the code the panel points there rather than repeating it,
+ * and once that is hidden the panel gives the error's first line.
+ */
+export function previewWaiting(error: string | undefined, errorShown: boolean) {
+    if (!error) return undefined;
+    return errorShown ? 'The reason is shown under the code.' : error.split('\n')[0];
+}
+
 export function StudioPreview({
     project,
     entry,
@@ -25,8 +35,8 @@ export function StudioPreview({
     /** The panel's own header: build status, which presentation receives live edits, and hide. */
     toolbar?: { status: ReactNode; session?: ReactNode; hide: () => void };
     session?: Session;
-    /** What the panel says while there is no build to show, such as why it failed. */
-    waiting?: ReactNode;
+    /** What the panel says while there is no build to show (see `previewWaiting`). */
+    waiting?: string;
 }) {
     const [simulated, simulate] = useState('');
     const { data: choices = [] } = useQuery({

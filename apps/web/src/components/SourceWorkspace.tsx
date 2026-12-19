@@ -45,7 +45,7 @@ import {
     useLiveSessions,
     useStudioLink
 } from '~/components/StudioLive';
-import { StudioPreview } from '~/components/StudioPreview';
+import { previewWaiting, StudioPreview } from '~/components/StudioPreview';
 import { WorkspaceAssets } from '~/components/WorkspaceAssets';
 import { WorkspaceChanges, snapshot, type Change } from '~/components/WorkspaceChanges';
 import { WorkspaceDebug } from '~/components/WorkspaceDebug';
@@ -358,7 +358,7 @@ const SYNC_WORDS: Record<Sync, string> = {
     Saving: 'Saving…',
     Offline: 'Offline · edits kept in this tab',
     'Editor unavailable': 'Editor unavailable',
-    Conflict: 'Unsent edits'
+    Conflict: 'Edits not saved yet'
 };
 type Panel = 'commit' | 'assets' | 'test';
 /**
@@ -382,9 +382,12 @@ async function unsentOnly(vault: DraftVault, rows: StoredDraft[]) {
     return kept;
 }
 function storageFailure() {
-    toast.warning('Local recovery unavailable. Download unsent edits before leaving.', {
-        id: 'draft-storage'
-    });
+    toast.warning(
+        'This browser can’t keep a backup of your edits. Download any unsaved edits before you leave.',
+        {
+            id: 'draft-storage'
+        }
+    );
 }
 
 export function SourceWorkspace({
@@ -405,8 +408,8 @@ export function SourceWorkspace({
         return (
             <EmptyState
                 className="m-6"
-                title="Code editor locked"
-                body="Reopen Studio to check your session before you carry on."
+                title="Code editor paused"
+                body="Studio needs to check you’re still signed in. Reopen Studio to carry on."
                 action={<Button onClick={() => location.reload()}>Reopen Studio</Button>}
             />
         );
@@ -471,7 +474,7 @@ function CodeWorkspace({
                         setCopies(rows);
                         setRecoveryProblem(
                             locked
-                                ? 'Some drafts could not be unlocked or upgraded. Older copies may still be unencrypted on this device.'
+                                ? 'Some backup copies of your edits couldn’t be opened or protected. Older copies may still be stored unprotected on this device.'
                                 : ''
                         );
                     }
@@ -479,7 +482,7 @@ function CodeWorkspace({
             } catch {
                 if (active && !loaded)
                     setRecoveryProblem(
-                        'Encrypted recovery unavailable. Close older Studio tabs and check your connection. Download unsent edits before leaving.'
+                        'This browser can’t keep a protected backup of your edits. Close other Studio tabs and check your connection. Download any unsaved edits before you leave.'
                     );
             } finally {
                 checking = false;
@@ -517,8 +520,7 @@ function CodeWorkspace({
     const [unsaved, setUnsaved] = useState(false);
     useBlocker({
         shouldBlockFn: () =>
-            unsaved &&
-            !window.confirm('Changes have not reached Studio. Leave without sharing them?'),
+            unsaved && !window.confirm('Some edits haven’t been saved yet. Leave anyway?'),
         enableBeforeUnload: resolving
     });
 
@@ -530,7 +532,8 @@ function CodeWorkspace({
         void workspace<Tree & { scope?: string }>(id, 'tree?recovery=1')
             .then((tree) => {
                 if (tree.scope) setVault(new DraftVault(id, tree.scope, lock));
-                else setRecoveryProblem('Local recovery is disabled for this session.');
+                else
+                    setRecoveryProblem('This browser won’t keep a backup of your edits this time.');
                 setTree((old) => (old && old.version > tree.version ? old : tree));
             })
             .catch((err) => setProblem(err.message));
@@ -709,7 +712,7 @@ function CodeWorkspace({
     const current = tree?.refName ?? 'main';
     if (!tree)
         return problem ? (
-            <ErrorNotice className="m-6" title="Source is unavailable" body={problem} />
+            <ErrorNotice className="m-6" title="Couldn’t open this project’s code" body={problem} />
         ) : (
             <output className="m-6 block text-text-2">Opening source…</output>
         );
@@ -721,14 +724,14 @@ function CodeWorkspace({
             setTree(initialized);
             setPanel(null);
             open('elements/Welcome.tsx');
-            toast.success('Created the first version on main');
+            toast.success('Code added. The Welcome example is saved as the first version on main.');
         });
     const close = () => {
         setPanel(null);
         setProblem('');
     };
     const error = problem && !panel && (
-        <ErrorNotice className="mx-4 mt-3" title="That did not work" body={problem} />
+        <ErrorNotice className="mx-4 mt-3" title="Couldn’t finish that" body={problem} />
     );
     const create = async (file: { path: string; text: string }) => {
         setBusy(true);
@@ -757,11 +760,13 @@ function CodeWorkspace({
                 <button
                     type="button"
                     aria-expanded={showError}
-                    title="Show or hide the build error"
+                    title="Show or hide what stopped the preview updating"
                     className="cursor-pointer truncate font-semibold text-err underline underline-offset-2"
                     onClick={() => hideError(showError ? tree?.version : undefined)}
                 >
-                    {draft.hash ? 'Showing the last good build' : 'Preview failed'}
+                    {draft.hash
+                        ? 'Preview shows your last working code'
+                        : 'Preview couldn’t update'}
                 </button>
             ) : draft.hash ? (
                 'Preview ready'
@@ -881,7 +886,7 @@ function CodeWorkspace({
                 )}
             </StudioFiles>
             <section
-                aria-label={'Source of ' + current}
+                aria-label={'Code on ' + current}
                 className="flex h-full min-h-0 min-w-0 flex-col bg-bg"
             >
                 {error}
@@ -898,8 +903,8 @@ function CodeWorkspace({
                                 className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2"
                             >
                                 <span className="min-w-0 flex-1 break-all">
-                                    Unsent copy of <span className="font-mono">{copy.path}</span> on
-                                    this device · {new Date(copy.updated).toLocaleString()}
+                                    Unsaved edits to <span className="font-mono">{copy.path}</span>,
+                                    kept on this device · {new Date(copy.updated).toLocaleString()}
                                 </span>
                                 <Button
                                     size="sm"
@@ -944,7 +949,7 @@ function CodeWorkspace({
                                         })
                                     }
                                 >
-                                    Review local copy
+                                    Review these edits
                                 </Button>
                                 <Button
                                     size="sm"
@@ -995,8 +1000,8 @@ function CodeWorkspace({
                                 <CodeIcon className="size-7 text-text-2" aria-hidden />
                                 <h3 className="font-semibold">Work in your browser</h3>
                                 <p className="mb-2 flex-1 text-text-2">
-                                    Make the first version on main and open the example in the
-                                    shared editor.
+                                    Add a Welcome example as the first version and open it in
+                                    Studio’s code editor.
                                 </p>
                                 <Button disabled={blocked} onClick={initialize}>
                                     Edit in Studio
@@ -1006,8 +1011,8 @@ function CodeWorkspace({
                                 <TerminalWindowIcon className="size-7 text-text-2" aria-hidden />
                                 <h3 className="font-semibold">Use your own editor</h3>
                                 <p className="mb-2 flex-1 text-text-2">
-                                    Get the Git address and preview commands. The first clone makes
-                                    the same first version.
+                                    Get the Git address and the commands to preview on your
+                                    computer. Your first clone adds the same Welcome example.
                                 </p>
                                 <Button
                                     variant="outline"
@@ -1073,7 +1078,7 @@ function CodeWorkspace({
                                         <Button
                                             size="icon-sm"
                                             variant="ghost"
-                                            aria-label="Dismiss the build error"
+                                            aria-label="Hide the preview error"
                                             onClick={() => hideError(tree?.version)}
                                         >
                                             <XIcon />
@@ -1229,7 +1234,7 @@ function CodeWorkspace({
                                         body={
                                             tree.files.length
                                                 ? 'Choose a file in the panel to edit the shared draft.'
-                                                : 'Add an element, slide or backend from the panel.'
+                                                : 'Add a live element, live background or server code from the Files panel.'
                                         }
                                     />
                                 )}
@@ -1272,12 +1277,7 @@ function CodeWorkspace({
                                                     : draft.hash
                                             }
                                             entry={preview.kind + '/' + preview.name}
-                                            waiting={
-                                                draft.error
-                                                    ? 'The preview could not be built: ' +
-                                                      draft.error.split('\n')[0]
-                                                    : undefined
-                                            }
+                                            waiting={previewWaiting(draft.error, showError)}
                                         />
                                     </div>
                                 </ResizablePanel>
@@ -1299,7 +1299,7 @@ function CodeWorkspace({
                         </DialogTitle>
                     </DialogHeader>
                     <DialogBody className="overflow-y-auto">
-                        {problem && <ErrorNotice title="That did not work" body={problem} />}
+                        {problem && <ErrorNotice title="Couldn’t finish that" body={problem} />}
                         {panel === 'commit' && (
                             <form
                                 id="save-version"
@@ -1321,9 +1321,9 @@ function CodeWorkspace({
                                 }}
                             >
                                 <p className="text-text-2">
-                                    Saves the shared code on{' '}
-                                    <span className="font-mono">{current}</span> as a version, with
-                                    everyone’s edits. The Gallery keeps its release until someone
+                                    Saves everyone’s code edits on{' '}
+                                    <span className="font-mono">{current}</span> as a version. The
+                                    Gallery keeps showing its current release until someone
                                     publishes.
                                     {mainBranch ? '' : ' Developers pull it as a Git commit.'}
                                 </p>
@@ -1339,8 +1339,9 @@ function CodeWorkspace({
                         {panel === 'assets' && (
                             <>
                                 <p className="text-text-2">
-                                    Link library media by path. Media stays outside Git and releases
-                                    pin its versions.
+                                    Give media files a path so your code can use them. The files
+                                    stay in Media, and each release keeps the exact file it was
+                                    published with.
                                 </p>
                                 <WorkspaceAssets
                                     id={id}
@@ -1406,8 +1407,8 @@ function CodeWorkspace({
             <ConfirmDialog
                 open={!!discarding}
                 onOpenChange={(next) => !next && setDiscarding(undefined)}
-                title="Delete this unsent copy?"
-                description="It is removed from this browser. The shared draft is unchanged."
+                title="Delete these unsaved edits?"
+                description="They are removed from this browser. The shared draft stays as it is."
                 confirmLabel="Delete copy"
                 danger
                 onConfirm={() => {

@@ -56,11 +56,7 @@ export function WorkspaceGit({
         }
     }
     if (tree.gitHidden)
-        return (
-            <p>
-                Restore this branch in Git to clone it. Its commit and Studio history are preserved.
-            </p>
-        );
+        return <p>This branch is archived. Restore it to clone it; its history is kept.</p>;
     return (
         <section
             aria-label="Git repository"
@@ -127,11 +123,11 @@ export function WorkspaceGit({
                         {!tree.commit && tree.dirty
                             ? 'Commit the Studio draft before cloning. Uncommitted files stay in Studio.'
                             : !tree.commit && refs.some((r) => r.key)
-                              ? 'Close this dialog and select a committed source branch to clone it. Main has no commits.'
+                              ? 'Main has no saved code yet. Close this and choose a branch that has a commit to clone it.'
                               : tree.commit
                                 ? 'Clones include committed files only. Commit Studio drafts before pushing from your editor.'
-                                : 'The first clone, fetch or remote listing adds the SDK and a Welcome element. To import existing code, push it first.'}{' '}
-                        Publishing stays in Stages.
+                                : 'Your first clone adds the Vizzy SDK and a Welcome example. To bring in existing code, push it first.'}{' '}
+                        You still publish from Versions.
                     </p>
                 </div>
                 <div className="min-w-0 space-y-3 border-t pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
@@ -231,7 +227,7 @@ export function WorkspaceGit({
                         <div className="space-y-3 border-t pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
                             <h4 className="font-semibold">Work in the browser</h4>
                             <p className="text-text-2">
-                                Create the first commit on main with the SDK and a Welcome element.
+                                Add a Welcome example to main as the first version and edit it here.
                             </p>
                             <Button disabled={blocked} onClick={initialize}>
                                 Edit in Studio

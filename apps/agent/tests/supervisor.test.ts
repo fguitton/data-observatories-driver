@@ -105,7 +105,7 @@ test('Studio uses the configured supervisor, preserves full sessions and fails c
         vm.close();
         await stop();
         expect(await executionAvailable()).toBeFalse();
-        await assert.rejects(invoke('globalThis.invoke=()=>1'), /unavailable/);
+        await assert.rejects(invoke('globalThis.invoke=()=>1'), /can’t run on this Vizzy server/);
     } finally {
         if (old === undefined) delete process.env.VIZZY_SUPERVISOR_SOCKET;
         else process.env.VIZZY_SUPERVISOR_SOCKET = old;

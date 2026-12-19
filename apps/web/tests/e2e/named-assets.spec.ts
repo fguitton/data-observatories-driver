@@ -145,13 +145,13 @@ test.describe('media asset persistence', () => {
         await expect(linked.or(start)).toBeVisible();
         if (await start.isVisible()) await start.click();
         await linked.click();
-        const field = page.getByLabel('Project upload');
+        const field = page.getByLabel('Media file');
         const path = 'test/' + randomUUID();
         await page.getByLabel('Library path').fill(path);
         const option = field.locator('option').filter({ hasText: name });
         await expect(option).toHaveCount(1);
         await field.selectOption((await option.getAttribute('value'))!);
-        await page.getByRole('button', { name: 'Link asset' }).click();
+        await page.getByRole('button', { name: 'Link file' }).click();
         const prepare = page.getByRole('button', { name: 'Prepare preview' });
         await expect(prepare).toBeVisible();
         const dir = await mkdtemp(resolve(tmpdir(), 'vizzy-library-'));

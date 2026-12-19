@@ -13,7 +13,7 @@ export const workspaceSettings = z
                     .regex(/^library\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/),
                 z.string().regex(/^[a-f0-9]{24}$/)
             )
-            .refine((value) => Object.keys(value).length <= 100, 'Up to 100 library bindings')
+            .refine((value) => Object.keys(value).length <= 100, 'Link up to 100 media files.')
             .optional(),
         services: z
             .record(
@@ -26,7 +26,7 @@ export const workspaceSettings = z
                     })
                     .strict()
             )
-            .refine((v) => Object.keys(v).length <= 4, 'Up to four active services')
+            .refine((v) => Object.keys(v).length <= 4, 'Turn on up to four services.')
             .optional(),
         boundTasks: z.array(z.string()).max(200).optional(),
         schedules: z.record(

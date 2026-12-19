@@ -17,7 +17,10 @@ export async function validatePinned(id: string, content: StageContent, release:
     );
     const metadata = bundle as typeof bundle & { commit?: string; configVersion?: number };
     if (metadata.commit !== release.source || metadata.configVersion !== release.configVersion)
-        throw new WorkspaceError('The pinned build does not match the saved source.', 409);
+        throw new WorkspaceError(
+            'The code in this release doesn’t match the saved code. Review it again.',
+            409
+        );
     checkPrograms(content, bundle.programs);
     return bundle;
 }
@@ -29,12 +32,12 @@ async function load(repo: Repository, id: string) {
         commit.workspaceBranch !== repo.branch ||
         (!commit.isMutableHead && commit.isAutoSave)
     )
-        throw new WorkspaceError('Select a valid presentation revision');
+        throw new WorkspaceError('Choose a saved version of the presentation.');
     return commit;
 }
 async function flush(id: string) {
     if (!(await flushPeers(id)) || !(await flushLocal(id)))
-        throw new WorkspaceError('Unable to confirm edits on every gateway. Retry.', 409);
+        throw new WorkspaceError('Couldn’t confirm everyone’s latest edits. Try again.', 409);
 }
 export async function review(repo: Repository, base: Head, id: string) {
     let commit = await load(repo, id);
@@ -49,7 +52,7 @@ export async function review(repo: Repository, base: Head, id: string) {
     });
     if (!release && !base.commit)
         throw new WorkspaceError(
-            'Commit the workspace source in Code before reviewing a release.',
+            'Save the code as a version in Source before reviewing a release.',
             409
         );
     const build = release
@@ -75,7 +78,7 @@ export async function review(repo: Repository, base: Head, id: string) {
     if (published) {
         const current = await dbCol.commits.findById(published);
         if (!current || current.projectId !== repo.id || current.stageId !== commit.stageId)
-            throw new WorkspaceError('Published revision changed. Refresh the stage.', 409);
+            throw new WorkspaceError('The published version changed. Reload this page.', 409);
         const pin = await collections.workspace.releases.findOne({
             _id: published,
             project: repo.id,

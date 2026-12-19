@@ -80,7 +80,7 @@ export function ProjectFeeds({ project }: { project: string }) {
     if (feeds.isError)
         return (
             <ErrorNotice
-                title="Couldn't read feeds"
+                title="Couldn’t load data sources"
                 body={feeds.error.message}
                 onRetry={() => void feeds.refetch()}
             />
@@ -89,14 +89,14 @@ export function ProjectFeeds({ project }: { project: string }) {
         return (
             <EmptyState
                 icon={DatabaseIcon}
-                title="No feeds"
-                body="Operators approve read-only data for projects. None is available yet."
+                title="No data sources yet"
+                body="Operations approves outside data that projects can read. None has been approved yet."
             />
         );
     return (
         <div className="flex flex-col gap-3">
             <p className="text-text-2">
-                A feed you turn on reaches this project’s services at their next run.
+                A data source you allow reaches this project’s services the next time they run.
             </p>
             <ul className="divide-y divide-line rounded-box border border-line">
                 {feeds.data.inputs.map((input) => (
@@ -104,7 +104,7 @@ export function ProjectFeeds({ project }: { project: string }) {
                         <DatabaseIcon className="size-4.5 shrink-0 text-text-2" aria-hidden />
                         <span className="min-w-0 flex-1 truncate font-mono">{input.name}</span>
                         <Switch
-                            aria-label={'Feed ' + input.name}
+                            aria-label={'Allow data source ' + input.name}
                             checked={input.enabled}
                             disabled={!feeds.data.admin || toggle.isPending}
                             onCheckedChange={(enabled) =>
@@ -160,7 +160,7 @@ function ServiceModesForm({
     const settings = useSettings(project);
     const [draft, setDraft] = useState<ServiceDraft>();
     const save = useSaveSettings(project, () => {
-        toast.success('Service modes saved for the next release');
+        toast.success('Service settings saved. They apply when you next publish.');
         close();
     });
     if (settings.isPending)
@@ -211,9 +211,9 @@ function ServiceModesForm({
         >
             <SheetBody className="flex flex-col gap-6">
                 <p className="text-text-2">
-                    From the next release. Only the published release runs services for every wall.
-                    A new contract version starts with empty state; walls on earlier releases keep
-                    the version they match.
+                    Takes effect when you next publish. Services on displays always use the
+                    published release. Raise the data version when the shape of stored data changes.
+                    A new data version starts empty; displays on earlier releases keep their data.
                 </p>
                 {!services.length && (
                     <p className="text-text-2">Add a service under server/ in Source first.</p>
@@ -239,7 +239,7 @@ function ServiceModesForm({
                                 </SelectContent>
                             </Select>
                         </Field>
-                        <Field id={'version-' + name} label="Contract version">
+                        <Field id={'version-' + name} label="Data version">
                             <Input
                                 id={'version-' + name}
                                 type="number"
@@ -258,9 +258,10 @@ function ServiceModesForm({
                                 onCheckedChange={(warm) => set(name, { warm })}
                             />
                             <span>
-                                Warm standby
+                                Keep a backup ready
                                 <span className="block text-text-2">
-                                    A second gateway keeps its checkpoint, to take over at once.
+                                    A second server keeps a copy of the latest state and takes over
+                                    at once if the first stops.
                                 </span>
                             </span>
                         </label>
@@ -293,7 +294,7 @@ export function TaskSchedules({
     const settings = useSettings(project);
     const [draft, setDraft] = useState<TaskDraft>();
     const save = useSaveSettings(project, () => {
-        toast.success('Schedules saved for the next release');
+        toast.success('Schedules saved. They apply when you next publish.');
         close();
     });
     if (settings.isPending) return <Skeleton className="h-40" />;
@@ -339,9 +340,9 @@ export function TaskSchedules({
             }}
         >
             <p className="text-text-2">
-                From the next release. Give an interval in seconds, or leave it empty to turn a task
-                off. Keep shared jobs on the published release; let a task run on every release on a
-                wall only if it is safe to run once per version at the same time.
+                Takes effect when you next publish. Set how often each task runs, in seconds, or
+                leave it empty to turn it off. Tick the box only if it is safe for the task to run
+                once for each release on a display at the same time.
             </p>
             {!tasks.length && (
                 <p className="text-text-2">Add a task under server/ in Source first.</p>

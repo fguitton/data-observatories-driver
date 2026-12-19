@@ -38,7 +38,8 @@ export async function debugInvocation(repo: Repository, request: unknown) {
     const entry = bundle.programs?.find(
         (p) => p.path === path && ['backend', 'service', 'task', 'function'].includes(p.kind)
     );
-    if (!entry) throw new WorkspaceError('Build the selected server entry first', 404);
+    if (!entry)
+        throw new WorkspaceError('Wait for the preview to update, then test this file.', 404);
     const event = sample.input && typeof sample.input === 'object' ? sample.input : {};
     const args =
         entry.kind === 'service'

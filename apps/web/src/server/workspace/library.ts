@@ -127,9 +127,7 @@ export async function indexLibrary(repo: Repository, bindings: Record<string, st
                 throw new WorkspaceError('Choose a project upload for ' + path, 409);
             if (!row.mediaIndex || row.mediaProcessing || row.mediaFailed)
                 throw new WorkspaceError(
-                    'Media indexing is incomplete for ' +
-                        path +
-                        '. Wait for processing to finish and retry.',
+                    path + ' is still being prepared. Try again when it’s ready.',
                     409
                 );
             const { version, index } = row.mediaIndex;

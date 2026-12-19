@@ -101,8 +101,8 @@ function LocalPreview({ id }: { id: string }) {
         <div className="space-y-2 border-t pt-3">
             <h4 className="font-semibold">Local preview</h4>
             <p>
-                Run the local preview first. Only connect to a project you trust. It can read all
-                linked files. Keep this panel open while testing.
+                Start the preview on your computer first. Only connect code you trust: it can read
+                every linked file. Keep this panel open while you test.
             </p>
             <div className="flex flex-wrap items-center gap-2">
                 {!hash ? (
@@ -198,7 +198,7 @@ export function WorkspaceAssets({
             setPath('');
             setSelected('');
             changed();
-            toast.success('Asset links saved for the next build');
+            toast.success('Media links saved. They apply once the preview updates.');
         } catch (e) {
             setError((e as Error).message);
         } finally {
@@ -210,16 +210,17 @@ export function WorkspaceAssets({
             <div className="space-y-2">
                 <h3 className="font-semibold">Library · {tree.refName ?? 'main'}</h3>
                 <p>
-                    Link project uploads to paths for this branch. All programs in the release can
-                    read linked files. Click a path to copy its SDK reference.
+                    Give uploaded files a path on this experiment so your code can use them. All
+                    code in the release can read them. Click a path to copy the line to use in your
+                    code.
                 </p>
                 {(error || uploads.error) && <p role="alert">{error || uploads.error?.message}</p>}
                 {config && suggestions.length > 0 && (
                     <details>
                         <summary>Review {suggestions.length} suggested links</summary>
                         <p>
-                            Double underscores in upload names separate path segments. Duplicate
-                            names and existing links are skipped.
+                            A double underscore in a file name becomes a folder (logo__dark.png →
+                            logo/dark). Names already used or linked are skipped.
                         </p>
                         {suggestions.map(([path, id]) => (
                             <div key={path}>
@@ -235,7 +236,7 @@ export function WorkspaceAssets({
                                 void save({ ...library, ...Object.fromEntries(suggestions) })
                             }
                         >
-                            Link listed uploads
+                            Link these files
                         </Button>
                     </details>
                 )}
@@ -243,7 +244,7 @@ export function WorkspaceAssets({
                     <div key={key} className="flex flex-wrap items-center gap-3">
                         <CopyPath path={key} />
                         <span className="break-all">
-                            {options.find((a) => a.id === value)?.name ?? 'Missing upload'}
+                            {options.find((a) => a.id === value)?.name ?? 'File no longer in Media'}
                         </span>
                         <Button
                             variant="outline"
@@ -291,12 +292,12 @@ export function WorkspaceAssets({
                     </label>
                     <select
                         className="max-w-full rounded border bg-bg p-2"
-                        aria-label="Project upload"
+                        aria-label="Media file"
                         required
                         value={selected}
                         onChange={(e) => setSelected(e.target.value)}
                     >
-                        <option value="">Choose an upload</option>
+                        <option value="">Choose a media file</option>
                         {options.map((a) => (
                             <option key={a.id} value={a.id}>
                                 {a.folder ? a.folder + '/' : ''}
@@ -308,13 +309,14 @@ export function WorkspaceAssets({
                         type="submit"
                         disabled={!config || busy || !options.some((a) => a.id === selected)}
                     >
-                        {library['library/' + path] ? 'Replace link' : 'Link asset'}
+                        {library['library/' + path] ? 'Replace link' : 'Link file'}
                     </Button>
                 </form>
             </div>
             <div className="space-y-2 border-t pt-3">
                 <h3 className="font-semibold">
-                    Repository · {tree.dirty ? 'Draft' : tree.commit.slice(0, 8) || 'No commits'}
+                    Files in code ·{' '}
+                    {tree.dirty ? 'not saved yet' : tree.commit.slice(0, 8) || 'no saved versions'}
                 </h3>
                 {files.length ? (
                     files.map((f) => (

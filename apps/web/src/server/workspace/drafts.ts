@@ -22,7 +22,7 @@ export async function editFile(
     if (text === null && entries.length === base.files.length)
         throw new WorkspaceError('No such file', 404);
     if (path.toLowerCase() === 'vizzy.json' && text !== null)
-        throw new WorkspaceError('Configure scheduled tasks in the Code tab');
+        throw new WorkspaceError('Set task schedules in Task settings, not in a file.');
     if (text !== null)
         entries.push({
             ...(await repo.entry(path, text)),
@@ -73,7 +73,7 @@ export async function document(repo: Repository, head: Head, path: string) {
     if (!file) throw new WorkspaceError('File removed', 404);
     if (file.size > editorLimit)
         throw new WorkspaceError(
-            'Large assets and vendor modules are read-only in Studio. Update through Git.',
+            'Large files and third-party code can’t be edited in Studio. Change them with Git.',
             413
         );
     const doc = new Y.Doc();
@@ -92,7 +92,10 @@ export async function merge(repo: Repository, base: Head, path: string, update: 
         if (doc.store.pendingStructs || doc.store.pendingDs) throw conflict();
         const draft = Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64');
         if (draft.length > 900000)
-            throw new WorkspaceError('Commit and reopen this large draft', 413);
+            throw new WorkspaceError(
+                'This file is too large to edit here. Save a version, then open it again.',
+                413
+            );
         return await editFile(repo, base, path, doc.getText('source').toString(), draft);
     } finally {
         doc.destroy();

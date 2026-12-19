@@ -328,7 +328,7 @@ test('⌘S in Split saves the pane that has focus', async ({ page }) => {
 
     await page.locator('.cm-content').click();
     await page.keyboard.press('ControlOrMeta+s');
-    await expect(dialog).toContainText('Saves the shared code on');
+    await expect(dialog).toContainText('Saves everyone’s code edits on');
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
 

@@ -100,7 +100,7 @@ export async function buildRevision(
     draft = false
 ) {
     if (!draft && (base.dirty || !base.commit))
-        throw new WorkspaceError('Commit all changes before building', 409);
+        throw new WorkspaceError('Save your code as a version first.', 409);
     if (base.files.some((f) => f.path === 'vizzy.json'))
         throw new WorkspaceError(
             'Unrecognised legacy settings. Review the file, save schedules in Studio and remove the legacy file before building.'
@@ -113,7 +113,7 @@ export async function buildRevision(
     } catch (e) {
         if (e instanceof WorkspaceError) throw e;
         throw new WorkspaceError(
-            e instanceof Error ? e.message.slice(0, 500) : 'Build failed',
+            e instanceof Error ? e.message.slice(0, 500) : 'Couldn’t prepare the code.',
             422
         );
     }

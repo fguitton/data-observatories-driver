@@ -113,12 +113,12 @@ export function PreviewRuntime({
     const title = !running
         ? 'Test server code'
         : data.error
-          ? 'Server test failed'
+          ? 'Test run failed'
           : data.waitingFor?.length
             ? 'Waiting for data'
             : data.active !== data.requested
-              ? 'Starting server test…'
-              : 'Server test running';
+              ? 'Starting test run…'
+              : 'Test run on';
     return (
         <Popover
             open={open}
@@ -146,18 +146,18 @@ export function PreviewRuntime({
                 {!data ? (
                     <p role="status">
                         {runtime.failed
-                            ? 'Could not check the server test. Reopen this menu to retry.'
+                            ? 'Couldn’t check the test run. Reopen this menu to try again.'
                             : 'Checking for a running test…'}
                     </p>
                 ) : running ? (
                     <>
                         <p>
                             {data.automatic ? (
-                                'The live wall started this test automatically without external data.'
+                                'The display showing your draft started this test by itself, without outside data.'
                             ) : (
                                 <>
                                     {data.mode === 'live'
-                                        ? 'Reading published service results.'
+                                        ? 'Using results from the published services.'
                                         : data.mode === 'sandbox'
                                           ? 'Using approved live data sources.'
                                           : 'Running without live data sources.'}{' '}
@@ -166,7 +166,7 @@ export function PreviewRuntime({
                                         : 'Another tab is keeping this test running.'}
                                 </>
                             )}{' '}
-                            Each live wall has its own test state.
+                            Each display showing your draft keeps its own test data.
                         </p>
                         {!!data.waitingFor?.length && (
                             <p>
@@ -183,7 +183,7 @@ export function PreviewRuntime({
                         )}
                         {!!data.delegated?.length && (
                             <details>
-                                <summary>Technical details</summary>Running on other workers ·{' '}
+                                <summary>Technical details</summary>Also running on other servers ·{' '}
                                 {data.delegated.join(', ')}
                             </details>
                         )}
@@ -265,9 +265,8 @@ export function PreviewRuntime({
                                         Use sample data (optional)
                                     </summary>
                                     <p className="my-2 text-xs text-text-2">
-                                        Close this section or leave it empty to test without
-                                        external data. To simulate a feed, replace price with your
-                                        feed name.
+                                        Leave this empty to test without outside data. To imitate a
+                                        data source, replace “price” with its name.
                                     </p>
                                     <textarea
                                         aria-label="Sample data (JSON)"
