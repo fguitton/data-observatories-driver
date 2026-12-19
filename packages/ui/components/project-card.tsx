@@ -6,7 +6,7 @@ import {
     WarningIcon,
     XIcon
 } from '@phosphor-icons/react';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 
 import { cn } from '../lib/utils';
 import { Badge } from './badge';
@@ -198,41 +198,20 @@ function ProjectAbout({ project }: { project: Project }) {
     );
 }
 
-function ProjectCardDialogBody({
-    project,
-    wallId,
-    wallName,
-    format,
-    presenting,
-    autoOpenSignal,
-    onShowOnWall,
-    onControllerTokenRequest,
-    showUnavailableMessage,
-    signInHref,
-    onActiveWallIdChange,
-    releaseWallSignal
-}: ProjectCardProps & {
-    onActiveWallIdChange: (wallId: string | null) => void;
-    /** Another session took the wall: this card no longer holds it, so closing it ends nothing. */
-    releaseWallSignal?: string | number | null;
-}) {
-    const reasonId = useId();
-    const { state, fullscreen, minimize, close } = useMorphingDialog();
-    const nativeFrame = useRef<HTMLIFrameElement>(null);
-    const showInFlightRef = useRef(false);
-    const [isShowing, setIsShowing] = useState(false);
-    const [showError, setShowError] = useState<string | null>(null);
-    const [activeWallId, setActiveWallId] = useState<string | null>(null);
+/**
+ * The controller's portal grant for the wall this card presents on: requested when the card holds
+ * the wall, renewed before it lapses and whenever the wall's binding changes.
+ */
+export function useControllerGrant(
+    activeWallId: string | null,
+    onControllerTokenRequest: ProjectCardProps['onControllerTokenRequest'],
+    customController: boolean,
+    frame: RefObject<HTMLIFrameElement | null>
+) {
     const [controllerPortalToken, setControllerPortalToken] = useState<string | null>(null);
     const [grantFailed, setGrantFailed] = useState(false);
     // Bumped by Try again to request the controller's grant afresh after it failed.
     const [grantAttempt, setGrantAttempt] = useState(0);
-    const [aboutOpen, setAboutOpen] = useState(false);
-
-    const hasController = Boolean(activeWallId);
-    const isFullscreen = state === 'fullscreen';
-    const customController = Boolean(project.customControlUrl?.trim());
-
     useEffect(() => {
         if (!activeWallId || !onControllerTokenRequest) {
             setControllerPortalToken(null);
@@ -266,15 +245,22 @@ function ProjectCardDialogBody({
                     setControllerPortalToken(grant);
                     return;
                 }
-                if (revision === undefined) setControllerPortalToken(grant.token);
-                else if (launchId ? grant.launchId !== launchId : revision !== grant.revision) {
+                if (
+                    revision !== undefined &&
+                    (launchId ? grant.launchId !== launchId : revision !== grant.revision)
+                ) {
                     setControllerPortalToken(null);
                     return;
-                } else
-                    nativeFrame.current?.contentWindow?.postMessage(
+                }
+                // The open frame takes a renewal by message and keeps its address; the token
+                // still becomes the one a frame mounts with next, so resuming from the orb
+                // never connects with a spent one.
+                if (revision !== undefined)
+                    frame.current?.contentWindow?.postMessage(
                         { type: 'vizzy:renew', wallId: activeWallId, token: grant.token },
                         window.location.origin
                     );
+                setControllerPortalToken(grant.token);
                 revision = grant.revision;
                 launchId = grant.launchId;
                 if (!customController && launchId)
@@ -302,7 +288,64 @@ function ProjectCardDialogBody({
             detach?.();
             clearTimeout(timer);
         };
-    }, [activeWallId, grantAttempt, onControllerTokenRequest, customController]);
+    }, [activeWallId, grantAttempt, onControllerTokenRequest, customController, frame]);
+
+    const retry = useCallback(() => setGrantAttempt((n) => n + 1), []);
+    return { token: controllerPortalToken, failed: grantFailed, retry };
+}
+
+/** A frame keeps the address it mounted with: later tokens reach it as renewals. */
+function ControllerFrame({
+    src,
+    title,
+    frame
+}: {
+    src: string;
+    title: string;
+    frame: RefObject<HTMLIFrameElement | null>;
+}) {
+    const [mounted] = useState(src);
+    return (
+        <iframe ref={frame} title={title} src={mounted} className="h-full w-full border-0 bg-bg" />
+    );
+}
+
+function ProjectCardDialogBody({
+    project,
+    wallId,
+    wallName,
+    format,
+    presenting,
+    autoOpenSignal,
+    onShowOnWall,
+    onControllerTokenRequest,
+    showUnavailableMessage,
+    signInHref,
+    onActiveWallIdChange,
+    releaseWallSignal
+}: ProjectCardProps & {
+    onActiveWallIdChange: (wallId: string | null) => void;
+    /** Another session took the wall: this card no longer holds it, so closing it ends nothing. */
+    releaseWallSignal?: string | number | null;
+}) {
+    const reasonId = useId();
+    const { state, fullscreen, minimize, close } = useMorphingDialog();
+    const nativeFrame = useRef<HTMLIFrameElement>(null);
+    const showInFlightRef = useRef(false);
+    const [isShowing, setIsShowing] = useState(false);
+    const [showError, setShowError] = useState<string | null>(null);
+    const [activeWallId, setActiveWallId] = useState<string | null>(null);
+    const [aboutOpen, setAboutOpen] = useState(false);
+
+    const hasController = Boolean(activeWallId);
+    const isFullscreen = state === 'fullscreen';
+    const customController = Boolean(project.customControlUrl?.trim());
+
+    const {
+        token: controllerPortalToken,
+        failed: grantFailed,
+        retry: retryGrant
+    } = useControllerGrant(activeWallId, onControllerTokenRequest, customController, nativeFrame);
 
     const handleShowOnWall = async () => {
         if (!onShowOnWall || !wallId || showInFlightRef.current) return;
@@ -406,11 +449,10 @@ function ProjectCardDialogBody({
                     ) : null}
                     <div className="relative min-w-0 flex-1">
                         {controllerUrl ? (
-                            <iframe
-                                ref={nativeFrame}
+                            <ControllerFrame
+                                frame={nativeFrame}
                                 title={`Controller for ${project.name}`}
                                 src={controllerUrl}
-                                className="h-full w-full border-0 bg-bg"
                             />
                         ) : (
                             <div className="grid h-full place-items-center p-8 text-center">
@@ -428,7 +470,7 @@ function ProjectCardDialogBody({
                                             variant="outline"
                                             size="touch"
                                             className="mt-2"
-                                            onClick={() => setGrantAttempt((n) => n + 1)}
+                                            onClick={retryGrant}
                                         >
                                             Try again
                                         </Button>
