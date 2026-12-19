@@ -402,7 +402,7 @@ export async function updateImageTileAsset(
             await fenceLease(job, owner, session);
             const payload = job.payload as ProcessImageTilesPayload;
             if (!(await dbCol.assets.updateDeepZoomJob(payload.assetId, state, fields, session))) {
-                throw new Error('Image asset is no longer available for processing.');
+                throw new Error('This image was removed before it could be prepared.');
             }
         })
     );
@@ -438,7 +438,7 @@ export async function completeImageTileJob(
                     session
                 ))
             ) {
-                throw new Error('Image asset is no longer available for processing.');
+                throw new Error('This image was removed before it could be prepared.');
             }
             await collections.jobs.updateOne(
                 { _id: job._id },
@@ -490,7 +490,7 @@ export async function failImageTileJob(
                     : {
                           ...dimensions,
                           status: 'failed',
-                          error: 'Image processing failed. Please contact the project administrator.'
+                          error: 'Couldn’t prepare this image for displays. Your other media are fine. Ask a facility operator to retry it.'
                       },
                 {},
                 session
@@ -546,7 +546,7 @@ export async function reconcileStalledImageTiles(nodeId: string) {
                         width: payload.width,
                         height: payload.height,
                         status: 'failed',
-                        error: 'Image processing stopped after repeated worker interruptions.'
+                        error: 'Couldn’t prepare this image: processing was interrupted several times. Ask a facility operator to retry it.'
                     },
                     {},
                     session

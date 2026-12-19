@@ -716,7 +716,7 @@ test('an administrator can re-encode a retained original once without replacing 
                 .click();
         };
         await run();
-        await expect(page.getByText(/Queued a separate library copy/)).toBeVisible();
+        await expect(page.getByText(/New video copy queued/)).toBeVisible();
         const lookup = { projectId: original.projectId, name: 'wave.webm (re-encoded)' };
         await expect
             .poll(

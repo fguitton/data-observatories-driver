@@ -21,7 +21,7 @@ type Options = {
     page: number;
 };
 export function jobDetail(j: JobDocument) {
-    if (j.status === 'stalled') return 'Worker lease expired';
+    if (j.status === 'stalled') return 'Worker stopped responding';
     if (j.status === 'completed') {
         if (!j.result || !('ocr' in j.result)) return 'Processed';
         // Only the fixed reason is shown. Stored text is never echoed.
@@ -29,16 +29,16 @@ export function jobDetail(j: JobDocument) {
             ? 'Skipped: ' + tooLargeReason
             : j.result.ocr;
     }
-    if (!j.error) return j.status === 'running' ? 'Processing' : 'Awaiting worker';
+    if (!j.error) return j.status === 'running' ? 'Processing' : 'Waiting for a worker';
     // The image text worker stores one of a fixed set of short reasons.
     if (j.type === 'recognize_image_text') return imageTextDetail(j.error);
     // Child process stderr can contain local paths. Only expose a diagnosis.
     if (/ENOENT|not found|unavailable|missing/i.test(j.error))
-        return 'Source or processor unavailable';
+        return 'Original file or processing tool missing';
     if (/timeout|timed out/i.test(j.error)) return 'Processing timed out';
     if (/lease|heartbeat/i.test(j.error)) return 'Worker interrupted';
     if (/ffmpeg/i.test(j.error)) return 'Video conversion failed';
-    if (/tile/i.test(j.error)) return 'Tile generation or publication failed';
+    if (/tile/i.test(j.error)) return 'Couldn’t prepare the deep-zoom tiles';
     return 'Processing failed. Check server logs with the job ID.';
 }
 export async function processingPage(db: Db, pool: string, options: Options, admin: boolean) {
@@ -159,9 +159,10 @@ export async function retryJob(db: Db, id: string) {
                 { _id, status: { $in: ['failed', 'stalled'] } },
                 { session }
             );
-            if (!job) throw Error('This job is no longer retryable.');
+            if (!job) throw Error('This job can’t be retried any more. Refresh the list.');
             if (job.type === 'process_image_tiles') {
-                if (!('assetId' in job.payload)) throw Error('Missing tiled asset');
+                if (!('assetId' in job.payload))
+                    throw Error('The image for this job no longer exists.');
                 const reset = await projectLibraryCollections(db).assets.updateOne(
                     {
                         _id: new ObjectId(job.payload.assetId),

@@ -66,7 +66,13 @@ function JobList() {
     const head = (
         <PageHead
             title="Processing"
-            description={<span className="text-text-3">Updates every 5 s</span>}
+            description={
+                <span>
+                    Vizzy prepares uploaded images and videos for displays and reads the text in
+                    images. This page shows that work and the workers doing it.{' '}
+                    <span className="text-text-3">Updates every 5 s.</span>
+                </span>
+            }
             actions={
                 admin && (
                     <Button
@@ -109,16 +115,20 @@ function JobList() {
             )}
             {waiting ? (
                 <Notice state="degraded">
-                    Queued work is waiting for an eligible worker. Check the pool and shared
-                    storage.
+                    Some jobs are waiting because no worker can take them. Check the worker pool and
+                    shared storage.
                 </Notice>
             ) : !data.workers.some((w) => w.live) ? (
                 <Notice state="degraded">No worker has checked in recently.</Notice>
             ) : null}
             {c.error ? (
-                <Notice state="degraded">Library inspection failed. The worker will retry.</Notice>
+                <Notice state="degraded">
+                    The library check failed. It will try again by itself.
+                </Notice>
             ) : c.checked && report.dataUpdatedAt - c.checked > 1200000 ? (
-                <Notice state="delayed">Coverage is from the last successful check.</Notice>
+                <Notice state="delayed">
+                    Search coverage is from the last check that finished.
+                </Notice>
             ) : null}
             <RequestStatus
                 loading={false}
@@ -127,7 +137,7 @@ function JobList() {
             />
             {encode.isError && (
                 <Notice state="error">
-                    Re-encoding failed. Check the job list before retrying.
+                    Couldn’t start the new video copy. Check the job list before trying again.
                 </Notice>
             )}
             {encode.isSuccess && (
@@ -135,13 +145,14 @@ function JobList() {
                     {encode.data === 'exists'
                         ? 'A job already exists for this encoding profile.'
                         : encode.data
-                          ? 'Queued a separate library copy. Existing presentations keep the previous video.'
-                          : 'Original unavailable. Upload the original file again from the asset library.'}
+                          ? 'New video copy queued. Presentations keep the video they use now.'
+                          : 'The original video is missing. Upload it again in the project’s media.'}
                 </output>
             )}
             {action.isError && (
                 <Notice state="error" retry={() => void report.refetch()}>
-                    Action failed. Refresh job status before retrying.
+                    Couldn’t do that. Refresh the list to see the job’s current state, then try
+                    again.
                 </Notice>
             )}
             {action.isSuccess && (
@@ -184,7 +195,7 @@ function JobList() {
                         <h2 className="text-body font-semibold">Search coverage</h2>
                         <span className={subtitle}>
                             {c.error
-                                ? 'Check interrupted · retrying'
+                                ? 'Check interrupted. Trying again.'
                                 : c.checked
                                   ? dateTime(c.checked)
                                   : 'First check in progress'}
@@ -214,8 +225,9 @@ function JobList() {
                         </div>
                     ))}
                     <p className={subtitle}>
-                        {c.assets.toLocaleString()} assets · {c.empty} scans without text ·{' '}
-                        {c.skipped} skipped after inspection
+                        {c.assets.toLocaleString()} {c.assets === 1 ? 'media file' : 'media files'}{' '}
+                        · {c.empty} {c.empty === 1 ? 'image' : 'images'} with no text · {c.skipped}{' '}
+                        skipped
                     </p>
                 </section>
                 <section className="flex flex-col gap-3 rounded-box border border-line p-4">
@@ -233,7 +245,7 @@ function JobList() {
                             <div className="flex items-center gap-2 text-ui" key={w.id}>
                                 <CpuIcon size={17} />
                                 <span className="font-medium">
-                                    {w.kind === 'tiles' ? 'Deep Zoom' : 'Media & OCR'}
+                                    {w.kind === 'tiles' ? 'Deep Zoom' : 'Media and image text'}
                                 </span>
                                 <span className="min-w-0 truncate font-mono text-text-2">
                                     {w.name}
@@ -254,7 +266,7 @@ function JobList() {
             </div>
             <div className="flex flex-wrap items-center gap-3">
                 <h2 className="mr-auto text-body font-semibold">
-                    {job ? 'One job' : 'Job history'}
+                    {job ? 'Selected job' : 'Job history'}
                 </h2>
                 {job && (
                     <Button
