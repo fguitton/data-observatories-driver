@@ -40,6 +40,7 @@ const STUBBED_MODULES: Record<string, string[]> = {
     ],
     '~/lib/uploadTokens': ['revokeUploadToken', 'uploadOwnerForRevocation'],
     './workspace/branch': ['branchWorkspace'],
+    './publishRequests': ['tellRequesters'],
     './workspace/review': ['validatePinned'],
     './yjs/canvasSave': ['flushPeers', 'flushLocal'],
     '~/lib/scopePersistence': ['KeyedSerialQueue']
@@ -64,6 +65,7 @@ describe('listPublishedProjects', () => {
         updateRuntimeStageLayout: mock(() => undefined),
         revokeUploadToken: mock(() => undefined),
         uploadOwnerForRevocation: mock(() => null),
+        tellRequesters: mock(async () => undefined),
         KeyedSerialQueue: class {
             run<T>(_key: unknown, task: () => T) {
                 return task();
