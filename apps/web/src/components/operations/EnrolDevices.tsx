@@ -196,13 +196,16 @@ export function EnrolDevicesDialog({
             ).find((d) => d.id === payload.id);
             if (!knownDevice) {
                 setScanStatus('Code found, but this device has not connected to Vizzy yet.');
-                pushEvent(`Failed ${payload.id.slice(0, 8)}…: unknown device`, false);
+                pushEvent(`${payload.id.slice(0, 8)}…: not connected to Vizzy yet`, false);
                 continue;
             }
             const kind = knownDevice.kind;
             if (!kind) {
                 setScanStatus('Code found, but the device did not say what it is.');
-                pushEvent(`Failed ${payload.id.slice(0, 8)}…: missing device kind`, false);
+                pushEvent(
+                    `${payload.id.slice(0, 8)}…: didn’t say what kind of device it is`,
+                    false
+                );
                 continue;
             }
 

@@ -37,8 +37,8 @@ function AllDevices() {
         (d) => [d.id, d.label, d.assignedWallId, wallNames.get(d.assignedWallId ?? '')].join(' '),
         [
             {
-                title: 'Kind',
-                all: 'All kinds',
+                title: 'Type',
+                all: 'All types',
                 options: Object.values(KIND_NAME),
                 key: (d) => KIND_NAME[d.kind]
             },
@@ -58,7 +58,7 @@ function AllDevices() {
         <>
             <PageHead
                 title="Screens and controllers"
-                description={`${devices.length} ${devices.length === 1 ? 'device' : 'devices'}${pending ? `, ${pending} awaiting enrolment` : ''}. Enrol new ones from their wall.`}
+                description={`Every screen, controller and Gallery tablet that has connected to Vizzy. ${devices.length} ${devices.length === 1 ? 'device' : 'devices'}${pending ? `, ${pending} awaiting enrolment` : ''}. Enrol new ones from their display.`}
             />
             {devices.length ? (
                 <>

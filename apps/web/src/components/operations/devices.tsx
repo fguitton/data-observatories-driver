@@ -90,7 +90,7 @@ export function ForgetDevice({
                 open={confirm}
                 onOpenChange={setConfirm}
                 title={`Forget ${name}?`}
-                description={`Device ${device.id} is removed from Vizzy. To use it again, enrol it again by scanning its code.`}
+                description={`${name} is removed from Vizzy. To use it again, scan its code to enrol it.`}
                 confirmLabel="Forget device"
                 danger
                 pending={forget.isPending}
