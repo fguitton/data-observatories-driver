@@ -313,14 +313,17 @@ test.skipIf(!uri)(
                     expected: await t.expected(),
                     actor: 'amira@example.test'
                 }).then(
-                    () => ({ message: 'merged', conflicts: [] as string[] }),
-                    (e: { message: string; conflicts?: string[] }) => e
+                    () => ({ message: 'merged', conflicts: [] as { key: string; what: string }[] }),
+                    (e: { message: string; conflicts?: { key: string; what: string }[] }) => e
                 );
             const refused = await attempt();
             expect(refused.message).toBe('2 conflicts with main. Nothing changed.');
             expect(refused.conflicts).toEqual([
-                'Wide, slide “Intro”: the shape layer’s position',
-                'src/a.ts: changed on both sides'
+                {
+                    key: 'slides:wide:intro/layer/1',
+                    what: 'Wide, slide “Intro”: the shape layer’s position'
+                },
+                { key: 'code:src/a.ts', what: 'src/a.ts: changed on both sides' }
             ]);
             expect((await t.commits.findById(t.mainHead))!.contentRevision).toBe(
                 head.contentRevision
@@ -500,5 +503,62 @@ test.skipIf(!uri)(
             // Code activity says who merged what.
             const [event] = await t.main.activity(Number.MAX_SAFE_INTEGER);
             expect(event).toMatchObject({ by: 'amira@example.test', merged: 'lena/rework' });
+        })
+);
+
+test.skipIf(!uri)(
+    'choosing a side for each conflict merges everything else as before (VER-22, VER-25)',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            await t.edit(t.mainHead, [
+                { id: 'intro', order: 0, name: 'Intro', layers: [shape(1, { cx: 5 }), shape(2)] },
+                { id: 'map', order: 1, name: 'Map', layers: [shape(1)] }
+            ]);
+            await t.save(t.mainHead, 'Main');
+            await t.edit(t.branchHead, [
+                {
+                    id: 'intro',
+                    order: 0,
+                    name: 'Intro',
+                    layers: [shape(1, { cx: 9 }), shape(2, { cy: 4 })]
+                },
+                { id: 'map', order: 1, name: 'Map', layers: [shape(1)] }
+            ]);
+            await t.save(t.branchHead, 'Branch');
+            await t.code(t.main, { 'src/a.ts': lines('main', 'b', 'c', 'd'), 'src/m.ts': 'm' });
+            await t.code(t.main.at(t.key), {
+                'src/a.ts': lines('branch', 'b', 'c', 'd'),
+                'src/x.ts': 'x'
+            });
+            const merge = async (choices?: Record<string, 'main' | 'branch'>) =>
+                mergeIntoMain(t.deps, {
+                    project: t.info,
+                    branch: t.key,
+                    expected: await t.expected(),
+                    actor: 'amira@example.test',
+                    choices
+                });
+            // A choice for only one of them still refuses, listing the other.
+            await expect(merge({ 'code:src/a.ts': 'branch' })).rejects.toMatchObject({
+                conflicts: [
+                    {
+                        key: 'slides:wide:intro/layer/1',
+                        what: 'Wide, slide “Intro”: the shape layer’s position'
+                    }
+                ]
+            });
+            const merged = await merge({
+                'slides:wide:intro/layer/1': 'main',
+                'code:src/a.ts': 'branch'
+            });
+            expect(merged.code).toBe('merge');
+            const intro = (await t.commits.findById(t.mainHead))!.content.slides[0]!.layers;
+            expect(intro[0]!.config).toMatchObject({ cx: 5 });
+            expect(intro[1]!.config).toMatchObject({ cy: 4 });
+            const code = await t.main.head();
+            expect(await text(t.main, code, 'src/a.ts')).toBe(lines('branch', 'b', 'c', 'd'));
+            expect(await text(t.main, code, 'src/m.ts')).toBe('m');
+            expect(await text(t.main, code, 'src/x.ts')).toBe('x');
         })
 );

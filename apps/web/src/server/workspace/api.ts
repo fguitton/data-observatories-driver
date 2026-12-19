@@ -750,8 +750,15 @@ async function handleRequest(
                 );
             }
             if (path === 'merge' && method === 'POST' && branch) {
-                const expected = z
-                    .object({ main: z.number().int(), branch: z.number().int() })
+                const { choices, ...expected } = z
+                    .object({
+                        main: z.number().int(),
+                        branch: z.number().int(),
+                        choices: z
+                            .record(z.string().max(600), z.enum(['main', 'branch']))
+                            .refine((c) => Object.keys(c).length <= 500)
+                            .optional()
+                    })
                     .strict()
                     .parse(JSON.parse(raw));
                 try {
@@ -759,6 +766,7 @@ async function handleRequest(
                         project,
                         branch: branch[1],
                         expected,
+                        choices,
                         actor: actor.email,
                         record: (session) =>
                             audit.record(session, { branch: branch[1], merged: true })

@@ -917,6 +917,7 @@ function MergeIntoMain({
         queryKey: ['workspace-tree', projectId],
         queryFn: () => workspace<Tree>(projectId, 'tree')
     });
+    const [choices, setChoices] = useState<Record<string, 'main' | 'branch'>>({});
     const merge = useMutation({
         mutationFn: () =>
             workspace<{
@@ -924,7 +925,8 @@ function MergeIntoMain({
                 versions: { stage: string; number: number | null }[];
             }>(projectId + ':' + branch.key, 'merge', 'POST', {
                 main: main.data!.version,
-                branch: branchVersion
+                branch: branchVersion,
+                ...(Object.keys(choices).length ? { choices } : {})
             }),
         onSuccess: (merged) => {
             const number = merged.versions[0]?.number;
@@ -939,10 +941,13 @@ function MergeIntoMain({
         }
     });
     const behind = (divergence.slides?.behind ?? 0) + (divergence.code?.behind ?? 0);
-    const error = merge.error as (Error & { conflicts?: string[] }) | null;
+    const error = merge.error as (Error & { conflicts?: { key: string; what: string }[] }) | null;
+    // Conflict cards (VER-22): each thing both sides changed, with a choice of side.
+    const conflicts = error?.conflicts ?? [];
+    const undecided = conflicts.filter((c) => !choices[c.key]).length;
     return (
         <Dialog open onOpenChange={(open) => !open && onClose()}>
-            <DialogContent size="sm">
+            <DialogContent size={conflicts.length ? 'md' : 'sm'}>
                 <DialogHeader>
                     <DialogTitle>
                         Merge <span className="font-mono">{branch.name}</span> into main
@@ -960,34 +965,76 @@ function MergeIntoMain({
                         first. The experiment is then archived; Show archived brings it back.
                         Nothing is published until you publish.
                     </p>
-                    {error && (
-                        <ErrorNotice
-                            title={error.message}
-                            body={
-                                error.conflicts?.length ? (
-                                    <>
-                                        <ul className="list-disc pl-5">
-                                            {error.conflicts.map((c) => (
-                                                <li key={c}>{c}</li>
-                                            ))}
-                                        </ul>
-                                        <p className="mt-2">
-                                            Make each one the same on main or on{' '}
-                                            <span className="font-mono">{branch.name}</span>, then
-                                            merge again.
-                                        </p>
-                                    </>
-                                ) : undefined
-                            }
-                        />
+                    {error && !conflicts.length && <ErrorNotice title={error.message} />}
+                    {conflicts.length > 0 && (
+                        <section aria-label="Conflicts" className="flex flex-col gap-2">
+                            <p>
+                                {conflicts.length === 1
+                                    ? 'Main and ' + branch.name + ' changed one thing differently.'
+                                    : 'Main and ' +
+                                      branch.name +
+                                      ' changed ' +
+                                      conflicts.length +
+                                      ' things differently.'}{' '}
+                                Choose which to keep for each, then merge. Everything else merges as
+                                before.
+                            </p>
+                            <ul className="flex max-h-72 flex-col gap-2 overflow-auto">
+                                {conflicts.map((c) => (
+                                    <li key={c.key}>
+                                        <fieldset className="rounded-md border p-3">
+                                            <legend className="px-1">{c.what}</legend>
+                                            <span className="flex flex-wrap gap-4">
+                                                {(['main', 'branch'] as const).map((side) => (
+                                                    <label
+                                                        key={side}
+                                                        className="flex items-center gap-2"
+                                                    >
+                                                        <input
+                                                            type="radio"
+                                                            name={c.key}
+                                                            checked={choices[c.key] === side}
+                                                            onChange={() =>
+                                                                setChoices((old) => ({
+                                                                    ...old,
+                                                                    [c.key]: side
+                                                                }))
+                                                            }
+                                                        />
+                                                        {side === 'main' ? (
+                                                            'Keep main’s'
+                                                        ) : (
+                                                            <span>
+                                                                Use{' '}
+                                                                <span className="font-mono">
+                                                                    {branch.name}
+                                                                </span>
+                                                                ’s
+                                                            </span>
+                                                        )}
+                                                    </label>
+                                                ))}
+                                            </span>
+                                        </fieldset>
+                                    </li>
+                                ))}
+                            </ul>
+                        </section>
                     )}
                 </DialogBody>
                 <DialogFooter>
                     <Button variant="outline" onClick={() => onClose()}>
                         Cancel
                     </Button>
-                    <Button disabled={!main.data || merge.isPending} onClick={() => merge.mutate()}>
-                        {merge.isPending ? 'Merging…' : 'Merge into main'}
+                    <Button
+                        disabled={!main.data || merge.isPending || undecided > 0}
+                        onClick={() => merge.mutate()}
+                    >
+                        {merge.isPending
+                            ? 'Merging…'
+                            : conflicts.length
+                              ? 'Merge with these choices'
+                              : 'Merge into main'}
                     </Button>
                 </DialogFooter>
             </DialogContent>

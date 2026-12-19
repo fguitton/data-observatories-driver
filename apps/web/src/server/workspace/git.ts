@@ -569,6 +569,22 @@ export type SourceMerge =
       }
     | { kind: 'conflict'; paths: string[] };
 
+/** `tree` with each path as it is in the chosen side's commit, or without it if it isn't there. */
+async function choose(git: Git, tree: string, paths: string[], side: (path: string) => string) {
+    await git(['read-tree', tree]);
+    const lines = [];
+    for (const path of paths) {
+        const [entry] = (await git(['ls-tree', '-z', side(path), '--', path]))
+            .toString()
+            .split('\0')
+            .filter(Boolean);
+        const m = entry && /^(100644) blob ([a-f0-9]{40})\t/.exec(entry);
+        lines.push(m ? m[1] + ' ' + m[2] + '\t' + path : '0 ' + '0'.repeat(40) + '\t' + path);
+    }
+    await git(['update-index', '--index-info'], lines.join('\n') + '\n');
+    return (await git(['write-tree'])).toString().trim();
+}
+
 /**
  * Merges a branch's code into main's without writing main (VER-23). Main's history already
  * holding the branch's tip needs nothing; main not having moved since they split moves main to
@@ -579,7 +595,9 @@ export async function mergeSource(
     main: Repository,
     mainHead: Head,
     branch: Head,
-    message: string
+    message: string,
+    /** For a file both sides changed: keep main's version of it or the branch's (VER-22). */
+    choices: Record<string, 'main' | 'branch'> = {}
 ): Promise<SourceMerge> {
     if (mainHead.dirty || branch.dirty)
         throw new WorkspaceError('Save the code as a version first.', 409);
@@ -613,10 +631,17 @@ export async function mergeSource(
                     .toString()
                     .split('\0')
                     .filter(Boolean);
-                if (paths.length) return { kind: 'conflict', paths: [...new Set(paths)].sort() };
+                const conflicted = [...new Set(paths)].sort();
+                const open = conflicted.filter((path) => !choices[path]);
+                if (open.length) return { kind: 'conflict', paths: open };
+                const resolved = conflicted.length
+                    ? await choose(git, tree, conflicted, (path) =>
+                          choices[path] === 'main' ? mainHead.commit : branch.commit
+                      )
+                    : tree;
                 commit = (
                     await git(
-                        ['commit-tree', tree, '-p', mainHead.commit, '-p', branch.commit],
+                        ['commit-tree', resolved, '-p', mainHead.commit, '-p', branch.commit],
                         message + '\n'
                     )
                 )

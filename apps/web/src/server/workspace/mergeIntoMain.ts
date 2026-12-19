@@ -4,7 +4,7 @@ import type { ClientSession } from 'mongodb';
 
 import type { ObjectStore } from '~/lib/assetStorage';
 import { checkPrograms, requiresPrograms, type ProgramInfo } from '~/lib/releaseChecks';
-import { mergeSlides } from '~/lib/slideMerge';
+import { mergeSlides, type MergeChoices } from '~/lib/slideMerge';
 import { makeScopeLabel, type Layer } from '~/lib/types';
 import { divergence, tipOf, type Divergence, type GraphNode } from '~/lib/versionGraph';
 
@@ -39,9 +39,7 @@ export type MergeDeps = {
         findByProjectStage(project: string, stage: string): Promise<Commit[]>;
         readCanvasHead(
             id: string
-        ): Promise<
-            (Commit & { checkpoints: Checkpoint[]; indexUpdate?: string }) | null
-        >;
+        ): Promise<(Commit & { checkpoints: Checkpoint[]; indexUpdate?: string }) | null>;
         saveHeadSnapshot(
             id: string,
             expected: number,
@@ -85,11 +83,17 @@ export type MergeChange = {
     code: Head | null;
 };
 
+/**
+ * One thing both sides changed differently. `key` names it for a choice sent back with the next
+ * attempt (VER-22): `slides:<format>:<slide>[/…]` or `code:<path>`.
+ */
+export type MergeConflict = { key: string; what: string };
+
 /** A merge refused before anything changed; `conflicts` lists what both sides changed. */
 export class MergeRefused extends WorkspaceError {
     constructor(
         message: string,
-        readonly conflicts: string[] = []
+        readonly conflicts: MergeConflict[] = []
     ) {
         super(message, 409);
     }
@@ -293,7 +297,8 @@ async function prepareSlides(deps: MergeDeps, plan: Plan, project: string) {
  * code, as merge versions; nothing is published. Unsaved slide edits on both sides are saved as
  * versions first. If main has moved since the branch split, slides merge field by field (VER-21)
  * and code merges in Git (VER-23); anything both sides changed differently refuses the merge with
- * the list, and main is untouched. The merged code must build and carry every program its slides
+ * the list, and main is untouched, unless `choices` says which side to keep for each (VER-22). The
+ * merged code must build and carry every program its slides
  * use (VER-12). The experiment is archived as part of the merge.
  */
 export async function mergeIntoMain(
@@ -305,9 +310,12 @@ export async function mergeIntoMain(
         actor: string;
         /** Records the merge in the audit log, in the merge's transaction. */
         record?: (session: ClientSession) => Promise<void>;
+        /** The side a person chose for each conflict of an earlier attempt, by its key. */
+        choices?: MergeChoices;
     }
 ) {
     const { project, actor } = input;
+    const choices = input.choices ?? {};
     const main = repository(deps.workspace, deps.storage, project.id);
     const branch = main.at(input.branch);
     const [mainCode, branchCode] = await Promise.all([main.head(), branch.head()]);
@@ -347,7 +355,7 @@ export async function mergeIntoMain(
         formats.push({ stage, head: stage.headCommitId, own: own.id });
     }
 
-    const conflicts: string[] = [];
+    const conflicts: MergeConflict[] = [];
     const plans: Plan[] = [];
     for (const { stage, head, own } of formats) {
         const commits = await deps.commits.findByProjectStage(project.id, stage.id);
@@ -365,15 +373,24 @@ export async function mergeIntoMain(
             );
         const mainSlides = mainTip ? byId.get(mainTip)!.content.slides : [];
         const branchSlides = byId.get(branchTip!)!.content.slides;
+        const prefix = 'slides:' + stage.id + ':';
         const result = split.behind
             ? mergeSlides(
                   split.base ? byId.get(split.base)!.content.slides : null,
                   mainSlides,
-                  branchSlides
+                  branchSlides,
+                  Object.fromEntries(
+                      Object.entries(choices)
+                          .filter(([key]) => key.startsWith(prefix))
+                          .map(([key, side]) => [key.slice(prefix.length), side])
+                  )
               )
             : { slides: branchSlides, conflicts: [] };
         for (const c of result.conflicts)
-            conflicts.push(stage.name + ', slide “' + c.slideName + '”: ' + c.what);
+            conflicts.push({
+                key: prefix + c.key,
+                what: stage.name + ', slide “' + c.slideName + '”: ' + c.what
+            });
         plans.push({
             stage,
             head,
@@ -383,9 +400,20 @@ export async function mergeIntoMain(
             merged: result.slides
         });
     }
-    const source = await mergeSource(main, mainCode, branchCode, 'Merge ' + name + ' into main');
+    const source = await mergeSource(
+        main,
+        mainCode,
+        branchCode,
+        'Merge ' + name + ' into main',
+        Object.fromEntries(
+            Object.entries(choices)
+                .filter(([key]) => key.startsWith('code:'))
+                .map(([key, side]) => [key.slice('code:'.length), side])
+        )
+    );
     if (source.kind === 'conflict')
-        for (const path of source.paths) conflicts.push(path + ': changed on both sides');
+        for (const path of source.paths)
+            conflicts.push({ key: 'code:' + path, what: path + ': changed on both sides' });
     if (conflicts.length)
         throw new MergeRefused(
             conflicts.length === 1

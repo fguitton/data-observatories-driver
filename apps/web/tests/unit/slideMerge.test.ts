@@ -58,7 +58,13 @@ test('the same attribute changed differently on both sides is a conflict, named 
         layers: [layer(1, { cx: 70, label: 'Legend' }), layer(2)]
     }));
     expect(mergeSlides(base, main, branch).conflicts).toEqual([
-        { slide: 'intro', slideName: 'intro', layer: 1, what: 'the layer “Legend”’s position' }
+        {
+            key: 'intro/layer/1',
+            slide: 'intro',
+            slideName: 'intro',
+            layer: 1,
+            what: 'the layer “Legend”’s position'
+        }
     ]);
     // The same change on both sides is not a conflict.
     expect(mergeSlides(base, main, main).conflicts).toEqual([]);
@@ -69,6 +75,7 @@ test('a slide deleted on one side and changed on the other is a conflict; unchan
     const changed = edit(base, 'map', (s) => ({ ...s, layers: [layer(1, { cx: 5 })] }));
     expect(mergeSlides(base, changed, deleted).conflicts).toEqual([
         {
+            key: 'map',
             slide: 'map',
             slideName: 'map',
             what: 'the slide: deleted on one side, changed on the other'
@@ -102,4 +109,47 @@ test('text bodies stay whole: both sides editing the text is one conflict', () =
         [slide('intro', 0, [text('branch')])]
     );
     expect(conflicts.map((c) => c.what)).toEqual(['the text layer’s text']);
+});
+
+test('each conflict can be settled by choosing main’s or the experiment’s side (VER-22)', () => {
+    const main = edit(
+        edit(base, 'intro', (s) => ({
+            ...s,
+            name: 'Welcome',
+            layers: [layer(1, { cx: 50, width: 20 }), layer(2)]
+        })),
+        'map',
+        (s) => ({ ...s, layers: [layer(1, { cx: 5 })] })
+    );
+    const branch = edit(
+        base.filter((s) => s.id !== 'map'),
+        'intro',
+        (s) => ({ ...s, name: 'Hello', layers: [layer(1, { cx: 70 }), layer(2, { cy: 3 })] })
+    );
+    const open = mergeSlides(base, main, branch);
+    expect(open.conflicts.map((c) => c.key)).toEqual(['intro/name', 'intro/layer/1', 'map']);
+    // The experiment's name and position, and main's changed map slide.
+    const settled = mergeSlides(base, main, branch, {
+        'intro/name': 'branch',
+        'intro/layer/1': 'branch',
+        map: 'main'
+    });
+    expect(settled.conflicts).toEqual([]);
+    expect(settled.slides.map((s) => [s.id, s.name])).toEqual([
+        ['intro', 'Hello'],
+        ['map', 'map']
+    ]);
+    const [one, two] = settled.slides[0]!.layers;
+    // The chosen side wins only the clashing field; main's resize and the branch's move both stay.
+    expect(one!.config).toMatchObject({ cx: 70, width: 20 });
+    expect(two!.config).toMatchObject({ cy: 3 });
+    expect(settled.slides[1]!.layers[0]!.config).toMatchObject({ cx: 5 });
+    // Choosing the other way deletes the map slide.
+    expect(
+        mergeSlides(base, main, branch, {
+            'intro/name': 'main',
+            'intro/layer/1': 'main',
+            map: 'branch'
+        }).slides.map((s) => [s.id, s.name])
+    ).toEqual([['intro', 'Welcome']]);
 });

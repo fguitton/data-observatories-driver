@@ -7,7 +7,16 @@ type Slide = CommitDocument['content']['slides'][number];
 type Stored = Slide['layers'][number];
 
 /** One thing both sides changed differently, named for a person (VER-21). */
-export type SlideConflict = { slide: string; slideName: string; layer?: number; what: string };
+export type SlideConflict = {
+    /** Stable within a merge, so a person's choice for it can be sent back (VER-22). */
+    key: string;
+    slide: string;
+    slideName: string;
+    layer?: number;
+    what: string;
+};
+/** Which side a person chose for each conflict, by its key: main's or the experiment's. */
+export type MergeChoices = Record<string, 'main' | 'branch'>;
 
 /** JSON with keys sorted, so the same content stored in a different key order is equal. */
 function canonical(value: unknown): unknown {
@@ -79,7 +88,8 @@ function mergeLayer(
     base: Stored | undefined,
     main: Stored,
     branch: Stored,
-    conflict: (what: string) => void
+    conflict: (what: string) => void,
+    choice?: 'main' | 'branch'
 ): Stored {
     const b = fields(base) ?? new Map<string, unknown>(),
         m = fields(main)!,
@@ -88,6 +98,11 @@ function mergeLayer(
     const clashes = new Set<string>();
     for (const key of new Set([...b.keys(), ...m.keys(), ...x.keys()])) {
         const result = pick(b.get(key), m.get(key), x.get(key));
+        if ('conflict' in result && choice) {
+            const value = (choice === 'main' ? m : x).get(key);
+            if (value !== undefined) merged.set(key, value);
+            continue;
+        }
         if ('conflict' in result) {
             clashes.add(FIELD_NAMES[key] ?? key);
             continue;
@@ -108,7 +123,8 @@ function mergeLayers(
     base: Stored[],
     main: Stored[],
     branch: Stored[],
-    conflict: (what: string, layer?: number) => void
+    conflict: (what: string, layer?: number) => void,
+    choice: (layer: number) => 'main' | 'branch' | undefined
 ) {
     const id = (layer: Stored) => Number(layer.numericId);
     const b = new Map(base.map((l) => [id(l), l])),
@@ -122,8 +138,14 @@ function mergeLayers(
         if (!theirs) {
             // Removed on the branch: gone, unless main changed it since.
             if (!original) result.push(mine);
-            else if (!same(original, mine))
-                conflict(`the ${layerName(mine)}: removed on one side, changed on the other`, key);
+            else if (!same(original, mine)) {
+                if (choice(key) === 'main') result.push(mine);
+                else if (!choice(key))
+                    conflict(
+                        `the ${layerName(mine)}: removed on one side, changed on the other`,
+                        key
+                    );
+            }
             continue;
         }
         if (!original && !same(mine, theirs)) {
@@ -131,7 +153,7 @@ function mergeLayers(
             result.push(mine);
             continue;
         }
-        result.push(mergeLayer(original, mine, theirs, (what) => conflict(what, key)));
+        result.push(mergeLayer(original, mine, theirs, (what) => conflict(what, key), choice(key)));
     }
     for (const [key, theirs] of x) {
         if (m.has(key)) {
@@ -141,8 +163,14 @@ function mergeLayers(
         }
         const original = b.get(key);
         if (!original) result.push(theirs);
-        else if (!same(original, theirs))
-            conflict(`the ${layerName(theirs)}: removed on one side, changed on the other`, key);
+        else if (!same(original, theirs)) {
+            if (choice(key) === 'branch') result.push(theirs);
+            else if (!choice(key))
+                conflict(
+                    `the ${layerName(theirs)}: removed on one side, changed on the other`,
+                    key
+                );
+        }
     }
     return result.sort((p, q) => id(p) - id(q));
 }
@@ -164,10 +192,16 @@ function order(main: string[], branch: string[], kept: Set<string>) {
 /**
  * Merges the branch's slides into main's, field by field, against the version they both started
  * from (VER-21). Slides match by id and layers by number; a change on one side merges silently,
- * and only the same thing changed differently on both sides is a conflict. Main is not written
- * here: the caller writes the result only when there are no conflicts.
+ * and only the same thing changed differently on both sides is a conflict, unless `choices` says
+ * which side to keep for it (VER-22). Main is not written here: the caller writes the result only
+ * when there are no conflicts left.
  */
-export function mergeSlides(base: Slide[] | null, main: Slide[], branch: Slide[]) {
+export function mergeSlides(
+    base: Slide[] | null,
+    main: Slide[],
+    branch: Slide[],
+    choices: MergeChoices = {}
+) {
     const conflicts: SlideConflict[] = [];
     const b = new Map((base ?? []).map((s) => [s.id, s])),
         m = new Map(main.map((s) => [s.id, s])),
@@ -181,25 +215,38 @@ export function mergeSlides(base: Slide[] | null, main: Slide[], branch: Slide[]
         const mine = m.get(id),
             theirs = x.get(id),
             original = b.get(id);
-        const conflict = (what: string, layer?: number) =>
+        const keyOf = (part?: string) => id + (part ? '/' + part : '');
+        const conflict = (what: string, layer?: number, part?: string) =>
             conflicts.push({
+                key: keyOf(part ?? (layer !== undefined ? 'layer/' + layer : undefined)),
                 slide: id,
                 slideName: names.get(id) ?? 'A slide',
                 what,
                 ...(layer !== undefined ? { layer } : {})
             });
+        const chosen = <T>(part: string | undefined, onMain: T, onBranch: T) => {
+            const choice = choices[keyOf(part)];
+            return choice ? { value: choice === 'main' ? onMain : onBranch } : null;
+        };
         if (!mine || !theirs) {
             const kept = mine ?? theirs;
             if (!kept) continue;
             if (!original) merged.set(id, kept);
-            else if (!same(content(original), content(kept)))
-                conflict('the slide: deleted on one side, changed on the other');
+            else if (!same(content(original), content(kept))) {
+                const choice = chosen(undefined, mine, theirs);
+                if (!choice) conflict('the slide: deleted on one side, changed on the other');
+                else if (choice.value) merged.set(id, choice.value);
+            }
             continue;
         }
-        const name = pick<string>(original?.name ?? mine.name, mine.name, theirs.name);
-        const program = pick(original?.program, mine.program, theirs.program);
-        if ('conflict' in name) conflict('its name');
-        if ('conflict' in program) conflict('its background');
+        const picked = <T>(part: string, base: T, a: T, b: T) => {
+            const result = pick(base, a, b);
+            return 'conflict' in result ? (chosen(part, a, b) ?? result) : result;
+        };
+        const name = picked<string>('name', original?.name ?? mine.name, mine.name, theirs.name);
+        const program = picked('background', original?.program, mine.program, theirs.program);
+        if ('conflict' in name) conflict('its name', undefined, 'name');
+        if ('conflict' in program) conflict('its background', undefined, 'background');
         merged.set(id, {
             ...mine,
             name: 'value' in name ? name.value : mine.name,
@@ -208,7 +255,13 @@ export function mergeSlides(base: Slide[] | null, main: Slide[], branch: Slide[]
                     ? { program: undefined }
                     : { program: program.value }
                 : {}),
-            layers: mergeLayers(original?.layers ?? [], mine.layers, theirs.layers, conflict)
+            layers: mergeLayers(
+                original?.layers ?? [],
+                mine.layers,
+                theirs.layers,
+                conflict,
+                (layer) => choices[keyOf('layer/' + layer)]
+            )
         });
     }
     const ids = order(

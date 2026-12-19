@@ -37,7 +37,9 @@ export async function workspace<T>(
     if (!response.ok)
         throw Object.assign(Error(data.error ?? 'Workspace unavailable'), {
             status: response.status,
-            conflicts: Array.isArray(data.conflicts) ? (data.conflicts as string[]) : undefined
+            conflicts: Array.isArray(data.conflicts)
+                ? (data.conflicts as { key: string; what: string }[])
+                : undefined
         });
     return data;
 }
