@@ -9,17 +9,9 @@ import {
     UploadSimpleIcon
 } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
-import {
-    Dialog,
-    DialogClose,
-    DialogContent,
-    DialogDescription,
-    DialogTitle
-} from '@repo/ui/components/dialog';
 import { ProjectImage } from '@repo/ui/components/project-image';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { toast } from 'sonner';
 
 import { assetForUrl, revealPlace, shownIn, useMediaReveal } from '~/lib/mediaReveal';
 import {
@@ -31,7 +23,6 @@ import {
     type AssetLibraryAsset,
     isFontAsset
 } from '~/lib/mediaUtils';
-import { $deleteAsset } from '~/server/projects.fns';
 import {
     projectAssetsQueryOptions,
     projectPickerSelectedAssetsQueryOptions
@@ -39,6 +30,7 @@ import {
 
 import { AssetPreviewPortal, downloadAsset, isVideoAsset } from './AssetPreviewOverlay';
 import { FolderList, MoveToFolderDialog, folderLabel, useMediaFolders } from './media/MediaFolders';
+import { ProjectTrash, useMediaTrash } from './media/MediaTrash';
 import { UploadDialog } from './UploadDialog';
 
 interface AssetLibraryProps {
@@ -50,7 +42,8 @@ interface AssetLibraryProps {
     selectedAssetUrls?: string[];
     includeSelectedSoftDeletedInPicker?: boolean;
     onSelectAsset?: (asset: AssetLibraryAsset) => void;
-    onDeleteAsset?: (asset: AssetLibraryAsset) => Promise<void> | void;
+    /** Show the project's Trash: its owners and editors only. */
+    trash?: boolean;
 }
 
 export type { AssetLibraryAsset } from '~/lib/mediaUtils';
@@ -69,7 +62,7 @@ export function AssetLibrary({
     selectedAssetUrls = [],
     includeSelectedSoftDeletedInPicker = false,
     onSelectAsset,
-    onDeleteAsset
+    trash = false
 }: AssetLibraryProps) {
     const isPicker = mode === 'picker';
     const normalizeAssetUrl = (url: string) => url.replace(/^\/api\/assets\//, '');
@@ -77,6 +70,7 @@ export function AssetLibrary({
     const manager = useMediaFolders(projectId, projectAssetsQueryOptions(projectId).queryKey);
     const [folder, setFolder] = useState<string | null>(null);
     const [showFolders, setShowFolders] = useState(false);
+    const [trashOpen, setTrashOpen] = useState(false);
     const [moving, setMoving] = useState<{ id: string; name: string; folder?: string } | null>(
         null
     );
@@ -93,6 +87,7 @@ export function AssetLibrary({
         if (!asset) return;
         shown.current = revealRequest.id;
         setShowFolders(false);
+        setTrashOpen(false);
         setFolder(revealPlace(place, asset, projectId));
         setRevealed({ asset: asset.id, request: revealRequest.id });
     }, [assets, isPicker, place, projectId, revealRequest]);
@@ -188,11 +183,7 @@ export function AssetLibrary({
         selectedFallbackAssets
     ]);
     const queryClient = useQueryClient();
-    const [deleteTarget, setDeleteTarget] = useState<{
-        id: string;
-        name: string;
-        asset: AssetLibraryAsset;
-    } | null>(null);
+    const { remove } = useMediaTrash(projectId);
     const [preview, setPreview] = useState<{
         src: string;
         name: string;
@@ -200,28 +191,6 @@ export function AssetLibrary({
         blurhash?: string;
         sizes?: number[];
     } | null>(null);
-
-    const deleteAssetMutation = useMutation({
-        mutationFn: async (asset: AssetLibraryAsset) => {
-            if (onDeleteAsset) {
-                await onDeleteAsset(asset);
-                return;
-            }
-            await $deleteAsset({ data: { id: asset.id } });
-        },
-        onSuccess: () => {
-            queryClient.invalidateQueries({
-                queryKey: projectAssetsQueryOptions(projectId).queryKey
-            });
-            toast.success('File deleted');
-            setDeleteTarget(null);
-        },
-        onError: (e) => toast.error(e.message)
-    });
-
-    const handleDeleteClick = useCallback((asset: AssetLibraryAsset) => {
-        setDeleteTarget({ id: asset.id, name: asset.name, asset });
-    }, []);
 
     const handleUploadComplete = useCallback(() => {
         queryClient.invalidateQueries({
@@ -267,7 +236,11 @@ export function AssetLibrary({
                         >
                             <FolderIcon aria-hidden />
                             <span className="min-w-0 flex-1 truncate text-left">
-                                {place === null ? 'All media' : folderLabel(place)}
+                                {trashOpen
+                                    ? 'Trash'
+                                    : place === null
+                                      ? 'All media'
+                                      : folderLabel(place)}
                             </span>
                             <CaretDownIcon
                                 aria-hidden
@@ -278,14 +251,24 @@ export function AssetLibrary({
                             <FolderList
                                 manager={manager}
                                 current={place}
-                                onChange={setFolder}
+                                onChange={(f) => {
+                                    setFolder(f);
+                                    setTrashOpen(false);
+                                }}
+                                trash={
+                                    trash
+                                        ? { open: trashOpen, onOpen: () => setTrashOpen(true) }
+                                        : undefined
+                                }
                                 manage
                                 className="rounded-box border border-line p-1"
                             />
                         ) : null}
                     </div>
                 ) : null}
-                {sortedAssets.length === 0 &&
+                {trashOpen ? <ProjectTrash projectId={projectId} compact /> : null}
+                {!trashOpen &&
+                    sortedAssets.length === 0 &&
                     (isPicker ? (
                         <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-line text-xs text-text-2">
                             No media yet. Upload images or video to use them here.
@@ -300,7 +283,7 @@ export function AssetLibrary({
                         />
                     ))}
 
-                {sortedAssets.length > 0 && (
+                {!trashOpen && sortedAssets.length > 0 && (
                     <>
                         <div
                             className="grid gap-1.5"
@@ -448,11 +431,12 @@ export function AssetLibrary({
                                                     <button
                                                         onClick={(e) => {
                                                             e.stopPropagation();
-                                                            handleDeleteClick(asset);
+                                                            remove.mutate(asset);
                                                         }}
+                                                        disabled={remove.isPending}
                                                         className="flex h-5 w-5 cursor-pointer items-center justify-center rounded bg-black/60 text-white hover:bg-err"
-                                                        title="Delete file"
-                                                        aria-label={'Delete ' + asset.name}
+                                                        title="Remove"
+                                                        aria-label={'Remove ' + asset.name}
                                                     >
                                                         <TrashIcon size={12} />
                                                     </button>
@@ -527,41 +511,6 @@ export function AssetLibrary({
                     current={moving?.folder}
                     onClose={() => setMoving(null)}
                 />
-            ) : null}
-
-            {!isPicker ? (
-                <Dialog
-                    open={deleteTarget !== null}
-                    onOpenChange={(open) => {
-                        if (!open) setDeleteTarget(null);
-                    }}
-                >
-                    <DialogContent className="w-80 p-5">
-                        <DialogTitle>Delete file</DialogTitle>
-                        <DialogDescription className="mt-1">
-                            Are you sure you want to delete <strong>{deleteTarget?.name}</strong>?
-                        </DialogDescription>
-                        <div className="mt-4 flex justify-end gap-2">
-                            <DialogClose>
-                                <Button variant="outline" size="sm">
-                                    Cancel
-                                </Button>
-                            </DialogClose>
-                            <Button
-                                variant="destructive"
-                                size="sm"
-                                disabled={deleteAssetMutation.isPending}
-                                onClick={() => {
-                                    if (deleteTarget) {
-                                        deleteAssetMutation.mutate(deleteTarget.asset);
-                                    }
-                                }}
-                            >
-                                {deleteAssetMutation.isPending ? 'Deleting...' : 'Delete'}
-                            </Button>
-                        </div>
-                    </DialogContent>
-                </Dialog>
             ) : null}
         </div>
     );

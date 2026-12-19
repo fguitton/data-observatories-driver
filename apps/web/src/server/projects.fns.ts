@@ -38,7 +38,7 @@ import {
     openBranchHead,
     createProject,
     createStage,
-    deleteAsset,
+    removeAsset,
     deleteSlideFromCommit,
     ensureMutableHead,
     getAudits,
@@ -516,7 +516,7 @@ export const $archiveProject = createServerFn({ method: 'POST' })
         );
     });
 
-export const $deleteAsset = createServerFn({ method: 'POST' })
+export const $removeAsset = createServerFn({ method: 'POST' })
     .validator(z.object({ id: z.string() }))
     .middleware([authMiddleware])
     .handler(async ({ context, data }) => {
@@ -528,7 +528,7 @@ export const $deleteAsset = createServerFn({ method: 'POST' })
         if (!actor) {
             await denyProjectFn({
                 context,
-                operation: '$deleteAsset',
+                operation: '$removeAsset',
                 reasonCode: 'MISSING_ACTOR',
                 projectId,
                 resourceType: 'asset',
@@ -539,19 +539,19 @@ export const $deleteAsset = createServerFn({ method: 'POST' })
         if (assetRecord.public && actor.role !== 'admin') {
             await denyProjectFn({
                 context,
-                operation: '$deleteAsset',
+                operation: '$removeAsset',
                 reasonCode: 'PUBLIC_ASSET_DELETE_ADMIN_REQUIRED',
                 projectId,
                 resourceType: 'asset',
                 resourceId: data.id
             });
-            throw new Error('Only an administrator can delete shared media.');
+            throw new Error('Only an administrator can remove shared media.');
         }
         const allowed = await canEditProject(actor, projectId);
         if (!allowed) {
             await denyProjectFn({
                 context,
-                operation: '$deleteAsset',
+                operation: '$removeAsset',
                 reasonCode: 'PROJECT_EDIT_FORBIDDEN',
                 projectId,
                 resourceType: 'asset',
@@ -561,10 +561,10 @@ export const $deleteAsset = createServerFn({ method: 'POST' })
                 'You can view this project but not change it. Ask an owner to make you an editor.'
             );
         }
-        await deleteAsset(
+        await removeAsset(
             data.id,
             context.user.email,
-            buildProjectFnAuditContext(context, '$deleteAsset')
+            buildProjectFnAuditContext(context, '$removeAsset')
         );
     });
 

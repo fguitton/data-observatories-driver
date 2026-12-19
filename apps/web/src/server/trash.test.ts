@@ -13,7 +13,7 @@ import { MongoClient, ObjectId } from 'mongodb';
 
 import { assetReader } from '../lib/assetStorage';
 import type { WorkspaceDocuments } from './collections';
-import { emptyTrash, restoreFromTrash, trashList, trashedProject } from './trash';
+import { emptyTrash, projectTrash, restoreFromTrash, trashList } from './trash';
 import { digest, repository } from './workspace/store';
 
 const failure = (work: Promise<unknown>) =>
@@ -39,7 +39,19 @@ test.skipIf(!uri)(
             const audits = operationsCollections(db).audits;
             const projectId = new ObjectId();
             const project = String(projectId);
-            await rows.projects.insertOne({ _id: projectId, name: 'Argo floats' });
+            await rows.projects.insertOne({
+                _id: projectId,
+                name: 'Argo floats',
+                collaborators: [
+                    { email: 'owner@example.test', role: 'owner' },
+                    { email: 'editor@example.test', role: 'editor' },
+                    { email: 'viewer@example.test', role: 'viewer' }
+                ]
+            });
+            const editor = { email: 'editor@example.test', role: 'user' };
+            const viewer = { email: 'viewer@example.test', role: 'user' };
+            const stranger = { email: 'stranger@example.test', role: 'user' };
+            const operator = { email: 'operator@example.test', role: 'operator' };
             const repo = repository(ws, null, project);
 
             // A finished, indexed upload, as Media stores it.
@@ -105,20 +117,45 @@ test.skipIf(!uri)(
                 projectName: 'Argo floats',
                 deletedBy: 'editor@example.test'
             });
-            expect(await trashedProject(db, unused.id)).toBe(project);
+            // Another project's removed file is not in this project's Trash.
+            await rows.assets.insertOne({
+                projectId: new ObjectId(),
+                name: 'elsewhere.png',
+                url: 'elsewhere.png',
+                deletedAt: 5000
+            });
+            expect((await trashList(db)).count).toBe(4);
+            const own = await projectTrash(db, editor, project);
+            expect(own.count).toBe(3);
+            expect(own.items.map((item) => item.name)).toEqual(listed.items.map((i) => i.name));
+            expect(
+                (await projectTrash(db, { ...editor, email: 'owner@example.test' }, project)).count
+            ).toBe(3);
+            // Viewers, people outside the project and operators get no project Trash.
+            for (const person of [viewer, stranger, operator])
+                expect(await failure(projectTrash(db, person, project))).toContain(
+                    'owners and editors'
+                );
+            // Viewers and outsiders cannot restore either; nothing changes.
+            for (const person of [viewer, stranger])
+                expect(await failure(restoreFromTrash(db, unused.id, person))).toContain(
+                    'owners and editors'
+                );
+            expect((await projectTrash(db, editor, project)).count).toBe(3);
+            await rows.assets.deleteOne({ name: 'elsewhere.png' });
 
             // Undo puts it back in Media, recorded in Activity.
-            await restoreFromTrash(db, unused.id, 'editor@example.test');
+            await restoreFromTrash(db, unused.id, editor);
             expect((await rows.assets.findOne({ _id: new ObjectId(unused.id) }))?.deletedAt).toBe(
                 undefined
             );
-            expect(await trashedProject(db, unused.id)).toBeNull();
+            expect((await projectTrash(db, editor, project)).count).toBe(2);
             expect(await audits.findOne({ action: 'ASSET_RESTORED' })).toMatchObject({
                 actorId: 'editor@example.test',
                 projectId,
                 resourceId: unused.id
             });
-            expect(await failure(restoreFromTrash(db, unused.id, 'editor@example.test'))).toContain(
+            expect(await failure(restoreFromTrash(db, unused.id, editor))).toContain(
                 'no longer in Trash'
             );
             await rows.assets.updateOne(
@@ -151,11 +188,17 @@ test.skipIf(!uri)(
             });
             expect(await audits.countDocuments({ action: 'ASSET_PURGED' })).toBe(1);
 
+            // Operators restore any project's file from Operations.
+            await restoreFromTrash(db, released.id, operator);
+            expect(
+                (await rows.assets.findOne({ _id: new ObjectId(released.id) }))?.deletedAt
+            ).toBeUndefined();
+
             // A file whose deletion has started cannot come back half deleted.
             await rows.receipts.insertOne({ _id: failed, status: 'pending' });
-            expect(
-                await failure(restoreFromTrash(db, String(failed), 'editor@example.test'))
-            ).toContain('already being deleted');
+            expect(await failure(restoreFromTrash(db, String(failed), editor))).toContain(
+                'already being deleted'
+            );
         } finally {
             await db.dropDatabase();
             await client.close();

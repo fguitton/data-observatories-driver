@@ -542,7 +542,8 @@ export async function archiveProject(
     process.__BROADCAST_PROJECTS_CHANGED__?.(id);
 }
 
-export async function deleteAsset(
+/** Moves a file to Trash: it stays restorable until an operator empties Trash (AUT-61). */
+export async function removeAsset(
     assetId: string,
     userEmail: string,
     auditContext?: ProjectAuditContext
@@ -555,7 +556,7 @@ export async function deleteAsset(
 
     await dbCol.assets.softDelete(assetId, userEmail);
     await logAuditSuccess({
-        action: 'ASSET_DELETED',
+        action: 'ASSET_TRASHED',
         actorId: userEmail,
         projectId: asset.projectId,
         resourceType: 'asset',

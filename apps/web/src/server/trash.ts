@@ -2,6 +2,8 @@ import { operationsCollections, retentionCollections } from '@repo/db/project-li
 import { ObjectId, type Db } from 'mongodb';
 
 import type { ObjectStore } from '../lib/assetStorage';
+import { isAdmin, isOperator } from '../lib/authz';
+import { canEditIn } from '../lib/projectRole';
 import { inspectRetirement, retireUpload } from './assetRetention';
 
 type Location = { directory: string; dataDir?: string; store: ObjectStore | null };
@@ -40,12 +42,38 @@ const audit = (
         outcome: 'success'
     });
 
-export async function trashList(db: Db): Promise<{ count: number; items: TrashItem[] }> {
+/** Who asks: their account role and email, as the session gives them. */
+export type Person = Parameters<typeof canEditIn>[1] & { email: string };
+
+const staff = (person: Person) => isOperator(person.role) || isAdmin(person.role);
+
+/** A project's owners and editors (and administrators) manage its Trash, as they edit it. */
+async function editsProject(db: Db, person: Person, projectId: string) {
+    if (!ObjectId.isValid(projectId)) return false;
+    const project = await retentionCollections(db).projects.findOne(
+        { _id: new ObjectId(projectId) },
+        { projection: { collaborators: 1 } }
+    );
+    return !!project && canEditIn({ collaborators: project.collaborators ?? [] }, person);
+}
+
+const ofProject = (projectId: string) => ({
+    projectId: {
+        $in: [projectId, ...(ObjectId.isValid(projectId) ? [new ObjectId(projectId)] : [])]
+    }
+});
+
+/** Every project's Trash, for Operations; or one project's, given its ID. */
+export async function trashList(
+    db: Db,
+    projectId?: string
+): Promise<{ count: number; items: TrashItem[] }> {
     const rows = retentionCollections(db);
+    const filter = projectId ? { ...inTrash, ...ofProject(projectId) } : inTrash;
     const [count, assets] = await Promise.all([
-        rows.assets.countDocuments(inTrash),
+        rows.assets.countDocuments(filter),
         rows.assets
-            .find(inTrash, {
+            .find(filter, {
                 projection: { name: 1, projectId: 1, size: 1, deletedAt: 1, deletedBy: 1 }
             })
             .sort({ deletedAt: -1, _id: -1 })
@@ -73,23 +101,29 @@ export async function trashList(db: Db): Promise<{ count: number; items: TrashIt
     };
 }
 
-/** The project a removed file belongs to, for the caller's permission check; null if not in Trash. */
-export async function trashedProject(db: Db, id: string) {
-    if (!ObjectId.isValid(id)) return null;
-    const asset = await retentionCollections(db).assets.findOne(
-        { _id: new ObjectId(id), ...inTrash },
-        { projection: { projectId: 1 } }
-    );
-    return asset ? String(asset.projectId) : null;
+/** A project's Trash, in the project's Media: its owners and editors only (decision on D12). */
+export async function projectTrash(db: Db, person: Person, projectId: string) {
+    if (!(await editsProject(db, person, projectId)))
+        throw Error('Only this project’s owners and editors can see its Trash.');
+    return trashList(db, projectId);
 }
 
 /**
- * Puts a removed file back in its project's Media. A file whose permanent deletion has started
- * (a purge receipt exists) cannot come back.
+ * Puts a removed file back in its project's Media: the project's owners and editors, or operators
+ * and administrators. A file whose permanent deletion has started (a purge receipt exists) cannot
+ * come back.
  */
-export async function restoreFromTrash(db: Db, id: string, actor: string) {
+export async function restoreFromTrash(db: Db, id: string, person: Person) {
     const rows = retentionCollections(db);
+    if (!ObjectId.isValid(id)) throw Error('This file is no longer in Trash.');
     const _id = new ObjectId(id);
+    const trashed = await rows.assets.findOne(
+        { _id, ...inTrash },
+        { projection: { projectId: 1 } }
+    );
+    if (!trashed) throw Error('This file is no longer in Trash.');
+    if (!staff(person) && !(await editsProject(db, person, String(trashed.projectId))))
+        throw Error('Only this project’s owners and editors can restore it.');
     let project = '';
     await db.client.withSession((session) =>
         session.withTransaction(
@@ -107,7 +141,7 @@ export async function restoreFromTrash(db: Db, id: string, actor: string) {
             { writeConcern: { w: 'majority' } }
         )
     );
-    await audit(db, 'ASSET_RESTORED', actor, { projectId: project, resourceId: id });
+    await audit(db, 'ASSET_RESTORED', person.email, { projectId: project, resourceId: id });
 }
 
 export type EmptyTrashResult = {

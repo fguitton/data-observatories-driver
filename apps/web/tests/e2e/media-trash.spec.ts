@@ -16,6 +16,7 @@ async function harnessAssets() {
     // oxlint-disable-next-line repo/no-direct-db-collection -- Playwright has no in-process gateway.
     return { client, assets: client.db().collection('assets') };
 }
+const MOVED = 'Moved to Trash. Restore it from this project’s Trash.';
 const fixture = (name: string, extra: object = {}) => ({
     _id: new ObjectId(),
     projectId: new ObjectId(readHarnessManifest().fixtures.privateProjectId),
@@ -45,9 +46,7 @@ test.describe('an editor', () => {
             await page.getByRole('menuitem', { name: 'Remove' }).click();
             // No "Are you sure": the toast says where it went and offers Undo.
             await expect(page.getByRole('alertdialog')).toHaveCount(0);
-            const toast = page
-                .locator('[data-sonner-toast]')
-                .filter({ hasText: 'Moved to Trash. Restore it from Operations.' });
+            const toast = page.locator('[data-sonner-toast]').filter({ hasText: MOVED });
             await expect(toast).toBeVisible();
             await expect(card).toHaveCount(0);
             expect((await assets.findOne({ _id: row._id }))?.deletedAt).toBeGreaterThan(0);
@@ -55,6 +54,80 @@ test.describe('an editor', () => {
             await expect(page.getByText(row.name + ' is back in Media')).toBeVisible();
             await expect(card).toBeVisible();
             expect((await assets.findOne({ _id: row._id }))?.deletedAt).toBeUndefined();
+
+            // Removed again, it waits in the project's own Trash, with Restore.
+            await page.getByRole('button', { name: 'More actions for ' + row.name }).click();
+            await page.getByRole('menuitem', { name: 'Remove' }).click();
+            await expect(card).toHaveCount(0);
+            const folders = page.getByRole('navigation', { name: 'Folders' });
+            await folders.getByRole('button', { name: 'Trash', exact: true }).click();
+            const trash = page.getByRole('region', { name: 'Trash' });
+            await expect(trash).toContainText(row.name);
+            await trash.getByRole('button', { name: 'Restore ' + row.name }).click();
+            await expect(page.getByText(row.name + ' is back in Media')).toBeVisible();
+            await expect(trash.getByText(row.name)).toHaveCount(0);
+            await folders.getByRole('button', { name: /^All media/ }).click();
+            await expect(card).toBeVisible();
+            expect((await assets.findOne({ _id: row._id }))?.deletedAt).toBeUndefined();
+        } finally {
+            await assets.deleteOne({ _id: row._id });
+            await client.close();
+        }
+    });
+
+    // The editor's Media panel removes the same way, keeps the file on slides, and has the Trash.
+    test('removes from the editor’s Media panel and restores from its Trash', async ({ page }) => {
+        const { client, assets } = await harnessAssets();
+        const row = fixture('panel-trash-' + randomUUID() + '.png');
+        const { privateProjectId, privateCommitId, privateSlideId } =
+            readHarnessManifest().fixtures;
+        try {
+            await assets.insertOne(row);
+            await page.goto(
+                `/quarry/editor/${privateProjectId}/${privateCommitId}/${privateSlideId}`
+            );
+            await expect(page.getByText('Loading slide...')).toBeHidden();
+            await page.getByRole('tab', { name: 'Media' }).click();
+            const media = page.getByRole('tabpanel', { name: 'Media' });
+            const tile = media.locator('[data-asset-id]').filter({ hasText: row.name });
+            await expect(tile).toBeVisible();
+            await tile.hover();
+            await media.getByRole('button', { name: 'Remove ' + row.name, exact: true }).click();
+            // No "Are you sure" dialog: the toast offers Undo.
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+            await expect(
+                page.locator('[data-sonner-toast]').filter({ hasText: MOVED })
+            ).toBeVisible();
+            await expect(tile).toHaveCount(0);
+            const view = media.locator('button[aria-expanded]').first();
+            await view.click();
+            await media.locator('li').getByRole('button', { name: 'Trash', exact: true }).click();
+            const trash = media.getByRole('region', { name: 'Trash' });
+            await expect(trash).toContainText(row.name);
+            await trash.getByRole('button', { name: 'Restore ' + row.name }).click();
+            await expect(trash.getByText(row.name)).toHaveCount(0);
+            expect((await assets.findOne({ _id: row._id }))?.deletedAt).toBeUndefined();
+        } finally {
+            await assets.deleteOne({ _id: row._id });
+            await client.close();
+        }
+    });
+});
+
+test.describe('a project viewer', () => {
+    test.use({ storageState: actorStorageState('user_viewer') });
+
+    // The project's Trash is for its owners and editors only.
+    test('sees no Trash in the project’s Media', async ({ page }) => {
+        const { client, assets } = await harnessAssets();
+        const row = fixture('viewed-' + randomUUID() + '.png');
+        try {
+            await assets.insertOne(row);
+            await page.goto('/quarry/projects/' + String(row.projectId) + '/media');
+            await expect(page.getByTitle(row.name, { exact: true })).toBeVisible();
+            const folders = page.getByRole('navigation', { name: 'Folders' });
+            await expect(folders.getByRole('button', { name: /^All media/ })).toBeVisible();
+            await expect(page.getByRole('button', { name: 'Trash', exact: true })).toHaveCount(0);
         } finally {
             await assets.deleteOne({ _id: row._id });
             await client.close();

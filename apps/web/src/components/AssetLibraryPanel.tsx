@@ -1,16 +1,18 @@
+import { authQueryOptions } from '@repo/auth/tanstack/queries';
+import { useQuery } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { toast } from 'sonner';
 
 import { placeAssetInEditor } from '~/lib/editorMediaPlacement';
-import { useEditorStore } from '~/lib/editorStore';
-import { $deleteAsset } from '~/server/projects.fns';
+import { canEditIn } from '~/lib/projectRole';
+import { projectQueryOptions } from '~/server/projects.queries';
 
 import { AssetLibrary, type AssetLibraryAsset } from './AssetLibrary';
 
 /**
  * The editor's Media tab (decision 65): click a file to place it in the middle of the view, drag
- * it onto the slide to place it there, upload here or from a phone, and delete a file, which also
- * removes it from this slide (STU-P-50).
+ * it onto the slide to place it there, upload here or from a phone, and remove a file to Trash.
+ * The project's owners and editors also find its Trash here.
  */
 export function AssetLibraryPanel({ projectId }: { projectId: string }) {
     const addAssetAsLayer = useCallback(
@@ -31,30 +33,10 @@ export function AssetLibraryPanel({ projectId }: { projectId: string }) {
         [projectId]
     );
 
-    const deleteAsset = useCallback(async (asset: AssetLibraryAsset) => {
-        if (asset.deepZoom) {
-            await $deleteAsset({ data: { id: asset.id } });
-            return;
-        }
-        const store = useEditorStore.getState();
-        const assetUrl = asset.url;
-        const prefixedUrl = `/api/assets/${assetUrl}`;
-        for (const layer of store.layers.values()) {
-            if (
-                (layer.type === 'image' || layer.type === 'video') &&
-                (layer.url === assetUrl || layer.url === prefixedUrl)
-            ) {
-                store.removeLayer(layer.numericId);
-            }
-        }
-        await $deleteAsset({ data: { id: asset.id } });
-    }, []);
+    // Removing a file moves it to Trash and leaves it on slides, so Undo loses nothing (AUT-61).
+    const { data: user } = useQuery(authQueryOptions());
+    const { data: project } = useQuery(projectQueryOptions(projectId));
+    const canEdit = !!project && canEditIn(project, user);
 
-    return (
-        <AssetLibrary
-            projectId={projectId}
-            onSelectAsset={addAssetAsLayer}
-            onDeleteAsset={deleteAsset}
-        />
-    );
+    return <AssetLibrary projectId={projectId} onSelectAsset={addAssetAsLayer} trash={canEdit} />;
 }

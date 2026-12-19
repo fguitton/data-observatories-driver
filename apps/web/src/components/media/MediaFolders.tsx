@@ -174,6 +174,7 @@ export function FolderList({
     count,
     manage,
     allLabel = 'All media',
+    trash,
     className
 }: {
     manager: MediaFolders;
@@ -182,9 +183,12 @@ export function FolderList({
     count?: (folder: string | null) => number;
     manage: boolean;
     allLabel?: string;
+    /** The project's Trash, for its owners and editors only; while open, no folder is current. */
+    trash?: { open: boolean; onOpen: () => void };
     className?: string;
 }) {
     const { folders } = manager;
+    const at = (value: string | null) => !trash?.open && current === value;
     const [editing, setEditing] = useState<Editing | null>(null);
     const [over, setOver] = useState<string | null>(null);
 
@@ -213,14 +217,14 @@ export function FolderList({
             key={value ?? '*'}
             className={cn(
                 'group flex items-center rounded-ctl hover:bg-hover',
-                current === value && 'bg-hover',
+                at(value) && 'bg-hover',
                 over !== null && over === value && 'bg-accent-bg outline-2 outline-accent'
             )}
             {...(value === null ? {} : drop(value))}
         >
             <button
                 type="button"
-                aria-current={current === value || undefined}
+                aria-current={at(value) || undefined}
                 onClick={() => onChange(value)}
                 style={{ paddingLeft: 12 + depth * 16 }}
                 className="flex h-control min-w-0 flex-1 items-center gap-2 rounded-ctl pr-2 text-left text-text-2 outline-accent group-hover:text-text focus-visible:outline-2 aria-current:font-medium aria-current:text-text touch-only:h-touch"
@@ -287,13 +291,26 @@ export function FolderList({
                         f,
                         folderName(f),
                         f.split('/').length - 1,
-                        current === f ? (
+                        at(f) ? (
                             <FolderOpenIcon className="size-4 shrink-0" aria-hidden />
                         ) : (
                             <FolderIcon className="size-4 shrink-0" aria-hidden />
                         )
                     )
                 )}
+                {trash ? (
+                    <li className={cn('rounded-ctl hover:bg-hover', trash.open && 'bg-hover')}>
+                        <button
+                            type="button"
+                            aria-current={trash.open || undefined}
+                            onClick={trash.onOpen}
+                            className="flex h-control w-full items-center gap-2 rounded-ctl pr-2 pl-3 text-left text-text-2 outline-accent hover:text-text focus-visible:outline-2 aria-current:font-medium aria-current:text-text touch-only:h-touch"
+                        >
+                            <TrashIcon className="size-4 shrink-0" aria-hidden />
+                            <span className="min-w-0 flex-1 truncate">Trash</span>
+                        </button>
+                    </li>
+                ) : null}
             </ul>
             {manage ? (
                 <Button

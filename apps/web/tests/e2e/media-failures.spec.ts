@@ -58,7 +58,9 @@ test('an image cut short stays in Media as truncated, with Remove and no Try aga
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'More actions for ' + name }).click();
     await page.getByRole('menuitem', { name: 'Remove' }).click();
-    await expect(page.getByText('Moved to Trash. Restore it from Operations.')).toBeVisible();
+    await expect(
+        page.getByText('Moved to Trash. Restore it from this project’s Trash.')
+    ).toBeVisible();
     await expect(page.getByTitle(name, { exact: true })).toHaveCount(0);
 });
 

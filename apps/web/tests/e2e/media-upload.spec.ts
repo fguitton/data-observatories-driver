@@ -345,16 +345,19 @@ test('uploads image and video assets, persists metadata, and renders media on a 
         await expect(dirtyIndicator).toBeHidden({ timeout: 15_000 });
 
         await editorPage.goto(`/quarry/projects/${manifest.fixtures.mediaProjectId}/media`);
-        const deleteAsset = async (name: string) => {
-            const row = editorPage.getByRole('row').filter({ hasText: name });
-            await expect(row).toBeVisible({ timeout: 15_000 });
-            await row.getByTitle('Delete').click();
-            await editorPage.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
-            await expect(editorPage.getByText('File deleted').last()).toBeVisible();
-            await expect(row).toBeHidden({ timeout: 15_000 });
+        // Remove moves each file to the project's Trash at once, with Undo (AUT-61).
+        const removeAsset = async (name: string) => {
+            const card = editorPage.getByTitle(name, { exact: true });
+            await expect(card).toBeVisible({ timeout: 15_000 });
+            await editorPage.getByRole('button', { name: 'More actions for ' + name }).click();
+            await editorPage.getByRole('menuitem', { name: 'Remove' }).click();
+            await expect(
+                editorPage.getByText('Moved to Trash. Restore it from this project’s Trash.').last()
+            ).toBeVisible();
+            await expect(card).toBeHidden({ timeout: 15_000 });
         };
-        await deleteAsset(imageName);
-        await deleteAsset(videoName);
+        await removeAsset(imageName);
+        await removeAsset(videoName);
 
         expect((await editorPage.context().request.get(imageLayer.url)).status()).toBe(404);
         expect((await editorPage.context().request.get(videoLayer.url)).status()).toBe(404);

@@ -36,9 +36,9 @@ Content → Trusted publishers** (decision 97): they find a person by at least t
 (`$operatorFindPeople`, at most 20 people, each with only id, name, email, role and the grant) and grant or revoke it
 there. The change is recorded in Activity and applies on their next request. The grant is kept when a role changes.
 
-Media removed from a project goes to Trash. Its owners and editors can undo the removal; Operators and
-Administrators restore any file and empty Trash by hand on **Operations → Content → Trash** (`$trash`,
-`$restoreAsset`, `$emptyTrash`).
+Media removed from a project goes to Trash. Its owners and editors see the project's own Trash in Media and
+restore from it (`$projectTrash`, `$restoreAsset`); project viewers see none. Operators and Administrators
+restore any file and empty Trash by hand on **Operations → Content → Trash** (`$trash`, `$emptyTrash`).
 
 ## Changing a role
 

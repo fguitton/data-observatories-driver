@@ -66,6 +66,7 @@ import {
     useMediaFolders
 } from '~/components/media/MediaFolders';
 import { mediaRow, useMediaSelection } from '~/components/media/mediaRows';
+import { ProjectTrash, useMediaTrash } from '~/components/media/MediaTrash';
 import { STUDIO_PAGE } from '~/components/StudioShell';
 import { UploadDialog } from '~/components/UploadDialog';
 import { mediaFailureText, retryHelps } from '~/lib/mediaFailure';
@@ -79,9 +80,7 @@ import { usePreference } from '~/lib/preferenceStore';
 import { mayRetryProcessing } from '~/lib/processingRetry';
 import { canEditIn } from '~/lib/projectRole';
 import { $retryAssetProcessing } from '~/server/operations.fns';
-import { $deleteAsset } from '~/server/projects.fns';
 import { projectAssetsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
-import { $restoreAsset } from '~/server/trash.fns';
 
 type Asset = Omit<AssetDocument, '_id' | '_version'>;
 
@@ -166,6 +165,7 @@ function MediaPage() {
         sizes?: number[] | null;
     } | null>(null);
     const [failed, setFailed] = useState<Asset | null>(null);
+    const [trashOpen, setTrashOpen] = useState(false);
     const [moving, setMoving] = useState<{ ids: string[]; title: string; current?: string } | null>(
         null
     );
@@ -199,26 +199,8 @@ function MediaPage() {
             queryKey: projectAssetsQueryOptions(projectId).queryKey
         });
     }, [projectId, queryClient]);
-    const restore = useMutation({
-        mutationFn: (asset: Asset) => $restoreAsset({ data: asset.id }),
-        onSuccess: (_, asset) => {
-            refresh();
-            toast.success(asset.name + ' is back in Media');
-        },
-        onError: (e) => toast.error(e.message)
-    });
     // Remove moves a file to Trash at once, with Undo (AUT-61). Nothing is deleted for good here.
-    const remove = useMutation({
-        mutationFn: (asset: Asset) => $deleteAsset({ data: { id: asset.id } }),
-        onSuccess: (_, asset) => {
-            refresh();
-            setFailed(null);
-            toast.success('Moved to Trash. Restore it from Operations.', {
-                action: { label: 'Undo', onClick: () => restore.mutate(asset) }
-            });
-        },
-        onError: (e) => toast.error(e.message)
-    });
+    const { remove } = useMediaTrash(projectId, () => setFailed(null));
 
     const retry = useMutation({
         mutationFn: (asset: Asset) => $retryAssetProcessing({ data: { id: asset.id } }),
@@ -285,7 +267,7 @@ function MediaPage() {
                 <Skeleton className="block h-64" />
             </div>
         );
-    if (!assets.length)
+    if (!assets.length && !trashOpen)
         return (
             <div className={STUDIO_PAGE}>
                 <PageHead
@@ -300,6 +282,11 @@ function MediaPage() {
                     body="Large images are prepared so people can zoom in on the display, and videos are prepared to play smoothly. Fonts appear in the editor’s font list."
                     action={upload}
                 />
+                {canEdit ? (
+                    <Button variant="ghost" className="mt-4" onClick={() => setTrashOpen(true)}>
+                        <TrashIcon aria-hidden /> Trash
+                    </Button>
+                ) : null}
             </div>
         );
     return (
@@ -330,6 +317,7 @@ function MediaPage() {
                         current={place}
                         onChange={(f) => {
                             setFolder(f);
+                            setTrashOpen(false);
                             selection.clear();
                         }}
                         count={(f) =>
@@ -339,105 +327,120 @@ function MediaPage() {
                             ).length
                         }
                         manage={canEdit}
+                        trash={
+                            canEdit
+                                ? {
+                                      open: trashOpen,
+                                      onOpen: () => {
+                                          setTrashOpen(true);
+                                          selection.clear();
+                                      }
+                                  }
+                                : undefined
+                        }
                     />
                 </nav>
-                <div className="flex min-w-0 flex-col gap-4">
-                    <div className="flex flex-wrap items-center gap-3">
-                        <SegmentedControl
-                            aria-label="Kind"
-                            value={[kind]}
-                            onValueChange={([v]) => v && setKind(v as Kind)}
-                        >
-                            <SegmentedControlItem value="media">
-                                <ImageIcon aria-hidden /> Media
-                            </SegmentedControlItem>
-                            <SegmentedControlItem value="font">
-                                <TextAaIcon aria-hidden /> Fonts
-                            </SegmentedControlItem>
-                        </SegmentedControl>
-                        <span className="grow" />
-                        <Select
-                            items={SORTS}
-                            value={sort}
-                            onValueChange={(v) => setSort(v as Sort)}
-                        >
-                            <SelectTrigger aria-label="Sort" className="w-44">
-                                <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {SORTS.map((s) => (
-                                    <SelectItem key={s.value} value={s.value}>
-                                        {s.label}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                        <SegmentedControl
-                            aria-label="View"
-                            value={[view]}
-                            onValueChange={([v]) => v && setView(v as View)}
-                        >
-                            <SegmentedControlItem value="grid" aria-label="Grid">
-                                <SquaresFourIcon aria-hidden />
-                            </SegmentedControlItem>
-                            <SegmentedControlItem value="list" aria-label="List with previews">
-                                <RowsIcon aria-hidden />
-                            </SegmentedControlItem>
-                            <SegmentedControlItem value="compact" aria-label="Compact list">
-                                <ListIcon aria-hidden />
-                            </SegmentedControlItem>
-                        </SegmentedControl>
-                    </div>
-                    {selection.selected.length ? (
-                        <div
-                            role="toolbar"
-                            aria-label="Selected files"
-                            className="flex flex-wrap items-center gap-3 rounded-box border border-line bg-panel px-3 py-2"
-                        >
-                            <span className="font-medium">
-                                {selection.selected.length} selected
-                            </span>
-                            <Button
-                                variant="outline"
-                                onClick={() =>
-                                    setMoving({
-                                        ids: selection.selected,
-                                        title:
-                                            selection.selected.length === 1
-                                                ? '1 file'
-                                                : selection.selected.length + ' files'
-                                    })
-                                }
+                {trashOpen ? (
+                    <ProjectTrash projectId={projectId} />
+                ) : (
+                    <div className="flex min-w-0 flex-col gap-4">
+                        <div className="flex flex-wrap items-center gap-3">
+                            <SegmentedControl
+                                aria-label="Kind"
+                                value={[kind]}
+                                onValueChange={([v]) => v && setKind(v as Kind)}
                             >
-                                <FolderIcon aria-hidden /> Move to folder…
-                            </Button>
+                                <SegmentedControlItem value="media">
+                                    <ImageIcon aria-hidden /> Media
+                                </SegmentedControlItem>
+                                <SegmentedControlItem value="font">
+                                    <TextAaIcon aria-hidden /> Fonts
+                                </SegmentedControlItem>
+                            </SegmentedControl>
                             <span className="grow" />
-                            <Button variant="ghost" onClick={selection.clear}>
-                                Clear selection
-                            </Button>
+                            <Select
+                                items={SORTS}
+                                value={sort}
+                                onValueChange={(v) => setSort(v as Sort)}
+                            >
+                                <SelectTrigger aria-label="Sort" className="w-44">
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {SORTS.map((s) => (
+                                        <SelectItem key={s.value} value={s.value}>
+                                            {s.label}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            <SegmentedControl
+                                aria-label="View"
+                                value={[view]}
+                                onValueChange={([v]) => v && setView(v as View)}
+                            >
+                                <SegmentedControlItem value="grid" aria-label="Grid">
+                                    <SquaresFourIcon aria-hidden />
+                                </SegmentedControlItem>
+                                <SegmentedControlItem value="list" aria-label="List with previews">
+                                    <RowsIcon aria-hidden />
+                                </SegmentedControlItem>
+                                <SegmentedControlItem value="compact" aria-label="Compact list">
+                                    <ListIcon aria-hidden />
+                                </SegmentedControlItem>
+                            </SegmentedControl>
                         </div>
-                    ) : null}
-                    {!shown.length ? (
-                        <EmptyState
-                            icon={kind === 'font' ? TextAaIcon : FolderOpenIcon}
-                            title={kind === 'font' ? 'No fonts yet' : 'Nothing in this folder'}
-                            body={
-                                kind === 'font'
-                                    ? 'Upload fonts as WOFF2 files. They appear in the editor’s font list.'
-                                    : canEdit
-                                      ? 'Drag media here from another folder, or upload into it.'
-                                      : 'Nothing has been put here yet.'
-                            }
-                            action={upload}
-                        />
-                    ) : view === 'grid' ? (
-                        <Grid assets={shown} actions={actions} />
-                    ) : view === 'list' ? (
-                        <List assets={shown} actions={actions} />
-                    ) : (
-                        <Compact assets={shown} actions={actions} />
-                    )}
-                </div>
+                        {selection.selected.length ? (
+                            <div
+                                role="toolbar"
+                                aria-label="Selected files"
+                                className="flex flex-wrap items-center gap-3 rounded-box border border-line bg-panel px-3 py-2"
+                            >
+                                <span className="font-medium">
+                                    {selection.selected.length} selected
+                                </span>
+                                <Button
+                                    variant="outline"
+                                    onClick={() =>
+                                        setMoving({
+                                            ids: selection.selected,
+                                            title:
+                                                selection.selected.length === 1
+                                                    ? '1 file'
+                                                    : selection.selected.length + ' files'
+                                        })
+                                    }
+                                >
+                                    <FolderIcon aria-hidden /> Move to folder…
+                                </Button>
+                                <span className="grow" />
+                                <Button variant="ghost" onClick={selection.clear}>
+                                    Clear selection
+                                </Button>
+                            </div>
+                        ) : null}
+                        {!shown.length ? (
+                            <EmptyState
+                                icon={kind === 'font' ? TextAaIcon : FolderOpenIcon}
+                                title={kind === 'font' ? 'No fonts yet' : 'Nothing in this folder'}
+                                body={
+                                    kind === 'font'
+                                        ? 'Upload fonts as WOFF2 files. They appear in the editor’s font list.'
+                                        : canEdit
+                                          ? 'Drag media here from another folder, or upload into it.'
+                                          : 'Nothing has been put here yet.'
+                                }
+                                action={upload}
+                            />
+                        ) : view === 'grid' ? (
+                            <Grid assets={shown} actions={actions} />
+                        ) : view === 'list' ? (
+                            <List assets={shown} actions={actions} />
+                        ) : (
+                            <Compact assets={shown} actions={actions} />
+                        )}
+                    </div>
+                )}
             </div>
             <AssetPreviewPortal preview={preview} onClose={() => setPreview(null)} />
             <MoveToFolderDialog
