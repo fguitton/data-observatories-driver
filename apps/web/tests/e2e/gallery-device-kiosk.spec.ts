@@ -129,7 +129,7 @@ test('a tag filter keeps the running presentation and its orb', async ({ browser
         await page.getByRole('button', { name: 'Show on wall' }).click();
         const controller = page.locator(`iframe[title="Controller for ${PROJECT}"]`);
         await expect(controller).toBeVisible({ timeout: 20_000 });
-        await controller.contentFrame().getByRole('button', { name: 'Minimise' }).click();
+        await controller.contentFrame().getByRole('button', { name: 'Hide controls' }).click();
         const orb = page.getByRole('button', { name: `Resume ${PROJECT}` });
         await expect(orb).toBeVisible();
 

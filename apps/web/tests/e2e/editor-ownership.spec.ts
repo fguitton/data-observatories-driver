@@ -146,7 +146,7 @@ test('editor takeover approval and last-editor disconnect hand ownership back to
         });
         await expect(takeover).toBeVisible({ timeout: 15_000 });
         await expect(takeover).not.toContainText('@');
-        await takeover.getByRole('button', { name: 'Allow' }).click();
+        await takeover.getByRole('button', { name: 'Hand over the display' }).click();
         await waitForWallHydrated(wallPage, { source: 'live', foregroundLayerCount: 2 });
 
         // Abruptly closing the final editor socket exercises server-side ownership

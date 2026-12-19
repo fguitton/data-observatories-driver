@@ -240,10 +240,10 @@ function ControllerActions({
             )}
         >
             {onMinimise ? (
-                <ActionSlot label={studioLive ? 'Hide' : 'Minimise'}>
+                <ActionSlot label="Hide controls">
                     <button
                         type="button"
-                        aria-label={studioLive ? 'Hide' : 'Minimise'}
+                        aria-label="Hide controls"
                         onClick={onMinimise}
                         className={cn(round, 'border-transparent bg-text text-bg hover:opacity-90')}
                     >

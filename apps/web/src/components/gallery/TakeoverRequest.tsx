@@ -124,10 +124,10 @@ export function TakeoverRequest({
                 </p>
                 <div className="mt-6 grid grid-cols-2 gap-3">
                     <Button size="touch" autoFocus onClick={() => onDecide(false)}>
-                        Keep
+                        Keep the display
                     </Button>
                     <Button size="touch" variant="secondary" onClick={() => onDecide(true)}>
-                        Allow
+                        Hand over the display
                     </Button>
                 </div>
             </section>

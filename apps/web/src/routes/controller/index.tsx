@@ -1430,7 +1430,7 @@ function Controller() {
                         onClick={() => setExpanded((v) => !v)}
                     >
                         {expanded ? <ArrowsInSimpleIcon /> : <ArrowsOutSimpleIcon />}
-                        {expanded ? 'Show slides' : 'Expand app controls'}
+                        {expanded ? 'Show slides' : 'Show project controls full size'}
                     </Button>
                 </div>
             )}

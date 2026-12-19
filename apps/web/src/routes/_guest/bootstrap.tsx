@@ -272,7 +272,7 @@ function BootstrapPage() {
                                     disabled={verifyCode.isPending || !setupCode.trim()}
                                 >
                                     {verifyCode.isPending ? spinner : null}
-                                    Validate code
+                                    Check code
                                 </Button>
                                 <Button variant="ghost" onClick={() => goTo('terminal')}>
                                     Back

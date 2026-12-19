@@ -39,7 +39,7 @@ import { useLongPress } from './useLongPress';
 /**
  * The Gallery's room header (decision 81): the logo, the wall's name and, when someone is signed
  * in, their avatar. Long-pressing the wall name opens the device menu with the kiosk tools
- * (decision 75), *Refresh screens* for this Gallery's own wall (decision 94), About this screen,
+ * (decision 75), *Reload display screens* for this Gallery's own wall (decision 94), About this screen,
  * and sign-in or sign-out (which asks first, decision 74).
  */
 export function GalleryRoomHeader({
@@ -146,7 +146,7 @@ export function GalleryRoomHeader({
                         <DropdownMenuItem className="h-touch" onClick={refreshScreens}>
                             <ArrowsCounterClockwiseIcon />
                             <span className="flex flex-1 flex-col">
-                                <span>Refresh screens</span>
+                                <span>Reload display screens</span>
                                 <span className="text-xs text-text-3">
                                     Reloads every screen of {wallName ?? 'this wall'}
                                 </span>

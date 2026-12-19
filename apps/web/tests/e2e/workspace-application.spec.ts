@@ -555,7 +555,9 @@ if (app)
                 return { p, frame, received: () => received };
             };
             const control = await devicePage('controller');
-            await control.p.getByRole('button', { name: 'Expand app controls' }).click();
+            await control.p
+                .getByRole('button', { name: 'Show project controls full size' })
+                .click();
             await expect(
                 control.p.getByRole('button', { name: 'Show slides', exact: true })
             ).toBeVisible();

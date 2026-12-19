@@ -84,7 +84,7 @@ test('the standalone controller refreshes and ends its own wall only', async ({ 
         await expect(refresh).toBeVisible();
         await expect(hold).toBeVisible();
         // There is no Gallery to minimise to.
-        await expect(controller.getByRole('button', { name: 'Minimise' })).toHaveCount(0);
+        await expect(controller.getByRole('button', { name: 'Hide controls' })).toHaveCount(0);
 
         // Refresh reloads the controller's own wall, and not the other wall showing the same.
         await Promise.all([mark(ownWall), mark(otherWall)]);

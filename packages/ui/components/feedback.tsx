@@ -51,7 +51,7 @@ function EmptyState({
 
 /**
  * Something failed: a bold title, what it means, an optional technical detail in mono, and an
- * action. Pass `onRetry` for the usual Retry button, or `action` for anything else. Announced as
+ * action. Pass `onRetry` for the usual Try again button, or `action` for anything else. Announced as
  * an alert. `tone="warn"` for a problem that does not block.
  */
 function ErrorNotice({
@@ -60,7 +60,7 @@ function ErrorNotice({
     detail,
     action,
     onRetry,
-    retryLabel = 'Retry',
+    retryLabel = 'Try again',
     retrying = false,
     tone = 'err',
     className

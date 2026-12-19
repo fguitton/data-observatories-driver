@@ -58,7 +58,7 @@ async function newContext(
     return context;
 }
 
-/** The standard controller draws Minimise and Hold to end in its own frame's side bar. */
+/** The standard controller draws Hide controls and Hold to end in its own frame's side bar. */
 async function inController(gallery: Page, name: string) {
     const framed = gallery
         .frameLocator('iframe[title^="Controller for "]')
@@ -301,8 +301,8 @@ test('a second Gallery asks the room, and the hold and its alternative behave as
             timeout: 20_000
         });
         await expect(async () => {
-            await (await inController(b, 'Minimise')).click({ timeout: 2_000 });
-            await expect(b.getByRole('button', { name: 'Minimise', exact: true })).toBeHidden({
+            await (await inController(b, 'Hide controls')).click({ timeout: 2_000 });
+            await expect(b.getByRole('button', { name: 'Hide controls', exact: true })).toBeHidden({
                 timeout: 2_000
             });
         }).toPass({ timeout: 20_000 });
@@ -311,7 +311,7 @@ test('a second Gallery asks the room, and the hold and its alternative behave as
         await expect(card).toBeVisible({ timeout: 10_000 });
         // GAL-45: the card is the only announcement; no toast repeats it.
         await expect(a.getByText(/wants to take over/)).toHaveCount(0);
-        await expect(card.getByRole('button', { name: 'Keep' })).toBeFocused();
+        await expect(card.getByRole('button', { name: 'Keep the display' })).toBeFocused();
         // GAL-45: Esc means Keep.
         await a.keyboard.press('Escape');
         await expect(card).toBeHidden();
@@ -407,8 +407,8 @@ test('the takeover card counts down the time left, even on a kiosk clock running
             timeout: 20_000
         });
         await expect(async () => {
-            await (await inController(b, 'Minimise')).click({ timeout: 2_000 });
-            await expect(b.getByRole('button', { name: 'Minimise', exact: true })).toBeHidden({
+            await (await inController(b, 'Hide controls')).click({ timeout: 2_000 });
+            await expect(b.getByRole('button', { name: 'Hide controls', exact: true })).toBeHidden({
                 timeout: 2_000
             });
         }).toPass({ timeout: 20_000 });
@@ -420,7 +420,7 @@ test('the takeover card counts down the time left, even on a kiosk clock running
         // Still asking a few seconds later: the skew did not lapse it.
         await a.waitForTimeout(3_000);
         await expect(card).toBeVisible();
-        await card.getByRole('button', { name: 'Keep' }).click();
+        await card.getByRole('button', { name: 'Keep the display' }).click();
         await expect(card).toBeHidden();
         await endGalleryPresentation(a);
     } finally {
@@ -510,7 +510,7 @@ test('Studio asks a Gallery that is reloading, and goes live directly once it is
         await gallery.goto(`/gallery?w=${ownershipWallId}&c=0&r=0&enroll`);
         const takeover = gallery.getByRole('alertdialog', { name: 'Editor Test wants the wall' });
         await expect(takeover).toBeVisible({ timeout: 15_000 });
-        await takeover.getByRole('button', { name: 'Allow' }).click();
+        await takeover.getByRole('button', { name: 'Hand over the display' }).click();
         await expect(live).toBeVisible({ timeout: 15_000 });
         await stopLive();
 

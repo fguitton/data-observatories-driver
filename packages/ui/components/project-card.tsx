@@ -529,7 +529,7 @@ function ProjectCardDialogBody({
                                         size="touch"
                                         onClick={() => void handleShowOnWall()}
                                     >
-                                        Retry
+                                        Try again
                                     </Button>
                                 </>
                             ) : (

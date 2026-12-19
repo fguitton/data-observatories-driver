@@ -113,7 +113,7 @@ test('a Gallery that loses its wall to Studio returns its card to the feed and s
         const card = galleryPage.getByRole('dialog').filter({ hasText: PROJECT });
         const controller = galleryPage.locator(`iframe[title="Controller for ${PROJECT}"]`);
         await expect(controller).toBeVisible();
-        await takeover.getByRole('button', { name: 'Allow' }).click();
+        await takeover.getByRole('button', { name: 'Hand over the display' }).click();
         await waitForWallHydrated(wallPage, { source: 'live', foregroundLayerCount: 2 });
 
         // The Gallery has lost its wall: the card leaves full screen for the feed, says why,
@@ -227,8 +227,8 @@ test('a Gallery that gives the wall to another Gallery says so and takes nothing
             .click();
         await expect(presenting(b)).toBeVisible({ timeout: 20_000 });
         await expect(async () => {
-            await inController(b, 'Minimise').click({ timeout: 2_000 });
-            await expect(b.getByRole('button', { name: 'Minimise', exact: true })).toBeHidden({
+            await inController(b, 'Hide controls').click({ timeout: 2_000 });
+            await expect(b.getByRole('button', { name: 'Hide controls', exact: true })).toBeHidden({
                 timeout: 2_000
             });
         }).toPass({ timeout: 20_000 });
@@ -239,7 +239,7 @@ test('a Gallery that gives the wall to another Gallery says so and takes nothing
             .click();
         const ask = a.getByRole('alertdialog', { name: 'Another Gallery wants the wall' });
         await expect(ask).toBeVisible({ timeout: 10_000 });
-        await ask.getByRole('button', { name: 'Allow' }).click();
+        await ask.getByRole('button', { name: 'Hand over the display' }).click();
 
         // A says who took it, its card leaves for the feed, and closing it ended nothing.
         await expect(a.getByText('Loaded from another Gallery', { exact: true })).toBeVisible();
@@ -267,8 +267,8 @@ test('a Gallery that gives the wall to another Gallery says so and takes nothing
         // B opens A's presentation full screen too; minimised, its feed is in reach again.
         await expect(presenting(b)).toBeVisible({ timeout: 20_000 });
         await expect(async () => {
-            await inController(b, 'Minimise').click({ timeout: 2_000 });
-            await expect(b.getByRole('button', { name: 'Minimise', exact: true })).toBeHidden({
+            await inController(b, 'Hide controls').click({ timeout: 2_000 });
+            await expect(b.getByRole('button', { name: 'Hide controls', exact: true })).toBeHidden({
                 timeout: 2_000
             });
         }).toPass({ timeout: 20_000 });
