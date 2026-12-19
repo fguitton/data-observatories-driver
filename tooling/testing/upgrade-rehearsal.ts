@@ -128,8 +128,15 @@ try {
     assert.equal(show?.updatedAt, date.getTime());
     assert.deepEqual(show?.entries, playlist.entries);
     // What plays becomes the first draft, with nothing waiting for Operations (GAL-63).
-    assert.deepEqual(show?.draft, playlist.entries);
+    assert.deepEqual(show?.draft, {
+        entries: playlist.entries,
+        defaultGapDurationMs: playlist.defaultGapDurationMs,
+        gapMode: playlist.gapMode
+    });
     assert.equal(show?.review, null);
+    assert.equal(show?.declined, null);
+    // The planner keeps the place it had against the old version.
+    assert.equal(show?.liveRevision, date.getTime());
     assert.deepEqual(show?.targetWallIds, playlist.targetWallIds);
     assert.deepEqual(show?.collaborators, playlist.collaborators);
     assert.equal(show?.enabled, true);

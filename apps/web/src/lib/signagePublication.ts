@@ -1,27 +1,34 @@
-import type { SignageSlideEntry } from '@repo/db/documents';
+import type { SignageLoopContent, SignageSlideEntry } from '@repo/db/documents';
 
 type Entry = Pick<
     SignageSlideEntry,
     'id' | 'projectId' | 'slideId' | 'displayDurationMs' | 'gapDurationMs'
 >;
+type Content = Pick<SignageLoopContent, 'defaultGapDurationMs' | 'gapMode'> & {
+    entries: readonly Entry[];
+};
 const entryKey = (e: Entry) =>
     [e.id, e.projectId, e.slideId, e.displayDurationMs ?? '', e.gapDurationMs ?? ''].join('\0');
 
-/** Whether two lists play the same slides, in the same order, for the same times. */
-export const sameEntries = (left: readonly Entry[], right: readonly Entry[]) =>
-    left.length === right.length && left.every((e, i) => entryKey(e) === entryKey(right[i]!));
+/** Whether two loops play the same slides, in the same order, for the same times and pauses. */
+export const sameContent = (left: Content, right: Content) =>
+    left.defaultGapDurationMs === right.defaultGapDurationMs &&
+    left.gapMode === right.gapMode &&
+    left.entries.length === right.entries.length &&
+    left.entries.every((e, i) => entryKey(e) === entryKey(right.entries[i]!));
 
 /**
  * Where the owner's draft stands (GAL-63): the displays play the published loop; Publish loop
  * sends the draft to Operations, who approve it.
  */
 export function publication(loop: {
-    entries: readonly Entry[];
-    draft: readonly Entry[];
-    review: { entries: readonly Entry[] } | null;
+    /** What plays. */
+    live: Content;
+    draft: Content;
+    review: { content: Content } | null;
 }): 'draft' | 'waiting' | 'published' {
     // Nothing to publish yet: an empty loop is never sent to Operations.
-    if (!loop.draft.length) return 'draft';
-    if (loop.review) return sameEntries(loop.draft, loop.review.entries) ? 'waiting' : 'draft';
-    return sameEntries(loop.draft, loop.entries) ? 'published' : 'draft';
+    if (!loop.draft.entries.length) return 'draft';
+    if (loop.review) return sameContent(loop.draft, loop.review.content) ? 'waiting' : 'draft';
+    return sameContent(loop.draft, loop.live) ? 'published' : 'draft';
 }

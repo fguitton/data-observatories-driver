@@ -5,8 +5,8 @@ import type { SignageSlideEntry } from '@repo/db/documents';
 import { advance, type LoopConfiguration } from './signagePlayback';
 
 const entry = (id: string): SignageSlideEntry => ({ id, projectId: 'p-' + id, slideId: 's-' + id });
-const loop = (updatedAt: number, ids: string[]): LoopConfiguration => ({
-    updatedAt,
+const loop = (liveRevision: number, ids: string[]): LoopConfiguration => ({
+    liveRevision,
     entries: ids.map(entry),
     defaultDisplayDurationMs: 20_000,
     defaultGapDurationMs: 0

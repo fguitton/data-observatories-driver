@@ -71,6 +71,10 @@ test('an owner publishes a loop and the displays play it once an operator approv
         await saved(editor);
         const slides = await editor.getByRole('button', { name: /^Actions for / }).count();
         expect(slides).toBeGreaterThan(1);
+        // The pause between slides is part of the draft too.
+        await editor.getByLabel('Pause between slides (seconds)').fill('2');
+        await saved(editor);
+        const pause = 'A 2 s pause between slides, keeping the last slide.';
 
         // Saving wrote only the draft: Operations sees nothing on the displays yet.
         await operator.goto(`/admin/signage/${id}`);
@@ -88,10 +92,36 @@ test('an owner publishes a loop and the displays play it once an operator approv
         await expect(
             review.getByRole('list', { name: 'Published by the owner' }).getByRole('listitem')
         ).toHaveCount(slides);
+        await expect(review.getByText(pause)).toBeVisible();
         // The displays play the published loop until an operator approves.
         await expect(
             operator.getByText('No slides yet. The owner adds them in Studio.')
         ).toBeVisible();
+        await expect(operator.getByText('No pause between slides.')).toBeVisible();
+
+        // Operations declines, saying why; the owner keeps the draft and publishes again.
+        await review.getByRole('button', { name: 'Decline…' }).click();
+        const decline = operator.getByRole('dialog', { name: 'Decline this loop' });
+        await decline.getByLabel('Reason (optional)').fill('Use the evening slides');
+        await decline.getByRole('button', { name: 'Decline', exact: true }).click();
+        await expect(
+            operator.getByText('Declined. The displays keep playing the published loop.')
+        ).toBeVisible();
+        await expect(review).toHaveCount(0);
+        await editor.reload();
+        await expect(
+            editor.getByText(
+                'Operations declined this loop: Use the evening slides Your draft is kept. Change it and publish again.'
+            )
+        ).toBeVisible();
+        await expect(editor.getByRole('button', { name: /^Actions for / })).toHaveCount(slides);
+        await editor.getByRole('button', { name: 'Publish loop' }).click();
+        await expect(editor.getByText('Waiting for Operations')).toBeVisible();
+        await expect(
+            editor.getByText('Operations declined this loop', { exact: false })
+        ).toHaveCount(0);
+
+        await operator.reload();
         await review.getByRole('button', { name: 'Approve' }).click();
         await expect(
             operator.getByText('Approved. The displays play it from each slide’s next turn.')
@@ -99,6 +129,7 @@ test('an owner publishes a loop and the displays play it once an operator approv
         await expect(review).toHaveCount(0);
         const playlist = operator.getByRole('list', { name: 'Playlist' }).getByRole('listitem');
         await expect(playlist).toHaveCount(slides);
+        await expect(operator.getByText(pause)).toBeVisible();
 
         await editor.reload();
         await expect(editor.getByText('Published', { exact: true })).toBeVisible();

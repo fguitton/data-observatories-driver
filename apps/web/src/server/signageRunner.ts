@@ -164,7 +164,7 @@ export async function reconcileSignageRuntimes() {
 
 export async function getSignageRuntimeStatus(show: Slideshow): Promise<SignageRuntimeStatus> {
     const planner = show.enabled ? await dbCol.signageSlideshows.readPlanner(show.id) : null;
-    const p = planner?.playback?.config === show.updatedAt ? planner.playback : undefined;
+    const p = planner?.playback?.config === show.liveRevision ? planner.playback : undefined;
     const walls = await dbCol.walls.find({ wallId: { $in: show.targetWallIds } });
     return {
         state: !show.enabled ? 'disabled' : !p ? 'starting' : p.current ? 'running' : 'waiting',

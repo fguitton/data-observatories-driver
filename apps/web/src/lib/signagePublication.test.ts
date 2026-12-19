@@ -1,34 +1,54 @@
 import { describe, expect, test } from 'bun:test';
 
+import type { SignageSlideEntry } from '@repo/db/documents';
+
 import { publication } from './signagePublication';
 
 const one = { id: 'a', projectId: 'p', slideId: 'one' };
 const two = { id: 'b', projectId: 'p', slideId: 'two' };
+const content = (
+    entries: SignageSlideEntry[],
+    defaultGapDurationMs = 0,
+    gapMode: 'hold' | 'blank' = 'hold'
+) => ({
+    entries,
+    defaultGapDurationMs,
+    gapMode
+});
 
 describe('where a loop’s draft stands (GAL-63)', () => {
     test('an empty draft is a draft, never published', () => {
-        expect(publication({ entries: [], draft: [], review: null })).toBe('draft');
-        expect(publication({ entries: [one], draft: [], review: null })).toBe('draft');
+        expect(publication({ live: content([]), draft: content([]), review: null })).toBe('draft');
+        expect(publication({ live: content([one]), draft: content([]), review: null })).toBe(
+            'draft'
+        );
     });
     test('a draft that differs from what plays waits for Publish loop', () => {
-        expect(publication({ entries: [one], draft: [one, two], review: null })).toBe('draft');
-        expect(publication({ entries: [one, two], draft: [two, one], review: null })).toBe('draft');
-        expect(
-            publication({
-                entries: [one],
-                draft: [{ ...one, displayDurationMs: 20_000 }],
-                review: null
-            })
-        ).toBe('draft');
+        const live = content([one, two]);
+        for (const draft of [
+            content([one]),
+            content([two, one]),
+            content([{ ...one, displayDurationMs: 20_000 }, two]),
+            content([{ ...one, gapDurationMs: 2_000 }, two]),
+            content([one, two], 2_000),
+            { ...content([one, two]), gapMode: 'blank' as const }
+        ])
+            expect(publication({ live, draft, review: null })).toBe('draft');
     });
     test('the draft Operations has waits for them; a later edit is a draft again', () => {
-        const review = { entries: [one, two] };
-        expect(publication({ entries: [one], draft: [one, two], review })).toBe('waiting');
-        expect(publication({ entries: [one], draft: [one], review })).toBe('draft');
+        const review = { content: content([one, two]) };
+        expect(publication({ live: content([one]), draft: content([one, two]), review })).toBe(
+            'waiting'
+        );
+        expect(publication({ live: content([one]), draft: content([one]), review })).toBe('draft');
     });
     test('a draft the displays already play is published', () => {
-        expect(publication({ entries: [one, two], draft: [one, two], review: null })).toBe(
-            'published'
-        );
+        expect(
+            publication({
+                live: content([one, two], 1_000),
+                draft: content([one, two], 1_000),
+                review: null
+            })
+        ).toBe('published');
     });
 });

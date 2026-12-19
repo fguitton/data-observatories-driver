@@ -207,12 +207,27 @@ export interface SignageSlideEntry {
     gapDurationMs?: number;
 }
 
+/** What a loop plays: its slides in order and the pause between them (GAL-63). */
+export interface SignageLoopContent {
+    entries: SignageSlideEntry[];
+    defaultGapDurationMs: number;
+    gapMode: 'hold' | 'blank';
+}
+
 /** A loop's draft as its owner published it, waiting for an operator to approve it (GAL-63). */
 export interface SignageReview {
     id: string;
-    entries: SignageSlideEntry[];
+    content: SignageLoopContent;
     requestedBy: string;
     requestedAt: number;
+}
+
+/** Operations declined the owner's published draft, perhaps saying why. */
+export interface SignageDecline {
+    requestedBy: string;
+    declinedBy: string;
+    declinedAt: number;
+    reason: string | null;
 }
 
 export interface SignageSlideshowDocument {
@@ -221,13 +236,19 @@ export interface SignageSlideshowDocument {
     name: string;
     layout: StageLayout;
     defaultDisplayDurationMs: number;
+    /** What the displays play (entries, pause and gap mode): the last draft approved. */
     defaultGapDurationMs: number;
     gapMode: 'hold' | 'blank';
-    /** What the displays play: the last draft an operator approved. */
     entries: SignageSlideEntry[];
-    /** The owner's working copy, which the loop editor saves as they go. */
-    draft: SignageSlideEntry[];
+    /**
+     * The version of what plays: the slides, pause, size, timing and displays. The planner keeps
+     * its place against it (GAL-69); approvals and Operations' settings move it, drafts never do.
+     */
+    liveRevision: number;
+    /** The owner's working copy, which the loop editor saves as they go (`updatedAt`). */
+    draft: SignageLoopContent;
     review: SignageReview | null;
+    declined: SignageDecline | null;
     targetWallIds: string[];
     enabled: boolean;
     createdBy: string;
@@ -235,6 +256,7 @@ export interface SignageSlideshowDocument {
     deletedAt?: number | null;
     deletedBy?: string | null;
     createdAt: number;
+    /** The version of the name, sharing and draft: what the loop editor saves. */
     updatedAt: number;
 }
 

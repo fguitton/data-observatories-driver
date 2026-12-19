@@ -32,7 +32,9 @@ import {
 import {
     DropdownMenu,
     DropdownMenuContent,
+    DropdownMenuGroup,
     DropdownMenuItem,
+    DropdownMenuLabel,
     DropdownMenuRadioGroup,
     DropdownMenuRadioItem,
     DropdownMenuSeparator,
@@ -41,6 +43,7 @@ import {
 import { EmptyState } from '@repo/ui/components/feedback';
 import { Field } from '@repo/ui/components/field';
 import { Input } from '@repo/ui/components/input';
+import { Label } from '@repo/ui/components/label';
 import { SectionHead } from '@repo/ui/components/page-head';
 import { Severity, Status } from '@repo/ui/components/status';
 import { WallGlyph } from '@repo/ui/components/wall-glyph';
@@ -50,10 +53,11 @@ import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
+import { field } from '~/components/library/ProjectLibrary';
 import { ReadOnlySlide } from '~/components/ReadOnlySlide';
 import { entrySeconds, formatSeconds, loopStatus } from '~/components/signage/loop';
 import { useFonts } from '~/hooks/useFonts';
-import { canEditSlideshow, canManageSlideshow } from '~/lib/signageAccess';
+import { canEditSlideshow, canManageSlideshow, managesAllSignage } from '~/lib/signageAccess';
 import { createAutosave, STALE_LOOP_MESSAGE, type AutosaveState } from '~/lib/signageAutosave';
 import { loopNotices } from '~/lib/signageNotices';
 import { publication } from '~/lib/signagePublication';
@@ -89,6 +93,8 @@ export const Route = createFileRoute('/_auth/quarry/signage/$slideshowId')({
 type Loop = Awaited<ReturnType<typeof $getSignageSlideshow>>;
 type Slide = { projectId: string; commitId?: string; slideId: string; title: string };
 const DURATIONS = [10, 15, 20, 30, 45, 60];
+/** Pauses after one slide, in seconds, besides the loop's own. */
+const PAUSES = [0, 1, 2, 5, 10];
 
 function SignageAuthoring() {
     const { slideshowId } = Route.useParams();
@@ -170,6 +176,8 @@ function LoopEditor({ saved }: { saved: Loop }) {
     const placement = useQuery(signageLoopPlacementQueryOptions(saved.id));
     const canEdit = canEditSlideshow(user, saved);
     const canManage = canManageSlideshow(user, saved);
+    /** Operations publish at once; everyone else's Publish loop waits for them (GAL-63). */
+    const approves = managesAllSignage(user);
     const [loop, setLoop] = useState(saved);
     const [saving, setSaving] = useState<AutosaveState>({ kind: 'idle' });
     const [selected, setSelected] = useState<string | null>(null);
@@ -246,7 +254,7 @@ function LoopEditor({ saved }: { saved: Loop }) {
         autosave.change(next);
     };
 
-    const entries = loop.draft;
+    const entries = loop.draft.entries;
     const inLoop = new Set(entries.map((e) => `${e.projectId}:${e.slideId}`));
     const add = (projectId: string, slideIds: string[], at = entries.length) => {
         const fresh = slideIds
@@ -257,32 +265,43 @@ function LoopEditor({ saved }: { saved: Loop }) {
             return;
         }
         change((current) => {
-            const next = [...current.draft];
+            const next = [...current.draft.entries];
             next.splice(at, 0, ...fresh);
-            return { ...current, draft: next };
+            return { ...current, draft: { ...current.draft, entries: next } };
         });
         setSelected(fresh[0]!.id);
     };
     const move = (id: string, to: number) =>
         change((current) => {
-            const next = current.draft.filter((e) => e.id !== id);
-            const entry = current.draft.find((e) => e.id === id)!;
+            const next = current.draft.entries.filter((e) => e.id !== id);
+            const entry = current.draft.entries.find((e) => e.id === id)!;
             next.splice(Math.max(0, Math.min(next.length, to)), 0, entry);
-            return { ...current, draft: next };
+            return { ...current, draft: { ...current.draft, entries: next } };
         });
     const remove = (id: string) => {
         const entry = entries.find((e) => e.id === id);
-        change((current) => ({ ...current, draft: current.draft.filter((e) => e.id !== id) }));
+        change((current) => ({
+            ...current,
+            draft: { ...current.draft, entries: current.draft.entries.filter((e) => e.id !== id) }
+        }));
         if (selected === id) setSelected(null);
         if (entry) toast(`Removed ${slideOf(entry).title}`);
     };
-    const setDuration = (id: string, seconds: number) =>
+    const setEntry = (id: string, patch: Partial<SignageSlideEntry>) =>
         change((current) => ({
             ...current,
-            draft: current.draft.map((e) =>
-                e.id === id ? { ...e, displayDurationMs: seconds * 1000 } : e
-            )
+            draft: {
+                ...current.draft,
+                entries: current.draft.entries.map((e) => (e.id === id ? { ...e, ...patch } : e))
+            }
         }));
+    const setDuration = (id: string, seconds: number) =>
+        setEntry(id, { displayDurationMs: seconds * 1000 });
+    /** The pause after one slide; undefined follows the loop's pause. */
+    const setPause = (id: string, seconds: number | undefined) =>
+        setEntry(id, { gapDurationMs: seconds === undefined ? undefined : seconds * 1000 });
+    const setGap = (gap: Partial<Pick<Loop['draft'], 'defaultGapDurationMs' | 'gapMode'>>) =>
+        change((current) => ({ ...current, draft: { ...current.draft, ...gap } }));
 
     const remove_ = useMutation({
         mutationFn: () => $deleteSignageSlideshow({ data: { id: saved.id } }),
@@ -305,24 +324,34 @@ function LoopEditor({ saved }: { saved: Loop }) {
     const publish = useMutation({
         mutationFn: () =>
             $publishSignageLoop({
-                data: { id: saved.id, expectedUpdatedAt: autosave.version() }
+                data: {
+                    id: saved.id,
+                    updatedAt: autosave.version(),
+                    liveRevision: saved.liveRevision
+                }
             }),
         onSuccess: async (updated) => {
             queryClient.setQueryData(signageSlideshowQueryOptions(saved.id).queryKey, updated);
             toast.success(
                 updated.review
                     ? 'Sent to Operations. The displays play the published loop until they approve.'
-                    : 'Nothing to approve: the displays already play this loop.'
+                    : approves
+                      ? 'Published. The displays play it from each slide’s next turn.'
+                      : 'Nothing to approve: the displays already play this loop.'
             );
             await queryClient.invalidateQueries({ queryKey: ['signage', 'slideshows'] });
         },
-        onError: (e: Error) => toast.error(e.message)
+        onError: async (e: Error) => {
+            toast.error(e.message);
+            // A retry goes against what plays now.
+            await queryClient.invalidateQueries({ queryKey: ['signage', 'slideshows'] });
+        }
     });
-    const state = publication({ entries: saved.entries, draft: loop.draft, review: saved.review });
+    const state = publication({ live: saved, draft: loop.draft, review: saved.review });
     const unsaved = saving.kind === 'saving' || saving.kind === 'failed' || saving.kind === 'stale';
 
     const notices = loopNotices(
-        loop.draft,
+        loop.draft.entries,
         placement.data?.displays ?? [],
         placement.data?.overlaps ?? []
     );
@@ -535,6 +564,17 @@ function LoopEditor({ saved }: { saved: Loop }) {
                     )}
                 </aside>
                 <main className="flex min-h-0 flex-col gap-6 overflow-y-auto px-6 py-6 max-sm:px-4">
+                    {saved.declined && !saved.review ? (
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-ctl border border-warn bg-warn-bg px-3 py-2">
+                            <Severity level="warn">Declined</Severity>
+                            <span className="min-w-0 flex-1">
+                                {saved.declined.reason
+                                    ? `Operations declined this loop: ${saved.declined.reason}`
+                                    : 'Operations declined this loop.'}{' '}
+                                Your draft is kept. Change it and publish again.
+                            </span>
+                        </div>
+                    ) : null}
                     <Preview
                         loop={loop}
                         slideOf={slideOf}
@@ -562,6 +602,7 @@ function LoopEditor({ saved }: { saved: Loop }) {
                             onMove={move}
                             onRemove={remove}
                             onDuration={setDuration}
+                            onPause={setPause}
                             onDropSlide={(projectId, slideId, at) => add(projectId, [slideId], at)}
                         />
                         {entries.length ? (
@@ -581,6 +622,49 @@ function LoopEditor({ saved }: { saved: Loop }) {
                                 ))}
                             </div>
                         ) : null}
+                        <div className="flex flex-wrap items-end gap-4">
+                            <div className="flex flex-col gap-1.5 text-ui">
+                                <Label htmlFor="loop-pause">Pause between slides (seconds)</Label>
+                                <Input
+                                    id="loop-pause"
+                                    type="number"
+                                    min={0}
+                                    step={0.5}
+                                    className="w-32"
+                                    disabled={!canEdit}
+                                    value={loop.draft.defaultGapDurationMs / 1_000}
+                                    onChange={(event) => {
+                                        const seconds = Number.parseFloat(event.target.value);
+                                        setGap({
+                                            defaultGapDurationMs: Math.max(
+                                                0,
+                                                Math.round(
+                                                    (Number.isFinite(seconds) ? seconds : 0) * 1_000
+                                                )
+                                            )
+                                        });
+                                    }}
+                                />
+                            </div>
+                            <div className="flex flex-col gap-1.5 text-ui">
+                                <Label htmlFor="loop-gap-mode">During the pause</Label>
+                                <select
+                                    id="loop-gap-mode"
+                                    className={field + ' disabled:opacity-45'}
+                                    disabled={!canEdit}
+                                    value={loop.draft.gapMode}
+                                    onChange={(event) =>
+                                        setGap({
+                                            gapMode:
+                                                event.target.value === 'blank' ? 'blank' : 'hold'
+                                        })
+                                    }
+                                >
+                                    <option value="hold">Keep the last slide</option>
+                                    <option value="blank">Show black</option>
+                                </select>
+                            </div>
+                        </div>
                     </section>
                     <section aria-labelledby="h-plays" className="flex flex-col gap-2">
                         <SectionHead id="h-plays" title="Where and when it plays" />
@@ -649,7 +733,7 @@ function Preview({
     selected: string | null;
     onShow: (id: string) => void;
 }) {
-    const entries = loop.draft;
+    const entries = loop.draft.entries;
     const [playing, setPlaying] = useState(true);
     const [elapsed, setElapsed] = useState(0);
     const [shown, setShown] = useState(selected);
@@ -749,6 +833,7 @@ function LoopTiles({
     onMove,
     onRemove,
     onDuration,
+    onPause,
     onDropSlide
 }: {
     loop: Loop;
@@ -760,9 +845,11 @@ function LoopTiles({
     onMove: (id: string, to: number) => void;
     onRemove: (id: string) => void;
     onDuration: (id: string, seconds: number) => void;
+    onPause: (id: string, seconds: number | undefined) => void;
     onDropSlide: (projectId: string, slideId: string, at: number) => void;
 }) {
-    const entries = loop.draft;
+    const entries = loop.draft.entries;
+    const loopPause = loop.draft.defaultGapDurationMs / 1_000;
     const [over, setOver] = useState<number | null>(null);
     const drop = (e: React.DragEvent, at: number) => {
         e.preventDefault();
@@ -816,6 +903,8 @@ function LoopTiles({
             {entries.map((entry, i) => {
                 const slide = slideOf(entry);
                 const seconds = entrySeconds(loop, entry);
+                const pause =
+                    entry.gapDurationMs === undefined ? undefined : entry.gapDurationMs / 1_000;
                 const problem = problems.get(entry.id);
                 return (
                     // Drop target only; Alt with the arrow keys and the tile menu move it too.
@@ -881,11 +970,12 @@ function LoopTiles({
                                                 <Button
                                                     variant="outline"
                                                     size="xs"
-                                                    aria-label={`Shown for ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`}
+                                                    aria-label={`Shown for ${seconds} ${seconds === 1 ? 'second' : 'seconds'}${pause === undefined ? '' : `, then a ${pause} s pause`}`}
                                                 />
                                             }
                                         >
-                                            {seconds} s <CaretDownIcon />
+                                            {seconds} s{pause === undefined ? '' : ` + ${pause} s`}{' '}
+                                            <CaretDownIcon />
                                         </DropdownMenuTrigger>
                                         <DropdownMenuContent align="end">
                                             <DropdownMenuRadioGroup
@@ -906,6 +996,44 @@ function LoopTiles({
                                                         </DropdownMenuRadioItem>
                                                     ))}
                                             </DropdownMenuRadioGroup>
+                                            <DropdownMenuSeparator />
+                                            <DropdownMenuGroup>
+                                                <DropdownMenuLabel>Pause after</DropdownMenuLabel>
+                                                <DropdownMenuRadioGroup
+                                                    value={
+                                                        pause === undefined ? 'loop' : String(pause)
+                                                    }
+                                                    onValueChange={(v) =>
+                                                        onPause(
+                                                            entry.id,
+                                                            v === 'loop' ? undefined : Number(v)
+                                                        )
+                                                    }
+                                                >
+                                                    <DropdownMenuRadioItem
+                                                        value="loop"
+                                                        closeOnClick
+                                                    >
+                                                        The loop’s pause ({loopPause} s)
+                                                    </DropdownMenuRadioItem>
+                                                    {[
+                                                        ...new Set([
+                                                            ...PAUSES,
+                                                            ...(pause === undefined ? [] : [pause])
+                                                        ])
+                                                    ]
+                                                        .sort((a, b) => a - b)
+                                                        .map((n) => (
+                                                            <DropdownMenuRadioItem
+                                                                key={n}
+                                                                value={String(n)}
+                                                                closeOnClick
+                                                            >
+                                                                {n} s
+                                                            </DropdownMenuRadioItem>
+                                                        ))}
+                                                </DropdownMenuRadioGroup>
+                                            </DropdownMenuGroup>
                                         </DropdownMenuContent>
                                     </DropdownMenu>
                                     <DropdownMenu>

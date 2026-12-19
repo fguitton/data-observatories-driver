@@ -12,11 +12,13 @@ import { stageLayoutsEqual } from '@repo/db/schema';
 import { Badge } from '@repo/ui/components/badge';
 import { Button } from '@repo/ui/components/button';
 import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@repo/ui/components/dialog';
 import { Input } from '@repo/ui/components/input';
 import { Label } from '@repo/ui/components/label';
 import { PageHead } from '@repo/ui/components/page-head';
 import { Status } from '@repo/ui/components/status';
 import { Switch } from '@repo/ui/components/switch';
+import { Textarea } from '@repo/ui/components/textarea';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -31,6 +33,7 @@ import { adminWallsQueryOptions } from '~/server/admin.queries';
 import { wallLayoutTemplatesQueryOptions } from '~/server/projects.queries';
 import {
     $approveSignageLoop,
+    $declineSignageLoop,
     $deleteSignageSlideshow,
     $updateSignageSlideshow
 } from '~/server/signage.fns';
@@ -52,10 +55,22 @@ export const Route = createFileRoute('/admin/signage/$slideshowId')({
     head: () => ({ meta: [{ title: 'Signage loop · Operations · Vizzy Studio' }] })
 });
 
+/** The pause a loop makes between slides, as the owner set it. */
+function pauseSummary(content: { defaultGapDurationMs: number; gapMode: 'hold' | 'blank' }) {
+    const seconds = Number((content.defaultGapDurationMs / 1_000).toFixed(1));
+    if (!seconds) return 'No pause between slides.';
+    return `A ${seconds} s pause between slides, ${content.gapMode === 'blank' ? 'showing black' : 'keeping the last slide'}.`;
+}
+
 function SignageDetail() {
     const { slideshowId } = Route.useParams();
     const { data: slideshow } = useSuspenseQuery(signageSlideshowQueryOptions(slideshowId));
-    return <SignageEditor key={`${slideshow.id}:${slideshow.updatedAt}`} initial={slideshow} />;
+    return (
+        <SignageEditor
+            key={`${slideshow.id}:${slideshow.updatedAt}:${slideshow.liveRevision}`}
+            initial={slideshow}
+        />
+    );
 }
 
 function SignageEditor({
@@ -88,14 +103,13 @@ function SignageEditor({
                     name: draft.name,
                     layout: draft.layout,
                     defaultDisplayDurationMs: draft.defaultDisplayDurationMs,
-                    defaultGapDurationMs: draft.defaultGapDurationMs,
-                    gapMode: draft.gapMode,
                     targetWallIds: draft.targetWallIds,
                     enabled: draft.enabled,
                     collaborators: draft.collaborators.filter(
                         ({ email }) => email.trim().length > 0
                     ),
-                    expectedUpdatedAt: initial.updatedAt
+                    expectedUpdatedAt: initial.updatedAt,
+                    expectedLiveRevision: initial.liveRevision
                 }
             }),
         onSuccess: async () => {
@@ -129,7 +143,9 @@ function SignageEditor({
     const review = initial.review;
     const approveMutation = useMutation({
         mutationFn: (reviewId: string) =>
-            $approveSignageLoop({ data: { id: initial.id, reviewId } }),
+            $approveSignageLoop({
+                data: { id: initial.id, reviewId, expectedLiveRevision: initial.liveRevision }
+            }),
         onSuccess: async () => {
             await queryClient.invalidateQueries({ queryKey: ['signage', 'slideshows'] });
             toast.success('Approved. The displays play it from each slide’s next turn.');
@@ -137,15 +153,30 @@ function SignageEditor({
         onError: (error: Error) => toast.error(error.message)
     });
 
-    const updateDefaultSeconds = (
-        key: 'defaultDisplayDurationMs' | 'defaultGapDurationMs',
-        value: string,
-        minimumMs: number
-    ) => {
+    const [declining, setDeclining] = useState(false);
+    const [reason, setReason] = useState('');
+    const declineMutation = useMutation({
+        mutationFn: (reviewId: string) =>
+            $declineSignageLoop({
+                data: { id: initial.id, reviewId, reason: reason.trim() || undefined }
+            }),
+        onSuccess: async () => {
+            setDeclining(false);
+            setReason('');
+            await queryClient.invalidateQueries({ queryKey: ['signage', 'slideshows'] });
+            toast.success('Declined. The displays keep playing the published loop.');
+        },
+        onError: (error: Error) => toast.error(error.message)
+    });
+
+    const setDisplaySeconds = (value: string) => {
         const seconds = Number.parseFloat(value);
         setDraft((current) => ({
             ...current,
-            [key]: Math.max(minimumMs, Math.round((Number.isFinite(seconds) ? seconds : 0) * 1_000))
+            defaultDisplayDurationMs: Math.max(
+                100,
+                Math.round((Number.isFinite(seconds) ? seconds : 0) * 1_000)
+            )
         }));
     };
 
@@ -249,46 +280,8 @@ function SignageEditor({
                             step={0.1}
                             disabled={!canEdit}
                             value={draft.defaultDisplayDurationMs / 1_000}
-                            onChange={(event) =>
-                                updateDefaultSeconds(
-                                    'defaultDisplayDurationMs',
-                                    event.target.value,
-                                    100
-                                )
-                            }
+                            onChange={(event) => setDisplaySeconds(event.target.value)}
                         />
-                    </div>
-                    <div className="flex flex-col gap-1.5">
-                        <Label htmlFor="gap-duration">Pause between slides (seconds)</Label>
-                        <Input
-                            id="gap-duration"
-                            type="number"
-                            min={0}
-                            step={0.1}
-                            disabled={!canEdit}
-                            value={draft.defaultGapDurationMs / 1_000}
-                            onChange={(event) =>
-                                updateDefaultSeconds('defaultGapDurationMs', event.target.value, 0)
-                            }
-                        />
-                    </div>
-                    <div className="flex flex-col gap-1.5">
-                        <Label htmlFor="gap-mode">During the pause</Label>
-                        <select
-                            id="gap-mode"
-                            className={field + ' w-full disabled:opacity-45'}
-                            value={draft.gapMode}
-                            disabled={!canEdit}
-                            onChange={(event) =>
-                                setDraft((current) => ({
-                                    ...current,
-                                    gapMode: event.target.value === 'blank' ? 'blank' : 'hold'
-                                }))
-                            }
-                        >
-                            <option value="hold">Keep the last slide</option>
-                            <option value="blank">Show black</option>
-                        </select>
                     </div>
                 </div>
             </section>
@@ -382,20 +375,60 @@ function SignageEditor({
                                 . The displays play the playlist below until you approve.
                             </p>
                         </div>
-                        <Button
-                            disabled={!globalManager || approveMutation.isPending}
-                            onClick={() => approveMutation.mutate(review.id)}
-                        >
-                            <CheckIcon /> {approveMutation.isPending ? 'Approving…' : 'Approve'}
-                        </Button>
+                        <div className="flex gap-2">
+                            <Button
+                                variant="outline"
+                                disabled={!globalManager || declineMutation.isPending}
+                                onClick={() => setDeclining(true)}
+                            >
+                                Decline…
+                            </Button>
+                            <Button
+                                disabled={!globalManager || approveMutation.isPending}
+                                onClick={() => approveMutation.mutate(review.id)}
+                            >
+                                <CheckIcon /> {approveMutation.isPending ? 'Approving…' : 'Approve'}
+                            </Button>
+                        </div>
                     </div>
+                    <p className="text-ui text-text-2">{pauseSummary(review.content)}</p>
                     <SignageEntryList
                         label="Published by the owner"
-                        entries={review.entries}
+                        entries={review.content.entries}
                         statuses={persistedStatus}
                         defaultDisplayDurationMs={initial.defaultDisplayDurationMs}
-                        defaultGapDurationMs={initial.defaultGapDurationMs}
+                        defaultGapDurationMs={review.content.defaultGapDurationMs}
                     />
+                    <Dialog open={declining} onOpenChange={setDeclining}>
+                        <DialogContent className="w-96 p-5">
+                            <DialogTitle>Decline this loop</DialogTitle>
+                            <DialogDescription className="mt-1">
+                                The displays keep playing the published loop. The owner keeps their
+                                draft and sees your answer.
+                            </DialogDescription>
+                            <div className="mt-4 flex flex-col gap-1.5">
+                                <Label htmlFor="decline-reason">Reason (optional)</Label>
+                                <Textarea
+                                    id="decline-reason"
+                                    value={reason}
+                                    maxLength={500}
+                                    onChange={(event) => setReason(event.target.value)}
+                                />
+                            </div>
+                            <div className="mt-4 flex justify-end gap-2">
+                                <Button variant="outline" onClick={() => setDeclining(false)}>
+                                    Cancel
+                                </Button>
+                                <Button
+                                    variant="destructive"
+                                    disabled={declineMutation.isPending}
+                                    onClick={() => declineMutation.mutate(review.id)}
+                                >
+                                    {declineMutation.isPending ? 'Declining…' : 'Decline'}
+                                </Button>
+                            </div>
+                        </DialogContent>
+                    </Dialog>
                 </section>
             ) : null}
 
@@ -407,6 +440,7 @@ function SignageEditor({
                         Operations to approve.
                     </p>
                 </div>
+                <p className="text-ui text-text-2">{pauseSummary(initial)}</p>
                 {initial.entries.length === 0 ? (
                     <p className="text-ui text-text-2">
                         No slides yet. The owner adds them in Studio.

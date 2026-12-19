@@ -126,7 +126,8 @@ describe("a layout comes from one of the facility's displays", () => {
             modules.signage.updateSignageSlideshow(admin, loop.id, {
                 ...loop,
                 layout,
-                expectedUpdatedAt: loop.updatedAt
+                expectedUpdatedAt: loop.updatedAt,
+                expectedLiveRevision: loop.liveRevision
             });
         expect(await outcome(change(forged))).toBe(REFUSED);
         expect(await outcome(change(second))).toBe('saved');

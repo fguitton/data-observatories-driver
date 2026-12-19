@@ -7,6 +7,7 @@ import { z } from '~/lib/zod';
 import {
     approveSignageLoop,
     createSignageSlideshow,
+    declineSignageLoop,
     decideSignageTakeover,
     deleteSignageSlideshow,
     getSignageSlideshow,
@@ -27,15 +28,18 @@ const SignageDefaults = {
     gapMode: z.enum(['hold', 'blank'])
 };
 
+const Version = z.int().nonnegative();
+
 const SlideshowUpdate = z.object({
     id: z.string(),
     name: z.string().trim().min(1).max(100),
     layout: StageLayout,
-    ...SignageDefaults,
+    defaultDisplayDurationMs: SignageDefaults.defaultDisplayDurationMs,
     targetWallIds: z.array(z.string().min(1)).max(100),
     enabled: z.boolean(),
     collaborators: z.array(SignageCollaborator).max(100),
-    expectedUpdatedAt: z.int().nonnegative()
+    expectedUpdatedAt: Version,
+    expectedLiveRevision: Version
 });
 
 export const $listSignageSlideshows = createServerFn({ method: 'GET' })
@@ -73,9 +77,13 @@ export const $saveSignageDraft = createServerFn({ method: 'POST' })
         z.object({
             id: z.string(),
             name: z.string().trim().min(1).max(100),
-            draft: z.array(SignageSlideEntry).max(1_000),
+            draft: z.object({
+                entries: z.array(SignageSlideEntry).max(1_000),
+                defaultGapDurationMs: SignageDefaults.defaultGapDurationMs,
+                gapMode: SignageDefaults.gapMode
+            }),
             collaborators: z.array(SignageCollaborator).max(100),
-            expectedUpdatedAt: z.int().nonnegative()
+            expectedUpdatedAt: Version
         })
     )
     .handler(({ data, context }) => {
@@ -85,15 +93,26 @@ export const $saveSignageDraft = createServerFn({ method: 'POST' })
 
 export const $publishSignageLoop = createServerFn({ method: 'POST' })
     .middleware([authMiddleware])
-    .validator(z.object({ id: z.string(), expectedUpdatedAt: z.int().nonnegative() }))
-    .handler(({ data, context }) =>
-        publishSignageLoop(context.authContext.user!, data.id, data.expectedUpdatedAt)
+    .validator(z.object({ id: z.string(), updatedAt: Version, liveRevision: Version }))
+    .handler(({ data: { id, ...expected }, context }) =>
+        publishSignageLoop(context.authContext.user!, id, expected)
     );
 
 export const $approveSignageLoop = createServerFn({ method: 'POST' })
     .middleware([authMiddleware])
-    .validator(z.object({ id: z.string(), reviewId: z.string() }))
+    .validator(z.object({ id: z.string(), reviewId: z.string(), expectedLiveRevision: Version }))
     .handler(({ data, context }) => approveSignageLoop(context.authContext.user!, data));
+
+export const $declineSignageLoop = createServerFn({ method: 'POST' })
+    .middleware([authMiddleware])
+    .validator(
+        z.object({
+            id: z.string(),
+            reviewId: z.string(),
+            reason: z.string().trim().max(500).optional()
+        })
+    )
+    .handler(({ data, context }) => declineSignageLoop(context.authContext.user!, data));
 
 export const $deleteSignageSlideshow = createServerFn({ method: 'POST' })
     .middleware([authMiddleware])

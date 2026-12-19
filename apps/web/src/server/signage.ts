@@ -2,14 +2,19 @@ import '@tanstack/react-start/server-only';
 import { randomUUID } from 'node:crypto';
 
 import type { PublicDoc } from '@repo/db/collections';
-import type { AuthContext, SignageSlideEntry, SignageSlideshowDocument } from '@repo/db/documents';
+import type {
+    AuthContext,
+    SignageLoopContent,
+    SignageSlideEntry,
+    SignageSlideshowDocument
+} from '@repo/db/documents';
 import { stageLayoutsEqual, type StageLayout } from '@repo/db/schema';
 
 import { requireDisplayLayout } from '~/lib/displayLayout';
 import { canEditSlideshow, canManageSlideshow, managesAllSignage } from '~/lib/signageAccess';
 import { STALE_LOOP_MESSAGE } from '~/lib/signageAutosave';
 import type { LoopDisplay, LoopOverlap } from '~/lib/signageNotices';
-import { sameEntries } from '~/lib/signagePublication';
+import { sameContent } from '~/lib/signagePublication';
 import { logAuditSuccess } from '~/server/audit';
 import { collections, dbCol } from '~/server/collections';
 import { listWallLayoutTemplates } from '~/server/displayLayouts';
@@ -156,8 +161,14 @@ export async function createSignageSlideshow(
         defaultGapDurationMs: input.defaultGapDurationMs,
         gapMode: input.gapMode,
         entries: [],
-        draft: [],
+        liveRevision: Date.now(),
+        draft: {
+            entries: [],
+            defaultGapDurationMs: input.defaultGapDurationMs,
+            gapMode: input.gapMode
+        },
         review: null,
+        declined: null,
         targetWallIds: [],
         enabled: false,
         createdBy: owner,
@@ -185,14 +196,24 @@ function assertSharing(
     return next;
 }
 
-async function writeIfUnchanged(
+/** A later version than `version`, distinct even for two writes in one millisecond. */
+const after = (version: number) => Math.max(Date.now(), version + 1);
+
+/** Operations changed what plays since the writer read it. */
+export const LIVE_CHANGED_MESSAGE =
+    'Operations changed this loop. Reload to see it, then try again.';
+/** The request an operator answers was replaced, withdrawn or answered already. */
+export const REQUEST_GONE_MESSAGE = 'The owner changed or withdrew this request. Reload to see it.';
+
+async function writeIf(
     id: string,
-    expectedUpdatedAt: number,
-    $set: Parameters<typeof dbCol.signageSlideshows.updateIfUnchanged>[2]
+    expected: Parameters<typeof dbCol.signageSlideshows.writeIf>[1],
+    $set: Parameters<typeof dbCol.signageSlideshows.writeIf>[2],
+    refusal: string
 ) {
     let updated;
     try {
-        updated = await dbCol.signageSlideshows.updateIfUnchanged(id, expectedUpdatedAt, $set);
+        updated = await dbCol.signageSlideshows.writeIf(id, expected, $set);
     } catch (error) {
         if (error && typeof error === 'object' && 'code' in error && error.code === 11_000) {
             throw new Error('One of these displays already plays another loop.');
@@ -200,20 +221,29 @@ async function writeIfUnchanged(
         throw error;
     }
     // Changed (or deleted) between the read and this write.
-    if (!updated) throw new Error(STALE_LOOP_MESSAGE);
+    if (!updated) throw new Error(refusal);
     return updated;
 }
 
+/** What a draft or request puts on the displays, with a new version of what plays. */
+const playing = (content: SignageLoopContent, liveRevision: number) => ({
+    entries: content.entries,
+    defaultGapDurationMs: content.defaultGapDurationMs,
+    gapMode: content.gapMode,
+    liveRevision: after(liveRevision)
+});
+
 /**
  * The owner's loop editor saves as they go (GAL-63): its name, who it is shared with and its
- * draft. The displays play on what an operator last approved; nothing here reaches them.
+ * draft, against the draft's version only. Nothing here reaches the displays, so the planner keeps
+ * its place and an operator's approval in between does not refuse the next save.
  */
 export async function saveSignageDraft(
     actor: SignageActor,
     id: string,
     input: {
         name: string;
-        draft: SignageSlideEntry[];
+        draft: SignageLoopContent;
         collaborators: Slideshow['collaborators'];
         /** The version the editor holds; a write from an older copy is refused (GAL-63). */
         expectedUpdatedAt: number;
@@ -223,71 +253,146 @@ export async function saveSignageDraft(
     if (!canEditSlideshow(actor, current)) throw new Error('Forbidden');
     if (current.updatedAt !== input.expectedUpdatedAt) throw new Error(STALE_LOOP_MESSAGE);
     const collaborators = assertSharing(actor, current, input.collaborators);
-    if (new Set(input.draft.map(({ id: entryId }) => entryId)).size !== input.draft.length) {
+    const entries = input.draft.entries;
+    if (new Set(entries.map(({ id: entryId }) => entryId)).size !== entries.length) {
         throw new Error('This loop lists the same slide entry twice. Reload and try again.');
     }
-    await assertAddedEntryProjectsPermitted(actor, current.draft, input.draft);
-    return writeIfUnchanged(id, input.expectedUpdatedAt, {
-        name: input.name.trim(),
-        draft: input.draft,
-        collaborators
-    });
+    await assertAddedEntryProjectsPermitted(actor, current.draft.entries, entries);
+    return writeIf(
+        id,
+        { updatedAt: input.expectedUpdatedAt },
+        {
+            name: input.name.trim(),
+            draft: input.draft,
+            collaborators,
+            updatedAt: after(input.expectedUpdatedAt)
+        },
+        STALE_LOOP_MESSAGE
+    );
 }
 
 /**
- * Send the saved draft to Operations (GAL-63). The displays keep playing the published loop until
- * an operator approves it. Publishing a draft that matches the published loop withdraws a request.
+ * Publish the saved draft (GAL-63). Operations, who approve loops, put it on the displays at once.
+ * Anyone else's waits for an operator while the displays keep playing the published loop; a draft
+ * that matches the published loop withdraws a request.
  */
 export async function publishSignageLoop(
     actor: SignageActor,
     id: string,
-    expectedUpdatedAt: number
+    expected: { updatedAt: number; liveRevision: number }
 ): Promise<Slideshow> {
     const current = await getSignageSlideshow(actor, id);
     if (!canEditSlideshow(actor, current)) throw new Error('Forbidden');
-    if (current.updatedAt !== expectedUpdatedAt) throw new Error(STALE_LOOP_MESSAGE);
-    if (!current.draft.length) throw new Error('Add a slide to publish.');
-    const review = sameEntries(current.draft, current.entries)
-        ? null
-        : {
-              id: randomUUID(),
-              entries: current.draft,
-              requestedBy: actor.email,
-              requestedAt: Date.now()
-          };
-    const updated = await dbCol.signageSlideshows.requestReview(id, expectedUpdatedAt, review);
-    if (!updated) throw new Error(STALE_LOOP_MESSAGE);
+    if (current.updatedAt !== expected.updatedAt) throw new Error(STALE_LOOP_MESSAGE);
+    if (current.liveRevision !== expected.liveRevision) throw new Error(LIVE_CHANGED_MESSAGE);
+    const draft = current.draft;
+    if (!draft.entries.length) throw new Error('Add a slide to publish.');
+    const approver = managesAllSignage(actor);
+    const unchanged = sameContent(draft, current);
+    const review =
+        approver || unchanged
+            ? null
+            : {
+                  id: randomUUID(),
+                  content: draft,
+                  requestedBy: actor.email,
+                  requestedAt: Date.now()
+              };
+    const updated = await writeIf(
+        id,
+        expected,
+        {
+            ...(approver && !unchanged ? playing(draft, current.liveRevision) : {}),
+            review,
+            declined: null
+        },
+        STALE_LOOP_MESSAGE
+    );
+    if (approver && !unchanged) process.__SIGNAGE_CONFIG_CHANGED__?.(id);
     await logAuditSuccess({
         action: 'SIGNAGE_SLIDESHOW_PUBLISHED',
         actorId: actor.email,
         resourceType: 'signage_slideshow',
         resourceId: id,
-        changes: { entries: current.draft.length, waiting: review !== null }
+        changes: {
+            entries: draft.entries.length,
+            outcome: approver ? 'playing' : review ? 'waiting' : 'withdrawn'
+        }
     });
     return updated;
+}
+
+function assertApprover(actor: SignageActor, verb: string) {
+    if (!managesAllSignage(actor)) throw new Error(`Only Operations can ${verb} a loop.`);
 }
 
 /** An operator approves a published draft: the displays play it from each slide's next turn. */
 export async function approveSignageLoop(
     actor: SignageActor,
-    input: { id: string; reviewId: string }
+    input: { id: string; reviewId: string; expectedLiveRevision: number }
 ): Promise<Slideshow> {
-    if (!managesAllSignage(actor)) throw new Error('Only Operations can approve a loop.');
-    await getSignageSlideshow(actor, input.id);
-    const updated = await dbCol.signageSlideshows.approveReview(input.id, input.reviewId);
-    if (!updated) throw new Error('The owner changed this loop again. Reload to see it.');
+    assertApprover(actor, 'approve');
+    const current = await getSignageSlideshow(actor, input.id);
+    if (current.review?.id !== input.reviewId) throw new Error(REQUEST_GONE_MESSAGE);
+    if (current.liveRevision !== input.expectedLiveRevision) throw new Error(LIVE_CHANGED_MESSAGE);
+    const updated = await writeIf(
+        input.id,
+        { reviewId: input.reviewId, liveRevision: input.expectedLiveRevision },
+        { ...playing(current.review.content, current.liveRevision), review: null },
+        REQUEST_GONE_MESSAGE
+    );
     process.__SIGNAGE_CONFIG_CHANGED__?.(updated.id);
     await logAuditSuccess({
         action: 'SIGNAGE_SLIDESHOW_APPROVED',
         actorId: actor.email,
         resourceType: 'signage_slideshow',
         resourceId: updated.id,
-        changes: { entries: updated.entries.length }
+        changes: { entries: updated.entries.length, requestedBy: current.review.requestedBy }
     });
     return updated;
 }
 
-/** Operations' settings for a loop: its size, timing, displays and whether it plays. */
+/**
+ * An operator declines a published draft, perhaps saying why. The displays keep the published
+ * loop; the owner keeps the draft, sees the answer and can publish again.
+ */
+export async function declineSignageLoop(
+    actor: SignageActor,
+    input: { id: string; reviewId: string; reason?: string }
+): Promise<Slideshow> {
+    assertApprover(actor, 'decline');
+    const current = await getSignageSlideshow(actor, input.id);
+    if (current.review?.id !== input.reviewId) throw new Error(REQUEST_GONE_MESSAGE);
+    const reason = input.reason?.trim() || null;
+    const updated = await writeIf(
+        input.id,
+        { reviewId: input.reviewId },
+        {
+            review: null,
+            declined: {
+                requestedBy: current.review.requestedBy,
+                declinedBy: actor.email,
+                declinedAt: Date.now(),
+                reason
+            }
+        },
+        REQUEST_GONE_MESSAGE
+    );
+    await logAuditSuccess({
+        action: 'SIGNAGE_SLIDESHOW_DECLINED',
+        actorId: actor.email,
+        resourceType: 'signage_slideshow',
+        resourceId: updated.id,
+        changes: { requestedBy: current.review.requestedBy, reason }
+    });
+    return updated;
+}
+
+/**
+ * Operations' settings for a loop: its size, slide time, displays and whether it plays, against
+ * the version of what plays. The name and sharing are the editor's too, so changing them also
+ * needs the editor's version.
+ */
 export async function updateSignageSlideshow(
     actor: SignageActor,
     id: string,
@@ -295,18 +400,16 @@ export async function updateSignageSlideshow(
         name: string;
         layout: StageLayout;
         defaultDisplayDurationMs: number;
-        defaultGapDurationMs: number;
-        gapMode: 'hold' | 'blank';
         targetWallIds: string[];
         enabled: boolean;
         collaborators: Slideshow['collaborators'];
-        /** The version the editor holds; a write from an older copy is refused (GAL-63). */
         expectedUpdatedAt: number;
+        expectedLiveRevision: number;
     }
 ): Promise<Slideshow> {
     const current = await getSignageSlideshow(actor, id);
     if (!canEditSlideshow(actor, current)) throw new Error('Forbidden');
-    if (current.updatedAt !== input.expectedUpdatedAt) throw new Error(STALE_LOOP_MESSAGE);
+    if (current.liveRevision !== input.expectedLiveRevision) throw new Error(LIVE_CHANGED_MESSAGE);
     const changesTargets =
         current.enabled !== input.enabled ||
         current.targetWallIds.join('\0') !== input.targetWallIds.join('\0');
@@ -314,22 +417,35 @@ export async function updateSignageSlideshow(
         throw new Error('Only Operations can choose displays or start and stop a loop.');
     }
     const collaborators = assertSharing(actor, current, input.collaborators);
+    const name = input.name.trim();
+    const editorFields =
+        name !== current.name || !collaboratorsEqual(current.collaborators, collaborators);
+    if (editorFields && current.updatedAt !== input.expectedUpdatedAt)
+        throw new Error(STALE_LOOP_MESSAGE);
     requireDisplayLayout(input.layout, await listWallLayoutTemplates(), current.layout);
     await assertLayoutWithinConfiguredGrid(input.layout);
 
     const targetWallIds = input.enabled
         ? await assertTargetsAvailable(id, input.targetWallIds)
         : Array.from(new Set(input.targetWallIds.map((wallId) => wallId.trim()).filter(Boolean)));
-    const updated = await writeIfUnchanged(id, input.expectedUpdatedAt, {
-        name: input.name.trim(),
-        layout: input.layout,
-        defaultDisplayDurationMs: input.defaultDisplayDurationMs,
-        defaultGapDurationMs: input.defaultGapDurationMs,
-        gapMode: input.gapMode,
-        targetWallIds,
-        enabled: input.enabled,
-        collaborators
-    });
+    const updated = await writeIf(
+        id,
+        {
+            liveRevision: input.expectedLiveRevision,
+            ...(editorFields ? { updatedAt: input.expectedUpdatedAt } : {})
+        },
+        {
+            layout: input.layout,
+            defaultDisplayDurationMs: input.defaultDisplayDurationMs,
+            targetWallIds,
+            enabled: input.enabled,
+            liveRevision: after(input.expectedLiveRevision),
+            ...(editorFields
+                ? { name, collaborators, updatedAt: after(input.expectedUpdatedAt) }
+                : {})
+        },
+        editorFields ? STALE_LOOP_MESSAGE : LIVE_CHANGED_MESSAGE
+    );
     process.__SIGNAGE_CONFIG_CHANGED__?.(updated.id);
     await logAuditSuccess({
         action: 'SIGNAGE_SLIDESHOW_UPDATED',
@@ -406,8 +522,8 @@ export async function resolveSignageEntries(
     const entries = new Map<string, SignageSlideEntry>();
     for (const entry of [
         ...slideshow.entries,
-        ...(slideshow.review?.entries ?? []),
-        ...slideshow.draft
+        ...(slideshow.review?.content.entries ?? []),
+        ...slideshow.draft.entries
     ])
         entries.set(entry.id, entry);
     return Promise.all(

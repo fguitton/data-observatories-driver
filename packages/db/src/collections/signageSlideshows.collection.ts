@@ -1,7 +1,7 @@
 import '@tanstack/react-start/server-only';
 import { ObjectId, type ClientSession, type Db, type Document } from 'mongodb';
 
-import type { SignageReview, SignageSlideshowDocument } from '../documents';
+import type { SignageSlideshowDocument } from '../documents';
 import { BaseCollection, type MigrationMap, type PublicDoc, toEpoch } from './_base';
 
 export interface Playback {
@@ -31,11 +31,18 @@ export class SignageSlideshowsCollection extends BaseCollection<SignageSlideshow
             createdAt: toEpoch(doc.createdAt ?? Date.now()),
             updatedAt: toEpoch(doc.updatedAt ?? Date.now())
         }),
-        // A loop gains a draft and a published state (GAL-63): what plays is its first draft.
+        // A loop gains a draft and a published state (GAL-63): what plays is its first draft, and
+        // the version the planner already keeps its place against is what plays.
         1: (doc) => ({
             ...doc,
-            draft: Array.isArray(doc.entries) ? doc.entries : [],
-            review: null
+            draft: {
+                entries: Array.isArray(doc.entries) ? doc.entries : [],
+                defaultGapDurationMs: doc.defaultGapDurationMs,
+                gapMode: doc.gapMode
+            },
+            review: null,
+            declined: null,
+            liveRevision: doc.updatedAt
         })
     };
 
@@ -69,68 +76,26 @@ export class SignageSlideshowsCollection extends BaseCollection<SignageSlideshow
     }
 
     /**
-     * Write a loop edit only if the loop is still at the version the editor holds (`updatedAt`).
-     * The new version is always later, so two writes in one millisecond stay distinct. Returns
-     * null when the loop changed or is gone.
+     * Write only if the loop is still at the versions the writer holds: the draft's (`updatedAt`),
+     * what plays (`liveRevision`) and the request it answers (`reviewId`). Callers move the versions
+     * their write changes. Returns null when the loop changed or is gone.
      */
-    async updateIfUnchanged(
+    async writeIf(
         id: string,
-        expectedUpdatedAt: number,
-        $set: Partial<
-            Omit<SignageSlideshowDocument, '_id' | '_version' | 'createdAt' | 'updatedAt'>
-        >
+        expected: { updatedAt?: number; liveRevision?: number; reviewId?: string },
+        $set: Partial<Omit<SignageSlideshowDocument, '_id' | '_version' | 'createdAt'>>
     ): Promise<PublicDoc<SignageSlideshowDocument> | null> {
         const result = await this.raw.findOneAndUpdate(
-            { _id: new ObjectId(id), updatedAt: expectedUpdatedAt, deletedAt: null },
             {
-                $set: {
-                    ...$set,
-                    updatedAt: Math.max(Date.now(), expectedUpdatedAt + 1),
-                    _version: this.currentVersion
-                }
+                _id: new ObjectId(id),
+                deletedAt: null,
+                ...(expected.updatedAt === undefined ? {} : { updatedAt: expected.updatedAt }),
+                ...(expected.liveRevision === undefined
+                    ? {}
+                    : { liveRevision: expected.liveRevision }),
+                ...(expected.reviewId === undefined ? {} : { 'review.id': expected.reviewId })
             },
-            { returnDocument: 'after' }
-        );
-        return result ? this.expose(this.fromDB(result)) : null;
-    }
-
-    /**
-     * Send the draft for an operator's approval (GAL-63), if the loop is still at the version the
-     * editor saved. Displays play on unchanged, so the version stays and the editor saves on.
-     */
-    async requestReview(
-        id: string,
-        expectedUpdatedAt: number,
-        review: SignageReview | null
-    ): Promise<PublicDoc<SignageSlideshowDocument> | null> {
-        const result = await this.raw.findOneAndUpdate(
-            { _id: new ObjectId(id), updatedAt: expectedUpdatedAt, deletedAt: null },
-            { $set: { review, _version: this.currentVersion } },
-            { returnDocument: 'after' }
-        );
-        return result ? this.expose(this.fromDB(result)) : null;
-    }
-
-    /**
-     * An operator approves the waiting draft: the displays play it from its next turn. A new
-     * version, so the planner carries its place across (GAL-69). Null when that request is gone.
-     */
-    async approveReview(
-        id: string,
-        reviewId: string
-    ): Promise<PublicDoc<SignageSlideshowDocument> | null> {
-        const result = await this.raw.findOneAndUpdate(
-            { _id: new ObjectId(id), 'review.id': reviewId, deletedAt: null },
-            [
-                {
-                    $set: {
-                        entries: '$review.entries',
-                        review: { $literal: null },
-                        updatedAt: { $max: [Date.now(), { $add: ['$updatedAt', 1] }] },
-                        _version: { $literal: this.currentVersion }
-                    }
-                }
-            ],
+            { $set: { ...$set, _version: this.currentVersion } },
             { returnDocument: 'after' }
         );
         return result ? this.expose(this.fromDB(result)) : null;
@@ -187,7 +152,7 @@ export class SignageSlideshowsCollection extends BaseCollection<SignageSlideshow
                 _id: new ObjectId(id),
                 enabled: true,
                 deletedAt: null,
-                updatedAt: playback.config,
+                liveRevision: playback.config,
                 'planner.owner': lease.owner,
                 'planner.epoch': lease.epoch,
                 $expr: { $gt: ['$planner.until', '$$NOW'] }

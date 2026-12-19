@@ -3,21 +3,21 @@ import type { SignageSlideEntry } from '@repo/db/documents';
 
 type Address = NonNullable<Playback['current']>;
 
-/** What the planner needs of a loop: its configuration revision and what it plays. */
+/** What the planner needs of a loop: the version of what plays, and what it plays. */
 export interface LoopConfiguration {
-    updatedAt: number;
+    liveRevision: number;
     entries: SignageSlideEntry[];
     defaultDisplayDurationMs: number;
     defaultGapDurationMs: number;
 }
 
 /**
- * Carry the checkpoint across a configuration save (GAL-63, GAL-69). Saving a loop never restarts
- * it: the playing entry keeps its phase and deadline wherever it now sits in the list. Only when
+ * Carry the checkpoint across a change to what plays (GAL-63, GAL-69). A change never restarts
+ * the loop: the playing entry keeps its phase and deadline wherever it now sits in the list. Only when
  * that entry is gone does the loop move on, to whatever now follows its old position.
  */
 function rebase(show: LoopConfiguration, previous: Playback): Playback {
-    const config = show.updatedAt;
+    const config = show.liveRevision;
     const index = show.entries.findIndex(
         (entry) =>
             entry.id === previous.entryId &&
@@ -48,7 +48,7 @@ export async function advance(
     now: number,
     resolve: (entry: SignageSlideEntry) => Promise<Address | null>
 ): Promise<Playback> {
-    const config = show.updatedAt;
+    const config = show.liveRevision;
     const existing =
         checkpoint === undefined
             ? undefined
