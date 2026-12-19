@@ -71,14 +71,16 @@ test.describe('media asset persistence', () => {
             });
         await expect(
             page
-                .getByText('Transfer complete. Check Media for processing status.', { exact: true })
+                .getByText('Uploaded. Media shows when each file is ready for the display.', {
+                    exact: true
+                })
                 .first()
         ).toBeVisible({
             timeout: 30000
         });
         await page.keyboard.press('Escape');
         // Media files move between folders from their More menu; the Folders list filters them.
-        const more = page.getByRole('button', { name: 'More for ' + name });
+        const more = page.getByRole('button', { name: 'More actions for ' + name });
         const tile = page.getByRole('listitem').filter({ has: more });
         const folders = page.getByRole('navigation', { name: 'Folders' });
         const show = (folder: string) =>
@@ -107,12 +109,12 @@ test.describe('media asset persistence', () => {
         await page.reload();
         await show(season);
         await expect(more).toBeVisible();
-        await show('Unfiled');
+        await show('Not in a folder');
         await expect(more).toHaveCount(0);
         await show(summer);
         await expect(tile.locator('img').first()).toHaveAttribute('src', src!);
-        await move('Unfiled', 'Unfiled');
-        await show('Unfiled');
+        await move('Not in a folder', 'Not in a folder');
+        await show('Not in a folder');
         await expect(more).toBeVisible();
     });
     test('local SDK reads a linked upload and Git data in the same sandbox', async ({ page }) => {
@@ -132,7 +134,9 @@ test.describe('media asset persistence', () => {
             });
         await expect(
             page
-                .getByText('Transfer complete. Check Media for processing status.', { exact: true })
+                .getByText('Uploaded. Media shows when each file is ready for the display.', {
+                    exact: true
+                })
                 .first()
         ).toBeVisible({
             timeout: 30000
@@ -225,7 +229,7 @@ test.describe('media asset persistence', () => {
         await page.getByRole('tab', { name: 'Media' }).click();
         const media = page.getByRole('tabpanel', { name: 'Media' });
         await media
-            .getByRole('button', { name: /^(Upload|Drop files or click to upload)$/ })
+            .getByRole('button', { name: /^(Upload|Drop files here, or choose files to upload)$/ })
             .first()
             .click();
         const dialog = page.getByRole('dialog', { name: 'Upload media' });
@@ -298,7 +302,7 @@ test.describe('media asset persistence', () => {
         const uploadTrigger = page
             .getByRole('tabpanel', { name: 'Media' })
             .getByRole('button', { name: 'Upload', exact: true })
-            .or(page.getByRole('button', { name: 'Drop files or click to upload' }))
+            .or(page.getByRole('button', { name: 'Drop files here, or choose files to upload' }))
             .first();
         await uploadTrigger.click();
         const dialog = page.getByRole('dialog');

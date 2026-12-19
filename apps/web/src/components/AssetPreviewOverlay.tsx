@@ -154,7 +154,7 @@ function AssetPreviewOverlayInner({
                 exit={{ opacity: 0, y: 10 }}
                 transition={{ delay: 0, duration: 0.3 }}
             >
-                Click anywhere to close
+                Click or tap anywhere to close
             </motion.div>
         </div>,
         document.body

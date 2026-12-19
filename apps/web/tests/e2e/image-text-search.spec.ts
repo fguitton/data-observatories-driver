@@ -99,7 +99,7 @@ test('reads text from an uploaded image on a slide and finds it in the staff lib
     await page.getByRole('tab', { name: 'Media' }).click();
     const media = page.getByRole('tabpanel', { name: 'Media' });
     await media
-        .getByRole('button', { name: /^(Upload|Drop files or click to upload)$/ })
+        .getByRole('button', { name: /^(Upload|Drop files here, or choose files to upload)$/ })
         .first()
         .click();
     const upload = page.getByRole('dialog', { name: 'Upload media' });

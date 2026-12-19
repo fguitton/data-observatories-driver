@@ -276,7 +276,7 @@ function MediaPage() {
                     className="mt-8"
                     icon={UploadSimpleIcon}
                     title="Upload images, video, data or fonts"
-                    body="Large images become deep-zoom tiles and video is prepared for the wall. Fonts join the editor’s font list."
+                    body="Large images are prepared so people can zoom in on the display, and videos are prepared to play smoothly. Fonts appear in the editor’s font list."
                     action={upload}
                 />
             </div>
@@ -293,7 +293,12 @@ function MediaPage() {
                     (fonts.length === 1 ? ' font' : ' fonts') +
                     ' · ' +
                     bytes(total) +
-                    (attention ? ' · ' + attention + ' need attention' : '')
+                    (attention
+                        ? ' · ' +
+                          attention +
+                          (attention === 1 ? ' file couldn’t' : ' files couldn’t') +
+                          ' be prepared'
+                        : '')
                 }
                 actions={upload}
             />
@@ -397,7 +402,7 @@ function MediaPage() {
                             title={kind === 'font' ? 'No fonts yet' : 'Nothing in this folder'}
                             body={
                                 kind === 'font'
-                                    ? 'Upload WOFF2 files. They join the font list in the editor.'
+                                    ? 'Upload fonts as WOFF2 files. They appear in the editor’s font list.'
                                     : canEdit
                                       ? 'Drag media here from another folder, or upload into it.'
                                       : 'Nothing has been put here yet.'
@@ -428,7 +433,7 @@ function MediaPage() {
                 open={!!deleting}
                 onOpenChange={(open) => !open && !remove.isPending && setDeleting(null)}
                 title={'Delete ' + (deleting?.name ?? '') + '?'}
-                description="It is removed from this project’s media."
+                description="It is removed from this project’s media. Slides that use it will show a gap."
                 confirmLabel="Delete"
                 pendingLabel="Deleting…"
                 pending={remove.isPending}
@@ -541,7 +546,11 @@ function More({ asset, actions }: { asset: Asset; actions: Actions }) {
         <DropdownMenu>
             <DropdownMenuTrigger
                 render={
-                    <Button variant="ghost" size="icon-sm" aria-label={'More for ' + asset.name} />
+                    <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={'More actions for ' + asset.name}
+                    />
                 }
             >
                 <DotsThreeIcon weight="bold" />

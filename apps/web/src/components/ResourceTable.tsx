@@ -277,7 +277,7 @@ export function ResourceTable<T extends RowData>({
                                                     });
                                                 }
                                             }}
-                                            title="Drag to resize · double click to reset"
+                                            title="Drag to change the width · double-click to reset"
                                             className="absolute inset-y-2 right-0 w-1.5 cursor-col-resize touch-none border-r border-line-2 hover:border-text"
                                             onMouseDown={header.getResizeHandler()}
                                             onTouchStart={header.getResizeHandler()}

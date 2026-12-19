@@ -37,7 +37,7 @@ test('revealing a placed file keeps a view that lists it and opens its folder ot
     await page.getByRole('tab', { name: 'Media' }).click();
     const media = page.getByRole('tabpanel', { name: 'Media' });
     await media
-        .getByRole('button', { name: /^(Upload|Drop files or click to upload)$/ })
+        .getByRole('button', { name: /^(Upload|Drop files here, or choose files to upload)$/ })
         .first()
         .click();
     const dialog = page.getByRole('dialog', { name: 'Upload media' });
@@ -83,8 +83,8 @@ test('revealing a placed file keeps a view that lists it and opens its folder ot
     await expect(tile(loose)).toBeVisible();
     await expect(tile(filed)).toBeInViewport();
 
-    // Unfiled does not list it: the panel opens its folder.
-    await show(page, 'Unfiled');
+    // Not in a folder does not list it: the panel opens its folder.
+    await show(page, 'Not in a folder');
     await expect(tile(filed)).toHaveCount(0);
     await reveal.click();
     await expect(tile(filed)).toBeFocused();

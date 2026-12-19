@@ -108,7 +108,7 @@ test('uploads image and video assets, persists metadata, and renders media on a 
         await editorPage.getByRole('tab', { name: 'Media' }).click();
         const media = editorPage.getByRole('tabpanel', { name: 'Media' });
         await media
-            .getByRole('button', { name: /^(Upload|Drop files or click to upload)$/ })
+            .getByRole('button', { name: /^(Upload|Drop files here, or choose files to upload)$/ })
             .first()
             .click();
         const upload = editorPage.getByRole('dialog', { name: 'Upload media' });
@@ -350,7 +350,7 @@ test('uploads image and video assets, persists metadata, and renders media on a 
             await expect(row).toBeVisible({ timeout: 15_000 });
             await row.getByTitle('Delete').click();
             await editorPage.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
-            await expect(editorPage.getByText('Asset deleted').last()).toBeVisible();
+            await expect(editorPage.getByText('File deleted').last()).toBeVisible();
             await expect(row).toBeHidden({ timeout: 15_000 });
         };
         await deleteAsset(imageName);

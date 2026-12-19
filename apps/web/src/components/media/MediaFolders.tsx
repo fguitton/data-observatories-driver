@@ -71,7 +71,7 @@ export function dragMediaItems(e: DragEvent, ids: string[]) {
     e.dataTransfer.setData(MEDIA_ITEMS_DRAG, JSON.stringify(ids));
 }
 
-const label = (path: string) => (path ? path.replaceAll('/', ' / ') : 'Unfiled');
+const label = (path: string) => (path ? path.replaceAll('/', ' / ') : 'Not in a folder');
 
 /**
  * Folders of one library (a project id, or PUBLIC_ASSET_PROJECT_ID for shared media) and what
@@ -276,7 +276,12 @@ export function FolderList({
         <div className={cn('flex flex-col gap-2', className)}>
             <ul className="flex flex-col gap-0.5">
                 {row(null, allLabel, 0, <StackIcon className="size-4 shrink-0" aria-hidden />)}
-                {row('', 'Unfiled', 0, <FileIcon className="size-4 shrink-0" aria-hidden />)}
+                {row(
+                    '',
+                    'Not in a folder',
+                    0,
+                    <FileIcon className="size-4 shrink-0" aria-hidden />
+                )}
                 {folders.map((f) =>
                     row(
                         f,
@@ -506,7 +511,7 @@ function FolderDialogs({
 function folderOptions(folders: string[], current?: string): PickOption[] {
     return ['', ...folders].map((f) => ({
         value: f,
-        label: f ? folderName(f) : 'Unfiled',
+        label: f ? folderName(f) : 'Not in a folder',
         keywords: label(f),
         depth: f ? f.split('/').length - 1 : 0,
         icon: f ? (
@@ -514,7 +519,7 @@ function folderOptions(folders: string[], current?: string): PickOption[] {
         ) : (
             <FileIcon className="size-4 shrink-0" aria-hidden />
         ),
-        hint: current === f ? 'Here now' : undefined
+        hint: current === f ? 'Current folder' : undefined
     }));
 }
 

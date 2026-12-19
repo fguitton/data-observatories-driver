@@ -116,7 +116,9 @@ test('link an external Git branch, compare builds and restore a pin without movi
         } else await selectFile();
         await expect(
             page
-                .getByText('Transfer complete. Check Media for processing status.', { exact: true })
+                .getByText('Uploaded. Media shows when each file is ready for the display.', {
+                    exact: true
+                })
                 .first()
         ).toBeVisible({
             timeout: 30000
@@ -686,7 +688,7 @@ test('an administrator can re-encode a retained original once without replacing 
         await page.goto('/quarry/projects/' + project + '/media');
         await page.getByRole('button', { name: 'Upload', exact: true }).first().click();
         await expect(page.getByAltText('Code for uploading from a phone')).toBeVisible();
-        await page.getByRole('switch', { name: /Keep video originals/ }).check();
+        await page.getByRole('switch', { name: /Also keep the original video files/ }).check();
         await page
             .getByRole('dialog')
             .locator('input[type=file]')

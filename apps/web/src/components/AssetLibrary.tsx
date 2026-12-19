@@ -213,7 +213,7 @@ export function AssetLibrary({
             queryClient.invalidateQueries({
                 queryKey: projectAssetsQueryOptions(projectId).queryKey
             });
-            toast.success('Asset deleted');
+            toast.success('File deleted');
             setDeleteTarget(null);
         },
         onError: (e) => toast.error(e.message)
@@ -250,7 +250,7 @@ export function AssetLibrary({
     const emptyTrigger = (
         <button className="flex flex-1 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-line p-4 text-text-2 transition-colors hover:border-primary-bg hover:text-primary-bg">
             <UploadSimpleIcon size={24} />
-            <span className="text-xs">Drop files or click to upload</span>
+            <span className="text-xs">Drop files here, or choose files to upload</span>
         </button>
     );
 
@@ -288,7 +288,7 @@ export function AssetLibrary({
                 {sortedAssets.length === 0 &&
                     (isPicker ? (
                         <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-line text-xs text-text-2">
-                            No assets available
+                            No media yet. Upload images or video to use them here.
                         </div>
                     ) : (
                         <UploadDialog

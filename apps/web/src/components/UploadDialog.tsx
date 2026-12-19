@@ -160,7 +160,10 @@ function ProjectUploadDialog({
             })
             .catch((error: any) => {
                 if (cancelled) return;
-                toast.error(error?.message ?? 'Failed to create upload token');
+                toast.error(
+                    error?.message ??
+                        'Couldn’t create a phone upload code. Uploading from this computer still works. Try again.'
+                );
                 setToken(null);
                 setUploadUrl(null);
             });
@@ -200,7 +203,7 @@ function ProjectUploadDialog({
         (selectedFiles: File[], data = false) => {
             if (selectedFiles.length === 0) return;
             if (!token) {
-                toast.error('Reopen the dialog to get a new upload link.');
+                toast.error('Close and open Upload again for a new code.');
                 return;
             }
             scrubInsecureTusResumeEntries();
@@ -278,11 +281,13 @@ function ProjectUploadDialog({
                     if (failed > 0) {
                         toast.error(
                             successful > 0
-                                ? `${successful} uploaded, ${failed} failed`
-                                : `Upload failed (${failed} file${failed === 1 ? '' : 's'})`
+                                ? `${successful} uploaded. ${failed} ${failed === 1 ? 'file' : 'files'} didn’t upload. The others are safe. Try ${failed === 1 ? 'it' : 'those'} again.`
+                                : `${failed} ${failed === 1 ? 'file' : 'files'} didn’t upload. Try again.`
                         );
                     } else {
-                        toast.success('Transfer complete. Check Media for processing status.');
+                        toast.success(
+                            'Uploaded. Media shows when each file is ready for the display.'
+                        );
                     }
                     cleanupFinishedUploads();
                 });
@@ -299,7 +304,9 @@ function ProjectUploadDialog({
                         !isSvgFile(file) &&
                         !isWoff2File(file)
                     )
-                        throw Error('Select Upload data files for other formats');
+                        throw Error(
+                            'This file type isn’t an image, video or font. Use Upload data files for other files.'
+                        );
                     const id = uppy.addFile({
                         name: file.name,
                         type: file.type,
@@ -343,7 +350,11 @@ function ProjectUploadDialog({
                                 : f
                         )
                     );
-                toast.error(error instanceof Error ? error.message : 'Could not start the upload.');
+                toast.error(
+                    error instanceof Error
+                        ? error.message
+                        : 'Couldn’t start the upload. Nothing was changed. Try again.'
+                );
                 cleanupFinishedUploads();
             });
         },
@@ -495,7 +506,8 @@ function ProjectUploadDialog({
                                     onCheckedChange={setKeepOriginal}
                                 />
                                 <label htmlFor="upload-keep-original">
-                                    Keep video originals for later encoding (uses more storage)
+                                    Also keep the original video files, in case they need preparing
+                                    again later (uses more storage)
                                 </label>
                             </div>
                         )}
@@ -507,13 +519,14 @@ function ProjectUploadDialog({
                             >
                                 Upload data files
                                 <span className="font-normal text-text-2">
-                                    Any format, up to 2 GiB each, for code
+                                    Any file type, up to 2 GB each, for use by the project’s code
                                 </span>
                             </Button>
                         )}
                         {files.some((f) => f.status === 'uploading') && (
                             <p className="text-text-2">
-                                You can close this. Keep this tab open until uploads finish.
+                                You can close this window, but keep this browser tab open until
+                                uploads finish.
                             </p>
                         )}
                         {files.length > 0 && (
@@ -526,7 +539,7 @@ function ProjectUploadDialog({
                                         <span className="min-w-0 flex-1 truncate">{f.name}</span>
                                         {f.status === 'uploading' && f.progress === 100 && (
                                             <output className="text-text-2">
-                                                Finalising upload…
+                                                Finishing upload…
                                             </output>
                                         )}
                                         {f.status === 'uploading' && f.progress < 100 && (

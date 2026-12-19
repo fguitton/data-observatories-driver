@@ -173,7 +173,9 @@ function MobileUpload() {
     if (validating) {
         return (
             <PhoneFrame>
-                <LoadingNotice className="grow justify-center">Checking the link</LoadingNotice>
+                <LoadingNotice className="grow justify-center">
+                    Checking the upload link…
+                </LoadingNotice>
             </PhoneFrame>
         );
     }
@@ -262,7 +264,7 @@ function MobileUpload() {
                                         {f.status === 'uploading' && (
                                             <output className="shrink-0 text-text-2 tabular-nums">
                                                 {f.progress === 100
-                                                    ? 'Finalising upload…'
+                                                    ? 'Finishing upload…'
                                                     : `${f.progress} %`}
                                             </output>
                                         )}
@@ -295,7 +297,8 @@ function MobileUpload() {
                     {!busy && totalComplete > 0 && (
                         <p className="flex items-center gap-2 rounded-box bg-ok/10 p-3">
                             <CheckIcon className="size-5 shrink-0 text-ok" />
-                            They are in Media on your computer. Processing starts now.
+                            They are in Media on your computer and are now being prepared for the
+                            display.
                         </p>
                     )}
                 </section>
