@@ -67,7 +67,7 @@ function ControllerPage() {
                 <EmptyState
                     icon={LockIcon}
                     title="For administrators"
-                    body="The controller page of a project is set by the site’s administrators."
+                    body="Only administrators can change a project’s controller page."
                 />
             </div>
         );
@@ -92,7 +92,7 @@ function ControllerEditor({ projectId }: { projectId: string }) {
             setDraft(undefined);
             setStarted(true);
             toast.success('Controller page saved', {
-                description: 'Controllers use it from their next opening.'
+                description: 'Controllers show it the next time they open this project.'
             });
         }
     });
@@ -118,8 +118,8 @@ function ControllerEditor({ projectId }: { projectId: string }) {
                     changed
                         ? 'Unsaved changes'
                         : !saved.data
-                          ? 'Not set. The project uses the Gallery controller.'
-                          : 'Controllers show this page in place of the Gallery controller.'
+                          ? 'Not set. Controllers show the standard Gallery controls.'
+                          : 'Controllers show this page instead of the standard Gallery controls.'
                 }
                 actions={
                     saved.isSuccess &&
@@ -136,7 +136,7 @@ function ControllerEditor({ projectId }: { projectId: string }) {
             {save.isError && (
                 <ErrorNotice
                     className="mt-6"
-                    title="Couldn't save"
+                    title="Couldn’t save the controller page"
                     body={save.error.message + ' Your text is still here.'}
                     onRetry={() => save.mutate(html)}
                     retryLabel="Try again"
@@ -150,7 +150,7 @@ function ControllerEditor({ projectId }: { projectId: string }) {
                     className="mt-8"
                     icon={MonitorIcon}
                     title="No controller page"
-                    body="Write HTML here to replace the Gallery controller for this project. The side bar stays."
+                    body="Write a web page (HTML) here to replace the standard controls for this project. The side menu stays."
                     action={
                         <div className="flex flex-wrap justify-center gap-3">
                             <Button onClick={() => setDraft(EXAMPLE)}>Start from an example</Button>
@@ -173,7 +173,7 @@ function ControllerEditor({ projectId }: { projectId: string }) {
                         />
                     </section>
                     <section className="flex min-w-0 flex-col">
-                        <SectionHead title="Preview, without scripts" />
+                        <SectionHead title="Preview (buttons and animations don’t run here)" />
                         {/* A page without its own background renders on the browser's white canvas. */}
                         <iframe
                             title="Controller page preview"
