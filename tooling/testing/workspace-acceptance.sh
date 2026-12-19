@@ -283,11 +283,27 @@ if [[ "${1:-}" == --balanced && "${VIZZY_TEST_CONCURRENT:-}" == 1 ]]; then
     grep -Eq '[1-9][0-9]* passed' "$tmp/concurrent"
     if grep -Eq '[1-9][0-9]* skipped' "$tmp/concurrent"; then exit 1; fi
 fi
+# DIAGNOSTIC ONLY (ci-diagnose-workspace, never merged): run every spec in its usual order, keep
+# going after failures, and keep each spec's test-results so the upload holds all of them.
+diagnose_failed=()
+mkdir -p "$tmp/results"
 for spec in "${specs[@]}"; do
-    bun run test:e2e --project=chromium --retries=0 --reporter=list "$spec.spec.ts" | tee "$tmp/report"
-    grep -Eq '[1-9][0-9]* passed' "$tmp/report"
-    if grep -Eq '[1-9][0-9]* skipped' "$tmp/report"; then exit 1; fi
+    status=0
+    bun run test:e2e --project=chromium --retries=0 --reporter=list "$spec.spec.ts" | tee "$tmp/report" || status=1
+    grep -Eq '[1-9][0-9]* passed' "$tmp/report" || status=1
+    if grep -Eq '[1-9][0-9]* skipped' "$tmp/report"; then status=1; fi
+    if ((status)); then diagnose_failed+=("$spec"); fi
+    if [[ -d apps/web/test-results ]]; then
+        mkdir -p "$tmp/results/$spec"
+        cp -R apps/web/test-results/. "$tmp/results/$spec/"
+    fi
+    echo "DIAGNOSE $spec: $([[ $status == 0 ]] && echo PASS || echo FAIL)"
 done
+rm -rf apps/web/test-results
+mkdir -p apps/web/test-results
+cp -R "$tmp/results/." apps/web/test-results/
+echo "DIAGNOSE failed specs: ${diagnose_failed[*]:-none}"
+if ((${#diagnose_failed[@]})); then exit 1; fi
 if [[ -n "$monitor" ]]; then test -f "$tmp/resumed"; fi
 if [[ "${1:-}" == --restore ]]; then
     # The second authenticated request is inside the throttle window.
