@@ -96,7 +96,7 @@ export const ROLE_MATRIX: { area: string; rows: [string, LadderRole][] }[] = [
             ['Manage people and roles', 'admin'],
             ['Act as another person', 'admin'],
             ['Change platform settings', 'admin'],
-            ['Read the audit log', 'admin']
+            ['See Activity', 'admin']
         ]
     }
 ];

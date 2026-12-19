@@ -1,5 +1,7 @@
 import { Link } from '@tanstack/react-router';
 
+import { ROLE_LADDER } from './roles';
+
 /** People and Roles under one head (A04): a link-tab strip with counts. */
 export function PeopleTabs({ current, people }: { current: 'users' | 'roles'; people?: number }) {
     const tab =
@@ -19,7 +21,7 @@ export function PeopleTabs({ current, people }: { current: 'users' | 'roles'; pe
                 className={tab}
                 aria-current={current === 'roles' ? 'page' : undefined}
             >
-                Roles <span className="text-text-2">3</span>
+                Roles <span className="text-text-2">{ROLE_LADDER.length + 1}</span>
             </Link>
         </nav>
     );

@@ -15,6 +15,8 @@ import {
 } from '~/components/operations/roles';
 import { adminUsersQueryOptions } from '~/server/admin.queries';
 
+const people = (n: number) => (n === 1 ? '1 person' : `${n} people`);
+
 export const Route = createFileRoute('/admin/roles')({
     loader: ({ context }) => context.queryClient.ensureQueryData(adminUsersQueryOptions()),
     component: Roles,
@@ -36,7 +38,7 @@ function Roles() {
                 <table className="w-full max-w-240 text-left">
                     <thead>
                         <tr className="border-b border-line text-text-2">
-                            <th className="py-2.5 pr-4 font-medium">Can</th>
+                            <th className="py-2.5 pr-4 font-medium">What they can do</th>
                             {ladder.map((role) => (
                                 <th
                                     key={role.id}
@@ -46,7 +48,10 @@ function Roles() {
                                     <span className="block font-normal">
                                         {role.id === 'public'
                                             ? 'Not signed in'
-                                            : `${users.filter((u) => roleOf(u.role) === role.id).length} people`}
+                                            : people(
+                                                  users.filter((u) => roleOf(u.role) === role.id)
+                                                      .length
+                                              )}
                                     </span>
                                 </th>
                             ))}

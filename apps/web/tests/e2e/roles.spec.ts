@@ -10,9 +10,9 @@ test('roles are a fixed ladder, shown read-only, and People changes a person’s
         page.getByRole('columnheader', { name: 'Public Not signed in', exact: true })
     ).toBeVisible();
     for (const role of ['User', 'Operator', 'Administrator'])
-        // Each account role column also counts its people, e.g. "User 3 people".
+        // Each account role column also counts its people, e.g. "User 3 people" or "User 1 person".
         await expect(
-            page.getByRole('columnheader', { name: new RegExp(`^${role} \\d+ people$`) })
+            page.getByRole('columnheader', { name: new RegExp(`^${role} (1 person|\\d+ people)$`) })
         ).toBeVisible();
     for (const retired of [/^Viewer/, /^Editor/])
         await expect(page.getByRole('columnheader', { name: retired })).toHaveCount(0);
