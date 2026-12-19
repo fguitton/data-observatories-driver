@@ -329,12 +329,13 @@ export async function adminCreateWall(input: {
     actorEmail: string;
 }) {
     const wallId = input.wallId.trim();
-    if (!wallId) throw new Error('Wall ID is required');
+    if (!wallId) throw new Error('Enter an address for the display.');
     const layoutTemplate = await wallLayoutTemplate(input.layout, input.actorEmail);
     const now = Date.now();
 
     const existing = await dbCol.walls.findOne({ wallId });
-    if (existing) throw new Error('Wall already exists');
+    if (existing)
+        throw new Error('Another display already uses this address. Choose a different one.');
 
     const wall = await dbCol.walls.insert({
         wallId,
@@ -361,9 +362,9 @@ export async function adminCreateWall(input: {
 
 export async function adminGetWall(wallId: string) {
     const targetWallId = wallId.trim();
-    if (!targetWallId) throw new Error('Wall ID is required');
+    if (!targetWallId) throw new Error('Enter an address for the display.');
     const wall = await findWallById(targetWallId);
-    if (!wall) throw new Error('Wall not found');
+    if (!wall) throw new Error('This display no longer exists. Refresh the list.');
     // Every screen of the wall, whichever gateway it is connected to (decision 95).
     const presence = clusterWallPresence(String(wall.wallId));
     const connectedPeers = presence.screens;
@@ -432,7 +433,7 @@ export async function adminUpdateWall(input: {
     actorEmail: string;
 }): Promise<{ ok: true }> {
     const wallId = input.wallId.trim();
-    if (!wallId) throw new Error('Wall ID is required');
+    if (!wallId) throw new Error('Enter an address for the display.');
     const update = {
         name: input.name?.trim() || wallId,
         site: input.site?.trim() || null,
@@ -443,10 +444,10 @@ export async function adminUpdateWall(input: {
     };
 
     const existing = await findWallById(wallId);
-    if (!existing) throw new Error('Wall not found');
+    if (!existing) throw new Error('This display no longer exists. Refresh the list.');
 
     const result = await dbCol.walls.update(existing.id, update);
-    if (!result) throw new Error('Wall not found');
+    if (!result) throw new Error('This display no longer exists. Refresh the list.');
     if ('layoutTemplate' in update) broadcastGalleryStateSnapshot(String(existing.wallId));
     await logAuditSuccess({
         action: 'WALL_UPDATED',
@@ -460,12 +461,14 @@ export async function adminUpdateWall(input: {
 
 export async function adminDeleteWall(wallId: string) {
     const targetWallId = wallId.trim();
-    if (!targetWallId) throw new Error('Wall ID is required');
+    if (!targetWallId) throw new Error('Enter an address for the display.');
     const existing = await findWallById(targetWallId);
-    if (!existing) throw new Error('Wall not found');
+    if (!existing) throw new Error('This display no longer exists. Refresh the list.');
     const resolvedWallId = String(existing.wallId ?? targetWallId).trim();
     if (await dbCol.signageSlideshows.findEnabledByTargetWall(resolvedWallId)) {
-        throw new Error('Remove this wall from its enabled slideshow before deleting it');
+        throw new Error(
+            'This display plays a signage loop. Take it out of the loop, then delete the display.'
+        );
     }
 
     unbindWall(resolvedWallId);
@@ -491,11 +494,11 @@ export async function adminUpdateWallAllowLivePreview(input: {
     actorEmail: string;
 }) {
     const existing = await findWallById(input.wallId);
-    if (!existing) throw new Error('Wall not found');
+    if (!existing) throw new Error('This display no longer exists. Refresh the list.');
     const updated = await dbCol.walls.update(existing.id, {
         allowLivePreview: input.allowLivePreview
     });
-    if (!updated) throw new Error('Wall not found');
+    if (!updated) throw new Error('This display no longer exists. Refresh the list.');
     await logAuditSuccess({
         action: 'WALL_ALLOW_LIVE_PREVIEW_UPDATED',
         actorId: input.actorEmail,
@@ -508,9 +511,9 @@ export async function adminUpdateWallAllowLivePreview(input: {
 
 export async function adminListDevicesForWall(wallId: string) {
     const targetWallId = wallId.trim();
-    if (!targetWallId) throw new Error('Wall ID is required');
+    if (!targetWallId) throw new Error('Enter an address for the display.');
     const existing = await findWallById(targetWallId);
-    if (!existing) throw new Error('Wall not found');
+    if (!existing) throw new Error('This display no longer exists. Refresh the list.');
     const resolvedWallId = String(existing.wallId ?? targetWallId).trim();
     const devices = await dbCol.devices.find(
         { assignedWallId: resolvedWallId },
@@ -607,7 +610,7 @@ export async function adminDevicesEnrollBySignature(input: {
     assignedBy: string;
 }) {
     const wall = await findWallById(input.wallId);
-    if (!wall) throw new Error('Wall not found');
+    if (!wall) throw new Error('This display no longer exists. Refresh the list.');
     const resolvedWallId = String(wall.wallId ?? input.wallId).trim();
     const enrolled = await adminEnrollDeviceBySignature({
         ...input,
@@ -671,9 +674,9 @@ export async function adminSetUserBanStatus(input: {
     if (!userId) throw new Error('User ID is required');
 
     const user = await resolveUserByBetterAuthId(userId);
-    if (!user) throw new Error('User not found');
+    if (!user) throw new Error('This person no longer exists. Refresh the list.');
     if (user.email === input.actorEmail)
-        throw new Error('You cannot modify your own account status');
+        throw new Error('You can’t suspend or reinstate yourself.');
 
     const headers = getRequest().headers;
 
@@ -724,8 +727,9 @@ export async function adminSetUserRole(input: {
         );
     }
 
-    if (!user) throw new Error('User not found');
-    if (user.email === input.actorEmail) throw new Error('You cannot modify your own role');
+    if (!user) throw new Error('This person no longer exists. Refresh the list.');
+    if (user.email === input.actorEmail)
+        throw new Error('You can’t change your own role. Ask another Administrator.');
 
     const currentRole = accountRole(user.role);
     if (currentRole === input.role) return;
@@ -733,7 +737,9 @@ export async function adminSetUserRole(input: {
     if (currentRole === 'admin' && input.role !== 'admin') {
         const adminCount = await collections.users.countDocuments({ role: 'admin' });
         if (adminCount <= 1) {
-            throw new Error('Cannot demote the last remaining admin');
+            throw new Error(
+                'Vizzy needs at least one Administrator. Make someone else an Administrator first.'
+            );
         }
     }
 
@@ -777,7 +783,7 @@ export async function adminSetUserTrustedPublisher(input: {
     if (!userId) throw new Error('User ID is required');
 
     const user = await resolveUserByBetterAuthId(userId);
-    if (!user) throw new Error('User not found');
+    if (!user) throw new Error('This person no longer exists. Refresh the list.');
     if ((user.trustedPublisher === true) === input.trustedPublisher) return;
 
     await auth.api.adminUpdateUser({
@@ -808,8 +814,8 @@ export async function adminImpersonateUser(input: {
     if (!userId) throw new Error('User ID is required');
 
     const targetUser = await resolveUserByBetterAuthId(userId);
-    if (!targetUser) throw new Error('User not found');
-    if (targetUser.email === input.actorEmail) throw new Error('You cannot impersonate yourself');
+    if (!targetUser) throw new Error('This person no longer exists. Refresh the list.');
+    if (targetUser.email === input.actorEmail) throw new Error('You can’t act as yourself.');
 
     const headers = getRequest().headers;
     const result = await auth.api.impersonateUser({
@@ -867,7 +873,7 @@ export async function adminStopImpersonation(input: {
             : null;
 
     if (typeof impersonatedBy !== 'string' || impersonatedBy.length === 0) {
-        throw new Error('No active impersonation session');
+        throw new Error('You aren’t acting as anyone right now.');
     }
 
     const impersonator = await resolveUserByBetterAuthId(impersonatedBy);
@@ -918,7 +924,8 @@ export async function adminListPublicAssets() {
 
 export async function adminDeletePublicAsset(assetId: string, userEmail: string) {
     const asset = await dbCol.assets.findById(assetId);
-    if (!asset || !asset.public || asset.deletedAt) throw new Error('Public asset not found');
+    if (!asset || !asset.public || asset.deletedAt)
+        throw new Error('This file is no longer in shared media. Refresh the list.');
 
     await dbCol.assets.softDelete(assetId, userEmail);
     await logAuditSuccess({
@@ -943,7 +950,7 @@ export const ADMIN_CONFIG_FIELDS: ConfigField[] = [
     {
         key: 'execution.backend',
         label: 'Services per project on each worker',
-        help: 'Persistent backends and services one project may run on a worker.',
+        help: 'Always-on services one project may run on a worker.',
         encrypted: false,
         type: 'number',
         placeholder: '8'
@@ -958,8 +965,8 @@ export const ADMIN_CONFIG_FIELDS: ConfigField[] = [
     },
     {
         key: 'execution.reserve',
-        label: 'Slots kept from previews',
-        help: 'Worker slots previews may never use, so walls keep running.',
+        label: 'Slots kept for displays',
+        help: 'Worker slots that previews never use, so code on displays keeps running.',
         encrypted: false,
         type: 'number',
         placeholder: '2'
@@ -1060,7 +1067,7 @@ function normalizeConfigValue(field: ConfigField, value: string): unknown {
         const num = Number(value);
         if (field.key.startsWith('execution.') && (!Number.isInteger(num) || num < 1 || num > 16))
             throw Error('Use a whole number from 1 to 16');
-        if (!Number.isFinite(num)) throw new Error(`${field.label} must be a valid number`);
+        if (!Number.isFinite(num)) throw new Error(`Enter a number for ${field.label}.`);
         return num;
     }
     if (field.type === 'boolean') {
@@ -1074,10 +1081,10 @@ export async function adminSetConfig(
     auditContext?: AdminAuditContext
 ) {
     const field = ADMIN_CONFIG_FIELDS.find((f) => f.key === input.key);
-    if (!field) throw new Error('Unsupported config key');
+    if (!field) throw new Error('This setting isn’t recognised.');
 
     if (field.encrypted && input.value.trim() === '') {
-        throw new Error(`${field.label} cannot be empty`);
+        throw new Error(`Enter a value for ${field.label}.`);
     }
 
     await setConfigValue({
@@ -1106,9 +1113,7 @@ export async function adminSendSmtpTest(
 ) {
     const smtp = await getSmtpConfig();
     if (!smtp) {
-        throw new Error(
-            'SMTP configuration is incomplete. Please configure all SMTP fields first.'
-        );
+        throw new Error('Mail settings are incomplete. Fill them in, then send the test again.');
     }
 
     const transporter = await createSmtpTransport(smtp);
@@ -1116,8 +1121,8 @@ export async function adminSendSmtpTest(
     await transporter.sendMail({
         from: smtp.from,
         to: input.to,
-        subject: 'Vizzy Studio SMTP test',
-        html: '<p>This is a test email from Vizzy Studio admin configuration.</p>'
+        subject: 'Vizzy test message',
+        html: '<p>This message was sent from Vizzy’s mail settings. If you can read it, mail is working.</p>'
     });
 
     await logAuditSuccess({
@@ -1139,7 +1144,7 @@ export async function reloadWallScreens(
     actor: string
 ) {
     const wall = await findWallById(wallId);
-    if (!wall) throw Error('Wall not found');
+    if (!wall) throw Error('This display no longer exists. Refresh the list.');
     const reboot = process.__REBOOT_WALL__;
     if (!reboot) throw Error('Screens cannot be reached from this server right now.');
     const sent = await rebootAcrossGateways(reboot, String(wall.wallId), node);
@@ -1155,7 +1160,7 @@ export async function reloadWallScreens(
 
 export async function setTimingProbe(wallId: string, enabled: boolean, actor: string) {
     const wall = await findWallById(wallId);
-    if (!wall) throw Error('Wall not found');
+    if (!wall) throw Error('This display no longer exists. Refresh the list.');
     if (enabled && !wall.launchId)
         throw Error('Show something on this display first, then turn on timing.');
     const timingProbe = enabled ? { launch: wall.launchId!, until: Date.now() + 300000 } : null;

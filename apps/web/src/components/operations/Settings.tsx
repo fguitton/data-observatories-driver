@@ -16,7 +16,7 @@ import { adminConfigQueryOptions } from '~/server/admin.queries';
 const GROUPS = {
     platform: {
         title: 'Platform',
-        description: 'Execution limits for programmable projects on each worker.',
+        description: 'How much project code each project may run at once on each worker.',
         prefix: 'execution.'
     },
     mail: {
