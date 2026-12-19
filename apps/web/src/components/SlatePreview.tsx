@@ -7,7 +7,7 @@ import { KonvaLineSegments } from '~/components/KonvaLineSegments';
 import { PreviewMapLayer, PreviewMediaLayer, PreviewTextLayer } from '~/components/PreviewLayers';
 import { getStageGridLines, getStageLogicalSize } from '~/lib/editorHelpers';
 import { useEditorStore } from '~/lib/editorStore';
-import { stripSize, visibleSpan } from '~/lib/wallStrip';
+import { spanLabel, stripSize, visibleSpan } from '~/lib/wallStrip';
 
 type SlatePreviewProps = {
     stageSlot: RefObject<HTMLDivElement | null>;
@@ -71,6 +71,7 @@ export function SlatePreview({
     const size = stripSize({ width: logicalStageWidth, height: logicalStageHeight }, room);
     const previewScale = size.width / Math.max(logicalStageWidth, 1);
     const span = visibleSpan(logicalStageWidth, { ...view, scale: stageScaleFactor });
+    const where = spanLabel(stageLayout, span);
     const frame = useMemo(
         () =>
             typeof document === 'undefined'
@@ -91,7 +92,10 @@ export function SlatePreview({
     };
 
     return (
-        <div ref={strip} className="flex shrink-0 justify-center overflow-hidden overscroll-none">
+        <div
+            ref={strip}
+            className="flex shrink-0 flex-col items-center overflow-hidden overscroll-none"
+        >
             <Stage
                 width={size.width}
                 height={size.height}
@@ -232,6 +236,12 @@ export function SlatePreview({
                     {showGrid && getStageGridLines(stageLayout)}
                 </Layer>
             </Stage>
+            {/* Flow review 18: which columns the stage below shows, as the prototype's canvas label. */}
+            {view.clientWidth > 0 ? (
+                <p className="py-1 text-xs text-text-2">
+                    <b className="font-medium text-text">{where.label}</b> {where.sub}
+                </p>
+            ) : null}
         </div>
     );
 }

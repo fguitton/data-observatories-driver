@@ -47,6 +47,16 @@ test('a new project shows its missing fields, opens in the editor and can branch
     await expect(page).toHaveURL(/\/quarry\/editor\/[a-f0-9]{24}\//, { timeout: 30_000 });
     const projectId = /\/quarry\/editor\/([a-f0-9]{24})\//.exec(page.url())![1];
 
+    // Flow review 18: the empty first slide offers its starters and says which columns it shows.
+    const starters = page.getByRole('group', { name: 'Add to this slide' });
+    await expect(starters).toBeVisible({ timeout: 30_000 });
+    await expect(starters.getByRole('link', { name: 'Live element' })).toBeVisible();
+    await expect(page.getByText(/^(Columns? \d|Whole display)/)).toBeVisible();
+    await starters.getByRole('button', { name: 'Text' }).click();
+    await expect(page.getByRole('dialog', { name: 'Edit text' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(starters).toHaveCount(0);
+
     // A project without code still branches: Vizzy starts its Git repository (decision 3).
     await page.goto('/quarry/projects/' + projectId + '/versions');
     // Main is not an experiment, and authors don't see "branch" outside the Git panel (109).

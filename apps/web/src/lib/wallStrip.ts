@@ -28,3 +28,27 @@ export function visibleSpan(
     const x = Math.max(0, Math.min(wallWidth - width, stage.scrollLeft / scale));
     return { x, width };
 }
+
+/**
+ * What the stage shows, as the canvas label says it (prototype `localCanvas`): "Columns 1–5" and
+ * "of 16 · all 4 rows", or "Whole display" and its screens when every column is in view.
+ */
+export function spanLabel(
+    layout: { columns: number; rows: number; screenWidth: number },
+    span: { x: number; width: number }
+) {
+    const columns = Math.max(1, Math.trunc(layout.columns));
+    const rows = Math.max(1, Math.trunc(layout.rows));
+    const screen = Math.max(layout.screenWidth, 1);
+    const first = Math.min(columns, Math.floor(span.x / screen + 1e-3) + 1);
+    const last = Math.max(
+        first,
+        Math.min(columns, Math.ceil((span.x + span.width) / screen - 1e-3))
+    );
+    if (first === 1 && last === columns)
+        return { label: 'Whole display', sub: columns + ' × ' + rows + ' screens' };
+    return {
+        label: first === last ? 'Column ' + first : 'Columns ' + first + '–' + last,
+        sub: 'of ' + columns + ' · ' + (rows === 1 ? 'one row' : 'all ' + rows + ' rows')
+    };
+}

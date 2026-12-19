@@ -1,3 +1,5 @@
+import { CodeIcon } from '@phosphor-icons/react';
+import { Link } from '@tanstack/react-router';
 import Uppy from '@uppy/core';
 import Tus from '@uppy/tus';
 import type Konva from 'konva';
@@ -105,9 +107,12 @@ import { getLinePaths, screenProgramOf, type Layer, type LayerWithEditorState } 
 import { $createUploadToken } from '~/server/projects.fns';
 
 import { DraftStills, type Capture } from './DraftStills';
+import { useSourceLink } from './editor/editorLink';
+import { EmptySlideStarters, STARTER } from './editor/EmptySlideStarters';
 import { SelectionTag } from './editor/SelectionTag';
 import { SnapGridLines } from './editor/SnapGridLines';
 import { TextEditorInPlace } from './editor/TextEditorInPlace';
+import { ScreenSeams } from './ScreenSeams';
 import { SlatePreview } from './SlatePreview';
 import { useImagePinch } from './useImagePinch';
 
@@ -2903,6 +2908,7 @@ export function EditorSlate() {
                             </KonvaLayer>
                             <PeerCursors key={slideScopeKey} stageScaleFactor={stageScaleFactor} />
                         </Stage>
+                        <ScreenSeams columns={stageLayout.columns} rows={stageLayout.rows} />
                         {readOnly ? null : <TextEditorInPlace scale={stageScaleFactor} />}
                         {singleSelectedLayer &&
                             !manipulating &&
@@ -2918,8 +2924,34 @@ export function EditorSlate() {
                             )}
                     </div>
                 </div>
+                {!readOnly &&
+                !loading &&
+                projectId &&
+                layers.size === 0 &&
+                !background &&
+                !placing &&
+                !isDrawing ? (
+                    <EmptySlideStarters
+                        onText={() => useEditorStore.getState().addTextLayer()}
+                        onMedia={() => runAction('media')}
+                        live={<NewElementLink projectId={projectId} />}
+                    />
+                ) : null}
             </div>
         </>
+    );
+}
+
+const NEW_ELEMENT = { create: 'element' } as const;
+
+/** The empty slide's *Live element*: write one in Split, as the tool row's menu offers. */
+function NewElementLink({ projectId }: { projectId: string }) {
+    const split = useSourceLink(projectId, NEW_ELEMENT);
+    return (
+        <Link {...split} className={STARTER}>
+            <CodeIcon aria-hidden />
+            Live element
+        </Link>
     );
 }
 
