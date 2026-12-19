@@ -1344,7 +1344,7 @@ function Controller() {
             <nav aria-label="Slides" className="flex shrink-0 items-center justify-center gap-4">
                 <Button
                     variant="outline"
-                    size="icon-touch"
+                    size="icon-touch-primary"
                     className="rounded-full"
                     aria-label="Previous slide"
                     disabled={activeIndex <= 0 || pendingSlideId !== null}
@@ -1352,13 +1352,13 @@ function Controller() {
                 >
                     <CaretLeftIcon />
                 </Button>
-                <span className="min-w-16 text-center text-body tabular-nums">
+                <span className="min-w-20 text-center text-title tabular-nums">
                     {activeIndex >= 0 ? activeIndex + 1 : '–'}
                     <span className="text-text-3"> / {sortedSlides.length}</span>
                 </span>
                 <Button
                     variant="outline"
-                    size="icon-touch"
+                    size="icon-touch-primary"
                     className="rounded-full"
                     aria-label="Next slide"
                     disabled={

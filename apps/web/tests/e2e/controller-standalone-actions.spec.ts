@@ -83,6 +83,16 @@ test('the standalone controller refreshes and ends its own wall only', async ({ 
         const hold = controller.getByRole('button', { name: 'Hold to end the presentation' });
         await expect(refresh).toBeVisible();
         await expect(hold).toBeVisible();
+        // Flow review 23 and decision 53: the slide arrows and the actions are 56 px targets.
+        for (const target of [
+            controller.getByRole('button', { name: 'Previous slide' }),
+            controller.getByRole('button', { name: 'Next slide' }),
+            refresh,
+            hold
+        ]) {
+            const box = (await target.boundingBox())!;
+            expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(56);
+        }
         // There is no Gallery to minimise to.
         await expect(controller.getByRole('button', { name: 'Hide controls' })).toHaveCount(0);
 

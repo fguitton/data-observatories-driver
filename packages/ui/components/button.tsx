@@ -8,7 +8,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
  * only) are outlined in their colour.
  *
  * Sizes: `default` and `icon` follow `--ctl-h`, so they grow to the 48 px touch size on touch-only
- * devices; `touch` and `touch-primary` are the explicit 48 and 56 px sizes (decision 53); a large
+ * devices; `touch` and `touch-primary` (and their `icon-` squares) are the explicit 48 and 56 px sizes (decision 53); a large
  * primary grows to 56 px on touch-only devices.
  */
 const buttonVariants = cva(
@@ -39,7 +39,8 @@ const buttonVariants = cva(
                 'icon-xs': "size-6 [&_svg:not([class*='size-'])]:size-3",
                 'icon-sm': 'size-7',
                 'icon-lg': 'size-control-l',
-                'icon-touch': 'size-touch'
+                'icon-touch': 'size-touch',
+                'icon-touch-primary': 'size-touch-primary'
             }
         },
         compoundVariants: [

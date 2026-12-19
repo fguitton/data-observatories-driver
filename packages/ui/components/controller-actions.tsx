@@ -15,7 +15,7 @@ export type GalleryControllerAction = 'minimise' | 'end';
 export const HOLD_TO_END_MS = 1200;
 
 const round =
-    'relative grid size-touch place-items-center rounded-full border transition-colors outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-5';
+    'relative grid size-touch-primary place-items-center rounded-full border transition-colors outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-6';
 
 function ActionSlot({ label, children }: { label: string; children: React.ReactNode }) {
     return (
