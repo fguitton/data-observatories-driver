@@ -20,7 +20,8 @@ import Tus from '@uppy/tus';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
-import { UploadFolderField, type MediaFolders } from '~/components/media/MediaFolders';
+import { UploadFolderField } from '~/components/media/MediaFolders';
+import type { MediaFolders } from '~/components/media/useMediaFolders';
 import { QrCode } from '~/components/QrCode';
 import { PUBLIC_ASSET_PROJECT_ID } from '~/lib/constants';
 import { mediaFailureText, uploadRefusal } from '~/lib/mediaFailure';

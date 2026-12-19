@@ -58,15 +58,11 @@ import { toast } from 'sonner';
 
 import { AssetPreviewPortal, downloadAsset, isVideoAsset } from '~/components/AssetPreviewOverlay';
 import { FontPlaceholder } from '~/components/FontPlaceholder';
-import {
-    FolderList,
-    MoveToFolderDialog,
-    dragMediaItems,
-    folderLabel,
-    useMediaFolders
-} from '~/components/media/MediaFolders';
+import { MoveToFolderDialog, dragMediaItems, folderLabel } from '~/components/media/MediaFolders';
+import { MediaLayout, NoMedia } from '~/components/media/MediaLayout';
 import { mediaRow, useMediaSelection } from '~/components/media/mediaRows';
 import { ProjectTrash, useMediaTrash } from '~/components/media/MediaTrash';
+import { useMediaFolders } from '~/components/media/useMediaFolders';
 import { STUDIO_PAGE } from '~/components/StudioShell';
 import { UploadDialog } from '~/components/UploadDialog';
 import { mediaFailureText, retryHelps } from '~/lib/mediaFailure';
@@ -267,81 +263,58 @@ function MediaPage() {
                 <Skeleton className="block h-64" />
             </div>
         );
-    if (!assets.length && !trashOpen)
-        return (
-            <div className={STUDIO_PAGE}>
-                <PageHead
-                    title="Media"
-                    description="Nothing uploaded yet. Files you add here can go on any slide."
-                    actions={upload}
-                />
-                <EmptyState
-                    className="mt-8"
-                    icon={UploadSimpleIcon}
-                    title="Upload images, video, data or fonts"
-                    body="Large images are prepared so people can zoom in on the display, and videos are prepared to play smoothly. Fonts appear in the editor’s font list."
-                    action={upload}
-                />
-                {canEdit ? (
-                    <Button variant="ghost" className="mt-4" onClick={() => setTrashOpen(true)}>
-                        <TrashIcon aria-hidden /> Trash
-                    </Button>
-                ) : null}
-            </div>
-        );
     return (
         <div className={STUDIO_PAGE}>
             <PageHead
                 title="Media"
                 description={
-                    media +
-                    (media === 1 ? ' file' : ' files') +
-                    ' and ' +
-                    fonts.length +
-                    (fonts.length === 1 ? ' font' : ' fonts') +
-                    ' · ' +
-                    bytes(total) +
-                    (attention
-                        ? ' · ' +
-                          attention +
-                          (attention === 1 ? ' file couldn’t' : ' files couldn’t') +
-                          ' be prepared'
-                        : '')
+                    !assets.length
+                        ? 'Nothing uploaded yet. Files you add here can go on any slide.'
+                        : media +
+                          (media === 1 ? ' file' : ' files') +
+                          ' and ' +
+                          fonts.length +
+                          (fonts.length === 1 ? ' font' : ' fonts') +
+                          ' · ' +
+                          bytes(total) +
+                          (attention
+                              ? ' · ' +
+                                attention +
+                                (attention === 1 ? ' file couldn’t' : ' files couldn’t') +
+                                ' be prepared'
+                              : '')
                 }
                 actions={upload}
             />
-            <div className="mt-8 grid grid-cols-[13rem_minmax(0,1fr)] gap-8 max-md:grid-cols-1 max-md:gap-4">
-                <nav aria-label="Folders" className="max-md:max-h-64 max-md:overflow-y-auto">
-                    <FolderList
-                        manager={manager}
-                        current={place}
-                        onChange={(f) => {
-                            setFolder(f);
-                            setTrashOpen(false);
-                            selection.clear();
-                        }}
-                        count={(f) =>
-                            assets.filter(
-                                (a) =>
-                                    (kind === 'font') === isFontAsset(a) && inPlace(a as Asset, f)
-                            ).length
-                        }
-                        manage={canEdit}
-                        trash={
-                            canEdit
-                                ? {
-                                      open: trashOpen,
-                                      onOpen: () => {
-                                          setTrashOpen(true);
-                                          selection.clear();
-                                      }
-                                  }
-                                : undefined
-                        }
-                    />
-                </nav>
+            <MediaLayout
+                folders={{
+                    manager,
+                    current: place,
+                    onChange: (f) => {
+                        setFolder(f);
+                        setTrashOpen(false);
+                        selection.clear();
+                    },
+                    count: (f) =>
+                        assets.filter(
+                            (a) => (kind === 'font') === isFontAsset(a) && inPlace(a as Asset, f)
+                        ).length,
+                    manage: canEdit,
+                    trash: canEdit
+                        ? {
+                              open: trashOpen,
+                              onOpen: () => {
+                                  setTrashOpen(true);
+                                  selection.clear();
+                              }
+                          }
+                        : undefined
+                }}
+            >
                 {trashOpen ? (
                     <ProjectTrash projectId={projectId} />
+                ) : !assets.length ? (
+                    <NoMedia upload={upload} />
                 ) : (
                     <div className="flex min-w-0 flex-col gap-4">
                         <div className="flex flex-wrap items-center gap-3">
@@ -441,7 +414,7 @@ function MediaPage() {
                         )}
                     </div>
                 )}
-            </div>
+            </MediaLayout>
             <AssetPreviewPortal preview={preview} onClose={() => setPreview(null)} />
             <MoveToFolderDialog
                 manager={manager}

@@ -29,8 +29,9 @@ import {
 } from '~/server/projects.queries';
 
 import { AssetPreviewPortal, downloadAsset, isVideoAsset } from './AssetPreviewOverlay';
-import { FolderList, MoveToFolderDialog, folderLabel, useMediaFolders } from './media/MediaFolders';
+import { FolderList, MoveToFolderDialog, folderLabel } from './media/MediaFolders';
 import { ProjectTrash, useMediaTrash } from './media/MediaTrash';
+import { useMediaFolders } from './media/useMediaFolders';
 import { UploadDialog } from './UploadDialog';
 
 interface AssetLibraryProps {

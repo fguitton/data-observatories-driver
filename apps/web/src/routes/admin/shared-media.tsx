@@ -47,10 +47,10 @@ import {
     FolderList,
     MoveToFolderDialog,
     dragMediaItems,
-    folderLabel,
-    useMediaFolders
+    folderLabel
 } from '~/components/media/MediaFolders';
 import { mediaRow, useMediaSelection } from '~/components/media/mediaRows';
+import { useMediaFolders } from '~/components/media/useMediaFolders';
 import { bytes } from '~/components/operations/parts';
 import { FilterSelect, SearchBox } from '~/components/ResourceTable';
 import { UploadDialog } from '~/components/UploadDialog';
