@@ -116,14 +116,14 @@ function CommitViewer() {
         try {
             const stage = project.stages.find(({ id }) => id === commit.stageId);
             if (!stage) {
-                toast.error('This commit no longer belongs to a project stage');
+                toast.error('This version’s presentation was removed, so it can’t be edited.');
                 return;
             }
             if (commit.isMutableHead && stage.headCommitId === commitId) {
                 // This is the stage head — just navigate to the editor.
                 const firstSlideId = slides[0]?.id;
                 if (!firstSlideId) {
-                    toast.error('No slides in this commit');
+                    toast.error('This version has no slides');
                     return;
                 }
                 navigate({
@@ -144,7 +144,7 @@ function CommitViewer() {
             // Get the first slide from the new branch
             const firstSlideId = slides[0]?.id;
             if (!firstSlideId) {
-                toast.error('No slides in this commit');
+                toast.error('This version has no slides');
                 return;
             }
 
@@ -209,7 +209,7 @@ function CommitViewer() {
                                 {branching ? (
                                     <>
                                         <CircleNotchIcon className="animate-spin" />
-                                        Opening editor...
+                                        Opening the editor…
                                     </>
                                 ) : (
                                     <>
@@ -257,7 +257,7 @@ function CommitViewer() {
                                         <div className="flex items-center gap-3 rounded-lg bg-panel px-5 py-3 shadow-lg">
                                             <CircleNotchIcon className="h-5 w-5 animate-spin text-text-2" />
                                             <span className="text-sm font-medium text-text-2">
-                                                Loading slide...
+                                                Loading slide…
                                             </span>
                                         </div>
                                     </div>

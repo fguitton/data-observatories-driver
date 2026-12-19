@@ -187,7 +187,8 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         // Branches are renamed, archived and restored from their history on the Versions page.
         await page.goto('/quarry/projects/' + project + '/versions?branch=' + key);
         const history = (name: string) => page.getByRole('region', { name: 'History of ' + name });
-        const more = (name: string) => page.getByRole('button', { name: 'More for ' + name });
+        const more = (name: string) =>
+            page.getByRole('button', { name: 'More actions for ' + name });
         const rename = async (from: string, to: string) => {
             await more(from).click();
             await page.getByRole('menuitem', { name: 'Rename…' }).click();

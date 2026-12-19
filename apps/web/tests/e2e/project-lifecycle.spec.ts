@@ -82,7 +82,7 @@ test('create, publish, rename, and archive transitions update the public gallery
                 timeout: 15_000
             });
         };
-        await expect(releases).toContainText('No release published');
+        await expect(releases).toContainText('Not published yet');
         await publish();
         // The release number is stored at publish, one sequence per format (decision 92).
         await expect(releases).toContainText('Release 1 (Version 1) in the Gallery');
@@ -96,7 +96,7 @@ test('create, publish, rename, and archive transitions update the public gallery
             .getByRole('alertdialog')
             .getByRole('button', { name: 'Unpublish', exact: true })
             .click();
-        await expect(releases).toContainText('No release published', { timeout: 15_000 });
+        await expect(releases).toContainText('Not published yet', { timeout: 15_000 });
         await galleryPage.reload();
         await expect(galleryPage.getByText(originalName, { exact: true })).toBeHidden({
             timeout: 20_000

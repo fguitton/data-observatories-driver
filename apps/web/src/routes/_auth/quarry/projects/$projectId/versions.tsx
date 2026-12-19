@@ -164,7 +164,9 @@ function History({ projectId }: { projectId: string }) {
                     {branches.isPending ? (
                         <Skeleton className="h-40" />
                     ) : branches.isError ? (
-                        <p className="text-text-2">Only editors see the project’s branches.</p>
+                        <p className="text-text-2">
+                            Only editors can see experiments. Ask an owner if you need to.
+                        </p>
                     ) : (
                         <ul className="flex flex-col gap-1" aria-label="Branches">
                             {rows.map((b) => (
@@ -189,9 +191,9 @@ function History({ projectId }: { projectId: string }) {
                                             {!b.key ? (
                                                 <span
                                                     className="text-text-2"
-                                                    title="Editors save on main, and direct Git pushes to main are accepted."
+                                                    title="Edits in Vizzy and code pushed from a computer both land on main."
                                                 >
-                                                    Editors save here
+                                                    Main copy
                                                 </span>
                                             ) : b.archived ? (
                                                 <span className="text-text-2">Archived</span>
@@ -287,7 +289,7 @@ function Releases({ projectId }: { projectId: string }) {
                             <span className="flex min-w-40 flex-1 flex-col">
                                 <span>
                                     {!published ? (
-                                        'No release published'
+                                        'Not published yet'
                                     ) : naming ? (
                                         <Skeleton className="h-4 w-40" />
                                     ) : project.customRenderUrl || !version ? (
@@ -298,13 +300,13 @@ function Releases({ projectId }: { projectId: string }) {
                                 </span>
                                 <span className="text-text-2">
                                     {!published
-                                        ? 'The Gallery does not list this format.'
+                                        ? 'Visitors can’t choose it in the Gallery until you publish.'
                                         : walls
-                                          ? `On ${walls} ${walls === 1 ? 'wall' : 'walls'}`
-                                          : 'Not on any wall'}
+                                          ? `Showing on ${walls} ${walls === 1 ? 'display' : 'displays'} now`
+                                          : 'Not showing on any display right now'}
                                     {version && version.branchName !== 'main' && (
                                         <>
-                                            {' · from '}
+                                            {' · made on experiment '}
                                             <span className="font-mono">{version.branchName}</span>
                                         </>
                                     )}
@@ -407,7 +409,7 @@ function BranchHistory({
             void queryClient.invalidateQueries({ queryKey: ['projects', projectId] });
             toast.success(
                 'name' in change
-                    ? 'Branch renamed in Vizzy and in Git'
+                    ? 'Experiment renamed'
                     : change.hidden
                       ? branch.name + ' is archived'
                       : branch.name + ' is restored'
@@ -478,7 +480,7 @@ function BranchHistory({
                                             <Button
                                                 variant="ghost"
                                                 size="icon-sm"
-                                                aria-label={'More for ' + branch.name}
+                                                aria-label={'More actions for ' + branch.name}
                                             />
                                         }
                                     >
@@ -500,8 +502,7 @@ function BranchHistory({
             />
             {branch.archived && (
                 <p className="mb-3 text-text-2">
-                    Archived: it is not in Git. Its versions and releases stay, and Restore brings
-                    it back.
+                    Archived. Its versions and releases are kept. Choose Restore to bring it back.
                 </p>
             )}
             {loading ? (
@@ -512,7 +513,7 @@ function BranchHistory({
                     title="No slide versions on this branch"
                     body={
                         editor
-                            ? 'Its code history is below. Open it in Edit to change its slides.'
+                            ? 'There’s code here but no saved slides yet. Open it in Slides to start.'
                             : 'Nothing has been saved here yet.'
                     }
                 />
@@ -551,13 +552,8 @@ function BranchHistory({
                                 <span className="block text-text-2">
                                     {v.authorEmail ?? 'Someone'} ·{' '}
                                     <DateDisplay value={v.updatedAt ?? v.createdAt} fallback="-" />
-                                    {v.pinnedBuild && (
-                                        <>
-                                            {' · code '}
-                                            <span className="font-mono">{v.pinnedBuild}</span>
-                                        </>
-                                    )}
-                                    {v.working && ' · not a version yet'}
+                                    {v.pinnedBuild && <>{' · includes code'}</>}
+                                    {v.working && ' · unsaved changes'}
                                 </span>
                             </span>
                             <span className="flex items-center gap-1">
@@ -601,11 +597,11 @@ function BranchHistory({
                 <p className="mt-2 flex flex-wrap gap-x-5 text-text-2">
                     <span className="inline-flex items-center gap-1.5">
                         <span aria-hidden className="size-2.5 bg-text" />
-                        Version with pinned code
+                        Version that includes code
                     </span>
                     <span className="inline-flex items-center gap-1.5">
                         <span aria-hidden className="size-2.5 rounded-full bg-text" />
-                        Saved in Vizzy
+                        Slides only
                     </span>
                 </p>
             )}
@@ -614,7 +610,7 @@ function BranchHistory({
                     <h3 className="font-semibold">Code</h3>
                     {tree.isError ? (
                         <ErrorNotice
-                            title="Code history is unavailable"
+                            title="Couldn’t load the code history. Your code is safe. Try again shortly."
                             body={tree.error.message}
                         />
                     ) : !tree.data ? (
@@ -626,7 +622,7 @@ function BranchHistory({
                             <p className="text-text-2">
                                 Latest code version{' '}
                                 <span className="font-mono">{tree.data.commit.slice(0, 10)}</span>
-                                {tree.data.dirty ? ' · the shared draft has changes' : ''}
+                                {tree.data.dirty ? ' · there are unsaved code changes' : ''}
                                 {tree.data.lastPush && <> · last push by {tree.data.lastPush.by}</>}
                             </p>
                             {code.data?.length ? (
@@ -659,7 +655,7 @@ function BranchHistory({
                         Archive <span className="font-mono">{branch.name}</span>?
                     </>
                 }
-                description="It leaves the branch list and its Git branch is removed. Its versions and releases stay, and you can restore it."
+                description="It leaves the experiment list. Its versions and releases are kept, and you can restore it later."
                 confirmLabel="Archive"
                 pending={changeRef.isPending}
                 onConfirm={() => changeRef.mutate({ hidden: true })}
@@ -699,7 +695,7 @@ function RenameBranch({
                         <Field
                             id="branch-new-name"
                             label="New name"
-                            help="Vizzy and Git both take the new name. History and releases stay."
+                            help="History and releases are kept."
                         >
                             <Input
                                 id="branch-new-name"
@@ -756,12 +752,12 @@ function NewBranch({ projectId, onClose }: { projectId: string; onClose: (key?: 
                             label="Name"
                             help={
                                 !tree.data
-                                    ? 'Checking main…'
+                                    ? 'Checking main has a saved version…'
                                     : tree.data.dirty
                                       ? 'Save main’s code as a version first.'
                                       : tree.data.commit
                                         ? 'From main at ' + tree.data.commit.slice(0, 10) + '.'
-                                        : 'From main. Vizzy and Git both get the branch.'
+                                        : 'Starts as a copy of main. Main is unchanged.'
                             }
                         >
                             <Input
@@ -811,14 +807,14 @@ function LocalDevelopment({ projectId }: { projectId: string }) {
         return (
             <EmptyState
                 icon={LockSimpleIcon}
-                title="Local development is for editors"
+                title="Only editors can work on this project from a computer"
                 body="Ask an owner of this project to make you an editor."
             />
         );
     if (tree.isError)
         return (
             <ErrorNotice
-                title="Git is unavailable"
+                title="Couldn’t reach the code history. Your work is safe. Try again shortly."
                 body={tree.error.message}
                 onRetry={() => void tree.refetch()}
             />

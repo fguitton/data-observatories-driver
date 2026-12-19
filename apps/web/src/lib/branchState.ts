@@ -4,6 +4,6 @@
  * the branch has edits not yet saved as a version.
  */
 export function branchState(branch: { dirty: boolean; commit: string }) {
-    if (branch.dirty) return 'Shared draft · not a version yet';
-    return branch.commit ? 'Every edit saved as a version' : 'No code yet';
+    if (branch.dirty) return 'Unsaved changes · not a version yet';
+    return branch.commit ? 'All changes saved as versions' : 'No code yet';
 }
