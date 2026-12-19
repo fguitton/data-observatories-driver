@@ -123,7 +123,10 @@ function Capacity() {
     const h = health.data;
     return (
         <>
-            <PageHead title="Capacity" />
+            <PageHead
+                title="Capacity"
+                description="How busy Vizzy’s servers are: project code, connected screens and controllers, and how display images are delivered. Use it to investigate slow or failing displays."
+            />
             {isRefetchError && (
                 <Notice state="delayed" retry={() => void refetch()}>
                     Showing the last successful sample.
@@ -135,13 +138,13 @@ function Capacity() {
                     <Status tone="err" icon={WarningCircleIcon}>
                         {health.isError
                             ? 'Cannot verify programmable services'
-                            : 'Preview compiler unavailable · ' + h?.mode}
+                            : 'Builds unavailable · ' + h?.mode}
                     </Status>
                 ) : (
                     <p className="text-body text-text-2">
                         {h
                             ? `${h.mode} · ${h.state} · ${h.free} free ${h.free === 1 ? 'slot' : 'slots'}`
-                            : 'Checking…'}
+                            : 'Checking project code services…'}
                     </p>
                 )}
                 {!!h?.stopped.length && (
@@ -185,10 +188,10 @@ function Capacity() {
                 )}
                 {h?.cannotStart && (
                     <p className="text-ui text-text-2">
-                        The container engine answers but cannot start guests:{' '}
-                        {h.cannotStart.failedProbes} failed probe{' '}
-                        {h.cannotStart.failedProbes === 1 ? 'start' : 'starts'}. Each next probe
-                        waits longer.
+                        The container engine responds but can’t start guests:{' '}
+                        {h.cannotStart.failedProbes} test{' '}
+                        {h.cannotStart.failedProbes === 1 ? 'start' : 'starts'} failed. Each new
+                        attempt waits longer.
                     </p>
                 )}
                 {!!h?.stranded && (
@@ -396,7 +399,8 @@ function Capacity() {
                                         className="flex flex-wrap justify-between gap-2"
                                     >
                                         <span>
-                                            {monitor.wall} · {monitor.screens} screens
+                                            {monitor.wall} · {monitor.screens}{' '}
+                                            {monitor.screens === 1 ? 'screen' : 'screens'}
                                         </span>
                                         <span>
                                             Monitored by{' '}
