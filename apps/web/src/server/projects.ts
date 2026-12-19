@@ -787,15 +787,16 @@ export async function ensureMutableHead(
 }
 
 /**
- * Create a new mutable branch head from any existing commit.
- * Does not change the owning stage's head pointer; it is an independent branch.
- * Returns the new branch head's commit ID.
+ * A new experiment from a saved version: a named branch in Vizzy and in Git, with the version's
+ * slides, recorded as its base, and its pinned code (decision 3). Without a name it is called
+ * `from-version-<n>`, numbered on if that name is taken. Main is unchanged.
  */
 export async function createBranchHead(
     projectId: string,
     sourceCommitId: string,
     userEmail: string,
-    auditContext?: ProjectAuditContext
+    auditContext?: ProjectAuditContext,
+    name?: string
 ): Promise<string> {
     const project = await dbCol.projects.findById(projectId);
     if (!project) throw new Error('Project not found');
@@ -803,12 +804,16 @@ export async function createBranchHead(
     const source = await dbCol.commits.findById(sourceCommitId);
     if (!source) throw new Error('Source commit not found');
     if (source.projectId !== projectId) throw new Error('Commit does not belong to project');
+    if (source.isMutableHead || source.isAutoSave)
+        throw new Error('Choose a saved version to start an experiment from.');
 
-    // Editing an earlier version opens a branch paired with its code (decision 3): a new
-    // workspace branch from the version's pinned code, or its branch's code when none is pinned.
-    const workspaceBranch = crypto.randomUUID().replaceAll('-', '');
     const { branchWorkspace } = await import('./workspace/branch');
-    await branchWorkspace(projectId, sourceCommitId, source.workspaceBranch, workspaceBranch);
+    const workspaceBranch = await branchWorkspace(
+        projectId,
+        sourceCommitId,
+        source.workspaceBranch,
+        name ?? (await versionExperimentName(projectId, source))
+    );
     const branchHead = await dbCol.commits.insert({
         workspaceBranch,
         projectId,
@@ -866,14 +871,18 @@ export async function openBranchHead(
     )
         throw new Error('This experiment no longer exists. Reload to see the current experiments.');
     const main = stage.headCommitId ? await dbCol.commits.findById(stage.headCommitId) : null;
+    // The branch starts from main's last saved version, which it records as its base so ahead,
+    // behind and merging know where it split (VER-18); main's unsaved edits stay on main.
+    const last = main?.parentId ? await dbCol.commits.findById(main.parentId) : null;
+    const start = last && !last.isMutableHead && !last.isAutoSave ? last : null;
     const { commit: head, created } = await dbCol.commits.insertBranchWorkingCopy({
         workspaceBranch,
         projectId,
         stageId,
-        parentId: stage.headCommitId ?? null,
+        parentId: start?.id ?? null,
         authorEmail: userEmail,
         message: 'HEAD',
-        content: main?.content ?? firstSlideContent(),
+        content: start?.content ?? main?.content ?? firstSlideContent(),
         isAutoSave: false,
         isMutableHead: true
     });
@@ -884,10 +893,33 @@ export async function openBranchHead(
         projectId,
         resourceType: 'commit',
         resourceId: head.id,
-        changes: { stageId, workspaceBranch, sourceCommitId: stage.headCommitId ?? null },
+        changes: { stageId, workspaceBranch, sourceCommitId: start?.id ?? null },
         ...withProjectAuditContext(auditContext)
     });
     return head.id;
+}
+
+/** `from-version-7`, or `from-version-7-2` and on when an experiment already has that name. */
+async function versionExperimentName(
+    projectId: string,
+    version: { id: string; stageId: string; createdAt: number }
+) {
+    const saved = await dbCol.commits.findByProjectStage(projectId, version.stageId, {
+        projection: { _id: 1, createdAt: 1, isMutableHead: 1, isAutoSave: 1, projectId: 1 }
+    });
+    const number =
+        saved.filter((c) => !c.isMutableHead && !c.isAutoSave && c.createdAt <= version.createdAt)
+            .length || 1;
+    const { repository } = await import('./workspace/store');
+    const taken = new Set(
+        (await repository(collections.workspace, null, projectId).refs()).map((r) =>
+            r.name.toLowerCase()
+        )
+    );
+    const name = 'from-version-' + number;
+    let next = name;
+    for (let n = 2; taken.has(next); n++) next = name + '-' + n;
+    return next;
 }
 
 export async function getAudits(projectId: string) {

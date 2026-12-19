@@ -7,11 +7,15 @@ import { forkSource } from './git';
 import { readBundle } from './runs';
 import { settings } from './settings';
 import { repository } from './store';
+/**
+ * A named experiment from a saved version: Git ref and code from the version's pinned code (or
+ * its branch's latest), and settings from the same place. Returns the new branch's key.
+ */
 export async function branchWorkspace(
     project: string,
     commit: string,
     from: string | undefined,
-    to: string
+    name: string
 ) {
     const db = collections.workspace,
         storage = objectStore();
@@ -20,8 +24,10 @@ export async function branchWorkspace(
     const config = pinned
         ? await readBundle(source, pinned.artifact)
         : (await settings(source)).value;
+    const created = await forkSource(source, name, pinned ?? undefined);
+    const key = created._id.slice(project.length + 1);
     await saveWorkspaceSettings(
-        project + ':' + to,
+        project + ':' + key,
         {
             sdk: config.sdk,
             ...(config.library ? { library: config.library } : {}),
@@ -32,5 +38,5 @@ export async function branchWorkspace(
         0,
         'presentation-fork'
     );
-    await forkSource(source, repository(db, storage, project, to), pinned ?? undefined);
+    return key;
 }

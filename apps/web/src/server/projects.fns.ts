@@ -952,7 +952,8 @@ export const $createBranchHead = createServerFn({ method: 'POST' })
     .validator(
         z.object({
             projectId: z.string(),
-            sourceCommitId: z.string()
+            sourceCommitId: z.string(),
+            name: z.string().min(1).max(128).optional()
         })
     )
     .middleware([authMiddleware])
@@ -987,7 +988,8 @@ export const $createBranchHead = createServerFn({ method: 'POST' })
             data.projectId,
             data.sourceCommitId,
             context.user.email,
-            buildProjectFnAuditContext(context, '$createBranchHead')
+            buildProjectFnAuditContext(context, '$createBranchHead'),
+            data.name
         );
     });
 

@@ -81,3 +81,22 @@ test("a branch's copy of a format main has not edited yet starts with Slide 1", 
     const copy = commits.find((c) => c.id === id) as { content: { slides: { name: string }[] } };
     expect(copy.content.slides.map((s) => s.name)).toEqual(['Slide 1']);
 });
+
+test('a branch starts from main’s last saved version and records it, without main’s unsaved edits', async () => {
+    commits[0]!.parentId = 'v1';
+    commits.push({
+        id: 'v1',
+        projectId: 'project',
+        stageId: 'main-format',
+        isMutableHead: false,
+        isAutoSave: false,
+        content: { slides: [{ id: 's', order: 0, name: 'Saved', layers: [] }] }
+    });
+    const id = await openBranchHead('project', 'main-format', branch, 'editor@test.local');
+    const copy = commits.find((c) => c.id === id) as {
+        parentId: string;
+        content: { slides: { name: string }[] };
+    };
+    expect(copy.parentId).toBe('v1');
+    expect(copy.content.slides.map((s) => s.name)).toEqual(['Saved']);
+});

@@ -29,6 +29,7 @@ import {
 import { publicationImpact } from './impact';
 import { initializeWorkspace } from './initialize';
 import { inputSettings } from './inputs';
+import { branchDivergence, MergeRefused, mergeIntoMain, type MergeDeps } from './mergeIntoMain';
 import { parameters } from './parameters';
 import { program, pin } from './program';
 import { freeze, review } from './review';
@@ -39,6 +40,31 @@ import { repository, WorkspaceError, conflict, digest, editorLimit, type Head } 
 
 const json = (value: unknown, status = 200) =>
     Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
+async function mergeDeps(): Promise<MergeDeps> {
+    const { flushLocal, flushPeers } = await import('../yjs/canvasSave');
+    const { receiveCanvas } = await import('../yjs/canvasBridge');
+    const { runCommitPersistenceTask } = await import('~/lib/busState.persistence');
+    const { getCluster } = await import('../cluster/access');
+    return {
+        workspace: collections.workspace,
+        storage: objectStore(),
+        commits: {
+            findByProjectStage: (project, stage) =>
+                dbCol.commits.findByProjectStage(project, stage),
+            readCanvasHead: (id) => dbCol.commits.readCanvasHead(id),
+            saveHeadSnapshot: (id, expected, snapshot, checkpoints) =>
+                dbCol.commits.saveHeadSnapshot(id, expected, snapshot, checkpoints)
+        },
+        flush: async (id) => (await flushPeers(id)) && (await flushLocal(id)),
+        serialize: runCommitPersistenceTask,
+        relay: (delta) => {
+            getCluster()?.relay(delta);
+            receiveCanvas(delta);
+        },
+        build: async (repo, head) =>
+            (await buildRevision(repo, head, await settings(repo))).programs
+    };
+}
 export function summary(head: Head) {
     const files = head.files
         .map((f) => ({ path: f.path, hash: f.hash, size: f.size, revision: f.revision }))
@@ -316,6 +342,10 @@ async function handleRequest(
                     (a, b) => Number(!!a.key) - Number(!!b.key) || a.name.localeCompare(b.name)
                 )
             );
+        }
+        if (method === 'GET' && path === 'divergence' && !branch) {
+            const format = z.string().min(1).parse(new URL(request.url).searchParams.get('format'));
+            return json(await branchDivergence(await mergeDeps(), project, format));
         }
         if (method === 'GET' && path === 'pinned-source') {
             const url = new URL(request.url);
@@ -674,6 +704,50 @@ async function handleRequest(
                         updateSettings(repo, base, input.version, input.value, actor.email, session)
                     )
                 );
+            }
+            if (path === 'merge' && method === 'POST' && branch) {
+                const expected = z
+                    .object({ main: z.number().int(), branch: z.number().int() })
+                    .strict()
+                    .parse(JSON.parse(raw));
+                try {
+                    const merged = await mergeIntoMain(await mergeDeps(), {
+                        project,
+                        branch: branch[1],
+                        expected,
+                        actor: actor.email
+                    });
+                    const { announce } = await import('./studioBus');
+                    if (merged.head)
+                        announce(merged.head._id, {
+                            type: 'change',
+                            path: '',
+                            version: merged.head.version
+                        });
+                    // Archiving stays with the people who may archive (VER-16); for others the
+                    // merged branch stays listed, level with main, until one of them archives it.
+                    let archived = false;
+                    if (canPublishProject(actor) && !auth.user?.impersonatedBy) {
+                        const current = await repo.head();
+                        archived = await mutate({ branch: branch[1], merged: true }, (session) =>
+                            repo.changeRef(current, { hidden: true }, session)
+                        ).then(
+                            () => true,
+                            () => false
+                        );
+                    } else await mutate({ branch: branch[1], merged: true }, async () => undefined);
+                    process.__BROADCAST_PROJECTS_CHANGED__?.(id);
+                    return json({
+                        name: merged.name,
+                        versions: merged.versions,
+                        code: merged.code,
+                        archived
+                    });
+                } catch (error) {
+                    if (error instanceof MergeRefused)
+                        return json({ error: error.message, conflicts: error.conflicts }, 409);
+                    throw error;
+                }
             }
             const body = z
                 .object({

@@ -7,13 +7,12 @@ import { scopeKeyToId } from './busState.state';
 import type { SlideIntent, SlideProgram } from './types';
 import { makeScopeLabel } from './types';
 type Checkpoint = { slideId: string; fingerprint: string; update: string };
-import { createHash } from 'node:crypto';
-
 import type { CommitDocument } from '@repo/db/documents';
 
 import { captureScopeRevision, KeyedSerialQueue, markScopePersisted } from '~/lib/scopePersistence';
 import { migrateLegacyLayer, type Layer, type ScopeState } from '~/lib/types';
 import { dbCol } from '~/server/collections';
+import { fingerprint } from '~/server/yjs/canvasFingerprint';
 
 import {
     clearActiveVideosForScope,
@@ -213,9 +212,6 @@ function syncList(scope: ScopeState, head: Pick<CommitDocument, 'content' | 'con
 }
 const revisions = new WeakMap<ScopeState, number>();
 const baselines = new WeakMap<ScopeState, string>();
-function fingerprint(layers: unknown) {
-    return createHash('sha256').update(JSON.stringify(layers)).digest('hex');
-}
 
 // ── DB seeding & persistence ──────────────────────────────────────────────────
 

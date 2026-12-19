@@ -4,6 +4,7 @@ import {
     DotsThreeIcon,
     EyeIcon,
     GitBranchIcon,
+    GitMergeIcon,
     LockSimpleIcon,
     PencilSimpleIcon,
     PlusIcon
@@ -55,7 +56,13 @@ import {
 } from '~/components/StudioShell';
 import { WorkspaceActivity } from '~/components/WorkspaceActivity';
 import { WorkspaceGit } from '~/components/WorkspaceGit';
-import { branchState } from '~/lib/branchState';
+import {
+    aheadDetail,
+    aheadOf,
+    branchState,
+    divergenceDetail,
+    type BranchDivergence
+} from '~/lib/branchState';
 import { canEditIn, formatLabel } from '~/lib/projectRole';
 import { editLink } from '~/lib/studioLinks';
 import {
@@ -134,6 +141,17 @@ function History({ projectId }: { projectId: string }) {
     const commits = useQuery(commitsQueryOptions(projectId, stageId));
     const versions = commits.data ? versionsOf(commits.data, stage) : [];
     const [creating, setCreating] = useState(false);
+    const divergence = useQuery({
+        queryKey: ['workspace-divergence', projectId, stageId],
+        queryFn: () =>
+            workspace<BranchDivergence[]>(
+                projectId,
+                'divergence?format=' + encodeURIComponent(stageId)
+            ),
+        enabled: editor,
+        retry: false
+    });
+    const against = new Map((divergence.data ?? []).map((d) => [d.key, d]));
     const rows = branches.data ?? [];
     const current = rows.find((b) => b.key === (branch ?? '')) ?? rows[0];
     const choose = (key: string) =>
@@ -199,7 +217,15 @@ function History({ projectId }: { projectId: string }) {
                                                 <span className="text-text-2">Archived</span>
                                             ) : null}
                                         </span>
-                                        <span className="pl-6 text-text-2">{branchState(b)}</span>
+                                        <span
+                                            className="pl-6 text-text-2"
+                                            title={
+                                                against.get(b.key) &&
+                                                divergenceDetail(against.get(b.key)!)
+                                            }
+                                        >
+                                            {branchState(b, against.get(b.key))}
+                                        </span>
                                     </button>
                                 </li>
                             ))}
@@ -212,6 +238,8 @@ function History({ projectId }: { projectId: string }) {
                             key={current.key}
                             projectId={projectId}
                             branch={current}
+                            divergence={against.get(current.key)}
+                            onMerged={() => choose('')}
                             stageId={stageId}
                             versions={versions.filter(
                                 (v) =>
@@ -374,6 +402,8 @@ function Releases({ projectId }: { projectId: string }) {
 function BranchHistory({
     projectId,
     branch,
+    divergence,
+    onMerged,
     stageId,
     versions,
     loading,
@@ -381,6 +411,8 @@ function BranchHistory({
 }: {
     projectId: string;
     branch: SourceBranch;
+    divergence?: BranchDivergence;
+    onMerged: () => void;
     stageId: string;
     versions: Version[];
     loading: boolean;
@@ -391,6 +423,7 @@ function BranchHistory({
     const id = branch.key ? projectId + ':' + branch.key : projectId;
     const [renaming, setRenaming] = useState(false);
     const [archiving, setArchiving] = useState(false);
+    const [merging, setMerging] = useState(false);
     const [all, setAll] = useState(false);
     const tree = useQuery({
         queryKey: ['workspace-tree', id],
@@ -477,6 +510,11 @@ function BranchHistory({
                                     }
                                 >
                                     <PencilSimpleIcon /> Open in Edit
+                                </Button>
+                            )}
+                            {!!branch.key && !branch.archived && aheadOf(divergence) > 0 && (
+                                <Button size="sm" onClick={() => setMerging(true)}>
+                                    <GitMergeIcon /> Merge into main…
                                 </Button>
                             )}
                             {!!branch.key && !branch.archived && (
@@ -645,6 +683,18 @@ function BranchHistory({
                     )}
                 </div>
             )}
+            {merging && tree.data && divergence && (
+                <MergeIntoMain
+                    projectId={projectId}
+                    branch={branch}
+                    branchVersion={tree.data.version}
+                    divergence={divergence}
+                    onClose={(merged) => {
+                        setMerging(false);
+                        if (merged) onMerged();
+                    }}
+                />
+            )}
             {renaming && (
                 <RenameBranch
                     name={branch.name}
@@ -667,6 +717,114 @@ function BranchHistory({
                 onConfirm={() => changeRef.mutate({ hidden: true })}
             />
         </section>
+    );
+}
+
+/**
+ * Merge into main (VER-20): says what main gets, saves both sides' unsaved slide edits as versions
+ * first, and lists what both sides changed differently when the merge is refused. Main is
+ * untouched until a merge succeeds; nothing is published.
+ */
+function MergeIntoMain({
+    projectId,
+    branch,
+    branchVersion,
+    divergence,
+    onClose
+}: {
+    projectId: string;
+    branch: SourceBranch;
+    branchVersion: number;
+    divergence: BranchDivergence;
+    onClose: (merged?: boolean) => void;
+}) {
+    const queryClient = useQueryClient();
+    const mayArchive = useMayPublish();
+    const main = useQuery({
+        queryKey: ['workspace-tree', projectId],
+        queryFn: () => workspace<Tree>(projectId, 'tree')
+    });
+    const merge = useMutation({
+        mutationFn: () =>
+            workspace<{
+                name: string;
+                versions: { stage: string; number: number | null }[];
+                archived: boolean;
+            }>(projectId + ':' + branch.key, 'merge', 'POST', {
+                main: main.data!.version,
+                branch: branchVersion
+            }),
+        onSuccess: (merged) => {
+            const number = merged.versions[0]?.number;
+            toast.success(merged.name + ' is merged into main', {
+                description:
+                    (number ? 'Saved as version ' + number + '. ' : '') +
+                    (merged.archived ? 'The experiment is archived.' : '')
+            });
+            void queryClient.invalidateQueries({ queryKey: ['projects', projectId] });
+            void queryClient.invalidateQueries({ queryKey: ['workspace-branches', projectId] });
+            void queryClient.invalidateQueries({ queryKey: ['workspace-divergence', projectId] });
+            void queryClient.invalidateQueries({ queryKey: ['workspace-tree'] });
+            onClose(true);
+        }
+    });
+    const behind = (divergence.slides?.behind ?? 0) + (divergence.code?.behind ?? 0);
+    const error = merge.error as (Error & { conflicts?: string[] }) | null;
+    return (
+        <Dialog open onOpenChange={(open) => !open && onClose()}>
+            <DialogContent size="sm">
+                <DialogHeader>
+                    <DialogTitle>
+                        Merge <span className="font-mono">{branch.name}</span> into main
+                    </DialogTitle>
+                </DialogHeader>
+                <DialogBody className="flex flex-col gap-3">
+                    <p>
+                        Main gets the changes in {aheadDetail(divergence)} from{' '}
+                        <span className="font-mono">{branch.name}</span>, as a new version.
+                        {behind > 0 && ' Main’s newer changes are kept.'}
+                    </p>
+                    <p className="text-text-2">
+                        Unsaved slide edits on main and on{' '}
+                        <span className="font-mono">{branch.name}</span> are saved as versions
+                        first.{' '}
+                        {mayArchive
+                            ? 'The experiment is then archived.'
+                            : 'The experiment stays in the list; someone who can publish can archive it.'}{' '}
+                        Nothing is published until you publish.
+                    </p>
+                    {error && (
+                        <ErrorNotice
+                            title={error.message}
+                            body={
+                                error.conflicts?.length ? (
+                                    <>
+                                        <ul className="list-disc pl-5">
+                                            {error.conflicts.map((c) => (
+                                                <li key={c}>{c}</li>
+                                            ))}
+                                        </ul>
+                                        <p className="mt-2">
+                                            Make each one the same on main or on{' '}
+                                            <span className="font-mono">{branch.name}</span>, then
+                                            merge again.
+                                        </p>
+                                    </>
+                                ) : undefined
+                            }
+                        />
+                    )}
+                </DialogBody>
+                <DialogFooter>
+                    <Button variant="outline" onClick={() => onClose()}>
+                        Cancel
+                    </Button>
+                    <Button disabled={!main.data || merge.isPending} onClick={() => merge.mutate()}>
+                        {merge.isPending ? 'Merging…' : 'Merge into main'}
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     );
 }
 

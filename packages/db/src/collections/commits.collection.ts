@@ -91,6 +91,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         const base = super.fromDB(doc) as unknown as CommitDocument & {
             projectId: unknown;
             parentId: unknown;
+            mergeParentId?: unknown;
             authorEmail: unknown;
         };
         const rawAuthorEmail =
@@ -107,6 +108,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
             ...base,
             projectId: String(base.projectId),
             parentId: base.parentId ? String(base.parentId) : null,
+            ...(base.mergeParentId ? { mergeParentId: String(base.mergeParentId) } : {}),
             authorEmail: rawAuthorEmail
         };
     }
@@ -120,6 +122,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
             ...data,
             projectId: new OID(data.projectId),
             parentId: data.parentId ? new OID(data.parentId) : null,
+            ...(data.mergeParentId ? { mergeParentId: new OID(data.mergeParentId) } : {}),
             authorEmail: authorEmail && authorEmail.length > 0 ? authorEmail : null
         };
     }

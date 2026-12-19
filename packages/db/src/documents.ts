@@ -88,6 +88,8 @@ export interface CommitDocument {
     projectId: string;
     stageId: string;
     parentId: string | null;
+    /** A merge version's second parent: the branch version merged into this one (VER-20). */
+    mergeParentId?: string;
     authorEmail: string | null;
     message: string;
     content: {

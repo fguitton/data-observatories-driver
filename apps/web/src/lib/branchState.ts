@@ -1,9 +1,56 @@
+import type { Divergence } from './versionGraph';
+
+/** Where an experiment stands against main, as the server counts it (VER-18). */
+export type BranchDivergence = {
+    key: string;
+    slides: Divergence | null;
+    code: { ahead: number; behind: number } | null;
+    base: { number: number | null; releaseNumber: number | null } | null;
+};
+
+/** How many versions, slides and code together, an experiment has that main has not. */
+export function aheadOf(d?: BranchDivergence) {
+    return (d?.slides?.ahead ?? 0) + (d?.code?.ahead ?? 0);
+}
+
 /**
- * A branch's state in the Versions list (VER-18). Vizzy keeps no record of where a branch started,
- * so it cannot say how far ahead or behind main a branch is; it says only what it knows: whether
- * the branch has edits not yet saved as a version.
+ * A branch's state in the Versions list (VER-18): "2 ahead, 1 behind" counts slide and code
+ * versions each side has that the other has not. A branch started from a release says so until
+ * its change reaches main (VER-59). Unsaved code is said first.
  */
-export function branchState(branch: { dirty: boolean; commit: string }) {
-    if (branch.dirty) return 'Unsaved changes · not a version yet';
-    return branch.commit ? 'All changes saved as versions' : 'No code yet';
+export function branchState(
+    branch: { key: string; dirty: boolean; commit: string },
+    divergence?: BranchDivergence
+) {
+    if (branch.dirty) return 'Unsaved code changes · not a version yet';
+    if (!branch.key || !divergence)
+        return branch.commit ? 'All changes saved as versions' : 'No code yet';
+    const ahead = aheadOf(divergence);
+    const behind = (divergence.slides?.behind ?? 0) + (divergence.code?.behind ?? 0);
+    if (divergence.base?.releaseNumber && ahead)
+        return 'Release ' + divergence.base.releaseNumber + ' is not in main';
+    if (!ahead && !behind) return 'Level with main';
+    if (!ahead) return 'In main · ' + behind + ' behind';
+    return ahead + ' ahead, ' + behind + ' behind';
+}
+
+const part = (n: number, what: string) => n + ' ' + what + ' version' + (n === 1 ? '' : 's');
+function counted(slides?: number, code?: number) {
+    return [slides ? part(slides, 'slide') : '', code ? part(code, 'code') : '']
+        .filter(Boolean)
+        .join(' and ');
+}
+
+/** "2 slide versions and 1 code version": what an experiment has that main has not. */
+export function aheadDetail(d: BranchDivergence) {
+    return counted(d.slides?.ahead, d.code?.ahead);
+}
+
+/** The row's tip: what each side has that the other has not. */
+export function divergenceDetail(d: BranchDivergence) {
+    const ahead = aheadDetail(d);
+    const behind = counted(d.slides?.behind, d.code?.behind);
+    return [ahead && ahead + ' not in main', behind && 'main has ' + behind + ' it doesn’t']
+        .filter(Boolean)
+        .join('; ');
 }

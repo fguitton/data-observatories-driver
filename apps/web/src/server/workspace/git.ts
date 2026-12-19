@@ -8,7 +8,6 @@ import { gunzip } from 'node:zlib';
 import {
     editorLimit,
     checkPath,
-    conflict,
     validateTree,
     WorkspaceError,
     type Head,
@@ -19,7 +18,7 @@ import {
 const branchName = (repo: Repository, base: Head) =>
     base.refName ?? (repo.branch ? 'stage-' + repo.branch : 'main');
 const ref = (repo: Repository, base: Head) => 'refs/heads/' + branchName(repo, base);
-type Git = (args: string[], input?: string | Uint8Array) => Promise<Buffer>;
+type Git = (args: string[], input?: string | Uint8Array, exits?: number[]) => Promise<Buffer>;
 let active = 0;
 async function withRepo<T>(repo: Repository, base: Head, work: (git: Git) => Promise<T>) {
     if (active >= 6) throw new WorkspaceError('Git is busy', 503);
@@ -27,7 +26,7 @@ async function withRepo<T>(repo: Repository, base: Head, work: (git: Git) => Pro
     let dir: string | undefined;
     try {
         dir = await mkdtemp(join(tmpdir(), 'vizzy-git-'));
-        const git: Git = (args, input = '') =>
+        const git: Git = (args, input = '', exits = [0]) =>
             new Promise((resolve, reject) => {
                 const child = spawn(
                     'git',
@@ -72,7 +71,7 @@ async function withRepo<T>(repo: Repository, base: Head, work: (git: Git) => Pro
                     else out.push(chunk);
                 });
                 child.on('close', (code) =>
-                    code === 0 && bytes <= 12000000
+                    exits.includes(code ?? -1) && bytes <= 12000000
                         ? resolve(Buffer.concat(out))
                         : reject(
                               new WorkspaceError(
@@ -139,19 +138,22 @@ async function advance(
             ...(lastPush ? { lastPush, moves } : {}),
             pack,
             dirty: false,
-            files: files.map(({ path, hash, size, identity }) => ({
-                path,
-                hash,
-                size,
-                revision:
-                    previous.get(path)?.hash === hash
-                        ? previous.get(path)?.revision
-                        : crypto.randomUUID(),
-                ...(identity ? { identity } : {})
-            }))
+            files: revised(base, files)
         },
         initialize
     );
+}
+/** A file keeps its revision while its content is unchanged, so open editors keep their copy. */
+function revised(base: Head, files: Head['files']) {
+    const previous = new Map(base.files.map((file) => [file.path, file]));
+    return files.map(({ path, hash, size, identity }) => ({
+        path,
+        hash,
+        size,
+        revision:
+            previous.get(path)?.hash === hash ? previous.get(path)?.revision : crypto.randomUUID(),
+        ...(identity ? { identity } : {})
+    }));
 }
 export function commitFiles(
     repo: Repository,
@@ -475,18 +477,148 @@ export function gitHttp(
         }
     });
 }
+/**
+ * A new named branch in Vizzy and in Git, from a version's pinned code or the source branch's
+ * latest code, so it never needs a generated name (VER-14, VER-15).
+ */
 export async function forkSource(
     source: Repository,
-    target: Repository,
+    name: string,
     pinned?: { source: string; pack?: string }
 ) {
+    validateBranch(name);
     const base = await source.head();
     const commit = pinned?.source ?? base.commit;
-    const blank = await target.head();
-    if (blank.version) throw conflict();
-    if (!commit) return target.save(blank, { files: [], dirty: false });
+    if (!commit) return createSourceBranch(source, base, name);
     if (!/^[a-f0-9]{40}$/.test(commit)) throw new WorkspaceError('Invalid source revision');
-    return withRepo(source, { ...base, pack: pinned?.pack ?? base.pack, commit }, async (git) =>
-        advance(target, blank, git, commit, await importTree(source, git, commit))
-    );
+    return withRepo(source, { ...base, pack: pinned?.pack ?? base.pack, commit }, async (git) => {
+        const files = await importTree(source, git, commit);
+        const pack = await source.put(
+            await git(['pack-objects', '--stdout', '--revs'], commit + '\n')
+        );
+        return source.createNamed(name, { files, commit, pack });
+    });
+}
+
+/** Loads another branch's history into an open repository, once per pack. */
+async function loadBranch(
+    repo: Repository,
+    git: Git,
+    head: Head,
+    ref: string,
+    loaded: Set<string>
+) {
+    if (!head.commit) return false;
+    if (!loaded.has(head.pack)) {
+        await git(['index-pack', '--stdin'], await repo.read(head.pack));
+        loaded.add(head.pack);
+    }
+    await git(['update-ref', ref, head.commit]);
+    return true;
+}
+
+/**
+ * How many code versions each branch has that main does not (ahead), and main has that the
+ * branch does not (behind), counted from where they split (VER-18).
+ */
+export function divergence(
+    main: Repository,
+    mainHead: Head,
+    branches: { key: string; head: Head }[]
+) {
+    return withRepo(main, mainHead, async (git) => {
+        const loaded = new Set([mainHead.pack]);
+        const counts = new Map<string, { ahead: number; behind: number }>();
+        for (const { key, head } of branches) {
+            if (!(await loadBranch(main, git, head, 'refs/compare/' + key, loaded))) continue;
+            if (!mainHead.commit) {
+                const ahead = Number((await git(['rev-list', '--count', head.commit])).toString());
+                counts.set(key, { ahead, behind: 0 });
+                continue;
+            }
+            const [behind, ahead] = (
+                await git([
+                    'rev-list',
+                    '--left-right',
+                    '--count',
+                    mainHead.commit + '...' + head.commit
+                ])
+            )
+                .toString()
+                .trim()
+                .split(/\s+/)
+                .map(Number);
+            counts.set(key, { ahead, behind });
+        }
+        return counts;
+    });
+}
+
+export type SourceMerge =
+    | { kind: 'in-main' }
+    | { kind: 'fast-forward' | 'merge'; commit: string; pack: string; files: Head['files'] }
+    | { kind: 'conflict'; paths: string[] };
+
+/**
+ * Merges a branch's code into main's without writing main (VER-23). Main's history already
+ * holding the branch's tip needs nothing; main not having moved since they split moves main to
+ * the branch's tip; otherwise Git merges the two three-way, and overlapping changes are returned
+ * as conflicting paths. The result is checked as any pushed tree is.
+ */
+export async function mergeSource(
+    main: Repository,
+    mainHead: Head,
+    branch: Head,
+    message: string
+): Promise<SourceMerge> {
+    if (mainHead.dirty || branch.dirty)
+        throw new WorkspaceError('Save the code as a version first.', 409);
+    return withRepo(main, mainHead, async (git) => {
+        if (!(await loadBranch(main, git, branch, 'refs/merging/branch', new Set([mainHead.pack]))))
+            return { kind: 'in-main' };
+        let commit = branch.commit;
+        let kind: 'fast-forward' | 'merge' = 'fast-forward';
+        if (mainHead.commit) {
+            const base = (await git(['merge-base', mainHead.commit, branch.commit], '', [0, 1]))
+                .toString()
+                .trim();
+            if (base === branch.commit) return { kind: 'in-main' };
+            if (base !== mainHead.commit) {
+                const [tree, ...paths] = (
+                    await git(
+                        [
+                            'merge-tree',
+                            '--write-tree',
+                            '--name-only',
+                            '-z',
+                            '--no-messages',
+                            '--allow-unrelated-histories',
+                            mainHead.commit,
+                            branch.commit
+                        ],
+                        '',
+                        [0, 1]
+                    )
+                )
+                    .toString()
+                    .split('\0')
+                    .filter(Boolean);
+                if (paths.length) return { kind: 'conflict', paths: [...new Set(paths)].sort() };
+                commit = (
+                    await git(
+                        ['commit-tree', tree, '-p', mainHead.commit, '-p', branch.commit],
+                        message + '\n'
+                    )
+                )
+                    .toString()
+                    .trim();
+                kind = 'merge';
+            }
+        }
+        const files = await importTree(main, git, commit);
+        const pack = await main.put(
+            await git(['pack-objects', '--stdout', '--revs'], commit + '\n')
+        );
+        return { kind, commit, pack, files: revised(mainHead, files) };
+    });
 }
