@@ -63,6 +63,16 @@ const ofProject = (projectId: string) => ({
     }
 });
 
+/** How many files wait in every project's Trash, and since when, for Needs attention (OPS-13). */
+export async function trashSummary(db: Db) {
+    const assets = retentionCollections(db).assets;
+    const [count, oldest] = await Promise.all([
+        assets.countDocuments(inTrash),
+        assets.findOne(inTrash, { projection: { deletedAt: 1 }, sort: { deletedAt: 1 } })
+    ]);
+    return { count, since: oldest ? Number(oldest.deletedAt) : null };
+}
+
 /** Every project's Trash, for Operations; or one project's, given its ID. */
 export async function trashList(
     db: Db,

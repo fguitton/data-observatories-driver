@@ -5,7 +5,10 @@ mock.module('../../src/server/admin.queries', () => ({
     adminDevicesQueryOptions: () => ({}),
     adminWallsQueryOptions: () => ({})
 }));
-mock.module('../../src/server/operations.fns', () => ({ $programHealth: () => null }));
+mock.module('../../src/server/operations.fns', () => ({
+    $programHealth: () => null,
+    $contentAttention: () => null
+}));
 
 const { facilityAttention } = await import('../../src/components/operations/attention');
 
@@ -76,6 +79,8 @@ describe('facility attention', () => {
         const [item] = facilityAttention(noWalls, noDevices, health).items;
         expect(item).toMatchObject({
             id: 'program-engine-start',
+            // Counted on System's rail item, not Facility's (OPS-72).
+            group: 'execution',
             level: 'error',
             title: 'Project code can’t start on this server',
             to: { to: '/admin/capacity' }

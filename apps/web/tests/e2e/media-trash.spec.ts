@@ -172,4 +172,43 @@ test.describe('an operator', () => {
             await client.close();
         }
     });
+    // OPS-13, OPS-72: Operations opens on Facility with Content's items under Needs attention,
+    // and the rail counts them on Content.
+    test('sees failed media and Trash under Needs attention, counted on Content', async ({
+        page
+    }) => {
+        const { client, assets } = await harnessAssets();
+        const trashed = fixture('attention-trash-' + randomUUID() + '.png', {
+            deletedAt: Date.now() - 3_600_000,
+            deletedBy: 'user_editor@example.test'
+        });
+        const failed = fixture('attention-failed-' + randomUUID() + '.png', {
+            mediaFailure: { code: 'unknown', jobId: null, at: Date.now() - 3_600_000 }
+        });
+        try {
+            await assets.insertMany([trashed, failed]);
+            await page.goto('/admin');
+            await expect(page).toHaveURL(/\/admin\/walls$/);
+            const attention = page.getByRole('region', { name: /Needs attention/ });
+            const trash = attention.getByRole('listitem').filter({ hasText: / in Trash/ });
+            await expect(trash).toContainText(/^.*\d+ files? in Trash/);
+            await expect(trash).toContainText('The oldest was removed');
+            const failures = attention
+                .getByRole('listitem')
+                .filter({ hasText: / failed to process/ });
+            await expect(failures).toContainText('The oldest failed');
+            await expect(
+                page
+                    .getByRole('navigation', { name: 'Operations' })
+                    .getByRole('link', { name: /^Content/ })
+                    .getByRole('img', { name: / need attention$/ })
+            ).toBeVisible();
+            await trash.getByRole('button', { name: 'Review' }).click();
+            await expect(page).toHaveURL(/\/admin\/trash$/);
+            await expect(page.getByRole('cell', { name: trashed.name, exact: true })).toBeVisible();
+        } finally {
+            await assets.deleteMany({ _id: { $in: [trashed._id, failed._id] } });
+            await client.close();
+        }
+    });
 });

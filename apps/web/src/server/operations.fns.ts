@@ -127,3 +127,8 @@ export const $refreshIndex = createServerFn({ method: 'POST' })
 export const $programHealth = createServerFn({ method: 'GET' })
     .middleware([operatorMiddleware])
     .handler(async () => (await import('./workspace/health')).programHealth());
+
+/** Content's part of Needs attention (OPS-13): failed media and Trash, for Operations staff. */
+export const $contentAttention = createServerFn({ method: 'GET' })
+    .middleware([operatorMiddleware])
+    .handler(async () => (await import('./attention')).contentSignals(db));

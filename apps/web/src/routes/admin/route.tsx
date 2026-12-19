@@ -13,8 +13,8 @@ import { Fragment, Suspense, useRef, type ComponentProps } from 'react';
 
 import { ConnectionStatus } from '~/components/library/AdminFeedback';
 import { AdminMemory, useAdminScroll } from '~/components/library/AdminMemory';
-import { ATTENTION_FAILED, useFacilityAttention } from '~/components/operations/attention';
-import { opsGroupsFor, opsLinkFor } from '~/components/operations/nav';
+import { ATTENTION_FAILED, useOperationsAttention } from '~/components/operations/attention';
+import { opsGroupsFor, opsLinkFor, type OpsGroupId } from '~/components/operations/nav';
 import { $finalizeFirstAdminForCurrentUser } from '~/server/bootstrap.fns';
 
 export const Route = createFileRoute('/admin')({
@@ -41,6 +41,23 @@ export const Route = createFileRoute('/admin')({
         meta: [{ title: 'Operations · Vizzy Studio' }]
     })
 });
+
+/**
+ * A group's marker on the rail (OPS-72): how many of its items need attention, or that its
+ * checks could not run. Each group counts only its own items.
+ */
+function railAttention(
+    group: OpsGroupId,
+    attention: ReturnType<typeof useOperationsAttention>
+): ComponentProps<typeof SideRailItem>['attention'] {
+    if (group === 'facility' && attention.state === 'error') return { failed: ATTENTION_FAILED };
+    if (group === 'content' && attention.contentState === 'error')
+        return { failed: attention.contentFailed };
+    const counts = attention.groups[group];
+    return counts?.count
+        ? { count: counts.count, tone: counts.errors ? 'err' : 'warn' }
+        : undefined;
+}
 
 /** A rail link whose current state the layout decides (a group opens on its first page). */
 function RailLink({ to, ...props }: ComponentProps<'a'> & { to: string }) {
@@ -75,7 +92,7 @@ function OperationsLayout() {
     const search = useRouterState({ select: (s) => s.location.searchStr });
     const groups = opsGroupsFor(user);
     const current = opsLinkFor(groups, pathname);
-    const attention = useFacilityAttention();
+    const attention = useOperationsAttention();
     const container = useRef<HTMLDivElement>(null);
     useAdminScroll(container, pathname + search);
     return (
@@ -90,18 +107,7 @@ function OperationsLayout() {
                                 <SideRailItem
                                     icon={group.icon}
                                     label={group.label}
-                                    attention={
-                                        group.id !== 'facility'
-                                            ? undefined
-                                            : attention.state === 'error'
-                                              ? { failed: ATTENTION_FAILED }
-                                              : attention.count
-                                                ? {
-                                                      count: attention.count,
-                                                      tone: attention.errors ? 'err' : 'warn'
-                                                  }
-                                                : undefined
-                                    }
+                                    attention={railAttention(group.id, attention)}
                                     aria-current={open && single ? 'page' : undefined}
                                     data-open={open || undefined}
                                     className="data-open:text-text"

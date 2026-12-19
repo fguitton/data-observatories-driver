@@ -484,7 +484,7 @@ function ScreenPanel({
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
                 {since ? (
                     <>
-                        <dt className="text-text-2">Connected since</dt>
+                        <dt className="text-text-2">Connected</dt>
                         <dd>
                             <DateDisplay value={since} />
                         </dd>

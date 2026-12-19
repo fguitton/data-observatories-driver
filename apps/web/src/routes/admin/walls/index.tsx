@@ -1,6 +1,7 @@
 import { ArrowClockwiseIcon, CheckIcon, PlusIcon, WarningIcon } from '@phosphor-icons/react';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import { Button } from '@repo/ui/components/button';
+import { DateDisplay } from '@repo/ui/components/date-display';
 import { EmptyState, ErrorNotice } from '@repo/ui/components/feedback';
 import { PageHead, SectionHead } from '@repo/ui/components/page-head';
 import { SegmentedControl, SegmentedControlItem } from '@repo/ui/components/segmented-control';
@@ -13,7 +14,7 @@ import { useState } from 'react';
 
 import { EmptyList } from '~/components/library/AdminFeedback';
 import { useAdminState } from '~/components/library/AdminMemory';
-import { ATTENTION_FAILED, useFacilityAttention } from '~/components/operations/attention';
+import { ATTENTION_FAILED, useOperationsAttention } from '~/components/operations/attention';
 import {
     wallAttention,
     wallIssue,
@@ -165,7 +166,7 @@ function Facility() {
 }
 
 function AttentionSection() {
-    const attention = useFacilityAttention();
+    const attention = useOperationsAttention();
     const { data: user } = useSuspenseQuery(authQueryOptions());
     return (
         <section aria-labelledby="h-attention">
@@ -196,6 +197,15 @@ function AttentionSection() {
                     retrying={attention.retrying}
                 />
             ) : null}
+            {attention.contentState === 'error' ? (
+                <ErrorNotice
+                    className="mb-3"
+                    title={attention.contentFailed}
+                    body="Media that failed to process and files waiting in Trash may be missing below."
+                    onRetry={attention.retry}
+                    retrying={attention.retrying}
+                />
+            ) : null}
             {attention.state === 'error' && !attention.items.length ? null : (
                 <ul className="flex flex-col divide-y divide-line border-y border-line">
                     {attention.items.map((item) => (
@@ -206,15 +216,18 @@ function AttentionSection() {
                             rechecking={attention.rechecking}
                         />
                     ))}
-                    {attention.state === 'loading' ? (
+                    {attention.state === 'loading' || attention.contentState === 'loading' ? (
                         <li className="py-3">
                             <Skeleton className="h-5 w-1/2" />
                         </li>
-                    ) : attention.state === 'ready' && !attention.items.length ? (
+                    ) : attention.state === 'ready' &&
+                      attention.contentState === 'ready' &&
+                      !attention.items.length ? (
                         <li className="flex items-center gap-3 py-3">
                             <Status icon={CheckIcon}>All clear</Status>
                             <span className="text-text-2">
-                                Every enrolled screen is connected and project code can run.
+                                Every enrolled screen is connected, project code can run, and no
+                                media is waiting on someone.
                             </span>
                         </li>
                     ) : null}
@@ -237,7 +250,15 @@ function AttentionRow({
         <li className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
             <Severity level={item.level} className="w-24" />
             <span className="font-semibold">{item.title}</span>
-            <span className="min-w-60 flex-1 text-text-2">{item.body}</span>
+            <span className="min-w-60 flex-1 text-text-2">
+                {item.body}
+                {item.since ? (
+                    <>
+                        {' '}
+                        {item.since.text} <DateDisplay value={item.since.at} />.
+                    </>
+                ) : null}
+            </span>
             {item.recheck ? (
                 <Button variant="outline" onClick={recheck} disabled={rechecking}>
                     <ArrowClockwiseIcon className={rechecking ? 'animate-spin' : undefined} />

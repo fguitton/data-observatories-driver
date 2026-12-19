@@ -6,6 +6,7 @@ import { env } from '@repo/env';
 
 import { allGalleries, controllersByWallId, wallsByWallId } from '~/lib/busState.state';
 import type { GSMessage } from '~/lib/types';
+import { indexContentSignals } from '~/server/attention';
 import { collections, dbCol } from '~/server/collections';
 import { recordMediaFailures } from '~/server/mediaFailures';
 
@@ -65,6 +66,7 @@ export function startGatewayCluster() {
                 policyTimer = setInterval(() => void refreshPolicy(), 3000).unref();
             await dbCol.walls.upgradeLegacyBindings();
             await recordMediaFailures(db);
+            await indexContentSignals(db);
             const bus = (await import('../bus/bus.replication')).busHooks;
             state.current = await startCluster({
                 db: collections.cluster,

@@ -2,8 +2,10 @@ import { queryOptions, useQuery } from '@tanstack/react-query';
 
 import type { $adminDevicesList, $adminListWalls } from '~/server/admin.fns';
 import { adminDevicesQueryOptions, adminWallsQueryOptions } from '~/server/admin.queries';
-import { $programHealth } from '~/server/operations.fns';
+import { $contentAttention, $programHealth } from '~/server/operations.fns';
 
+import { CONTENT_FAILED, contentAttention } from './contentAttention';
+import { groupCounts } from './nav';
 import { heldAttention, partialCounts, wallAttention, type AttentionItem } from './wallAttention';
 
 export const programHealthQueryOptions = () =>
@@ -37,6 +39,7 @@ export function facilityAttention(
     const items: AttentionItem[] = [];
     if (health.isError)
         items.push({
+            group: 'execution',
             id: 'program-health',
             level: 'error',
             title: 'Can’t check whether project code can run',
@@ -45,6 +48,7 @@ export function facilityAttention(
         });
     else if (health.data?.state === 'unavailable')
         items.push({
+            group: 'execution',
             id: 'program-health',
             level: 'error',
             title: 'Builds unavailable',
@@ -57,6 +61,7 @@ export function facilityAttention(
         });
     else if (health.data?.state === 'busy')
         items.push({
+            group: 'execution',
             id: 'program-health',
             level: 'warn',
             title: 'Project code is at capacity',
@@ -67,6 +72,7 @@ export function facilityAttention(
     const stopped = health.data?.stopped ?? [];
     if (stopped.length)
         items.push({
+            group: 'execution',
             id: 'program-engine',
             level: 'error',
             title:
@@ -80,6 +86,7 @@ export function facilityAttention(
     const cannotStart = health.data?.cannotStart;
     if (cannotStart)
         items.push({
+            group: 'execution',
             id: 'program-engine-start',
             level: 'error',
             title: 'Project code can’t start on this server',
@@ -126,18 +133,47 @@ export function facilityAttention(
     };
 }
 
-export function useFacilityAttention() {
+export const contentAttentionQueryOptions = () =>
+    queryOptions({
+        queryKey: ['content-attention'],
+        queryFn: () => $contentAttention(),
+        refetchInterval: 30000,
+        retry: false
+    });
+
+/**
+ * Everything Operations lists under Needs attention, on top of Facility (decision 56): the
+ * facility's own items, the programmable services check and Content's (OPS-13), with each
+ * group's count for the rail (OPS-72). Content failing to load is said apart from the facility.
+ */
+export function useOperationsAttention() {
     const walls = useQuery({ ...adminWallsQueryOptions(), refetchInterval: 30000 });
     const devices = useQuery({ ...adminDevicesQueryOptions(), refetchInterval: 30000 });
     const health = useQuery(programHealthQueryOptions());
+    const content = useQuery(contentAttentionQueryOptions());
+    const facility = facilityAttention(walls, devices, health);
+    const order = { error: 0, warn: 1, info: 2 } as const;
+    const items = [...facility.items, ...contentAttention(content.data)].sort(
+        (a, b) => order[a.level] - order[b.level]
+    );
     return {
-        ...facilityAttention(walls, devices, health),
+        items,
+        /** The facility's checks: walls, devices and the programmable services check. */
+        state: facility.state,
+        groups: groupCounts(items),
+        contentState: content.isError
+            ? ('error' as const)
+            : content.isPending
+              ? ('loading' as const)
+              : ('ready' as const),
+        contentFailed: CONTENT_FAILED,
         recheck: () => void health.refetch(),
         rechecking: health.isFetching,
         retry: () => {
             void walls.refetch();
             void devices.refetch();
+            void content.refetch();
         },
-        retrying: walls.isFetching || devices.isFetching
+        retrying: walls.isFetching || devices.isFetching || content.isFetching
     };
 }

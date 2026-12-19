@@ -8,6 +8,8 @@ import {
     type Icon
 } from '@phosphor-icons/react';
 
+import type { AttentionItem } from './wallAttention';
+
 /**
  * The Operations navigation (prototype `VK.OPS_NAV`, decision 7): one area in six groups.
  * Operators see Facility, Content and System; administrators also see People, Activity and
@@ -105,4 +107,15 @@ export function opsLinkFor(groups: OpsGroup[], pathname: string) {
             )
                 best = { group, link };
     return best;
+}
+
+/** How many items each Operations group's rail entry counts, and whether any is an error. */
+export function groupCounts(items: readonly AttentionItem[]) {
+    const counts: Partial<Record<OpsGroupId, { count: number; errors: number }>> = {};
+    for (const item of items) {
+        const group = (counts[item.group ?? 'facility'] ??= { count: 0, errors: 0 });
+        group.count++;
+        if (item.level === 'error') group.errors++;
+    }
+    return counts;
 }

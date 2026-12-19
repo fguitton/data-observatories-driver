@@ -2,7 +2,11 @@ import type { WallScreenCounts } from '~/server/cluster/presence';
 
 export type AttentionItem = {
     id: string;
+    /** The Operations group it belongs to, whose rail item counts it (OPS-72); Facility if unset. */
+    group?: 'facility' | 'content' | 'execution';
     level: 'error' | 'warn' | 'info';
+    /** Since when, where Vizzy knows it: "The oldest failed" and a time, said as "2 days ago". */
+    since?: { text: string; at: number };
     title: string;
     body: string;
     /** Where the person goes to act on it. */
