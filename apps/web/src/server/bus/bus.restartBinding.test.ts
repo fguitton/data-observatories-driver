@@ -3,8 +3,10 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { ObjectId } from 'mongodb';
 
 // A binding outlives the gateway that made it: MongoDB holds it, not memory. Against a real
-// database (VIZZY_TEST_MONGO), like the other database tests.
-const uri = process.env.VIZZY_TEST_MONGO;
+// database (LIBRARY_TEST_MONGO), like the other database tests.
+const uri = process.env.LIBRARY_TEST_MONGO;
+// CI provides a replica set. A missing URI there must fail instead of skipping.
+if (process.env.CI && !uri) throw Error('Set LIBRARY_TEST_MONGO to a disposable replica set');
 // The bus binds to the database when it is first imported. In a run of the whole suite another
 // file has imported it without one, so these tests run in their own process, where they are first.
 const isolated = process.env.VIZZY_RESTART_BINDING_PROCESS === '1';
@@ -332,4 +334,66 @@ run('a held flag stays with its binding and clears when the binding changes', as
     await walls.markPresenceUnknown(wallId, 1, 6);
     expect(await walls.changeBinding(wallId, 1, null)).toBe(true);
     expect((await walls.findByWallId(wallId))?.presenceUnknownSince).toBeNull();
+});
+
+// AUT-47: Stop live gives the display back to the Gallery presentation the live session replaced,
+// while its release is still published; otherwise the display is cleared.
+run('Stop live gives back the Gallery presentation it replaced', async () => {
+    const { binding, db, state } = modules;
+    const wallId = 'give-back';
+    await wall(wallId);
+    const project = projectId.toHexString();
+    const commit = commitId.toHexString();
+    const goLive = async () => {
+        const revision = (await stored(wallId))?.bindingRevision ?? 0;
+        expect(
+            (await binding.performLiveBind(wallId, project, commit, 'one', 'live', false, revision))
+                .ok
+        ).toBe(true);
+    };
+    expect((await binding.performLiveBind(wallId, project, commit, 'one', 'gallery')).ok).toBe(
+        true
+    );
+    await goLive();
+    // The author moves on in the same session: what it replaced is kept.
+    await goLive();
+    expect(await stored(wallId)).toMatchObject({
+        boundSource: 'live',
+        previousBinding: { projectId: project, commitId: commit, slideId: 'one', source: 'gallery' }
+    });
+    expect(await binding.releaseWallBinding(wallId, { giveBack: true })).toBe(true);
+    expect(await stored(wallId)).toMatchObject({
+        boundSource: 'gallery',
+        boundProjectId: project,
+        boundSlideId: 'one',
+        previousBinding: null
+    });
+    expect(state.wallBindingSources.get(wallId)).toBe('gallery');
+
+    // A Gallery's End clears the display; it gives nothing back.
+    await goLive();
+    expect(await binding.releaseWallBinding(wallId)).toBe(true);
+    expect((await stored(wallId))?.boundSource).toBeNull();
+
+    // A release published since is not given back: the display is cleared.
+    expect((await binding.performLiveBind(wallId, project, commit, 'one', 'gallery')).ok).toBe(
+        true
+    );
+    await goLive();
+    // oxlint-disable-next-line repo/no-direct-db-collection -- Fixtures in the disposable database.
+    const projects = db.collection('projects');
+    await projects.updateOne(
+        { _id: projectId },
+        { $set: { 'stages.0.publishedCommitId': new ObjectId() } }
+    );
+    try {
+        expect(await binding.releaseWallBinding(wallId, { giveBack: true })).toBe(true);
+        expect((await stored(wallId))?.boundSource).toBeNull();
+        expect(state.wallBindings.has(wallId)).toBe(false);
+    } finally {
+        await projects.updateOne(
+            { _id: projectId },
+            { $set: { 'stages.0.publishedCommitId': commitId } }
+        );
+    }
 });

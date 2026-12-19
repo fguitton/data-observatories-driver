@@ -6,6 +6,7 @@ import {
 } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
 import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -21,6 +22,8 @@ import { useWalls, WallPickerPopover } from '~/components/WallPicker';
 import type { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 import { takeoverDeadline } from '~/lib/takeoverClock';
+import type { listWalls } from '~/server/walls';
+import { wallsQueryOptions } from '~/server/walls.queries';
 
 interface WallBindingBarProps {
     engine:
@@ -40,8 +43,27 @@ interface WallBindingBarProps {
     boundWallId: string | null;
 }
 
+type ReturnsTo = Awaited<ReturnType<typeof listWalls>>[number]['returnsTo'];
+
+/** What Stop live leaves on the display (AUT-47): what the live session replaced, or nothing. */
+export function stopLiveDescription(returnsTo: ReturnsTo) {
+    const kept = 'Your draft stays saved.';
+    if (returnsTo?.kind === 'loop')
+        return `The display returns to the ${returnsTo.name} loop. ${kept}`;
+    if (returnsTo?.kind === 'presentation') {
+        const what = [
+            returnsTo.projectName,
+            returnsTo.releaseNumber ? `Release ${returnsTo.releaseNumber}` : null,
+            `slide ${returnsTo.slideNumber}`
+        ].filter(Boolean);
+        return `The display returns to ${what.join(', ')}, from the Gallery. ${kept}`;
+    }
+    return `The display is cleared. ${kept}`;
+}
+
 export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarProps) {
     const { walls, isLoading: wallsLoading } = useWalls();
+    const queryClient = useQueryClient();
     /** The request sent; `clock` arrives once the server has asked the room (decision 93). */
     const [bindPending, setBindPending] = useState<{
         requestId: string;
@@ -244,7 +266,13 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                         variant="signal"
                         size="sm"
                         className="shrink-0"
-                        onClick={() => setStopping(true)}
+                        onClick={() => {
+                            // Say what the display returns to as it is now, not as last polled.
+                            void queryClient.invalidateQueries({
+                                queryKey: wallsQueryOptions().queryKey
+                            });
+                            setStopping(true);
+                        }}
                     >
                         Stop live
                     </Button>
@@ -253,7 +281,9 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                     open={stopping}
                     onOpenChange={setStopping}
                     title={`Stop live on ${wallName(boundWallId)}?`}
-                    description="The display is cleared. Your edits stay here."
+                    description={stopLiveDescription(
+                        walls.find((w) => w.wallId === boundWallId)?.returnsTo ?? null
+                    )}
                     confirmLabel="Stop live"
                     onConfirm={() => {
                         setStopping(false);

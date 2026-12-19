@@ -13,20 +13,12 @@ async function refresh(wall: string) {
     getCluster()?.relay({ kind: 'binding', wallId: wall });
     await (await import('../bus/bus.binding')).refreshBinding(wall);
 }
+/** End a try-out: the display gets back what it showed, if that is still published (AUT-47). */
 async function restore(wallId: string, token: string) {
     const wall = await dbCol.walls.findByWallId(wallId);
     if (!wall?.programPreview || wall.programPreview.id !== token) return;
-    const previous = wall.programPreview.previous;
-    let valid = false;
-    if (previous) {
-        const project = await dbCol.projects.findById(previous.projectId);
-        valid =
-            !!project &&
-            !project.deletedAt &&
-            project.stages.some((s) => !s.archivedAt && s.publishedCommitId === previous.commitId);
-    }
-    if (await dbCol.walls.changeBinding(wallId, wall.bindingRevision ?? 0, valid ? previous : null))
-        await refresh(wallId);
+    const { releaseBinding } = await import('../bus/bus.binding');
+    await releaseBinding(wallId, wall.bindingRevision ?? 0, true);
 }
 export async function expirePreviews() {
     const expired = await dbCol.walls.find({
@@ -114,18 +106,7 @@ export async function previewWall(
     /** Show the try-out, keeping what the room was watching to give back afterwards. */
     const show = async () => {
         const current = await available();
-        const previous =
-            current.boundSource === 'gallery' &&
-            current.boundProjectId &&
-            current.boundCommitId &&
-            current.boundSlideId
-                ? {
-                      projectId: current.boundProjectId,
-                      commitId: current.boundCommitId,
-                      slideId: current.boundSlideId,
-                      source: 'gallery' as const
-                  }
-                : null;
+        const previous = (await import('../bus/bus.binding')).replacedBinding(current);
         until = Date.now() + 300000;
         if (
             !(await dbCol.walls.changeBinding(wallId, input.revision, {
@@ -134,7 +115,8 @@ export async function previewWall(
                 slideId: slide,
                 source: 'live',
                 launchId: id,
-                programPreview: { artifact, id, until, previous }
+                previous,
+                programPreview: { artifact, id, until }
             }))
         )
             throw new WorkspaceError(

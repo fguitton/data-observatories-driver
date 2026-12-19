@@ -166,10 +166,18 @@ export interface WallPreview {
     id: string;
     artifact: string;
     until: number;
-    previous: { projectId: string; commitId: string; slideId: string; source: 'gallery' } | null;
+}
+/** A Gallery presentation a live binding replaced, given back when that binding ends (AUT-47). */
+export interface PreviousBinding {
+    projectId: string;
+    commitId: string;
+    slideId: string;
+    source: 'gallery';
 }
 export interface WallDocument {
     programPreview?: WallPreview | null;
+    /** What a live binding or a try-out replaced, to give back when it ends (AUT-47). */
+    previousBinding?: PreviousBinding | null;
     _id: ObjectId;
     id: string;
     wallId: string;
