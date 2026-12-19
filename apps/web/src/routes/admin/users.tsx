@@ -81,7 +81,7 @@ function People() {
         <>
             <PageHead
                 title="People"
-                description={`${active} active${suspended ? `, ${suspended} suspended` : ''}. Roles add up from User to Administrator.`}
+                description={`Everyone who can sign in to Vizzy and what they may do. ${active} active${suspended ? `, ${suspended} suspended` : ''}. Roles add up from User to Administrator.`}
             />
             <PeopleTabs current="users" people={users.length} />
             <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_300px]">
@@ -114,8 +114,8 @@ function People() {
                             <span className="font-normal text-text-2">{trusted}</span>
                         </span>
                         <span className="text-text-2">
-                            A grant, not a role: a User holding it publishes projects they own or
-                            edit.
+                            Lets a User publish the projects they own or edit, without changing
+                            their role.
                         </span>
                     </p>
                     <Link to="/admin/roles" className="text-accent-text hover:underline">
@@ -194,7 +194,7 @@ function PeopleTable({ rows, reset }: { rows: Person[]; reset?: () => void }) {
                                     />
                                 </span>
                                 {u.isActiveSession ? (
-                                    <span className="text-text-2">Session live</span>
+                                    <span className="text-text-2">Signed in now</span>
                                 ) : null}
                             </span>
                         )
@@ -362,7 +362,7 @@ function PersonMenu({ person, self }: { person: Person; self: boolean }) {
                 title={`Make ${name} ${nextRole ? roleName(nextRole) : ''}?`}
                 description={
                     nextRole
-                        ? `${ROLE_LADDER.find((r) => r.id === nextRole)!.summary} The change applies on their next request.`
+                        ? `${ROLE_LADDER.find((r) => r.id === nextRole)!.summary} The change takes effect the next time they use Vizzy.`
                         : ''
                 }
                 confirmLabel="Change role"
@@ -381,7 +381,7 @@ function PersonMenu({ person, self }: { person: Person; self: boolean }) {
                     confirm === 'grant'
                         ? role === null
                             ? 'With no role they hold nothing, so the grant has no effect until they are a User. Recorded in Activity.'
-                            : 'They can publish projects they own or edit, from the next request. Recorded in Activity.'
+                            : 'They can publish projects they own or edit, from the next time they use Vizzy. Recorded in Activity.'
                         : role === null
                           ? 'With no role they could not publish with it. Recorded in Activity.'
                           : role === 'user'

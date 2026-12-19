@@ -154,7 +154,7 @@ test('People suspends and reinstates a person', async ({ page }) => {
     await act('Suspend');
     await page.getByRole('button', { name: 'Suspend', exact: true }).click();
     await expect(page.getByText('Suspend Test suspended')).toBeVisible();
-    await expect(page.getByText('User not found')).toHaveCount(0);
+    await expect(page.getByText('This person no longer exists. Refresh the list.')).toHaveCount(0);
     await expect(row()).toContainText('Suspended');
     await act('Reinstate');
     await expect(page.getByText('Suspend Test reinstated')).toBeVisible();
