@@ -56,16 +56,20 @@ import {
 } from '~/components/StudioShell';
 import { WorkspaceActivity } from '~/components/WorkspaceActivity';
 import { WorkspaceGit } from '~/components/WorkspaceGit';
+import { canManageExperiments } from '~/lib/authz';
 import {
     aheadDetail,
     aheadOf,
     branchState,
     codeVersion,
     divergenceDetail,
+    experimentActions,
+    mergedMessage,
     shortCommit,
     type BranchDivergence
 } from '~/lib/branchState';
 import { canEditIn, formatLabel } from '~/lib/projectRole';
+import { useActingAs } from '~/lib/signOut';
 import { editLink } from '~/lib/studioLinks';
 import {
     publishedVersion,
@@ -565,6 +569,12 @@ function FixRelease({
 }
 
 /** One branch's history: its slide versions in this format, then its code history. */
+/** Whether this person may archive, restore or rename experiments, as the server checks it. */
+function useMayManageExperiments() {
+    const { data: user } = useSuspenseQuery(authQueryOptions());
+    return canManageExperiments(user, useActingAs().actingFor !== null);
+}
+
 function BranchHistory({
     projectId,
     branch,
@@ -587,6 +597,12 @@ function BranchHistory({
     const queryClient = useQueryClient();
     const navigate = useNavigate();
     const id = branch.key ? projectId + ':' + branch.key : projectId;
+    const actions = experimentActions({
+        editor,
+        manage: useMayManageExperiments(),
+        archived: branch.archived,
+        main: !branch.key
+    });
     const [renaming, setRenaming] = useState(false);
     const [archiving, setArchiving] = useState(false);
     const [merging, setMerging] = useState(false);
@@ -653,14 +669,16 @@ function BranchHistory({
                     editor && (
                         <span className="flex items-center gap-1">
                             {branch.archived ? (
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    disabled={changeRef.isPending}
-                                    onClick={() => changeRef.mutate({ hidden: false })}
-                                >
-                                    <ArrowCounterClockwiseIcon /> Restore
-                                </Button>
+                                actions.restore && (
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        disabled={changeRef.isPending}
+                                        onClick={() => changeRef.mutate({ hidden: false })}
+                                    >
+                                        <ArrowCounterClockwiseIcon /> Restore
+                                    </Button>
+                                )
                             ) : (
                                 <Button
                                     variant="ghost"
@@ -678,12 +696,12 @@ function BranchHistory({
                                     <PencilSimpleIcon /> Open in Edit
                                 </Button>
                             )}
-                            {!!branch.key && !branch.archived && aheadOf(divergence) > 0 && (
+                            {actions.merge && aheadOf(divergence) > 0 && (
                                 <Button size="sm" onClick={() => setMerging(true)}>
                                     <GitMergeIcon /> Merge into main…
                                 </Button>
                             )}
-                            {!!branch.key && !branch.archived && (
+                            {actions.manage && (
                                 <DropdownMenu>
                                     <DropdownMenuTrigger
                                         render={
@@ -712,7 +730,10 @@ function BranchHistory({
             />
             {branch.archived && (
                 <p className="mb-3 text-text-2">
-                    Archived. Its versions and releases are kept. Choose Restore to bring it back.
+                    Archived. Its versions and releases are kept.{' '}
+                    {actions.restore
+                        ? 'Choose Restore to bring it back.'
+                        : 'A publisher can restore it.'}
                 </p>
             )}
             {loading ? (
@@ -913,6 +934,7 @@ function MergeIntoMain({
     onClose: (merged?: boolean) => void;
 }) {
     const queryClient = useQueryClient();
+    const manage = useMayManageExperiments();
     const main = useQuery({
         queryKey: ['workspace-tree', projectId],
         queryFn: () => workspace<Tree>(projectId, 'tree')
@@ -930,7 +952,7 @@ function MergeIntoMain({
             }),
         onSuccess: (merged) => {
             const number = merged.versions[0]?.number;
-            toast.success('Merged into main and archived. Restore it from Show archived.', {
+            toast.success(mergedMessage(manage), {
                 description: number ? 'Main’s new version is version ' + number + '.' : undefined
             });
             void queryClient.invalidateQueries({ queryKey: ['projects', projectId] });

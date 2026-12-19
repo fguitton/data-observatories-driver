@@ -7,6 +7,7 @@ import type { ClientSession } from 'mongodb';
 import * as Y from 'yjs';
 
 import { objectStore } from '~/lib/assetStorage';
+import { canManageExperiments } from '~/lib/authz';
 import { discover, workspaceSettings } from '~/lib/workspace';
 import { z } from '~/lib/zod';
 import { logAudit } from '~/server/audit';
@@ -822,7 +823,7 @@ async function handleRequest(
                 );
             }
             if (path === 'branch-ref' && method === 'PUT') {
-                if (!branch || auth.user?.impersonatedBy || !canPublishProject(actor))
+                if (!branch || !canManageExperiments(actor, !!auth.user?.impersonatedBy))
                     return json(
                         { error: 'Only people who can publish this project can do this.' },
                         403

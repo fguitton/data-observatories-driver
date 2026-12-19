@@ -1,13 +1,17 @@
 import { expect, test } from 'bun:test';
 
+import { canManageExperiments } from '../../src/lib/authz';
 import {
     branchState,
     divergenceDetail,
     codeVersion,
+    experimentActions,
     experimentChip,
+    mergedMessage,
     shortCommit,
     type BranchDivergence
 } from '../../src/lib/branchState';
+import { canEditIn } from '../../src/lib/projectRole';
 
 const known = { known: true, base: 'v1' };
 const d = (slides: [number, number] | null, code: [number, number] | null, release?: number) =>
@@ -61,4 +65,37 @@ test('code history shows the subject and a short tag, not the full SHA (row 14)'
     const sha = 'a'.repeat(40);
     expect(codeVersion(sha + ' Title tweak')).toEqual({ commit: sha, subject: 'Title tweak' });
     expect(shortCommit(sha)).toBe('aaaaaaa');
+});
+
+test('Restore and the merge toast match who the server lets restore (VER-16)', () => {
+    const project = {
+        collaborators: [
+            { email: 'editor@example.test', role: 'editor' as const },
+            { email: 'publisher@example.test', role: 'editor' as const }
+        ]
+    };
+    const editor = { email: 'editor@example.test', role: 'user' };
+    const publisher = { email: 'publisher@example.test', role: 'user', trustedPublisher: true };
+    const seen = (person: typeof editor, impersonating = false) => {
+        const manage = canManageExperiments(person, impersonating);
+        return {
+            restore: experimentActions({
+                editor: canEditIn(project, person),
+                manage,
+                archived: true,
+                main: false
+            }).restore,
+            toast: mergedMessage(manage)
+        };
+    };
+    expect(seen(editor)).toEqual({
+        restore: false,
+        toast: 'Merged into main and archived. A publisher can restore it.'
+    });
+    expect(seen(publisher)).toEqual({
+        restore: true,
+        toast: 'Merged into main and archived. Restore it from Show archived.'
+    });
+    // Acting as someone else, the server refuses, so nothing offers it.
+    expect(seen(publisher, true).restore).toBe(false);
 });

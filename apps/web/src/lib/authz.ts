@@ -32,6 +32,17 @@ export function canPublishProject(actor: PublisherRoleHolder | null | undefined)
     return hasPermission(actor, 'project.publish') && hasPermission(actor, 'projects.edit');
 }
 
+/**
+ * Archiving, restoring and renaming an experiment by hand (VER-16): people who may publish, and
+ * not while acting as someone else. The server's check and Studio's buttons both use this.
+ */
+export function canManageExperiments(
+    actor: PublisherRoleHolder | null | undefined,
+    impersonating: boolean
+): boolean {
+    return canPublishProject(actor) && !impersonating;
+}
+
 type AccessResult =
     | { allowed: true; public: boolean; projectId: string }
     | {

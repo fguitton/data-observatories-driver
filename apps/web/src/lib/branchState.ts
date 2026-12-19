@@ -78,3 +78,28 @@ export function codeVersion(line: string) {
         ? { commit: line, subject: 'Code version' }
         : { commit: line.slice(0, space), subject: line.slice(space + 1) || 'Code version' };
 }
+
+/**
+ * What an experiment's page offers a person: Restore on an archived one, Rename and Archive on
+ * the rest, only to people the server lets do it (`canManageExperiments`); merging to editors.
+ */
+export function experimentActions(input: {
+    editor: boolean;
+    manage: boolean;
+    archived: boolean;
+    main: boolean;
+}) {
+    const own = input.editor && !input.main;
+    return {
+        restore: own && input.manage && input.archived,
+        manage: own && input.manage && !input.archived,
+        merge: own && !input.archived
+    };
+}
+
+/** The toast after a merge: where the archived experiment comes back from, for this person. */
+export function mergedMessage(manage: boolean) {
+    return manage
+        ? 'Merged into main and archived. Restore it from Show archived.'
+        : 'Merged into main and archived. A publisher can restore it.';
+}
