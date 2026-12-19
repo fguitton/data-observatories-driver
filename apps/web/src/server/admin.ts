@@ -303,9 +303,16 @@ export async function adminListWalls() {
     ) as Map<string, string>;
     return wallDocs.map((wall) => {
         const wallId = String(wall.wallId);
-        const online = new Set(presence.get(wallId)!.screens.map((s) => `${s.col}:${s.row}`));
+        const here = presence.get(wallId)!;
+        const online = new Set(here.screens.map((s) => `${s.col}:${s.row}`));
         return {
             ...wall,
+            // Where screens are connected, for the drawing (OPS-17), and controllers connected.
+            connectedPositions: [...online].map((at) => {
+                const [c, r] = at.split(':').map(Number);
+                return { c: c!, r: r! };
+            }),
+            controllers: here.controllers,
             // Screens not connected that someone reported to the facility team (OPS-28).
             reported: reports.filter(
                 (report) =>

@@ -172,4 +172,27 @@ test.describe('screens of a display in Operations', () => {
         });
         await expect(panel).not.toContainText('Reported to the facility team');
     });
+    test('Facility draws the screens that are not connected and says so in the row (OPS-17)', async ({
+        browser,
+        page
+    }) => {
+        test.setTimeout(60_000);
+        const manifest = readHarnessManifest();
+        const { context } = await openScreens(browser, manifest);
+        try {
+            await page.goto('/admin/walls');
+            await page.getByPlaceholder('Search displays or what they show').fill(WALL);
+            const row = page
+                .getByRole('region', { name: 'Displays' })
+                .getByRole('listitem')
+                .filter({ hasText: WALL });
+            await expect(
+                row.getByRole('img', { name: '2 by 2 screens, 2 not connected' })
+            ).toBeVisible({ timeout: 20_000 });
+            await expect(row).toContainText('2 screens not connected.');
+            await expect(row).toContainText('2 of 4 connected');
+        } finally {
+            await context.close();
+        }
+    });
 });

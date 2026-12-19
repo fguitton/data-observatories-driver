@@ -82,3 +82,24 @@ export function heldAttention(wall: WallScreens): AttentionItem | null {
         action: 'Investigate'
     };
 }
+
+/**
+ * The issue sentence of a display's row in Facility (OPS-17): screens not connected, how many are
+ * reported to the facility team, and a display kept for someone who may have left. Null when the
+ * display needs nothing. While a server has not reported, no screen is called missing.
+ */
+export function wallIssue(wall: WallScreens) {
+    const { total, connected, complete } = wall.screens;
+    const missing = complete && total > connected ? total - connected : 0;
+    const reported = Math.min(wall.reported ?? 0, missing);
+    const parts = [];
+    if (missing)
+        parts.push(
+            `${missing} ${missing === 1 ? 'screen' : 'screens'} not connected${reported ? `, ${reported === missing ? (missing === 1 ? 'reported' : 'all reported') : `${reported} reported`} to the facility team` : ''}.`
+        );
+    if (wall.presenceUnknownSince)
+        parts.push(
+            'Kept for someone who may have left. Clear what it shows if no one is using it.'
+        );
+    return parts.length ? parts.join(' ') : null;
+}

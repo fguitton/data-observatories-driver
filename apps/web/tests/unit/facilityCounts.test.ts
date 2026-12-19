@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import { partialCounts, wallAttention } from '../../src/components/operations/wallAttention';
+import {
+    partialCounts,
+    wallAttention,
+    wallIssue
+} from '../../src/components/operations/wallAttention';
 import {
     distinctScreens,
     mergeWallPresence,
@@ -65,6 +69,24 @@ describe('Facility counts across the cluster (decision 95; OPS-02, OPS-13, OPS-1
         expect(
             wallAttention({ wallId: 'lab', boundProjectId: 'p', reported: 1, screens: none })
         ).toMatchObject({ level: 'info', title: 'lab: no screens connected' });
+    });
+    test('each display row says what is wrong in one sentence, never guessing on partial counts (OPS-17)', () => {
+        const counts = { total: 4, connected: 2, waiting: 0, complete: true };
+        expect(wallIssue({ wallId: 'lab', screens: counts })).toBe('2 screens not connected.');
+        expect(wallIssue({ wallId: 'lab', reported: 1, screens: counts })).toBe(
+            '2 screens not connected, 1 reported to the facility team.'
+        );
+        expect(wallIssue({ wallId: 'lab', reported: 2, screens: counts })).toBe(
+            '2 screens not connected, all reported to the facility team.'
+        );
+        expect(
+            wallIssue({
+                wallId: 'lab',
+                presenceUnknownSince: 1,
+                screens: { ...counts, complete: false }
+            })
+        ).toBe('Kept for someone who may have left. Clear what it shows if no one is using it.');
+        expect(wallIssue({ wallId: 'lab', screens: { ...counts, connected: 4 } })).toBeNull();
     });
     test('counts are per wall against its screens, and enrolled screens never wait to enrol (flow review 48)', () => {
         // A 2 × 2 wall with eight stale enrolments, its four screens connected, one duplicated

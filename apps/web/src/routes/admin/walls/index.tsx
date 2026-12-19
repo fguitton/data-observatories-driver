@@ -1,4 +1,4 @@
-import { ArrowClockwiseIcon, CheckIcon, PlusIcon } from '@phosphor-icons/react';
+import { ArrowClockwiseIcon, CheckIcon, PlusIcon, WarningIcon } from '@phosphor-icons/react';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import { Button } from '@repo/ui/components/button';
 import { EmptyState, ErrorNotice } from '@repo/ui/components/feedback';
@@ -14,7 +14,11 @@ import { useState } from 'react';
 import { EmptyList } from '~/components/library/AdminFeedback';
 import { useAdminState } from '~/components/library/AdminMemory';
 import { ATTENTION_FAILED, useFacilityAttention } from '~/components/operations/attention';
-import { wallAttention, type AttentionItem } from '~/components/operations/wallAttention';
+import {
+    wallAttention,
+    wallIssue,
+    type AttentionItem
+} from '~/components/operations/wallAttention';
 import {
     AddWallDialog,
     PartialCount,
@@ -255,6 +259,10 @@ function AttentionRow({
 function WallRow({ wall }: { wall: Wall }) {
     const geometry = wallGeometry(wall);
     const { total, connected, waiting, complete } = wall.screens;
+    const issue = wallIssue(wall);
+    // Screens not connected are drawn dimmed in place, once every server has reported (OPS-17).
+    const online = new Set(wall.connectedPositions.map((at) => `${at.c}:${at.r}`));
+    const dim = complete && total > connected;
     const count = (
         <>
             <PartialCount complete={complete}>{connected}</PartialCount> of {total} connected
@@ -269,7 +277,13 @@ function WallRow({ wall }: { wall: Wall }) {
                 className="flex h-20 w-44 items-center justify-center rounded-box bg-panel max-md:hidden"
             >
                 {geometry ? (
-                    <WallGlyph wall={geometry} boxed className="h-16 w-38" />
+                    <WallGlyph
+                        wall={geometry}
+                        boxed
+                        className="h-16 w-38"
+                        cell={dim ? (x, y) => (online.has(`${x}:${y}`) ? 'on' : 'dim') : undefined}
+                        label={`${geometry.columns} by ${geometry.rows} screens${dim ? `, ${total - connected} not connected` : ''}`}
+                    />
                 ) : (
                     <span className="text-text-2">No layout</span>
                 )}
@@ -291,7 +305,12 @@ function WallRow({ wall }: { wall: Wall }) {
                         </span>
                     ) : null}
                 </div>
-                <dl className="grid grid-cols-4 gap-x-6 gap-y-2 max-lg:grid-cols-2">
+                {issue ? (
+                    <Status tone="warn" icon={WarningIcon} className="whitespace-normal">
+                        {issue}
+                    </Status>
+                ) : null}
+                <dl className="grid grid-cols-5 gap-x-6 gap-y-2 max-xl:grid-cols-3 max-lg:grid-cols-2">
                     <Fact label="Showing">
                         {wall.boundProjectId ? <Showing wall={wall} /> : 'Nothing'}
                     </Fact>
@@ -314,6 +333,16 @@ function WallRow({ wall }: { wall: Wall }) {
                                 to enrol
                             </span>
                         ) : null}
+                    </Fact>
+                    <Fact label="Controllers">
+                        {wall.controllers ? (
+                            <>
+                                <PartialCount complete={complete}>{wall.controllers}</PartialCount>{' '}
+                                connected
+                            </>
+                        ) : (
+                            <span className="text-text-2">None connected</span>
+                        )}
                     </Fact>
                     <Fact label="Drafts from Studio">
                         {wall.allowLivePreview ? 'Allowed' : 'Not allowed'}
