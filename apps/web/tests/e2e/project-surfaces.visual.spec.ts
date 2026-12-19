@@ -92,6 +92,7 @@ test.describe('Project management', () => {
         page.setDefaultTimeout(12000);
         const title = 'Ocean currents';
         await page.getByLabel('Name', { exact: true }).fill(title);
+        await page.getByText('More options', { exact: true }).click();
         await page.getByLabel(/^Organisation/).fill('Ocean Research Group');
         await page.getByLabel(/^Description/).fill('A local preview of the project workspace.');
         const format = page.getByRole('combobox', { name: 'Display size' });

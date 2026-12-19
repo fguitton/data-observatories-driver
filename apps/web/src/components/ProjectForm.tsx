@@ -277,6 +277,175 @@ export function ProjectForm({
         </form.Field>
     );
 
+    const nameField = text('name', 'Name', {
+        placeholder: 'Ocean heat content, 1955–2025',
+        // Prototype S02: a name and a format are all a new project needs.
+        help: projectId ? undefined : 'Everything else can wait.',
+        validator: z.string().min(1, 'Give the project a name.')
+    });
+    const organisationField = text('authorOrganisation', 'Organisation', {
+        placeholder: 'Department of Physics',
+        optional: true,
+        validator: z.string()
+    });
+    const descriptionField = (
+        <form.Field name="description">
+            {(field) => {
+                const error = errorOf(field.state.meta.errors);
+                return (
+                    <Field id={field.name} label="Description" optional error={error}>
+                        <Textarea
+                            id={field.name}
+                            value={field.state.value}
+                            aria-invalid={!!error}
+                            aria-describedby={fieldDescription(field.name)}
+                            onBlur={field.handleBlur}
+                            onChange={(e) => {
+                                field.handleChange(e.target.value);
+                                scheduleAutoSave();
+                            }}
+                            placeholder="What people see, and why it matters"
+                            rows={4}
+                        />
+                    </Field>
+                );
+            }}
+        </form.Field>
+    );
+    const tagsField = (
+        <form.Field name="tags">
+            {(field) => (
+                <Field
+                    id="project-tags"
+                    label="Tags"
+                    optional
+                    help="The Gallery shows the first three on each card."
+                >
+                    <TagInput
+                        value={field.state.value}
+                        onValueChange={(next) => {
+                            field.handleChange(next);
+                            scheduleAutoSave();
+                        }}
+                        placeholder="Type a tag and press Enter"
+                        suggestions={tagSuggestions}
+                    />
+                </Field>
+            )}
+        </form.Field>
+    );
+    const listingSection = (
+        <section aria-labelledby="project-listing" className="flex flex-col gap-3">
+            <SectionHead id="project-listing" title="Gallery listing" />
+            <form.Field name="visibility">
+                {(field) => (
+                    <RadioGroup
+                        aria-labelledby="project-listing"
+                        value={field.state.value}
+                        onValueChange={(value) => {
+                            field.handleChange(value === 'public' ? 'public' : 'private');
+                            scheduleAutoSave();
+                        }}
+                    >
+                        <label className="flex items-start gap-3">
+                            <RadioGroupItem value="public" className="mt-0.5" />
+                            <span>
+                                <span className="block font-medium">Listed</span>
+                                <span className="block text-text-2">
+                                    Anyone can find it in the Gallery once a release is published.
+                                </span>
+                            </span>
+                        </label>
+                        <label className="flex items-start gap-3">
+                            <RadioGroupItem value="private" className="mt-0.5" />
+                            <span>
+                                <span className="block font-medium">Not listed</span>
+                                <span className="block text-text-2">
+                                    Only the people on this project can open it.
+                                </span>
+                            </span>
+                        </label>
+                    </RadioGroup>
+                )}
+            </form.Field>
+        </section>
+    );
+    const addressesSection = (
+        <section aria-labelledby="project-urls" className="flex flex-col gap-4">
+            <SectionHead id="project-urls" title="Show a web page instead" />
+            {text('customControlUrl', 'Custom controller address', {
+                optional: true,
+                placeholder: 'https://',
+                help: 'Phones and the room’s tablet open this page instead of the standard controls.',
+                validator: httpUrl
+            })}
+            <form.Field name="customRenderUrl" validators={{ onChange: httpUrl }}>
+                {(field) => {
+                    const error = errorOf(field.state.meta.errors);
+                    const valid = isValidHttpUrl(field.state.value.trim());
+                    return (
+                        <div className="flex flex-col gap-3">
+                            <Field
+                                id={field.name}
+                                label="Custom display address"
+                                optional
+                                help="The display shows this page instead of slides. The slide editor is then unavailable."
+                                error={error}
+                            >
+                                <Input
+                                    id={field.name}
+                                    value={field.state.value}
+                                    placeholder="https://"
+                                    aria-invalid={!!error}
+                                    aria-describedby={fieldDescription(field.name)}
+                                    onBlur={field.handleBlur}
+                                    onChange={(e) => {
+                                        field.handleChange(e.target.value);
+                                        scheduleAutoSave();
+                                    }}
+                                />
+                            </Field>
+                            {valid ? (
+                                <div className="flex flex-col gap-2 pl-1">
+                                    <form.Field name="customRenderProxy">
+                                        {(proxy) => (
+                                            <label className="flex items-center gap-3">
+                                                <Switch
+                                                    checked={proxy.state.value}
+                                                    onCheckedChange={(checked) => {
+                                                        proxy.handleChange(checked);
+                                                        scheduleAutoSave();
+                                                    }}
+                                                />
+                                                Load the page through Vizzy (use if the page won’t
+                                                appear on the display)
+                                            </label>
+                                        )}
+                                    </form.Field>
+                                    <form.Field name="customRenderCompat">
+                                        {(compat) => (
+                                            <label className="flex items-center gap-3">
+                                                <Switch
+                                                    checked={compat.state.value}
+                                                    onCheckedChange={(checked) => {
+                                                        compat.handleChange(checked);
+                                                        scheduleAutoSave();
+                                                    }}
+                                                />
+                                                Compatibility mode (try this if an older page
+                                                doesn’t display correctly)
+                                            </label>
+                                        )}
+                                    </form.Field>
+                                </div>
+                            ) : null}
+                        </div>
+                    );
+                }}
+            </form.Field>
+        </section>
+    );
+
     return (
         <form
             ref={formRef}
@@ -288,11 +457,14 @@ export function ProjectForm({
                 void form.handleSubmit().then(() => {
                     if (form.state.isValid) return;
                     // Errors show beside their fields: take the person to the first one.
-                    requestAnimationFrame(() =>
-                        formRef.current
-                            ?.querySelector<HTMLElement>('[aria-invalid="true"]')
-                            ?.focus()
-                    );
+                    requestAnimationFrame(() => {
+                        const invalid =
+                            formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+                        // A wrong address can sit under More options: open it first.
+                        const more = invalid?.closest('details');
+                        if (more) more.open = true;
+                        invalid?.focus();
+                    });
                 });
             }}
             className="flex flex-col gap-10"
@@ -302,339 +474,213 @@ export function ProjectForm({
                     id="project-details"
                     title="Details"
                     aside={
-                        !autoSave ? (
-                            'Fill in every field not marked Optional.'
-                        ) : (
+                        autoSave ? (
                             <output aria-live="polite">
                                 {isSubmitting ? 'Saving…' : savedAt ? 'Saved just now' : ''}
                             </output>
-                        )
+                        ) : undefined
                     }
                 />
-                <div className="grid gap-4 md:grid-cols-2">
-                    {text('name', 'Name', {
-                        placeholder: 'Ocean heat content, 1955–2025',
-                        // Prototype S02: a name and a format are all a new project needs.
-                        help: projectId ? undefined : 'Everything else can wait.',
-                        validator: z.string().min(1, 'Give the project a name.')
-                    })}
-                    {text('authorOrganisation', 'Organisation', {
-                        placeholder: 'Department of Physics',
-                        optional: true,
-                        validator: z.string()
-                    })}
-                </div>
-                {!projectId && (
-                    <div className="flex flex-col gap-2">
-                        <span id="project-start" className="font-medium">
-                            Start from
-                        </span>
-                        {/* Templates wait for the decision on which layers become code templates. */}
-                        <RadioGroup
-                            aria-labelledby="project-start"
-                            value={start}
-                            onValueChange={(value) => setStart(value === 'git' ? 'git' : 'blank')}
-                        >
-                            <label className="flex items-center gap-3">
-                                <RadioGroupItem value="blank" />
-                                Blank
-                            </label>
-                            <label className="flex items-center gap-3">
-                                <RadioGroupItem value="git" />
-                                Start from code on your computer
-                            </label>
-                        </RadioGroup>
-                        {start === 'git' && (
-                            <p className="text-text-2">
-                                Create the project, then send your code to it from your computer.
-                                Versions › Work on your computer shows how.
-                            </p>
-                        )}
-                    </div>
-                )}
-                <form.Field name="description">
-                    {(field) => {
-                        const error = errorOf(field.state.meta.errors);
-                        return (
-                            <Field id={field.name} label="Description" optional error={error}>
-                                <Textarea
-                                    id={field.name}
-                                    value={field.state.value}
-                                    aria-invalid={!!error}
-                                    aria-describedby={fieldDescription(field.name)}
-                                    onBlur={field.handleBlur}
-                                    onChange={(e) => {
-                                        field.handleChange(e.target.value);
-                                        scheduleAutoSave();
-                                    }}
-                                    placeholder="What people see, and why it matters"
-                                    rows={4}
-                                />
-                            </Field>
-                        );
-                    }}
-                </form.Field>
-                <form.Field name="tags">
-                    {(field) => (
-                        <Field
-                            id="project-tags"
-                            label="Tags"
-                            optional
-                            help="The Gallery shows the first three on each card."
-                        >
-                            <TagInput
-                                value={field.state.value}
-                                onValueChange={(next) => {
-                                    field.handleChange(next);
-                                    scheduleAutoSave();
-                                }}
-                                placeholder="Type a tag and press Enter"
-                                suggestions={tagSuggestions}
-                            />
-                        </Field>
-                    )}
-                </form.Field>
-                {!projectId && (
-                    // Decision 104: a new project starts from one of the facility's wall formats.
-                    <form.Field
-                        name="layout"
-                        validators={{
-                            onChange: ({ value }) =>
-                                value ? undefined : { message: 'Choose a display size.' }
-                        }}
-                    >
-                        {(field) => {
-                            const error = errorOf(field.state.meta.errors);
-                            return (
-                                <div className="flex flex-col gap-1.5">
-                                    <WallPresetPicker
-                                        idPrefix="project-wall"
-                                        label="Display size"
-                                        value={field.state.value}
-                                        onChange={(layout) => field.handleChange(layout)}
-                                        invalid={
-                                            error ? fieldDescription('project-wall') : undefined
-                                        }
-                                    />
-                                    {error && (
-                                        <p
-                                            id={fieldDescription('project-wall')}
-                                            role="alert"
-                                            className="font-medium text-err"
-                                        >
-                                            {error}
-                                        </p>
-                                    )}
-                                </div>
-                            );
-                        }}
-                    </form.Field>
-                )}
-            </section>
-
-            <section aria-labelledby="project-listing" className="flex flex-col gap-3">
-                <SectionHead id="project-listing" title="Gallery listing" />
-                <form.Field name="visibility">
-                    {(field) => (
-                        <RadioGroup
-                            aria-labelledby="project-listing"
-                            value={field.state.value}
-                            onValueChange={(value) => {
-                                field.handleChange(value === 'public' ? 'public' : 'private');
-                                scheduleAutoSave();
+                {projectId ? (
+                    <>
+                        <div className="grid gap-4 md:grid-cols-2">
+                            {nameField}
+                            {organisationField}
+                        </div>
+                        {descriptionField}
+                        {tagsField}
+                    </>
+                ) : (
+                    // Flow review 13: a new project needs only a name and a display size.
+                    <>
+                        {nameField}
+                        <div className="flex flex-col gap-2">
+                            <span id="project-start" className="font-medium">
+                                Start from
+                            </span>
+                            {/* Templates wait for the decision on which layers become code templates. */}
+                            <RadioGroup
+                                aria-labelledby="project-start"
+                                value={start}
+                                onValueChange={(value) =>
+                                    setStart(value === 'git' ? 'git' : 'blank')
+                                }
+                            >
+                                <label className="flex items-center gap-3">
+                                    <RadioGroupItem value="blank" />
+                                    Blank
+                                </label>
+                                <label className="flex items-center gap-3">
+                                    <RadioGroupItem value="git" />
+                                    Start from code on your computer
+                                </label>
+                            </RadioGroup>
+                            {start === 'git' && (
+                                <p className="text-text-2">
+                                    Create the project, then send your code to it from your
+                                    computer. Versions › Work on your computer shows how.
+                                </p>
+                            )}
+                        </div>
+                        {/* Decision 104: a new project starts from one of the facility's wall formats. */}
+                        <form.Field
+                            name="layout"
+                            validators={{
+                                onChange: ({ value }) =>
+                                    value ? undefined : { message: 'Choose a display size.' }
                             }}
                         >
-                            <label className="flex items-start gap-3">
-                                <RadioGroupItem value="public" className="mt-0.5" />
-                                <span>
-                                    <span className="block font-medium">Listed</span>
-                                    <span className="block text-text-2">
-                                        Anyone can find it in the Gallery once a release is
-                                        published.
-                                    </span>
-                                </span>
-                            </label>
-                            <label className="flex items-start gap-3">
-                                <RadioGroupItem value="private" className="mt-0.5" />
-                                <span>
-                                    <span className="block font-medium">Not listed</span>
-                                    <span className="block text-text-2">
-                                        Only the people on this project can open it.
-                                    </span>
-                                </span>
-                            </label>
-                        </RadioGroup>
-                    )}
-                </form.Field>
+                            {(field) => {
+                                const error = errorOf(field.state.meta.errors);
+                                return (
+                                    <div className="flex flex-col gap-1.5">
+                                        <WallPresetPicker
+                                            idPrefix="project-wall"
+                                            label="Display size"
+                                            value={field.state.value}
+                                            onChange={(layout) => field.handleChange(layout)}
+                                            invalid={
+                                                error ? fieldDescription('project-wall') : undefined
+                                            }
+                                        />
+                                        {error && (
+                                            <p
+                                                id={fieldDescription('project-wall')}
+                                                role="alert"
+                                                className="font-medium text-err"
+                                            >
+                                                {error}
+                                            </p>
+                                        )}
+                                    </div>
+                                );
+                            }}
+                        </form.Field>
+                    </>
+                )}
             </section>
 
             {projectId ? (
-                <section aria-labelledby="project-images" className="flex flex-col gap-3">
-                    <SectionHead
-                        id="project-images"
-                        title="Gallery images"
-                        aside="Shown on the Gallery card, in this order"
-                    />
-                    <form.Field name="heroImages">
-                        {(field) =>
-                            field.state.value.length > 0 ? (
-                                <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                                    {field.state.value.map((url, i) => {
-                                        const asset = findAssetByUrl(url);
-                                        const src = toAssetSrc(asset?.url ?? url);
-                                        const name = asset?.name ?? normalizeHero(url);
-                                        return (
-                                            <li key={url} className="reveal-host relative">
-                                                <button
-                                                    type="button"
-                                                    className="block w-full overflow-hidden rounded-stage focus-visible:outline-2 focus-visible:outline-accent"
-                                                    aria-label={`Preview Gallery image ${i + 1}, ${name}`}
-                                                    onClick={() =>
-                                                        setHeroPreview({
-                                                            src,
-                                                            name,
-                                                            isVideo: asset
-                                                                ? isVideoAsset({
-                                                                      name: asset.name,
-                                                                      mimeType:
-                                                                          asset.mimeType ??
-                                                                          undefined
-                                                                  })
-                                                                : false,
-                                                            blurhash: asset?.blurhash ?? undefined
-                                                        })
-                                                    }
-                                                >
-                                                    <ProjectImage
-                                                        src={url}
-                                                        alt=""
-                                                        className="aspect-video w-full"
-                                                        imgClassName="object-cover"
-                                                    />
-                                                </button>
-                                                <span className="absolute top-1.5 left-1.5 rounded-ctl bg-scrim px-1.5 font-mono text-on-stage">
-                                                    {i + 1}
-                                                </span>
-                                                <span className="reveal absolute top-1.5 right-1.5 flex gap-1">
-                                                    <Button
-                                                        type="button"
-                                                        variant="secondary"
-                                                        size="icon-sm"
-                                                        aria-label={`Download original of ${name}`}
-                                                        title="Download original"
-                                                        onClick={() => downloadAsset(src, name)}
-                                                    >
-                                                        <DownloadSimpleIcon />
-                                                    </Button>
-                                                    <Button
-                                                        type="button"
-                                                        variant="secondary"
-                                                        size="icon-sm"
-                                                        aria-label={`Remove ${name} from the Gallery images`}
-                                                        title="Remove"
-                                                        onClick={() => removeImage(i)}
-                                                    >
-                                                        <XIcon />
-                                                    </Button>
-                                                </span>
-                                            </li>
-                                        );
-                                    })}
-                                </ul>
-                            ) : (
-                                <p className="text-text-2">
-                                    No images yet. Until you add some, the Gallery shows a coloured
-                                    card made from the title.
-                                </p>
-                            )
-                        }
-                    </form.Field>
-                    <div>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => setAssetPickerOpen(true)}
-                        >
-                            <ImageIcon />
-                            Choose from media
-                        </Button>
-                    </div>
-                </section>
-            ) : null}
-
-            <section aria-labelledby="project-urls" className="flex flex-col gap-4">
-                <SectionHead id="project-urls" title="Show a web page instead" />
-                {text('customControlUrl', 'Custom controller address', {
-                    optional: true,
-                    placeholder: 'https://',
-                    help: 'Phones and the room’s tablet open this page instead of the standard controls.',
-                    validator: httpUrl
-                })}
-                <form.Field name="customRenderUrl" validators={{ onChange: httpUrl }}>
-                    {(field) => {
-                        const error = errorOf(field.state.meta.errors);
-                        const valid = isValidHttpUrl(field.state.value.trim());
-                        return (
-                            <div className="flex flex-col gap-3">
-                                <Field
-                                    id={field.name}
-                                    label="Custom display address"
-                                    optional
-                                    help="The display shows this page instead of slides. The slide editor is then unavailable."
-                                    error={error}
+                <>
+                    {listingSection}
+                    {
+                        <section aria-labelledby="project-images" className="flex flex-col gap-3">
+                            <SectionHead
+                                id="project-images"
+                                title="Gallery images"
+                                aside="Shown on the Gallery card, in this order"
+                            />
+                            <form.Field name="heroImages">
+                                {(field) =>
+                                    field.state.value.length > 0 ? (
+                                        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                                            {field.state.value.map((url, i) => {
+                                                const asset = findAssetByUrl(url);
+                                                const src = toAssetSrc(asset?.url ?? url);
+                                                const name = asset?.name ?? normalizeHero(url);
+                                                return (
+                                                    <li key={url} className="reveal-host relative">
+                                                        <button
+                                                            type="button"
+                                                            className="block w-full overflow-hidden rounded-stage focus-visible:outline-2 focus-visible:outline-accent"
+                                                            aria-label={`Preview Gallery image ${i + 1}, ${name}`}
+                                                            onClick={() =>
+                                                                setHeroPreview({
+                                                                    src,
+                                                                    name,
+                                                                    isVideo: asset
+                                                                        ? isVideoAsset({
+                                                                              name: asset.name,
+                                                                              mimeType:
+                                                                                  asset.mimeType ??
+                                                                                  undefined
+                                                                          })
+                                                                        : false,
+                                                                    blurhash:
+                                                                        asset?.blurhash ?? undefined
+                                                                })
+                                                            }
+                                                        >
+                                                            <ProjectImage
+                                                                src={url}
+                                                                alt=""
+                                                                className="aspect-video w-full"
+                                                                imgClassName="object-cover"
+                                                            />
+                                                        </button>
+                                                        <span className="absolute top-1.5 left-1.5 rounded-ctl bg-scrim px-1.5 font-mono text-on-stage">
+                                                            {i + 1}
+                                                        </span>
+                                                        <span className="reveal absolute top-1.5 right-1.5 flex gap-1">
+                                                            <Button
+                                                                type="button"
+                                                                variant="secondary"
+                                                                size="icon-sm"
+                                                                aria-label={`Download original of ${name}`}
+                                                                title="Download original"
+                                                                onClick={() =>
+                                                                    downloadAsset(src, name)
+                                                                }
+                                                            >
+                                                                <DownloadSimpleIcon />
+                                                            </Button>
+                                                            <Button
+                                                                type="button"
+                                                                variant="secondary"
+                                                                size="icon-sm"
+                                                                aria-label={`Remove ${name} from the Gallery images`}
+                                                                title="Remove"
+                                                                onClick={() => removeImage(i)}
+                                                            >
+                                                                <XIcon />
+                                                            </Button>
+                                                        </span>
+                                                    </li>
+                                                );
+                                            })}
+                                        </ul>
+                                    ) : (
+                                        <p className="text-text-2">
+                                            No images yet. Until you add some, the Gallery shows a
+                                            coloured card made from the title.
+                                        </p>
+                                    )
+                                }
+                            </form.Field>
+                            <div>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() => setAssetPickerOpen(true)}
                                 >
-                                    <Input
-                                        id={field.name}
-                                        value={field.state.value}
-                                        placeholder="https://"
-                                        aria-invalid={!!error}
-                                        aria-describedby={fieldDescription(field.name)}
-                                        onBlur={field.handleBlur}
-                                        onChange={(e) => {
-                                            field.handleChange(e.target.value);
-                                            scheduleAutoSave();
-                                        }}
-                                    />
-                                </Field>
-                                {valid ? (
-                                    <div className="flex flex-col gap-2 pl-1">
-                                        <form.Field name="customRenderProxy">
-                                            {(proxy) => (
-                                                <label className="flex items-center gap-3">
-                                                    <Switch
-                                                        checked={proxy.state.value}
-                                                        onCheckedChange={(checked) => {
-                                                            proxy.handleChange(checked);
-                                                            scheduleAutoSave();
-                                                        }}
-                                                    />
-                                                    Load the page through Vizzy (use if the page
-                                                    won’t appear on the display)
-                                                </label>
-                                            )}
-                                        </form.Field>
-                                        <form.Field name="customRenderCompat">
-                                            {(compat) => (
-                                                <label className="flex items-center gap-3">
-                                                    <Switch
-                                                        checked={compat.state.value}
-                                                        onCheckedChange={(checked) => {
-                                                            compat.handleChange(checked);
-                                                            scheduleAutoSave();
-                                                        }}
-                                                    />
-                                                    Compatibility mode (try this if an older page
-                                                    doesn’t display correctly)
-                                                </label>
-                                            )}
-                                        </form.Field>
-                                    </div>
-                                ) : null}
+                                    <ImageIcon />
+                                    Choose from media
+                                </Button>
                             </div>
-                        );
-                    }}
-                </form.Field>
-            </section>
+                        </section>
+                    }
+
+                    {addressesSection}
+                </>
+            ) : (
+                <details>
+                    <summary className="cursor-pointer font-medium">More options</summary>
+                    <p className="mt-2 text-text-2">
+                        Who made it, a description, tags, the Gallery listing and a web page to
+                        show. You can also change these later in Settings.
+                    </p>
+                    <div className="mt-6 flex flex-col gap-10">
+                        <section aria-labelledby="project-more" className="flex flex-col gap-4">
+                            <SectionHead id="project-more" title="About the project" />
+                            {organisationField}
+                            {descriptionField}
+                            {tagsField}
+                        </section>
+                        {listingSection}
+                        {addressesSection}
+                    </div>
+                </details>
+            )}
 
             <Dialog
                 open={assetPickerOpen}

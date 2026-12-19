@@ -65,9 +65,10 @@ test.describe('Project dashboard', () => {
         await fits(create);
         await create.press('Enter');
         await expect(page).toHaveURL('/quarry/projects/new');
-        // Only the name is required; the other labels end with Optional.
-        for (const field of [/^Name$/, /^Organisation/, /^Description/])
-            await fits(page.getByLabel(field));
+        // Only the name is required; the other labels end with Optional, under More options.
+        await fits(page.getByLabel(/^Name$/));
+        await page.getByText('More options', { exact: true }).click();
+        for (const field of [/^Organisation/, /^Description/]) await fits(page.getByLabel(field));
         await fits(page.getByRole('button', { name: 'Create project' }));
         await page.goBack();
         await expect(search).toBeVisible();

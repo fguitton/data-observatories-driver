@@ -20,6 +20,18 @@ test('a new project shows its missing fields, opens in the editor and can branch
 
     // Prototype S02 (finding 21): a name, where to start from and a format; the rest can wait.
     await expect(page.getByText('Say who made it.')).toHaveCount(0);
+    // Flow review 13: nothing says every field must be filled in, and the optional details,
+    // Gallery listing and addresses wait under More options (and in Settings).
+    await expect(page.getByText('Fill in every field not marked Optional.')).toHaveCount(0);
+    const later = [
+        page.getByLabel(/^Organisation/),
+        page.getByLabel(/^Description/),
+        page.getByRole('radio', { name: /^Listed/ }),
+        page.getByLabel(/^Custom display address/)
+    ];
+    for (const field of later) await expect(field).toBeHidden();
+    await page.getByText('More options', { exact: true }).click();
+    for (const field of later) await expect(field).toBeVisible();
     const start = page.getByRole('radiogroup', { name: 'Start from' });
     await expect(start.getByRole('radio', { name: 'Blank' })).toBeChecked();
     await start.getByRole('radio', { name: 'Start from code on your computer' }).check();

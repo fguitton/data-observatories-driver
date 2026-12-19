@@ -41,6 +41,8 @@ test('create, publish, rename, and archive transitions update the public gallery
         const createAuthorInput = adminPage.getByLabel(/^Organisation/);
         const createDescriptionInput = adminPage.getByLabel(/^Description/);
         await createNameInput.fill(originalName);
+        // Flow review 13: who made it, the description and the listing wait under More options.
+        await adminPage.getByText('More options', { exact: true }).click();
         await createAuthorInput.fill('Harness Lifecycle Org');
         await createDescriptionInput.fill('Project created by the lifecycle browser test.');
         await adminPage.getByRole('radio', { name: /^Listed/ }).check();
