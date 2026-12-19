@@ -1,11 +1,11 @@
 import type { StoreApi } from 'zustand';
 
 import { projectAssetsQueryOptions } from '../server/projects.queries';
-import { wallsQueryOptions } from '../server/walls.queries';
 import { PUBLIC_ASSET_PROJECT_ID } from './constants';
 import { EditorEngine } from './editorEngine';
 import type { EditorState } from './editorStore.types';
 import { getBrowserQueryClient } from './queryClient';
+import { applyWallScreenCount } from './wallScreens';
 
 /**
  * Wire the EditorEngine WebSocket events into the Zustand store.
@@ -66,13 +66,7 @@ export function wireEngineSubscriptions(store: StoreApi<EditorState>): () => voi
             }
         } else if (data.type === 'wall_node_count') {
             // Let subsequent cluster snapshots correct missed events after reconnects.
-            getBrowserQueryClient().setQueryData(wallsQueryOptions().queryKey, (walls) =>
-                walls?.map((wall) =>
-                    wall.wallId === data.wallId
-                        ? { ...wall, connectedNodes: data.connectedNodes }
-                        : wall
-                )
-            );
+            applyWallScreenCount(data);
             if (s.boundWallId === data.wallId && data.connectedNodes <= 0) {
                 engine.boundWallId = null;
                 store.setState({ boundWallId: null });
