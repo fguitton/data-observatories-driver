@@ -133,7 +133,7 @@ export function PublishDialog({
                         <DialogDescription>
                             {custom
                                 ? 'The Gallery opens this project’s own page on the wall.'
-                                : 'Choose what the Gallery shows for this format. Walls showing it keep their release until their next session.'}
+                                : 'Choose which version visitors get in the Gallery. Displays showing it now keep the current one until it ends.'}
                         </DialogDescription>
                         <p className="flex items-center justify-between gap-3 rounded-ctl border border-line px-3 py-2">
                             <span>
@@ -156,12 +156,12 @@ export function PublishDialog({
                             <p className="text-text-2">
                                 {acting
                                     ? 'Stop acting as someone else to publish.'
-                                    : 'Operators, administrators and trusted publishers publish releases. Choose a version and ask them to publish it.'}
+                                    : 'You can’t publish this yourself. Choose a version and ask someone who can.'}
                             </p>
                         )}
                         {!custom &&
                             (commits === undefined ? (
-                                <p className="text-text-2">Loading versions…</p>
+                                <p className="text-text-2">Loading saved versions…</p>
                             ) : candidates.length === 0 ? (
                                 <EmptyState
                                     title="Nothing new to publish"
@@ -223,7 +223,7 @@ export function PublishDialog({
                             ))}
                         {!custom && step === 'unchecked' && (
                             <ErrorNotice
-                                title="Couldn't check this version's code. Try again."
+                                title="Couldn’t check this version’s code. Nothing was published. Try again."
                                 onRetry={() => void code.refetch()}
                                 retrying={code.isFetching}
                             />
@@ -410,7 +410,7 @@ export function UnpublishDialog({
                 }
             }),
         onSuccess: () => {
-            toast.success(`${stage?.name ?? 'The format'} is unpublished`);
+            toast.success(`${stage?.name ?? 'The presentation'} withdrawn from the Gallery`);
             void queryClient.invalidateQueries({ queryKey: ['projects'] });
             onClose(true);
         },
@@ -422,7 +422,7 @@ export function UnpublishDialog({
             open
             onOpenChange={(open) => !open && onClose(false)}
             title={`Unpublish ${stage.name} ${formatLabel(stage.layout)}?`}
-            description="It leaves the Gallery. Walls showing it finish their session, then go to their idle screen. The version is kept and can be published again."
+            description="It leaves the Gallery. Displays showing it finish, then return to their resting screen. The version is kept and you can publish it again."
             confirmLabel="Unpublish"
             pendingLabel="Unpublishing…"
             pending={mutation.isPending || impact.isPending}

@@ -615,8 +615,10 @@ export function ProjectDrawer({
                                         <span className="inline-flex items-center gap-2">
                                             <WallGlyph wall={layout} boxed />
                                             <span className="font-mono text-ui">
-                                                {layout.columns} × {layout.rows} screens,{' '}
-                                                {layout.screenWidth} × {layout.screenHeight}
+                                                {layout.columns * layout.rows === 1
+                                                    ? '1 screen'
+                                                    : `${layout.columns} × ${layout.rows} screens`}
+                                                , {layout.screenWidth} × {layout.screenHeight}
                                             </span>
                                         </span>
                                     ) : (

@@ -135,7 +135,7 @@ export function getProjectStage(
     stageId: string
 ): ProjectStage {
     const stage = project.stages.find(({ id }) => id === stageId);
-    if (!stage) throw new Error('Stage not found');
+    if (!stage) throw new Error('This presentation no longer exists.');
     return stage;
 }
 
@@ -169,7 +169,7 @@ async function validateStageLayout(
     const unchangedGrandfathered =
         existingLayout !== undefined && stageLayoutsEqual(existingLayout, layout);
     if (!unchangedGrandfathered && layout.columns > limits.maxColumns) {
-        throw new Error(`Stage columns cannot exceed ${limits.maxColumns}`);
+        throw new Error(`Use ${limits.maxColumns} columns or fewer.`);
     }
     if (!unchangedGrandfathered && layout.rows > limits.maxRows) {
         throw new Error(`Stage rows cannot exceed ${limits.maxRows}`);
@@ -360,8 +360,10 @@ export async function updateProject(
         ? await dbCol.projects.patchMetadata(projectId, updates, expected)
         : await dbCol.projects.update(projectId, updates as any);
     if (expected && !result)
-        throw Error('Project changed in another editor. Reload before saving.');
-    if (!result) throw new Error('Update failed');
+        throw Error(
+            'Someone else changed this project. Reload to see their changes; then save again.'
+        );
+    if (!result) throw new Error('Couldn’t save. Your changes are still here. Try again.');
 
     await logAuditSuccess({
         action: 'PROJECT_UPDATED',
@@ -420,7 +422,7 @@ async function createStageSerialized(
     const duplicate = project.stages.some(
         (stage) => !stage.archivedAt && stageLayoutsEqual(stage.layout, layout)
     );
-    if (duplicate) throw new Error('An active stage already uses this layout');
+    if (duplicate) throw new Error('Another presentation already uses this display size.');
 
     const stage: ProjectStage = {
         id: crypto.randomUUID(),
@@ -430,7 +432,7 @@ async function createStageSerialized(
         headCommitId: null,
         publishedCommitId: null
     };
-    if (!stage.name) throw new Error('Stage name is required');
+    if (!stage.name) throw new Error('Give the presentation a name.');
 
     const updated = await dbCol.projects.replaceStages(
         projectId,
@@ -438,7 +440,8 @@ async function createStageSerialized(
         project.defaultStageId,
         project
     );
-    if (!updated) throw new Error('Stages changed. Refresh before saving.');
+    if (!updated)
+        throw new Error('Someone else changed the presentations. Reload, then save again.');
 
     await logAuditSuccess({
         action: 'STAGE_CREATED',
@@ -463,7 +466,8 @@ async function updateStageSerialized(
     const project = await dbCol.projects.findById(projectId);
     if (!project) throw new Error('Project not found');
     const existingStage = getProjectStage(project, stageId);
-    if (existingStage.archivedAt) throw new Error('Archived stages cannot be edited');
+    if (existingStage.archivedAt)
+        throw new Error('This presentation is archived, so it can’t be changed.');
 
     if (input.layout)
         requireDisplayLayout(input.layout, await listWallLayoutTemplates(), existingStage.layout);
@@ -474,10 +478,10 @@ async function updateStageSerialized(
         (stage) =>
             stage.id !== stageId && !stage.archivedAt && stageLayoutsEqual(stage.layout, layout)
     );
-    if (duplicate) throw new Error('An active stage already uses this layout');
+    if (duplicate) throw new Error('Another presentation already uses this display size.');
 
     const name = input.name === undefined ? existingStage.name : input.name.trim();
-    if (!name) throw new Error('Stage name is required');
+    if (!name) throw new Error('Give the presentation a name.');
     if (input.snapGrid && !isSnapGridFor(layout, input.snapGrid))
         throw new Error('The snap grid must divide each screen into whole pixels.');
     // Decision 87: the grid is kept with the format. One that no longer fits a changed layout
@@ -495,7 +499,8 @@ async function updateStageSerialized(
         project.defaultStageId,
         project
     );
-    if (!updated) throw new Error('Stages changed. Refresh before saving.');
+    if (!updated)
+        throw new Error('Someone else changed the presentations. Reload, then save again.');
     if (!stageLayoutsEqual(existingStage.layout, layout)) {
         updateRuntimeStageLayout(projectId, stageId, layout);
         getCluster()?.relay({ kind: 'project_runtime', projectId, stageId });
@@ -597,20 +602,21 @@ export async function publishCommit(
     const existing = await dbCol.projects.findById(projectId);
     if (!existing) throw new Error('Project not found');
     const stage = getProjectStage(existing, stageId);
-    if (stage.archivedAt) throw new Error('Archived stages cannot be published');
+    if (stage.archivedAt)
+        throw new Error('This presentation is archived, so it can’t be published.');
     if (expectedPublished !== undefined && (stage.publishedCommitId ?? null) === commitId)
         return commitId !== null;
 
     if (commitId) {
         const commit = await dbCol.commits.findById(commitId);
-        if (!commit) throw new Error('Commit not found');
+        if (!commit) throw new Error('This version no longer exists.');
         if (commit.projectId !== projectId || commit.stageId !== stageId) {
-            throw new Error('Commit does not belong to this stage');
+            throw new Error('This version belongs to a different presentation.');
         }
         // Only saved versions are published (decision 91); the working copy never is.
         if (commit.isMutableHead)
             throw Error('Save a version first (⌘S), then publish that version.');
-        if (commit.isAutoSave) throw Error('Save an immutable revision before publishing');
+        if (commit.isAutoSave) throw Error('Save a version first (⌘S), then publish it.');
     }
 
     const isPublishing = commitId !== null;
@@ -619,14 +625,14 @@ export async function publishCommit(
     if (commitId) {
         const saved = await dbCol.commits.findById(commitId);
         if (!saved || saved.isMutableHead || saved.isAutoSave)
-            throw Error('Select an immutable snapshot');
+            throw Error('Choose a saved version to publish.');
         const release = await collections.workspace.releases.findOne({
             _id: commitId,
             project: projectId,
             stage: stageId
         });
         if (!release && requiresPrograms(saved.content))
-            throw Error('Review the release and pin all slide programs before publishing.');
+            throw Error('Review the release before publishing it.');
         if (release)
             await (
                 await import('./workspace/review')
@@ -683,12 +689,13 @@ export async function publishCustomRenderProject(
 ) {
     const existing = await dbCol.projects.findById(projectId);
     if (!existing) throw new Error('Project not found');
-    if (!existing.customRenderUrl) throw new Error('Project has no custom render URL');
+    if (!existing.customRenderUrl)
+        throw new Error('This project doesn’t show a web page instead of slides.');
     const stage = getDefaultStage(existing);
     if (!stage) throw new Error('Default stage not found');
 
     if (stage.id !== expectedStage)
-        throw new Error('Default stage changed. Refresh before publishing.');
+        throw new Error('The Gallery presentation changed. Reload, then publish again.');
     // If already published, no-op
     if (stage.publishedCommitId) return true;
 
@@ -720,7 +727,7 @@ export async function ensureMutableHead(
     if (!project) throw new Error('Project not found');
     const stageId = requestedStageId ?? project.defaultStageId;
     const stage = getProjectStage(project, stageId);
-    if (stage.archivedAt) throw new Error('Archived stages cannot be edited');
+    if (stage.archivedAt) throw new Error('This presentation is archived, so it can’t be changed.');
 
     // Case 1: HEAD exists and is already mutable
     if (stage.headCommitId) {
@@ -949,14 +956,14 @@ export async function copySlideInCommit(
 ): Promise<void> {
     const { flushPeers, flushLocal } = await import('./yjs/canvasSave');
     if (!(await flushPeers(commitId)) || !(await flushLocal(commitId)))
-        throw Error('Cannot confirm current slide edits. Retry.');
+        throw Error('Couldn’t confirm your latest slide edits are saved. Try again.');
     // Read-modify-write of the whole slides array, so it must serialize against
     // scope saves and other slide mutations on the same commit.
     return runCommitPersistenceTask(commitId, async () => {
         const projectId = await retrySlideCopy(async () => {
             const commit = await dbCol.commits.readCanvasHead(commitId);
             if (!commit?.isMutableHead || !commit.content?.slides)
-                throw new Error('Commit not found');
+                throw new Error('This version no longer exists.');
 
             const slides = commit.content.slides as Array<{
                 id: string;
@@ -991,7 +998,8 @@ export async function copySlideInCommit(
             let candidate = 1;
             const allocate = () => {
                 while (used.has(candidate)) candidate++;
-                if (candidate > 65535) throw Error('No free layer IDs');
+                if (candidate > 65535)
+                    throw Error('This slide has too many layers. Remove some, then try again.');
                 return candidate++;
             };
             const copiedLayers = sourceLayers.map((layer) => ({
@@ -1056,12 +1064,12 @@ export async function deleteSlideFromCommit(
 ): Promise<boolean> {
     const { flushPeers, flushLocal } = await import('./yjs/canvasSave');
     if (!(await flushPeers(commitId)) || !(await flushLocal(commitId)))
-        throw Error('Cannot confirm current slide edits. Retry.');
+        throw Error('Couldn’t confirm your latest slide edits are saved. Try again.');
     // Read-modify-write of the whole slides array, so it must serialize against
     // scope saves and other slide mutations on the same commit.
     return runCommitPersistenceTask(commitId, async () => {
         const commit = await dbCol.commits.readCanvasHead(commitId);
-        if (!commit?.content?.slides) throw new Error('Commit not found');
+        if (!commit?.content?.slides) throw new Error('This version no longer exists.');
 
         const slides = commit.content.slides as Array<{
             id: string;
@@ -1194,5 +1202,5 @@ export async function revokeUploadTokenForActor(
         return;
     }
 
-    throw new Error('You do not have permission to revoke this upload token');
+    throw new Error('You can’t cancel this phone upload code.');
 }

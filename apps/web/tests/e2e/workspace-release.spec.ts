@@ -348,9 +348,9 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
                     .frameLocator('iframe[title="controller/Project"]')
                     .getByRole('button', { name: 'Pause' })
             ).toBeVisible();
-            await expect(reviewing.getByRole('region', { name: 'Linked media' })).toContainText(
-                'library/charts/logo'
-            );
+            await expect(
+                reviewing.getByRole('region', { name: 'Media available to code' })
+            ).toContainText('library/charts/logo');
             await reviewing.locator('summary').filter({ hasText: 'element/Chart' }).click();
             await expect(reviewing).toContainText('elements/Chart.tsx');
             await reviewing.getByRole('button', { name: 'Pin and publish' }).click();
@@ -567,7 +567,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         await chooser.getByRole('radio', { name: /^Version \d+ · from feat\/chart/ }).check();
         await chooser.getByRole('button', { name: 'Review and publish…' }).click();
         const restoring = page.getByRole('dialog', { name: /^Review and publish/ });
-        await expect(restoring).toContainText('Changes from published revision');
+        await expect(restoring).toContainText('Changes since the current release');
         await restoring.getByRole('button', { name: 'Restore pinned release' }).click();
         await expect(restoring).toBeHidden();
         expect((await review(second.version)).published).toBe(live.published);

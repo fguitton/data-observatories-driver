@@ -50,10 +50,10 @@ export function bindOutcomeAnnouncement(
     switch (outcome) {
         case 'approved':
             return operator
-                ? 'An operator approved. You are live.'
-                : 'The room said yes. You are live.';
+                ? 'An operator approved. Your slides are on the display.'
+                : 'The room accepted. Your slides are on the display.';
         case 'no_gallery':
-            return 'No Gallery in the room. You go live directly';
+            return 'No one is using the Gallery in that room, so your slides show straight away.';
         case 'timeout':
             return operator
                 ? `No operator answered in 30 minutes. ${loopName ? `The ${loopName} loop` : 'The loop'} keeps playing.`
@@ -61,13 +61,13 @@ export function bindOutcomeAnnouncement(
         case 'denied':
             return operator
                 ? 'An operator declined. The loop keeps playing.'
-                : 'The room declined.';
+                : 'The room declined. The display keeps showing what it was showing.';
         case 'withdrawn':
             return 'A newer request for this wall replaced yours.';
         case 'cancelled':
             return 'Request cancelled.';
         case 'failed':
-            return 'Could not ask the room. Try again.';
+            return 'Couldn’t reach the display’s room. Your slides are safe. Try again.';
     }
 }
 
@@ -120,7 +120,9 @@ export function Countdown({ clock }: { clock: { deadline: number; window: number
             role="timer"
             aria-live="off"
             aria-label={
-                minutes === null ? `Lapses in ${left} seconds` : `Lapses in ${minutes} minutes`
+                minutes === null
+                    ? `Request ends in ${left} ${left === 1 ? 'second' : 'seconds'}`
+                    : `Request ends in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`
             }
             className="relative inline-flex size-6 shrink-0 items-center justify-center"
         >

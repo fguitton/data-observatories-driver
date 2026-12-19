@@ -152,7 +152,7 @@ async function requireProjectEdit(context: unknown, projectId: string, operation
             resourceType: 'project',
             resourceId: projectId
         });
-        throw new Error('Access denied');
+        throw new Error('You don’t have access to this project. Ask an owner to add you.');
     }
     if (!(await canEditProject(actor, projectId))) {
         await denyProjectFn({
@@ -163,7 +163,9 @@ async function requireProjectEdit(context: unknown, projectId: string, operation
             resourceType: 'project',
             resourceId: projectId
         });
-        throw new Error('Access denied');
+        throw new Error(
+            'You can view this project but not change it. Ask an owner to make you an editor.'
+        );
     }
 }
 
@@ -199,7 +201,7 @@ export const $listAssets = createServerFn({ method: 'GET' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         const allowed = await canViewProject(actor, data.projectId);
         if (!allowed) {
@@ -211,7 +213,7 @@ export const $listAssets = createServerFn({ method: 'GET' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         return listAssets(data.projectId);
     });
@@ -235,7 +237,7 @@ export const $listAssetsByUrlsForPicker = createServerFn({ method: 'POST' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         const allowed = await canViewProject(actor, data.projectId);
         if (!allowed) {
@@ -247,7 +249,7 @@ export const $listAssetsByUrlsForPicker = createServerFn({ method: 'POST' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         return listAssetsByUrlsForPicker(data.projectId, data.urls);
     });
@@ -270,7 +272,7 @@ export const $getProject = createServerFn({ method: 'GET' })
                 resourceType: 'project',
                 resourceId: data.id
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         const allowed = await canViewProject(actor, data.id);
         if (!allowed) {
@@ -310,7 +312,7 @@ export const $getCommit = createServerFn({ method: 'GET' })
                 resourceType: 'commit',
                 resourceId: data.id
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         const allowed = await canViewProject(actor, commitProjectId);
         if (!allowed) {
@@ -363,7 +365,7 @@ export const $updateProject = createServerFn({ method: 'POST' })
                 resourceType: 'project',
                 resourceId: data.id
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         const allowed = await canEditProject(actor, data.id);
         if (!allowed) {
@@ -375,7 +377,9 @@ export const $updateProject = createServerFn({ method: 'POST' })
                 resourceType: 'project',
                 resourceId: data.id
             });
-            throw new Error('Access denied');
+            throw new Error(
+                'You can view this project but not change it. Ask an owner to make you an editor.'
+            );
         }
 
         if (data.collaborators !== undefined) {
@@ -389,7 +393,7 @@ export const $updateProject = createServerFn({ method: 'POST' })
                     resourceType: 'project',
                     resourceId: data.id
                 });
-                throw new Error('Only the project owner can update collaborators');
+                throw new Error('Only an owner of this project can change who has access.');
             }
         }
 
@@ -403,7 +407,7 @@ export const $updateProject = createServerFn({ method: 'POST' })
                     resourceType: 'project',
                     resourceId: data.id
                 });
-                throw new Error('Publish access denied');
+                throw new Error('You can’t publish this project. Ask someone who can publish.');
             }
         }
 
@@ -471,7 +475,7 @@ export const $archiveProject = createServerFn({ method: 'POST' })
                 resourceType: 'project',
                 resourceId: data.id
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         const allowed = await ownsProject(actor, data.id);
         if (!allowed) {
@@ -483,7 +487,7 @@ export const $archiveProject = createServerFn({ method: 'POST' })
                 resourceType: 'project',
                 resourceId: data.id
             });
-            throw new Error('Access denied');
+            throw new Error('Only an owner of this project can do this.');
         }
         await archiveProject(
             data.id,
@@ -510,7 +514,7 @@ export const $deleteAsset = createServerFn({ method: 'POST' })
                 resourceType: 'asset',
                 resourceId: data.id
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         if (assetRecord.public && actor.role !== 'admin') {
             await denyProjectFn({
@@ -521,7 +525,7 @@ export const $deleteAsset = createServerFn({ method: 'POST' })
                 resourceType: 'asset',
                 resourceId: data.id
             });
-            throw new Error('Access denied');
+            throw new Error('Only an administrator can delete shared media.');
         }
         const allowed = await canEditProject(actor, projectId);
         if (!allowed) {
@@ -533,7 +537,9 @@ export const $deleteAsset = createServerFn({ method: 'POST' })
                 resourceType: 'asset',
                 resourceId: data.id
             });
-            throw new Error('Access denied');
+            throw new Error(
+                'You can view this project but not change it. Ask an owner to make you an editor.'
+            );
         }
         await deleteAsset(
             data.id,
@@ -556,7 +562,7 @@ export const $restoreProject = createServerFn({ method: 'POST' })
                 resourceType: 'project',
                 resourceId: data.id
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         const allowed = await ownsProject(actor, data.id);
         if (!allowed) {
@@ -568,7 +574,7 @@ export const $restoreProject = createServerFn({ method: 'POST' })
                 resourceType: 'project',
                 resourceId: data.id
             });
-            throw new Error('Access denied');
+            throw new Error('Only an owner of this project can do this.');
         }
         await restoreProject(
             data.id,
@@ -599,7 +605,7 @@ export const $publishCommit = createServerFn({ method: 'POST' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         const allowed = await canEditProject(actor, data.projectId);
         if (!allowed) {
@@ -611,7 +617,9 @@ export const $publishCommit = createServerFn({ method: 'POST' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error(
+                'You can view this project but not change it. Ask an owner to make you an editor.'
+            );
         }
         if (!canPublishProject(actor) || context.authContext.user.impersonatedBy) {
             await denyProjectFn({
@@ -622,7 +630,7 @@ export const $publishCommit = createServerFn({ method: 'POST' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Publish access denied');
+            throw new Error('You can’t publish this project. Ask someone who can publish.');
         }
         return publishCommit(
             data.projectId,
@@ -649,7 +657,7 @@ export const $publishCustomRenderProject = createServerFn({ method: 'POST' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         const allowed = await canEditProject(actor, data.projectId);
         if (!allowed) {
@@ -661,7 +669,9 @@ export const $publishCustomRenderProject = createServerFn({ method: 'POST' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error(
+                'You can view this project but not change it. Ask an owner to make you an editor.'
+            );
         }
         if (!canPublishProject(actor) || context.authContext.user.impersonatedBy) {
             await denyProjectFn({
@@ -672,7 +682,7 @@ export const $publishCustomRenderProject = createServerFn({ method: 'POST' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Publish access denied');
+            throw new Error('You can’t publish this project. Ask someone who can publish.');
         }
         return publishCustomRenderProject(
             data.projectId,
@@ -703,7 +713,11 @@ export const $requestPublish = createServerFn({ method: 'POST' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error(
+                actor
+                    ? 'You can view this project but not change it. Ask an owner to make you an editor.'
+                    : 'You don’t have access to this project. Ask an owner to add you.'
+            );
         }
         const project = await getProject(data.projectId);
         const stage = project?.stages.find((s) => s.id === data.stageId);
@@ -742,7 +756,7 @@ export const $getAudits = createServerFn({ method: 'GET' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         const allowed = await canViewProject(actor, data.projectId);
         if (!allowed) {
@@ -754,7 +768,7 @@ export const $getAudits = createServerFn({ method: 'GET' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         if (!canViewProjectAudits(actor)) {
             await denyProjectFn({
@@ -765,7 +779,7 @@ export const $getAudits = createServerFn({ method: 'GET' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error('You can’t see this project’s activity. Ask an owner of the project.');
         }
         return getAudits(data.projectId);
     });
@@ -805,7 +819,7 @@ export const $getAuditsPage = createServerFn({ method: 'GET' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         const allowed = await canViewProject(actor, data.projectId);
         if (!allowed) {
@@ -817,7 +831,7 @@ export const $getAuditsPage = createServerFn({ method: 'GET' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         if (!canViewProjectAudits(actor)) {
             await denyProjectFn({
@@ -828,7 +842,7 @@ export const $getAuditsPage = createServerFn({ method: 'GET' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error('You can’t see this project’s activity. Ask an owner of the project.');
         }
         return getAuditsPage(data.projectId, {
             limit: data.limit,
@@ -859,7 +873,7 @@ export const $ensureMutableHead = createServerFn({ method: 'POST' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         const allowed = await canEditProject(actor, data.projectId);
         if (!allowed) {
@@ -871,7 +885,9 @@ export const $ensureMutableHead = createServerFn({ method: 'POST' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error(
+                'You can view this project but not change it. Ask an owner to make you an editor.'
+            );
         }
         return ensureMutableHead(
             data.projectId,
@@ -895,7 +911,7 @@ export const $getProjectCommits = createServerFn({ method: 'GET' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         const allowed = await canViewProject(actor, data.projectId);
         if (!allowed) {
@@ -907,7 +923,7 @@ export const $getProjectCommits = createServerFn({ method: 'GET' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         return getProjectCommits(data.projectId, data.stageId);
     });
@@ -931,7 +947,7 @@ export const $createBranchHead = createServerFn({ method: 'POST' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         const allowed = await canEditProject(actor, data.projectId);
         if (!allowed) {
@@ -943,7 +959,9 @@ export const $createBranchHead = createServerFn({ method: 'POST' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error(
+                'You can view this project but not change it. Ask an owner to make you an editor.'
+            );
         }
         return createBranchHead(
             data.projectId,
@@ -993,7 +1011,7 @@ export const $copySlideInCommit = createServerFn({ method: 'POST' })
                 resourceType: 'commit',
                 resourceId: data.commitId
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         const allowed = await canEditProject(actor, projectId);
         if (!allowed) {
@@ -1005,7 +1023,9 @@ export const $copySlideInCommit = createServerFn({ method: 'POST' })
                 resourceType: 'commit',
                 resourceId: data.commitId
             });
-            throw new Error('Access denied');
+            throw new Error(
+                'You can view this project but not change it. Ask an owner to make you an editor.'
+            );
         }
         return copySlideInCommit(
             data.commitId,
@@ -1040,7 +1060,7 @@ export const $deleteSlideFromCommit = createServerFn({ method: 'POST' })
                 resourceType: 'commit',
                 resourceId: data.commitId
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         const allowed = await canEditProject(actor, projectId);
         if (!allowed) {
@@ -1052,7 +1072,9 @@ export const $deleteSlideFromCommit = createServerFn({ method: 'POST' })
                 resourceType: 'commit',
                 resourceId: data.commitId
             });
-            throw new Error('Access denied');
+            throw new Error(
+                'You can view this project but not change it. Ask an owner to make you an editor.'
+            );
         }
         return deleteSlideFromCommit(
             data.commitId,
@@ -1079,7 +1101,7 @@ export const $createUploadToken = createServerFn({ method: 'POST' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         const allowed = await canEditProject(actor, data.projectId);
         if (!allowed) {
@@ -1091,7 +1113,9 @@ export const $createUploadToken = createServerFn({ method: 'POST' })
                 resourceType: 'project',
                 resourceId: data.projectId
             });
-            throw new Error('Access denied');
+            throw new Error(
+                'You can view this project but not change it. Ask an owner to make you an editor.'
+            );
         }
         const token = await createUploadToken(data.projectId, context.user.email);
         await logAuditSuccess({
@@ -1120,7 +1144,7 @@ export const $revokeUploadToken = createServerFn({ method: 'POST' })
                 projectId,
                 resourceType: 'upload_token'
             });
-            throw new Error('Access denied');
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         const allowed = await canEditProject(actor, projectId);
         if (!allowed) {
@@ -1131,7 +1155,9 @@ export const $revokeUploadToken = createServerFn({ method: 'POST' })
                 projectId,
                 resourceType: 'upload_token'
             });
-            throw new Error('Access denied');
+            throw new Error(
+                'You can view this project but not change it. Ask an owner to make you an editor.'
+            );
         }
         await revokeUploadTokenForActor(
             data.token,

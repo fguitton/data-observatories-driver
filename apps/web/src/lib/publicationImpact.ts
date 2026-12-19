@@ -9,8 +9,8 @@ export function impactLines(i: Impact) {
         sha ? sha.slice(0, 10) + ' · settings ' + (settings ?? '—') : 'no code';
     const lines = [
         i.primary
-            ? 'This format runs the project’s services for every wall.'
-            : 'Project services keep running from the main format.'
+            ? 'This presentation’s release decides which services run for every display.'
+            : 'Services keep running from the Gallery presentation’s release.'
     ];
     if (i.before || i.after)
         lines.push(
@@ -21,7 +21,7 @@ export function impactLines(i: Impact) {
         ['Services that stop', i.stopped],
         ['Services that continue', i.retained],
         ['Services that stay paused', i.paused],
-        ['Checkpoints that no longer fit', i.incompatible]
+        ['Saved states the new code can’t read', i.incompatible]
     ] as const)
         if (items.length) lines.push(label + ': ' + items.join(', '));
     if (i.tasksBefore.length || i.tasksAfter.length)
@@ -34,7 +34,7 @@ export function impactLines(i: Impact) {
     if (i.walls) lines.push('Walls that keep what they show: ' + i.wallNames.join(', '));
     if (i.incompatible.length)
         lines.push(
-            'Checkpoints that no longer fit are replaced at the next successful write. Publishing an earlier release cannot bring that data back.'
+            'Saved states the new code can’t read are replaced when it next saves. Publishing an earlier release can’t bring that data back.'
         );
     return lines;
 }
@@ -55,7 +55,7 @@ export async function loadPublicationImpact(
         'impact?' + new URLSearchParams({ stage, action })
     );
     if (impact.published !== expected || impact.primary !== primary)
-        throw Error('The release changed. Refresh before continuing.');
+        throw Error('Someone else published meanwhile. Choose Check again before publishing.');
     if (!impact.before && !impact.after && !impact.walls) return null;
     return impactLines(impact);
 }

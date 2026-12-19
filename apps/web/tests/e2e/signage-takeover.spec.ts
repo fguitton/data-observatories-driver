@@ -71,7 +71,9 @@ async function askForWall(studio: Page) {
     await wall.click();
     // No screen of the wall is connected: the picker asks for a second click.
     const waiting = studio.getByText(`Waiting for an operator to approve ${WALL}`);
-    const offline = studio.getByText('Click again to bind while offline');
+    const offline = studio.getByText(
+        'No screens are connected. Click again to show on this display anyway; it appears when the screens come back.'
+    );
     await expect(waiting.or(offline)).toBeVisible({ timeout: 15_000 });
     if (await offline.isVisible()) await wall.click();
     await expect(waiting).toBeVisible({ timeout: 15_000 });
@@ -124,7 +126,9 @@ test('an operator approves, then declines, Studio on a signage wall (GAL-66, OPS
         await row.getByRole('button', { name: 'Approve' }).click();
         await expect(operator.getByText('Approved. They are live.')).toBeVisible();
         await expect(studio.getByText(`LIVE on ${WALL}`)).toBeVisible({ timeout: 15_000 });
-        await expect(studio.getByText('An operator approved. You are live.').first()).toBeVisible();
+        await expect(
+            studio.getByText('An operator approved. Your slides are on the display.').first()
+        ).toBeVisible();
 
         // Studio stops; the loop has the wall again.
         await studio.getByRole('button', { name: 'Stop live' }).click();

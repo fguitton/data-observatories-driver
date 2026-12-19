@@ -55,7 +55,11 @@ function WallList({
     }
 
     if (walls.length === 0) {
-        return <div className="py-4 text-center text-xs text-text-2">No walls available</div>;
+        return (
+            <div className="py-4 text-center text-xs text-text-2">
+                No displays you can show on. Ask a facility operator to give this project access.
+            </div>
+        );
     }
 
     return (
@@ -87,12 +91,12 @@ function WallList({
                             <div className="font-medium">{wall.name}</div>
                             <div className="text-xs text-text-2">
                                 {status}
-                                {wall.boundProjectId && ' · bound'}
+                                {wall.boundProjectId && ' · Showing something'}
                                 {reason && <div>{reason}</div>}
                                 {!reason && connectedNodes === 0 && (
                                     <div>
                                         {confirmOffline
-                                            ? 'Click again to bind while offline'
+                                            ? 'No screens are connected. Click again to show on this display anyway; it appears when the screens come back.'
                                             : 'No screens connected'}
                                     </div>
                                 )}

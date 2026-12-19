@@ -291,7 +291,7 @@ export function ReleaseReview({
         [active, setActive] = useState(''),
         [token, setToken] = useState('');
     const [plan, setPlan] = useState<Plan>(),
-        [step, setStep] = useState('Loading workspace'),
+        [step, setStep] = useState('Opening the project’s code'),
         [error, setError] = useState('');
     const [requestId] = useState(() => crypto.randomUUID());
     const [saved, setSaved] = useState(''),
@@ -303,7 +303,7 @@ export function ReleaseReview({
         setStep('Checking source and presentation');
         try {
             const tree = await workspace<Tree>(source, 'tree');
-            setStep('Building and validating slide programs');
+            setStep('Preparing the code on your slides');
             const next = await workspace<Plan>(source, 'review', 'POST', {
                 version: tree.version,
                 stageCommit: commit
@@ -323,7 +323,7 @@ export function ReleaseReview({
     }, []);
     async function snapshot(plan: Plan) {
         if (saved) return saved;
-        setStep('Saving reviewed stage snapshot');
+        setStep('Saving this version');
         const { id } = await workspace<{ id: string }>(source, 'freeze', 'POST', {
             stageCommit: commit,
             contentRevision: plan.contentRevision,
@@ -339,11 +339,11 @@ export function ReleaseReview({
         if (
             !token &&
             !window.confirm(
-                'Preview on ' +
+                'Show this slide on ' +
                     target.name +
-                    ' for five minutes? ' +
+                    ' for 5 minutes? ' +
                     (target.occupied
-                        ? 'The current gallery display will be interrupted.'
+                        ? 'What the room is watching stops for that time.'
                         : 'The wall will show the selected slide.')
             )
         )
@@ -375,9 +375,8 @@ export function ReleaseReview({
             plan.impact?.primary &&
             plan.impact.incompatible.length &&
             !window.confirm(
-                'Replace incompatible checkpoints for ' +
-                    plan.impact.incompatible.join(', ') +
-                    '? Restoring an earlier release will not restore the old checkpoint.'
+                plan.impact.incompatible.join(', ') +
+                    ' will lose its saved state, because the new code can’t read it. Going back to an earlier release won’t bring it back.'
             )
         )
             return;
@@ -385,7 +384,7 @@ export function ReleaseReview({
         try {
             const id = await snapshot(plan);
             if (!pinned) {
-                setStep('Verifying and pinning the build');
+                setStep('Locking in this code for the release');
                 await workspace(source, 'releases', 'POST', {
                     stageCommit: id,
                     version: plan.version,
@@ -393,7 +392,7 @@ export function ReleaseReview({
                 });
                 setPinned(true);
             }
-            setStep('Publishing stage');
+            setStep('Publishing');
             await $publishCommit({
                 data: {
                     projectId: project,
@@ -422,14 +421,14 @@ export function ReleaseReview({
             <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
                 <DialogTitle>Review and publish · {stage.name}</DialogTitle>
                 <DialogDescription>
-                    Existing walls keep their current release. Preview uses isolated data. Live
-                    feeds and commands are unavailable.
+                    Displays showing it now keep the current release. This preview uses sample data,
+                    so live data and controller buttons don’t work.
                 </DialogDescription>
                 {plan && (
                     <>
                         {plan.impact && (
                             <section className="rounded-md border p-3 text-sm">
-                                <h3 className="font-medium">Publication impact</h3>
+                                <h3 className="font-medium">What changes when you publish</h3>
                                 {impactLines(plan.impact).map((line) => (
                                     <p key={line}>{line}</p>
                                 ))}
@@ -437,22 +436,25 @@ export function ReleaseReview({
                         )}
                         {plan.comparison && (
                             <section className="space-y-1 rounded-md border p-3 text-sm">
-                                <h3 className="font-medium">
-                                    Changes from published revision {plan.published?.slice(-8)}
-                                </h3>
-                                <p className="text-xs text-text-2">
-                                    {plan.comparison.artifact
-                                        ? 'Source ' +
-                                          plan.comparison.source?.slice(0, 10) +
-                                          ' · Build ' +
-                                          plan.comparison.artifact.slice(0, 12)
-                                        : 'Canvas only'}
-                                </p>
+                                <h3 className="font-medium">Changes since the current release</h3>
+                                {plan.comparison.artifact ? (
+                                    <details className="text-xs text-text-2">
+                                        <summary className="cursor-pointer">
+                                            Technical details
+                                        </summary>
+                                        {'Source ' +
+                                            plan.comparison.source?.slice(0, 10) +
+                                            ' · Build ' +
+                                            plan.comparison.artifact.slice(0, 12)}
+                                    </details>
+                                ) : (
+                                    <p className="text-xs text-text-2">Slides only, no code</p>
+                                )}
                                 {plan.pinned && (
                                     <p>
-                                        Restoring switches future launches and scheduled tasks to
-                                        this pinned build. Current walls, stored records and the
-                                        working copy stay as they are.
+                                        Going back to this release means new Gallery launches and
+                                        scheduled tasks use its code. Displays already showing,
+                                        saved data and your current edits are unchanged.
                                     </p>
                                 )}
                                 {plan.comparison.changes.length ? (
@@ -468,7 +470,7 @@ export function ReleaseReview({
                                         ))}
                                     </ul>
                                 ) : (
-                                    <p>No slide, program or schedule changes detected.</p>
+                                    <p>Nothing has changed since the current release.</p>
                                 )}
                             </section>
                         )}
@@ -482,16 +484,16 @@ export function ReleaseReview({
                             <div className="flex flex-wrap items-center gap-2">
                                 <select
                                     className="rounded border bg-bg p-1 text-sm"
-                                    aria-label="Preview wall"
+                                    aria-label="Display to try it on"
                                     disabled={!!step || !!token}
                                     value={wall}
                                     onChange={(e) => setWall(e.target.value)}
                                 >
-                                    <option value="">Choose a preview wall</option>
+                                    <option value="">Choose a display</option>
                                     {targets.map((t) => (
                                         <option key={t.wall} value={t.wall}>
                                             {t.name}
-                                            {t.occupied ? ' (gallery active)' : ''}
+                                            {t.occupied ? ' (in use)' : ''}
                                         </option>
                                     ))}
                                 </select>
@@ -505,7 +507,7 @@ export function ReleaseReview({
                                 </Button>
                                 {token && (
                                     <small>
-                                        Closing this dialog leaves preview running for up to five
+                                        If you close this, the display keeps showing it for up to 5
                                         minutes.
                                     </small>
                                 )}
@@ -514,14 +516,15 @@ export function ReleaseReview({
                         <div className="rounded-md border p-3 text-sm">
                             <p className="font-mono text-xs">
                                 Source {plan.source.slice(0, 10)} · Build{' '}
-                                {plan.artifact.slice(0, 12)} · {pinned ? 'Pinned' : 'New release'}
+                                {plan.artifact.slice(0, 12)} ·{' '}
+                                {pinned ? 'Already published' : 'New release'}
                             </p>
                             {!!plan.media?.length && (
-                                <section aria-label="Linked media" className="mt-3">
-                                    <h3 className="font-medium">Linked media</h3>
+                                <section aria-label="Media available to code" className="mt-3">
+                                    <h3 className="font-medium">Media available to code</h3>
                                     <p className="text-xs">
-                                        All programs can read these versions, including available
-                                        image sizes.
+                                        The project’s code can use these files, in every available
+                                        size.
                                     </p>
                                     <ul>
                                         {plan.media.map((item) => (
@@ -535,18 +538,24 @@ export function ReleaseReview({
                                     </ul>
                                 </section>
                             )}
-                            <h3 className="mt-3 font-medium">Programs and dependencies</h3>
+                            <h3 className="mt-3 font-medium">Code in this release</h3>
                             {plan.programs.map((p) => (
                                 <details key={p.kind + '/' + p.name} className="border-b py-1">
                                     <summary className="cursor-pointer">
                                         {p.kind}/{p.name} ·{' '}
                                         {p.uses.length
-                                            ? p.uses.length + ' placements'
+                                            ? 'On ' +
+                                              p.uses.length +
+                                              (p.uses.length === 1 ? ' slide' : ' slides')
                                             : p.kind === 'element' || p.kind === 'slide'
-                                              ? 'No placements'
+                                              ? 'Not on any slide'
                                               : 'Project'}
                                         {p.dependencies?.length
-                                            ? ' · ' + p.dependencies.length + ' imports'
+                                            ? ' · Uses ' +
+                                              p.dependencies.length +
+                                              (p.dependencies.length === 1
+                                                  ? ' other file'
+                                                  : ' other files')
                                             : ''}
                                     </summary>
                                     <div className="pl-4 text-xs">
@@ -556,7 +565,7 @@ export function ReleaseReview({
                                         ))}
                                         <p>
                                             {p.dependencies === undefined
-                                                ? 'Import details unavailable for this build'
+                                                ? 'Couldn’t list which files this code uses'
                                                 : p.dependencies.length
                                                   ? 'Imports ' + p.dependencies.join(', ')
                                                   : 'No local imports'}
@@ -567,9 +576,9 @@ export function ReleaseReview({
                             {Object.entries(plan.services ?? {}).map(([name, s]) => (
                                 <p key={name}>
                                     Service {name} ·{' '}
-                                    {s.mode === 'always' ? 'Always running' : 'On demand'} · v
+                                    {s.mode === 'always' ? 'always running' : 'on demand'} · version{' '}
                                     {s.version}
-                                    {s.warm ? ' · Warm standby' : ''} · default stage only
+                                    {s.warm ? ' · backup ready' : ''} · Gallery presentation only
                                 </p>
                             ))}{' '}
                             {Object.keys(plan.schedules).length > 0 && (
@@ -583,7 +592,7 @@ export function ReleaseReview({
                                                 n +
                                                 ' seconds' +
                                                 (plan.boundTasks?.includes(name)
-                                                    ? ' (also while bound)'
+                                                    ? ' (also while shown on a display from the editor)'
                                                     : '')
                                         )
                                         .join(', ')}

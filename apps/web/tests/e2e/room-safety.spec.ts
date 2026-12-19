@@ -485,7 +485,9 @@ test('Studio asks a Gallery that is reloading, and goes live directly once it is
             const wall = studio.getByRole('button', { name: new RegExp(wallName) });
             await wall.click();
             // No screen of the wall is connected: the picker asks for a second click.
-            const offline = studio.getByText('Click again to bind while offline');
+            const offline = studio.getByText(
+                'No screens are connected. Click again to show on this display anyway; it appears when the screens come back.'
+            );
             await expect(expected.or(offline)).toBeVisible({ timeout: 15_000 });
             if (await offline.isVisible()) await wall.click();
             await expect(expected).toBeVisible({ timeout: 15_000 });
@@ -526,7 +528,11 @@ test('Studio asks a Gallery that is reloading, and goes live directly once it is
         await studio.waitForTimeout(GALLERY_GRACE_MS + 1_000);
         await ask(live);
         await expect(
-            studio.getByText('No Gallery in the room. You go live directly').first()
+            studio
+                .getByText(
+                    'No one is using the Gallery in that room, so your slides show straight away.'
+                )
+                .first()
         ).toBeVisible();
         await expect(studio.getByText(`Asking the room on ${wallName}`)).toHaveCount(0);
         await stopLive();

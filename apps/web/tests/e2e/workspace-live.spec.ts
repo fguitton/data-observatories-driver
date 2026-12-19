@@ -108,8 +108,10 @@ test('live code survives a bad edit and follows two gateways without publishing'
             timeout: 20000
         });
         await expect(sourceEditor(second)).toContainText('Blue ocean');
-        await expect(page.getByLabel('Presentation and slide for live editing')).toBeVisible();
-        await expect(page.getByRole('link', { name: /Show in presentation/ })).toBeVisible();
+        await expect(page.getByLabel('Which slide the display shows while you edit')).toBeVisible();
+        await expect(
+            page.getByRole('link', { name: /Open this slide in the editor in a new tab/ })
+        ).toBeVisible();
         // The editing-mode switch's Source item links to the Source page.
         await expect(
             visual.getByLabel('Editing mode').getByText('Source', { exact: true })

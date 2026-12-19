@@ -45,8 +45,12 @@ test('the start and the outcome are announced once each (takeover countdown anno
     expect(bindStartAnnouncement('Lobby', 'operator', 30 * 60_000)).toBe(
         'Waiting up to 30 minutes for an operator to approve Lobby'
     );
-    expect(bindOutcomeAnnouncement('approved', 'room')).toBe('The room said yes. You are live.');
-    expect(bindOutcomeAnnouncement('denied', 'room')).toBe('The room declined.');
+    expect(bindOutcomeAnnouncement('approved', 'room')).toBe(
+        'The room accepted. Your slides are on the display.'
+    );
+    expect(bindOutcomeAnnouncement('denied', 'room')).toBe(
+        'The room declined. The display keeps showing what it was showing.'
+    );
     expect(bindOutcomeAnnouncement('timeout', 'room')).toBe(
         'Nobody in the room answered within 20 seconds.'
     );

@@ -207,7 +207,7 @@ export function ParametersPanel() {
             {selectedLayer.type === 'image' &&
                 !selectedLayer.deepZoom &&
                 /\.(gif|apng|png)(?:$|[?#])/i.test(selectedLayer.url) && (
-                    <Row label="Synchronise">
+                    <Row label="Keep screens in step">
                         <Switch
                             aria-label="Synchronise GIF or animated PNG"
                             disabled={isSelectedLayerLocked}
@@ -243,8 +243,8 @@ export function ParametersPanel() {
                             ['latitude', 'Latitude', 0.1, 0.01, -85.0511, 85.0511, '°'],
                             ['longitude', 'Longitude', 0.1, 0.01, -180, 180, '°'],
                             ['zoom', 'Zoom', 0.25, 0.1, 0, 20, ''],
-                            ['pitch', 'Pitch', 1, 0.25, 0, 80, '°'],
-                            ['bearing', 'Bearing', 1, 0.25, 0, 360, '°']
+                            ['pitch', 'Tilt', 1, 0.25, 0, 80, '°'],
+                            ['bearing', 'Rotation (compass)', 1, 0.25, 0, 360, '°']
                         ] as const
                     ).map(([field, label, step, small, min, max, unit]) => (
                         <Row key={field} label={label}>

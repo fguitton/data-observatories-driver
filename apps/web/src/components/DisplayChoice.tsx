@@ -79,14 +79,16 @@ export function DisplayChoice({
                     onChange={(event) => handleSelect(event.target.value)}
                 >
                     {selectValue === '' && (
-                        <option value="">{isLoading ? 'Loading walls…' : 'Select a wall…'}</option>
+                        <option value="">
+                            {isLoading ? 'Finding displays…' : 'Select a wall…'}
+                        </option>
                     )}
                     {presets?.map((preset) => {
                         const taken = takenLayoutKeys?.has(stageLayoutKey(preset.layout)) ?? false;
                         return (
                             <option key={preset.wallId} value={preset.wallId} disabled={taken}>
                                 {preset.name} ({describeLayout(preset.layout)})
-                                {taken ? ' — stage exists' : ''}
+                                {taken ? ' — already has a presentation' : ''}
                             </option>
                         );
                     })}

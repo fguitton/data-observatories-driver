@@ -23,7 +23,9 @@ test('a new project shows its missing fields, opens in the editor and can branch
     const start = page.getByRole('radiogroup', { name: 'Start from' });
     await expect(start.getByRole('radio', { name: 'Blank' })).toBeChecked();
     await start.getByRole('radio', { name: 'Push from your computer' }).check();
-    await expect(page.getByText('Versions shows the commands.', { exact: false })).toBeVisible();
+    await expect(
+        page.getByText('Versions › Work on your computer shows how.', { exact: false })
+    ).toBeVisible();
 
     // Not "new project": the editor's list would name its menu "More actions for … new project …".
     const title = 'flow-check created ' + Date.now();
@@ -63,7 +65,9 @@ test('an editor who may not publish is offered Ask to publish', async ({ page })
     await page.getByRole('button', { name: 'Publish…' }).first().click();
     const dialog = page.getByRole('dialog', { name: /^Publish / });
     await expect(
-        dialog.getByText('Operators, administrators and trusted publishers publish releases.')
+        dialog.getByText(
+            'You can’t publish this yourself. Choose a version and ask someone who can.'
+        )
     ).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Ask to publish' })).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Publish', exact: true })).toHaveCount(0);

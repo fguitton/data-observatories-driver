@@ -152,8 +152,8 @@ export function LiveSessionPicker({
         <span className="flex min-w-0 items-center gap-1">
             <select
                 className="max-w-44 min-w-0 truncate rounded-ctl border border-line bg-field px-1 py-0.5"
-                aria-label="Presentation and slide for live editing"
-                title="Presentation and slide for live editing"
+                aria-label="Which slide the display shows while you edit"
+                title="Which slide the display shows while you edit"
                 value={sessionKey(active)}
                 onChange={(e) => onChoose(e.target.value)}
             >
@@ -167,8 +167,8 @@ export function LiveSessionPicker({
             <NewTabAnchor
                 className="shrink-0 rounded-ctl p-1 text-text-2 hover:bg-hover hover:text-text"
                 href={'/quarry/editor/' + project + '/' + sessionKey(active)}
-                title="Show in presentation"
-                aria-label="Show in presentation"
+                title="Open this slide in the editor in a new tab"
+                aria-label="Open this slide in the editor in a new tab"
             >
                 <PresentationIcon className="size-4" aria-hidden />
             </NewTabAnchor>
@@ -215,7 +215,7 @@ export function StudioLive({ link, active }: { link: StudioLink; active?: Sessio
             {active.walls.length > 1 ? (
                 <select
                     className="max-w-44 min-w-0 shrink truncate rounded-ctl border border-line bg-field p-1.5 text-signal"
-                    aria-label="Live wall to disconnect"
+                    aria-label="Display to stop showing on"
                     value={wall}
                     onChange={(e) => setTargetWall(e.target.value)}
                 >
@@ -239,10 +239,14 @@ export function StudioLive({ link, active }: { link: StudioLink; active?: Sessio
                 <output
                     className="min-w-0 shrink truncate text-text-2"
                     title={
-                        'Preparing · ' + preparing.ready + '/' + preparing.total + ' gateways ready'
+                        'Getting the display ready · ' +
+                        preparing.ready +
+                        ' of ' +
+                        preparing.total +
+                        ' ready'
                     }
                 >
-                    Preparing · {preparing.ready}/{preparing.total} gateways ready
+                    Getting the display ready · {preparing.ready} of {preparing.total} ready
                 </output>
             )}
             <WallBindingBar

@@ -278,7 +278,11 @@ function Releases({ projectId }: { projectId: string }) {
                             <WallGlyph
                                 wall={stage.layout}
                                 boxed
-                                label={`${formatLabel(stage.layout)} screens`}
+                                label={
+                                    stage.layout.columns * stage.layout.rows === 1
+                                        ? '1 screen'
+                                        : `${formatLabel(stage.layout)} screens`
+                                }
                             />
                             <span className="flex min-w-40 flex-col">
                                 <span className="font-medium">{stage.name}</span>
@@ -754,7 +758,7 @@ function NewBranch({ projectId, onClose }: { projectId: string; onClose: (key?: 
                                 !tree.data
                                     ? 'Checking main has a saved version…'
                                     : tree.data.dirty
-                                      ? 'Save main’s code as a version first.'
+                                      ? 'Save a version of main first. Your code changes are kept, but an experiment can only start from a saved version.'
                                       : tree.data.commit
                                         ? 'From main at ' + tree.data.commit.slice(0, 10) + '.'
                                         : 'Starts as a copy of main. Main is unchanged.'

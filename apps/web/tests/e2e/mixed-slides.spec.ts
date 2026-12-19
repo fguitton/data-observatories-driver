@@ -136,7 +136,7 @@ test('review keeps a background alive, previews on a test wall and restores its 
         await expect(guest).toHaveText('Europe 1', { timeout: 15000 });
         await page.getByRole('button', { name: /2 · London/ }).click();
         await expect(guest).toHaveText('London 2');
-        await page.getByLabel('Preview wall').selectOption(wall);
+        await page.getByLabel('Display to try it on').selectOption(wall);
         page.once('dialog', (dialog) => dialog.accept());
         await page.getByRole('button', { name: 'Preview selected slide on wall' }).click();
         await expect(

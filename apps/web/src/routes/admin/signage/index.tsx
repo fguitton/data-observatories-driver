@@ -81,8 +81,10 @@ function SignageIndex() {
                                                 {s.name}
                                             </span>
                                             <span className="block font-mono text-ui text-text-2">
-                                                {s.layout.columns} × {s.layout.rows} screens,{' '}
-                                                {s.layout.screenWidth} × {s.layout.screenHeight}
+                                                {s.layout.columns * s.layout.rows === 1
+                                                    ? '1 screen'
+                                                    : `${s.layout.columns} × ${s.layout.rows} screens`}
+                                                , {s.layout.screenWidth} × {s.layout.screenHeight}
                                             </span>
                                         </span>
                                         <span className="w-48 truncate text-ui text-text-2">

@@ -95,7 +95,9 @@ test('a project viewer opens the editor read-only, and the server still refuses 
         });
         // A server function answers with its error in the body: refused, with no result.
         const answer = await forced.text();
-        expect(answer).toContain('Access denied');
+        expect(answer).toContain(
+            'You can view this project but not change it. Ask an owner to make you an editor.'
+        );
         expect(answer).not.toContain('"result"');
     } finally {
         await editorContext.close();

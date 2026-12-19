@@ -4,7 +4,10 @@ import { z } from '~/lib/zod';
 
 export const HttpUrlString = z
     .string()
-    .refine((val) => !val || /^https?:\/\//i.test(val), 'Must be a valid HTTP or HTTPS URL');
+    .refine(
+        (val) => !val || /^https?:\/\//i.test(val),
+        'Enter an address starting with http:// or https://.'
+    );
 
 export const CreateProjectInput = z.object({
     name: z.string().min(1, 'Name is required'),

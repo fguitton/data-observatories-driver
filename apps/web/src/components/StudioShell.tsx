@@ -393,7 +393,7 @@ export function StudioShell({
                         <SegmentedControl
                             aria-label="Editing mode"
                             aria-keyshortcuts="Meta+E"
-                            title="Slides, Split or Source · ⌘E"
+                            title="Show slides, code or both side by side · ⌘E"
                             value={[mode]}
                         >
                             {(['slides', 'split', 'source'] as const).map((m) => (
@@ -514,7 +514,9 @@ function FormatSwitch({
                                 <span className="block text-text-2">
                                     <span className="font-mono">{formatLabel(s.layout)}</span>
                                     {' · '}
-                                    {s.publishedCommitId ? 'In the Gallery' : 'No release yet'}
+                                    {s.publishedCommitId
+                                        ? 'Published to the Gallery'
+                                        : 'Not published yet'}
                                 </span>
                             </span>
                             {s.id === stage.id ? <CheckIcon /> : null}
@@ -561,14 +563,17 @@ export function useCreateBranch(projectId: string, onCreated: (key: string) => v
     return useMutation({
         mutationFn: async (name: string) => {
             const main = await workspace<Tree>(projectId, 'tree');
-            if (main.dirty) throw new Error('Save main’s code as a version first.');
+            if (main.dirty)
+                throw new Error(
+                    'Save a version of main first. Your code changes are kept, but an experiment can only start from a saved version.'
+                );
             return workspace<SourceBranch>(projectId, 'branches', 'POST', {
                 version: main.version,
                 name
             });
         },
         onSuccess: (branch) => {
-            toast.success('Branch ' + branch.name + ' created in Vizzy and in Git, from main');
+            toast.success('Experiment ' + branch.name + ' created from main. Main is unchanged.');
             void queryClient.invalidateQueries({ queryKey: ['workspace-branches', projectId] });
             onCreated(branch.key);
         },

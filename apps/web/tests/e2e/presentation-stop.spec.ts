@@ -132,7 +132,9 @@ test('an administrator stops a Gallery presentation after naming it, then shows 
 
         const offer = admin.getByRole('alertdialog', { name: `Show your project on ${wallName}?` });
         await offer.getByRole('button', { name: 'Show it' }).click();
-        const offline = admin.getByText('Click again to bind while offline');
+        const offline = admin.getByText(
+            'No screens are connected. Click again to show on this display anyway; it appears when the screens come back.'
+        );
         const live = admin.getByText(`LIVE on ${wallName}`);
         await expect(live.or(offline)).toBeVisible({ timeout: 15_000 });
         await expect(live).toBeVisible({ timeout: 15_000 });
@@ -205,7 +207,9 @@ test('an operator clears a live presentation from the wall page, and Activity sa
         await waitForCanvasReady(editor, '#slate canvas');
         const wall = await pickWall(editor, wallName);
         const live = editor.getByText(`LIVE on ${wallName}`);
-        const offline = editor.getByText('Click again to bind while offline');
+        const offline = editor.getByText(
+            'No screens are connected. Click again to show on this display anyway; it appears when the screens come back.'
+        );
         await expect(live.or(offline)).toBeVisible({ timeout: 15_000 });
         if (await offline.isVisible()) await wall.click();
         await expect(live).toBeVisible({ timeout: 15_000 });

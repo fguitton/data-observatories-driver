@@ -117,7 +117,11 @@ function Formats({ project, editor }: { project: Project; editor: boolean }) {
                         <WallGlyph
                             wall={stage.layout}
                             boxed
-                            label={`${formatLabel(stage.layout)} screens`}
+                            label={
+                                stage.layout.columns * stage.layout.rows === 1
+                                    ? '1 screen'
+                                    : `${formatLabel(stage.layout)} screens`
+                            }
                         />
                         <span className="flex min-w-36 flex-col">
                             <span className="font-medium">{stage.name}</span>

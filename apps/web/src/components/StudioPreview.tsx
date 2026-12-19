@@ -137,13 +137,13 @@ export function StudioPreview({
                     {controller ? (
                         <span className="truncate text-text-2">
                             {continuous
-                                ? 'Test commands · Isolated'
-                                : 'Preview only · Commands disabled'}
+                                ? 'Buttons work here but don’t reach any display'
+                                : 'Preview only · buttons do nothing here'}
                         </span>
                     ) : (
                         wall && (
                             <select
-                                aria-label="Preview screen"
+                                aria-label="Screen to preview"
                                 className="max-w-full min-w-0 truncate rounded-ctl border border-line bg-field px-1 py-0.5"
                                 value={index}
                                 onChange={(e) => setTile(Number(e.target.value))}
@@ -196,7 +196,8 @@ export function StudioPreview({
             </div>
             {wall && (
                 <div className="border-t px-3 py-2 text-xs text-text-2">
-                    {screenWidth} × {screenHeight} px · {columns} × {rows} screens
+                    {screenWidth} × {screenHeight} px ·{' '}
+                    {columns * rows === 1 ? '1 screen' : `${columns} × ${rows} screens`}
                 </div>
             )}
         </section>

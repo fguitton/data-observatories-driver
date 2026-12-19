@@ -303,7 +303,7 @@ export function ProjectForm({
                     title="Details"
                     aside={
                         !autoSave ? (
-                            'Fields not marked Optional are required.'
+                            'Fill in every field not marked Optional.'
                         ) : (
                             <output aria-live="polite">
                                 {isSubmitting ? 'Saving…' : savedAt ? 'Saved just now' : ''}
@@ -346,8 +346,8 @@ export function ProjectForm({
                         </RadioGroup>
                         {start === 'git' && (
                             <p className="text-text-2">
-                                Create the project, then push your code to its Git address. Versions
-                                shows the commands.
+                                Create the project, then send your code to it from your computer.
+                                Versions › Work on your computer shows how.
                             </p>
                         )}
                     </div>
@@ -543,8 +543,8 @@ export function ProjectForm({
                                 </ul>
                             ) : (
                                 <p className="text-text-2">
-                                    No images yet. The Gallery shows a colour view made from the
-                                    title.
+                                    No images yet. Until you add some, the Gallery shows a coloured
+                                    card made from the title.
                                 </p>
                             )
                         }
@@ -563,11 +563,11 @@ export function ProjectForm({
             ) : null}
 
             <section aria-labelledby="project-urls" className="flex flex-col gap-4">
-                <SectionHead id="project-urls" title="Custom addresses" />
+                <SectionHead id="project-urls" title="Show a web page instead" />
                 {text('customControlUrl', 'Custom controller address', {
                     optional: true,
                     placeholder: 'https://',
-                    help: 'Opens on phones and the controller instead of the default controller.',
+                    help: 'Phones and the room’s tablet open this page instead of the standard controls.',
                     validator: httpUrl
                 })}
                 <form.Field name="customRenderUrl" validators={{ onChange: httpUrl }}>
@@ -608,7 +608,8 @@ export function ProjectForm({
                                                             scheduleAutoSave();
                                                         }}
                                                     />
-                                                    Load the page through Vizzy (proxy)
+                                                    Load the page through Vizzy (use if the page
+                                                    won’t appear on the display)
                                                 </label>
                                             )}
                                         </form.Field>
@@ -622,7 +623,8 @@ export function ProjectForm({
                                                             scheduleAutoSave();
                                                         }}
                                                     />
-                                                    Compatibility mode for older pages
+                                                    Compatibility mode (try this if an older page
+                                                    doesn’t display correctly)
                                                 </label>
                                             )}
                                         </form.Field>

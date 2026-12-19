@@ -125,7 +125,7 @@ export function FilterPanel({ activeLayer }: FilterPanelProps) {
                                 }))
                             }
                         >
-                            Grayscale
+                            Greyscale
                         </Button>
                         <Button
                             size="sm"
