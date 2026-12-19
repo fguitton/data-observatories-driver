@@ -1,4 +1,5 @@
 import { queryOptions, useQuery } from '@tanstack/react-query';
+import { useEffect } from 'react';
 
 import type { $adminDevicesList, $adminListWalls } from '~/server/admin.fns';
 import { adminDevicesQueryOptions, adminWallsQueryOptions } from '~/server/admin.queries';
@@ -141,6 +142,23 @@ export const contentAttentionQueryOptions = () =>
         retry: false
     });
 
+type RailCounts = ReturnType<typeof groupCounts>;
+/** The rail's last answered counts, kept in the shell so a page loading never changes them. */
+let lastAnswered: RailCounts | undefined;
+
+/**
+ * What the rail's group markers count (flow review 35): each group's count once every check
+ * answered, and the last answered counts while checks are loading again, so a badge never
+ * flickers between pages. Undefined while nothing has answered yet.
+ */
+export function railCounts(
+    loading: boolean,
+    groups: RailCounts,
+    last: RailCounts | undefined
+): RailCounts | undefined {
+    return loading ? last : groups;
+}
+
 /**
  * Everything Operations lists under Needs attention, on top of Facility (decision 56): the
  * facility's own items, the programmable services check and Content's (OPS-13), with each
@@ -156,11 +174,17 @@ export function useOperationsAttention() {
     const items = [...facility.items, ...contentAttention(content.data)].sort(
         (a, b) => order[a.level] - order[b.level]
     );
+    const loading = facility.state === 'loading' || content.isPending;
+    const rail = railCounts(loading, groupCounts(items), lastAnswered);
+    useEffect(() => {
+        if (!loading) lastAnswered = rail;
+    }, [loading, rail]);
     return {
         items,
         /** The facility's checks: walls, devices and the programmable services check. */
         state: facility.state,
         groups: groupCounts(items),
+        rail,
         contentState: content.isError
             ? ('error' as const)
             : content.isPending

@@ -53,7 +53,7 @@ function railAttention(
     if (group === 'facility' && attention.state === 'error') return { failed: ATTENTION_FAILED };
     if (group === 'content' && attention.contentState === 'error')
         return { failed: attention.contentFailed };
-    const counts = attention.groups[group];
+    const counts = attention.rail?.[group];
     return counts?.count
         ? { count: counts.count, tone: counts.errors ? 'err' : 'warn' }
         : undefined;

@@ -10,7 +10,7 @@ mock.module('../../src/server/operations.fns', () => ({
     $contentAttention: () => null
 }));
 
-const { facilityAttention } = await import('../../src/components/operations/attention');
+const { facilityAttention, railCounts } = await import('../../src/components/operations/attention');
 
 type Args = Parameters<typeof facilityAttention>;
 const answered = <T>(data: T) => ({ data, isPending: false, isError: false });
@@ -87,4 +87,14 @@ describe('facility attention', () => {
         });
         expect(item!.body).toStartWith('4 attempts have failed since ');
     });
+});
+
+// Flow review 35: the rail's badges keep their counts while a page's checks load again.
+test('the rail keeps the last answered counts while checks are loading', () => {
+    const last = { facility: { count: 5, errors: 1 } };
+    const now = { facility: { count: 2, errors: 0 }, content: { count: 1, errors: 0 } };
+    expect(railCounts(true, now, last)).toEqual(last);
+    expect(railCounts(true, now, undefined)).toBeUndefined();
+    expect(railCounts(false, now, last)).toEqual(now);
+    expect(railCounts(false, {}, last)).toEqual({});
 });
