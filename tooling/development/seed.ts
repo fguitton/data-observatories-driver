@@ -14,6 +14,7 @@ import {
     developmentWorkspace
 } from '../../packages/db/src/collections/development.collection';
 import { encryptValue } from '../../packages/db/src/configEnvelope';
+import { ALLOWED_DOMAINS_KEY, emailDomain } from '../../packages/db/src/signIn';
 import {
     createMainStage,
     createRenderingLayers,
@@ -287,6 +288,21 @@ export async function seed(
     await client.withSession((session) =>
         session.withTransaction(async () => {
             const fresh = await firstRun(db, secret, session);
+            // The demo accounts' domain signs in by itself (decision 111); an administrator's
+            // later change to the list is kept.
+            await records.config.updateOne(
+                { key: ALLOWED_DOMAINS_KEY },
+                {
+                    $setOnInsert: {
+                        value: [emailDomain(admin)],
+                        encrypted: false,
+                        version: 1,
+                        updatedAt: iso,
+                        updatedBy: 'dev:seed'
+                    }
+                },
+                { upsert: true, session }
+            );
             counters.users = 0;
             for (const email of emails) {
                 const user = await records.user.findOne(

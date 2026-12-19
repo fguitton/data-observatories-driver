@@ -19,6 +19,7 @@ export { CommitsCollection, SlideRevisionConflict } from './commits.collection';
 export { numberExistingReleases, planReleaseNumbers } from './releaseNumbers';
 export { DevicesCollection } from './devices.collection';
 export { ProjectsCollection } from './projects.collection';
+export { maySignIn } from './signIn.collection';
 export { moveStoredBackgrounds, type MovedBackgrounds } from './slideBackgrounds';
 export {
     SignageSlideshowsCollection,

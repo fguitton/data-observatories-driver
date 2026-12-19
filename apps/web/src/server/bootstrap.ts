@@ -3,6 +3,7 @@ import { randomBytes, createHash } from 'node:crypto';
 
 import { createSmtpTransport } from '@repo/auth/smtp';
 import { getConfigValue, getSmtpConfig, setConfigValue } from '@repo/db/config';
+import { FIRST_ADMIN_EMAIL_KEY } from '@repo/db/sign-in';
 import { OtpEmail } from '@repo/emails/OtpEmail';
 import { render } from 'react-email';
 
@@ -14,7 +15,6 @@ const SETUP_CODE_EXPIRES_AT_KEY = 'bootstrap.setupCodeExpiresAt';
 const SETUP_CODE_REQUESTED_AT_KEY = 'bootstrap.setupCodeRequestedAt';
 const SETUP_CODE_VERIFIED_AT_KEY = 'bootstrap.setupCodeVerifiedAt';
 const PENDING_KEY = 'bootstrap.pending';
-const FIRST_ADMIN_EMAIL_KEY = 'bootstrap.firstAdminEmail';
 const SMTP_VERIFIED_AT_KEY = 'bootstrap.smtpVerifiedAt';
 const COMPLETED_AT_KEY = 'bootstrap.completedAt';
 

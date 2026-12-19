@@ -25,3 +25,12 @@ test('Trash is in Operations for operators and administrators only', () => {
     for (const role of ['operator', 'admin']) expect(links(role)).toContain('/admin/trash');
     for (const role of ['user', 'superuser']) expect(links(role)).not.toContain('/admin/trash');
 });
+
+// Decision 111: administrators keep the allowed domains in Settings; operators do not see it.
+test('Sign-in settings are in Operations for administrators only', () => {
+    const links = (role: string) =>
+        opsGroupsFor({ role }).flatMap((group) => group.links.map((link) => link.to));
+    expect(links('admin')).toContain('/admin/settings/sign-in');
+    for (const role of ['operator', 'user'])
+        expect(links(role)).not.toContain('/admin/settings/sign-in');
+});

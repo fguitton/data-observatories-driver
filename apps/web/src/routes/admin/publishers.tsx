@@ -9,6 +9,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 
 import { EmptyList } from '~/components/library/AdminFeedback';
+import { AddPerson } from '~/components/operations/AddPerson';
 import { roleName } from '~/components/operations/roles';
 import {
     $adminSetUserTrustedPublisher,
@@ -33,7 +34,8 @@ const trustedQuery = {
 
 /**
  * Trusted publishers (decision 97): operators find a person by name or email and grant or revoke
- * the grant here. People, with roles and suspensions, stays administrators only (decision 7).
+ * the grant here. People, with roles and suspensions, stays administrators only (decision 7), so
+ * operators add someone who is not on an allowed domain here as well (decision 111).
  */
 function TrustedPublishers() {
     const [draft, setDraft] = useState('');
@@ -46,6 +48,7 @@ function TrustedPublishers() {
             <PageHead
                 title="Trusted publishers"
                 description="Users on this list can publish the projects they own or edit, without changing their role."
+                actions={<AddPerson />}
             />
             <section aria-labelledby="trusted-now" className="flex max-w-3xl flex-col gap-2">
                 <h2 id="trusted-now" className="text-body font-semibold">
@@ -73,7 +76,7 @@ function TrustedPublishers() {
                     <p className="text-text-2">No one yet. Find a person below to add them.</p>
                 )}
             </section>
-            <h2 className="text-body font-semibold">Add a person</h2>
+            <h2 className="text-body font-semibold">Find a person</h2>
             <form
                 aria-label="Find a person"
                 className="flex max-w-xl gap-2"

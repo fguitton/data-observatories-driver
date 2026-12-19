@@ -1,3 +1,4 @@
+import { auth } from '@repo/auth/auth';
 import {
     adminMiddleware,
     requirePermission,
@@ -50,7 +51,7 @@ import {
 } from './admin';
 import { logAuditSuccess } from './audit';
 import { collections } from './collections';
-import { PEOPLE_QUERY_MIN, findPeople, trustedPublishers } from './people';
+import { PEOPLE_QUERY_MIN, addPerson, findPeople, trustedPublishers } from './people';
 
 function authContextFromServerFnContext(context: unknown): AuthContext {
     const c = context as
@@ -307,7 +308,7 @@ export const $adminSetConfig = createServerFn({ method: 'POST' })
     )
     .handler(async ({ data, context }) =>
         adminSetConfig(
-            { key: data.key, value: data.value, updatedBy: context.user.email },
+            { key: data.key, value: data.value, actor: context.user },
             buildAdminFnAuditContext(context, '$adminSetConfig')
         )
     );
@@ -420,6 +421,27 @@ export const $operatorFindPeople = createServerFn({ method: 'GET' })
 export const $operatorTrustedPublishers = createServerFn({ method: 'GET' })
     .middleware([operatorMiddleware])
     .handler(({ context }) => trustedPublishers(context.user, collections.users));
+
+/** Adds someone who is not on an allowed domain, so they can sign in (decision 111). */
+export const $operatorAddPerson = createServerFn({ method: 'POST' })
+    .middleware([operatorMiddleware])
+    .validator(z.object({ email: z.email().max(254) }))
+    .handler(async ({ data, context }) => {
+        const person = await addPerson(
+            context.user,
+            data.email,
+            (await auth.$context).internalAdapter
+        );
+        await logAuditSuccess({
+            action: 'PERSON_ADDED',
+            actorId: context.user.email,
+            resourceType: 'user',
+            resourceId: person.id,
+            changes: { email: person.email },
+            ...buildAdminFnAuditContext(context, '$operatorAddPerson')
+        });
+        return person;
+    });
 
 export const $adminImpersonateUser = createServerFn({ method: 'POST' })
     .middleware([adminMiddleware])

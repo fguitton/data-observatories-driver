@@ -132,6 +132,8 @@ try {
     assert.deepEqual(kindsSeen, new Set(kinds));
     const c = records.config;
     assert((await c.findOne({ key: 'smtp.pass' }))?.secret);
+    // The demo accounts' domain signs in by itself (decision 111).
+    assert.deepEqual((await c.findOne({ key: 'auth.allowedDomains' }))?.value, ['example.test']);
     await c.updateOne({ key: 'smtp.host' }, { $set: { value: 'preserved' } });
     await records.projects.updateOne({ name: 'Welcome to Vizzy' }, { $set: { name: 'Preserved' } });
     await records.walls.updateOne({ wallId: 'dev-lab' }, { $set: { notes: 'Preserved' } });

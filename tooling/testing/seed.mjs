@@ -113,6 +113,15 @@ async function markBootstrapComplete(db, now) {
             updatedAt,
             updatedBy: 'test-harness',
             version: 1
+        },
+        // The actors' domain: these addresses get an account when they first sign in (decision 111).
+        {
+            key: 'auth.allowedDomains',
+            value: ['test.local'],
+            encrypted: false,
+            updatedAt,
+            updatedBy: 'test-harness',
+            version: 1
         }
     ]);
 }

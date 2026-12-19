@@ -26,6 +26,7 @@ const TITLES: Record<string, string> = {
     CSP_VIOLATION_REPORTED: 'Browser blocked content on a page',
     DEVICE_SEEN: 'Device checked in',
     MUTABLE_HEAD_ENSURED: 'Shared draft opened',
+    PERSON_ADDED: 'Person added',
     PORTAL_BIND_DENIED: 'Show on display refused',
     PORTAL_BIND_FAILED: 'Show on display failed',
     PORTAL_BIND_SUCCEEDED: 'Shown on a display',

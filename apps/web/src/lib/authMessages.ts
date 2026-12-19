@@ -3,6 +3,8 @@
  * `INVALID_ORIGIN` or `INVALID_OTP`; people see what went wrong and what to do, never the code.
  */
 
+import { NOT_ADDED } from '@repo/db/sign-in';
+
 export type AuthFailure = { code?: string; message?: string; status?: number } | null | undefined;
 
 export type AuthStep = 'send-code' | 'check-code';
@@ -11,6 +13,8 @@ const CODE_REJECTED = new Set(['INVALID_OTP', 'OTP_EXPIRED']);
 
 export function authFailureMessage(step: AuthStep, error: AuthFailure): string {
     const code = error?.code ?? '';
+    // Decision 111: no account and not on an allowed domain, at either step.
+    if (code === NOT_ADDED.code) return NOT_ADDED.message;
     if (step === 'check-code') {
         if (CODE_REJECTED.has(code))
             return 'That code is wrong or has expired. Check it, or send a new one.';

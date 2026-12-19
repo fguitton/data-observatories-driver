@@ -82,3 +82,31 @@ export async function trustedPublishers(
         .toArray();
     return records.map(personForGrant);
 }
+
+/** The account store Better Auth keeps, as its internal adapter offers it. */
+export type AccountStore = {
+    findUserByEmail(email: string): Promise<{ user: Document } | null>;
+    createUser(
+        user: { email: string; name: string; emailVerified: boolean },
+        source: { method: 'admin' }
+    ): Promise<Document>;
+};
+
+/**
+ * Adds someone who is not on an allowed domain, so they can sign in with a code sent to that
+ * address (decision 111). Operators and administrators only. The account is a User until an
+ * administrator changes its role.
+ */
+export async function addPerson(
+    actor: { role?: unknown } | null | undefined,
+    address: string,
+    accounts: AccountStore
+): Promise<PersonForGrant> {
+    if (!mayFindPeople(actor)) throw new PeopleRefused('Forbidden');
+    const email = address.trim().toLowerCase();
+    if (await accounts.findUserByEmail(email))
+        throw new PeopleRefused(`${email} already has an account.`);
+    return personForGrant(
+        await accounts.createUser({ email, name: '', emailVerified: false }, { method: 'admin' })
+    );
+}

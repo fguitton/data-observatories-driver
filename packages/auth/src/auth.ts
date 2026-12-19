@@ -10,6 +10,7 @@ import { tanstackStartCookies } from 'better-auth/tanstack-start';
 import { render } from 'react-email';
 
 import { accountAdmin } from './accountRoles';
+import { allowedDomains } from './allowedDomains';
 import { buildAllowedHosts, buildTrustedOrigins } from './origins';
 import { createSmtpTransport } from './smtp';
 
@@ -224,6 +225,7 @@ export const auth = betterAuth({
     // https://www.better-auth.com/docs/integrations/tanstack#usage-tips
     plugins: [
         admin(accountAdmin),
+        allowedDomains(db),
         ...(env.NODE_ENV === 'test' ? [testUtils()] : []),
         emailOTP({
             sendVerificationOTP: async ({ email, otp, type }, ctx) => {

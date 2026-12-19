@@ -19,6 +19,11 @@ const GROUPS = {
         description: 'How much project code each project may run at once on each worker.',
         prefix: 'execution.'
     },
+    signIn: {
+        title: 'Sign-in',
+        description: 'Who can get an account by signing in.',
+        prefix: 'auth.'
+    },
     mail: {
         title: 'Mail',
         description: 'The mail server Vizzy uses to send sign-in codes and notices.',
@@ -29,6 +34,7 @@ const GROUPS = {
 function stringifyValue(value: unknown, type: string): string {
     if (value === null || value === undefined) return '';
     if (type === 'boolean') return value ? 'true' : 'false';
+    if (type === 'domains') return Array.isArray(value) ? value.join(', ') : '';
     return typeof value === 'string' || typeof value === 'number' ? String(value) : '';
 }
 

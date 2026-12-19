@@ -52,6 +52,7 @@ import { Route as AuthQuarryEditorRouteRouteImport } from './routes/_auth/quarry
 import { Route as AuthQuarryProjectsRouteRouteImport } from './routes/_auth/quarry/projects/route'
 import { Route as AdminSettingsIndexRouteImport } from './routes/admin/settings/index'
 import { Route as AdminSettingsMailRouteImport } from './routes/admin/settings/mail'
+import { Route as AdminSettingsSignInRouteImport } from './routes/admin/settings/sign-in'
 import { Route as AdminSignageIndexRouteImport } from './routes/admin/signage/index'
 import { Route as AdminSignageSlideshowIdRouteImport } from './routes/admin/signage/$slideshowId'
 import { Route as AdminWallsIndexRouteImport } from './routes/admin/walls/index'
@@ -300,6 +301,11 @@ const AdminSettingsMailRoute = AdminSettingsMailRouteImport.update({
   path: '/settings/mail',
   getParentRoute: () => AdminRouteRoute,
 } as any)
+const AdminSettingsSignInRoute = AdminSettingsSignInRouteImport.update({
+  id: '/settings/sign-in',
+  path: '/settings/sign-in',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
 const AdminSignageIndexRoute = AdminSignageIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -530,6 +536,7 @@ export interface FileRoutesByFullPath {
   '/quarry/editor': typeof AuthQuarryEditorRouteRouteWithChildren
   '/quarry/projects': typeof AuthQuarryProjectsRouteRouteWithChildren
   '/admin/settings/mail': typeof AdminSettingsMailRoute
+  '/admin/settings/sign-in': typeof AdminSettingsSignInRoute
   '/admin/signage/$slideshowId': typeof AdminSignageSlideshowIdRoute
   '/api/assets/$uri': typeof ApiAssetsUriRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -606,6 +613,7 @@ export interface FileRoutesByTo {
   '/quarry/editor': typeof AuthQuarryEditorRouteRouteWithChildren
   '/quarry/projects': typeof AuthQuarryProjectsRouteRouteWithChildren
   '/admin/settings/mail': typeof AdminSettingsMailRoute
+  '/admin/settings/sign-in': typeof AdminSettingsSignInRoute
   '/admin/signage/$slideshowId': typeof AdminSignageSlideshowIdRoute
   '/api/assets/$uri': typeof ApiAssetsUriRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -685,6 +693,7 @@ export interface FileRoutesById {
   '/_auth/quarry/editor': typeof AuthQuarryEditorRouteRouteWithChildren
   '/_auth/quarry/projects': typeof AuthQuarryProjectsRouteRouteWithChildren
   '/admin/settings/mail': typeof AdminSettingsMailRoute
+  '/admin/settings/sign-in': typeof AdminSettingsSignInRoute
   '/admin/signage/$slideshowId': typeof AdminSignageSlideshowIdRoute
   '/api/assets/$uri': typeof ApiAssetsUriRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -764,6 +773,7 @@ export interface FileRouteTypes {
     | '/quarry/editor'
     | '/quarry/projects'
     | '/admin/settings/mail'
+    | '/admin/settings/sign-in'
     | '/admin/signage/$slideshowId'
     | '/api/assets/$uri'
     | '/api/auth/$'
@@ -840,6 +850,7 @@ export interface FileRouteTypes {
     | '/quarry/editor'
     | '/quarry/projects'
     | '/admin/settings/mail'
+    | '/admin/settings/sign-in'
     | '/admin/signage/$slideshowId'
     | '/api/assets/$uri'
     | '/api/auth/$'
@@ -918,6 +929,7 @@ export interface FileRouteTypes {
     | '/_auth/quarry/editor'
     | '/_auth/quarry/projects'
     | '/admin/settings/mail'
+    | '/admin/settings/sign-in'
     | '/admin/signage/$slideshowId'
     | '/api/assets/$uri'
     | '/api/auth/$'
@@ -1299,6 +1311,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminSettingsMailRouteImport
       parentRoute: typeof AdminRouteRoute
     }
+    '/admin/settings/sign-in': {
+      id: '/admin/settings/sign-in'
+      path: '/settings/sign-in'
+      fullPath: '/admin/settings/sign-in'
+      preLoaderRoute: typeof AdminSettingsSignInRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
     '/admin/signage/': {
       id: '/admin/signage/'
       path: '/'
@@ -1673,6 +1692,7 @@ interface AdminRouteRouteChildren {
   AdminTrashRoute: typeof AdminTrashRoute
   AdminUsersRoute: typeof AdminUsersRoute
   AdminSettingsMailRoute: typeof AdminSettingsMailRoute
+  AdminSettingsSignInRoute: typeof AdminSettingsSignInRoute
   AdminSettingsIndexRoute: typeof AdminSettingsIndexRoute
   AdminWallsIndexRoute: typeof AdminWallsIndexRoute
   AdminWallsWallIdIndexRoute: typeof AdminWallsWallIdIndexRoute
@@ -1692,6 +1712,7 @@ const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminTrashRoute: AdminTrashRoute,
   AdminUsersRoute: AdminUsersRoute,
   AdminSettingsMailRoute: AdminSettingsMailRoute,
+  AdminSettingsSignInRoute: AdminSettingsSignInRoute,
   AdminSettingsIndexRoute: AdminSettingsIndexRoute,
   AdminWallsIndexRoute: AdminWallsIndexRoute,
   AdminWallsWallIdIndexRoute: AdminWallsWallIdIndexRoute,

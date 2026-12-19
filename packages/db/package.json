@@ -7,6 +7,7 @@
         ".": "./src/index.ts",
         "./config": "./src/config.ts",
         "./permissions": "./src/permissions.ts",
+        "./sign-in": "./src/signIn.ts",
         "./roles": "./src/collections/roles.collection.ts",
         "./schema": "./src/schema.ts",
         "./documents": "./src/documents.ts",

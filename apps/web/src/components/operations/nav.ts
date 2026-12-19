@@ -84,6 +84,7 @@ export const OPS_GROUPS: OpsGroup[] = [
         admin: true,
         links: [
             { to: '/admin/settings', label: 'Platform' },
+            { to: '/admin/settings/sign-in', label: 'Sign-in' },
             { to: '/admin/settings/mail', label: 'Mail' }
         ]
     }

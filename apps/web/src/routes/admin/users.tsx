@@ -32,6 +32,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 
 import { EmptyList } from '~/components/library/AdminFeedback';
+import { AddPerson } from '~/components/operations/AddPerson';
 import { PeopleTabs } from '~/components/operations/PeopleTabs';
 import { ROLE_LADDER, roleName, roleOf, type PlatformRole } from '~/components/operations/roles';
 import { ResourceTable, useAdminRows } from '~/components/ResourceTable';
@@ -82,6 +83,7 @@ function People() {
             <PageHead
                 title="People"
                 description={`Everyone who can sign in to Vizzy and what they may do. ${active} active${suspended ? `, ${suspended} suspended` : ''}. Roles add up from User to Administrator.`}
+                actions={<AddPerson />}
             />
             <PeopleTabs current="users" people={users.length} />
             <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_300px]">

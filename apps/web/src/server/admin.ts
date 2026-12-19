@@ -8,6 +8,7 @@ import { accountRole, type AccountRole } from '@repo/db/permissions';
 import { RolesCollection } from '@repo/db/roles';
 import type { CollaboratorRole } from '@repo/db/schema';
 import { StageLayout } from '@repo/db/schema';
+import { ALLOWED_DOMAINS_KEY, parseAllowedDomains } from '@repo/db/sign-in';
 import { getRequest, setResponseHeader } from '@tanstack/react-start/server';
 import { ObjectId } from 'mongodb';
 
@@ -983,11 +984,19 @@ type ConfigField = {
     label: string;
     help?: string;
     encrypted: boolean;
-    type: 'string' | 'number' | 'boolean' | 'secret';
+    type: 'string' | 'number' | 'boolean' | 'secret' | 'domains';
     placeholder?: string;
 };
 
 export const ADMIN_CONFIG_FIELDS: ConfigField[] = [
+    {
+        key: ALLOWED_DOMAINS_KEY,
+        label: 'Allowed domains',
+        help: 'Addresses on these domains get an account when they first sign in. Anyone else signs in only once an operator or administrator adds them in People. Separate domains with commas.',
+        encrypted: false,
+        type: 'domains',
+        placeholder: 'example.ac.uk'
+    },
     {
         key: 'execution.backend',
         label: 'Services per project on each worker',
@@ -1114,13 +1123,17 @@ function normalizeConfigValue(field: ConfigField, value: string): unknown {
     if (field.type === 'boolean') {
         return value === 'true';
     }
+    if (field.type === 'domains') return parseAllowedDomains(value);
     return value;
 }
 
 export async function adminSetConfig(
-    input: { key: string; value: string; updatedBy: string },
+    input: { key: string; value: string; actor: { email: string; role?: unknown } },
     auditContext?: AdminAuditContext
 ) {
+    // Settings are administrators' only (decision 111 for the allowed domains, A04 for the rest).
+    if (input.actor.role !== 'admin') throw new Error('Only administrators can change settings.');
+    const updatedBy = input.actor.email;
     const field = ADMIN_CONFIG_FIELDS.find((f) => f.key === input.key);
     if (!field) throw new Error('This setting isn’t recognised.');
 
@@ -1132,12 +1145,12 @@ export async function adminSetConfig(
         key: field.key,
         value: normalizeConfigValue(field, input.value),
         encrypted: field.encrypted,
-        updatedBy: input.updatedBy
+        updatedBy
     });
 
     await logAuditSuccess({
         action: 'ADMIN_CONFIG_UPDATED',
-        actorId: input.updatedBy,
+        actorId: updatedBy,
         resourceType: 'config',
         resourceId: field.key,
         changes: {
