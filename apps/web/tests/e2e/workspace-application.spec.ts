@@ -240,7 +240,8 @@ if (app)
                         dialog.getByAltText('Code for uploading from a phone')
                     ).toBeVisible();
                     const pick = page.waitForEvent('filechooser');
-                    await dialog.getByRole('button', { name: /Upload data files/ }).click();
+                    // One drop zone takes every file; data files go to the project's code.
+                    await dialog.getByRole('button', { name: /^Drop files or choose/ }).click();
                     await (await pick).setFiles(files.map(([, file]) => file));
                     for (const [path, file] of files) {
                         const lookup = { projectId: new ObjectId(project), name: basename(file) };

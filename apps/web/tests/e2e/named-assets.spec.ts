@@ -307,6 +307,10 @@ test.describe('media asset persistence', () => {
         await uploadTrigger.click();
         const dialog = page.getByRole('dialog');
         await expect(dialog.getByAltText('Code for uploading from a phone')).toBeVisible();
+        // Flow review 15: one drop zone for every file, and a plain Keep originals switch.
+        await expect(dialog.getByRole('button', { name: /Upload data files/ })).toHaveCount(0);
+        await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+        const top = (await dialog.boundingBox())!.y;
         await dialog.locator('input[type="file"]').setInputFiles([
             { name: keepName, mimeType: 'image/png', buffer: keepImage },
             { name: cancelName, mimeType: 'image/png', buffer: cancelImage }
@@ -314,6 +318,9 @@ test.describe('media asset persistence', () => {
 
         try {
             await Promise.all([keepStarted, cancelStarted]);
+            // The upload list grows the dialog downwards: its top stays put.
+            await expect(dialog.getByRole('list', { name: 'Uploads' })).toBeVisible();
+            expect((await dialog.boundingBox())!.y).toBe(top);
             await page.keyboard.press('Escape');
             await expect(dialog).toBeHidden();
             await uploadTrigger.click();

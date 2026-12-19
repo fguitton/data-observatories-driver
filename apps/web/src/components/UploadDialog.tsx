@@ -27,6 +27,7 @@ import { PUBLIC_ASSET_PROJECT_ID } from '~/lib/constants';
 import { mediaFailureText, uploadRefusal } from '~/lib/mediaFailure';
 import { transferLabel } from '~/lib/mediaUtils';
 import { enableUploadRecovery, scrubInsecureTusResumeEntries } from '~/lib/tusClient';
+import { isMediaFile, MEDIA_ACCEPT } from '~/lib/uploadKinds';
 import { $createUploadToken, $revokeUploadToken } from '~/server/projects.fns';
 
 interface UploadDialogProps {
@@ -54,18 +55,6 @@ interface FileProgress {
 // Keep a transfer alive if its dialog is removed while the request is in flight.
 const backgroundUploaders = new Set<Uppy>();
 
-function isWoff2File(file: File): boolean {
-    return (
-        file.type === 'font/woff2' ||
-        file.name.toLowerCase().endsWith('.woff2') ||
-        file.type === 'application/font-woff2'
-    );
-}
-
-function isSvgFile(file: File): boolean {
-    return file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg');
-}
-
 export function UploadDialog(props: UploadDialogProps) {
     // Keep callbacks and in-flight transfers bound to their original project.
     return <ProjectUploadDialog key={props.projectId} {...props} />;
@@ -88,6 +77,8 @@ function ProjectUploadDialog({
     const [files, setFiles] = useState<FileProgress[]>([]);
     const [keepOriginal, setKeepOriginal] = useState(false);
     const [dragOver, setDragOver] = useState(false);
+    // Shared media takes media only; a project's uploads also take its code's data files.
+    const dataAllowed = projectId !== PUBLIC_ASSET_PROJECT_ID;
     const fileInputRef = useRef<HTMLInputElement>(null);
     const uppyRef = useRef<Uppy | null>(null);
     /** Files the server refused with a reason: trying them again cannot help. */
@@ -210,7 +201,7 @@ function ProjectUploadDialog({
     }, [tokenExpiresAt]);
 
     const uploadFiles = useCallback(
-        (selectedFiles: File[], data = false) => {
+        (selectedFiles: File[]) => {
             if (selectedFiles.length === 0) return;
             if (!token) {
                 toast.error('Close and open Upload again for a new code.');
@@ -331,15 +322,12 @@ function ProjectUploadDialog({
 
             for (const file of selectedFiles) {
                 try {
-                    if (
-                        !data &&
-                        !file.type.startsWith('image/') &&
-                        !file.type.startsWith('video/') &&
-                        !isSvgFile(file) &&
-                        !isWoff2File(file)
-                    )
+                    // One path for every file (flow review 15): the type decides. Media is
+                    // prepared for the display; anything else is data for the project's code.
+                    const data = !isMediaFile(file);
+                    if (data && !dataAllowed)
                         throw Error(
-                            'This file type isn’t an image, video or font. Use Upload data files for other files.'
+                            'This file type isn’t an image, video or font. Shared media takes only those.'
                         );
                     const id = uppy.addFile({
                         name: file.name,
@@ -392,7 +380,7 @@ function ProjectUploadDialog({
                 cleanupFinishedUploads();
             });
         },
-        [projectId, token, keepOriginal, folder, cleanupFinishedUploads]
+        [projectId, token, keepOriginal, folder, cleanupFinishedUploads, dataAllowed]
     );
 
     const cancelUpload = useCallback(
@@ -412,29 +400,15 @@ function ProjectUploadDialog({
         (e: React.DragEvent) => {
             e.preventDefault();
             setDragOver(false);
-            const droppedFiles = Array.from(e.dataTransfer.files).filter(
-                (f) =>
-                    f.type.startsWith('image/') ||
-                    isSvgFile(f) ||
-                    f.type.startsWith('video/') ||
-                    isWoff2File(f)
-            );
-            uploadFiles(droppedFiles);
+            uploadFiles(Array.from(e.dataTransfer.files));
         },
         [uploadFiles]
     );
 
-    function chooseFiles(data: boolean) {
-        const field = fileInputRef.current;
-        if (!field) return;
-        field.accept = data ? '' : 'image/*,.svg,video/*,.woff2';
-        field.click();
-    }
-
     const handleFileInput = useCallback(
         (e: React.ChangeEvent<HTMLInputElement>) => {
             if (e.target.files?.length) {
-                uploadFiles(Array.from(e.target.files), e.target.accept === '');
+                uploadFiles(Array.from(e.target.files));
                 e.target.value = '';
             }
         },
@@ -454,7 +428,8 @@ function ProjectUploadDialog({
             <DialogTrigger nativeButton={false} render={<div />}>
                 {trigger}
             </DialogTrigger>
-            <DialogContent size="lg">
+            {/* Anchored at the top, the dialog grows downwards as uploads are listed. */}
+            <DialogContent size="lg" className="top-[8dvh] translate-y-0">
                 <DialogHeader>
                     <DialogTitle>Upload media</DialogTitle>
                 </DialogHeader>
@@ -508,13 +483,13 @@ function ProjectUploadDialog({
                             ref={fileInputRef}
                             type="file"
                             multiple
-                            accept="image/*,.svg,video/*,.woff2"
+                            accept={dataAllowed ? undefined : MEDIA_ACCEPT}
                             className="hidden"
                             onChange={handleFileInput}
                         />
                         <button
                             type="button"
-                            onClick={() => chooseFiles(false)}
+                            onClick={() => fileInputRef.current?.click()}
                             onDragOver={(e) => {
                                 e.preventDefault();
                                 setDragOver(true);
@@ -530,32 +505,27 @@ function ProjectUploadDialog({
                         >
                             <UploadSimpleIcon className="size-8 text-text-2" />
                             <span className="font-semibold">Drop files or choose</span>
-                            <span className="text-text-2">Images, videos and WOFF2 fonts</span>
+                            <span className="text-text-2">
+                                {dataAllowed
+                                    ? 'Images, videos and fonts go to Media. Any other file, up to 2 GB, is data for the project’s code.'
+                                    : 'Images, videos and WOFF2 fonts'}
+                            </span>
                         </button>
                         {!createTokenFn && (
-                            <div className="flex items-center gap-3">
+                            <div className="flex items-start gap-3">
                                 <Switch
                                     id="upload-keep-original"
                                     checked={keepOriginal}
                                     onCheckedChange={setKeepOriginal}
+                                    aria-describedby="upload-keep-original-help"
                                 />
-                                <label htmlFor="upload-keep-original">
-                                    Also keep the original video files, in case they need preparing
-                                    again later (uses more storage)
-                                </label>
-                            </div>
-                        )}
-                        {projectId !== PUBLIC_ASSET_PROJECT_ID && (
-                            <Button
-                                variant="outline"
-                                className="h-auto flex-col items-start gap-0 py-2 text-left"
-                                onClick={() => chooseFiles(true)}
-                            >
-                                Upload data files
-                                <span className="font-normal text-text-2">
-                                    Any file type, up to 2 GB each, for use by the project’s code
+                                <span className="flex flex-col">
+                                    <label htmlFor="upload-keep-original">Keep originals</label>
+                                    <span id="upload-keep-original-help" className="text-text-2">
+                                        Videos only. Uses more storage.
+                                    </span>
                                 </span>
-                            </Button>
+                            </div>
                         )}
                         {files.some((f) => f.status === 'uploading') && (
                             <p className="text-text-2">
