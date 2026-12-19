@@ -67,6 +67,7 @@ import { VideoThumb } from '~/components/media/VideoThumb';
 import { STUDIO_PAGE } from '~/components/StudioShell';
 import { UploadDialog } from '~/components/UploadDialog';
 import { mediaFailureText, retryHelps } from '~/lib/mediaFailure';
+import { mediaSummary } from '~/lib/mediaSummary';
 import {
     assetProcessingLabel,
     isFontAsset,
@@ -114,6 +115,17 @@ function bytes(n: number) {
     return Math.max(1, Math.round(n / 1024)) + ' KB';
 }
 
+/** Shared media is the facility's, not the project's: say where it is instead of listing it. */
+function sharedNote(shared: number) {
+    if (!shared) return '';
+    return (
+        'Shared media from Operations (' +
+        shared +
+        (shared === 1 ? ' file' : ' files') +
+        ') is in the editor’s Media panel'
+    );
+}
+
 function typeOf(asset: { mimeType?: string | null; name: string }) {
     return asset.mimeType || (isFontAsset(asset) ? 'font/woff2' : 'application/octet-stream');
 }
@@ -141,10 +153,12 @@ function sorted(assets: Asset[], sort: Sort) {
 /** S11 Media: the project's uploads and fonts, in folders, with three views. */
 function MediaPage() {
     const { projectId } = Route.useParams();
-    const { data: assets } = useSuspenseQuery({
+    const { data: all } = useSuspenseQuery({
         ...projectAssetsQueryOptions(projectId),
         refetchInterval: 5000
     });
+    const summary = useMemo(() => mediaSummary(all, projectId), [all, projectId]);
+    const assets = summary.listed;
     const { data: user } = useSuspenseQuery(authQueryOptions());
     const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
     const queryClient = useQueryClient();
@@ -181,7 +195,6 @@ function MediaPage() {
         [own]
     );
 
-    const fonts = assets.filter((a) => isFontAsset(a));
     const shown = useMemo(() => {
         const filtered = sortAssetsFontsLast(assets ?? []).filter(
             (asset) => (kind === 'font') === isFontAsset(asset) && inPlace(asset as Asset, place)
@@ -254,8 +267,6 @@ function MediaPage() {
             folder={place ?? ''}
         />
     );
-    const media = assets.length - fonts.length;
-    const total = assets.filter(own).reduce((n, a) => n + a.size, 0);
 
     if (!hydrated)
         return (
@@ -270,14 +281,16 @@ function MediaPage() {
                 title="Media"
                 description={
                     !assets.length
-                        ? 'Nothing uploaded yet. Files you add here can go on any slide.'
-                        : media +
-                          (media === 1 ? ' file' : ' files') +
+                        ? 'Nothing uploaded yet. Files you add here can go on any slide.' +
+                          (summary.shared ? ' ' + sharedNote(summary.shared) + '.' : '')
+                        : summary.files +
+                          (summary.files === 1 ? ' file' : ' files') +
                           ' and ' +
-                          fonts.length +
-                          (fonts.length === 1 ? ' font' : ' fonts') +
+                          summary.fonts +
+                          (summary.fonts === 1 ? ' font' : ' fonts') +
                           ' · ' +
-                          bytes(total) +
+                          bytes(summary.bytes) +
+                          (summary.shared ? ' · ' + sharedNote(summary.shared) : '') +
                           (attention
                               ? ' · ' +
                                 attention +
@@ -666,13 +679,12 @@ function More({ asset, actions }: { asset: Asset; actions: Actions }) {
     );
 }
 
-function Name({ asset, shared }: { asset: Asset; shared: boolean }) {
+function Name({ asset }: { asset: Asset }) {
     return (
         <span className="flex min-w-0 items-center gap-2">
             <span className="truncate font-medium" title={asset.name}>
                 {asset.name}
             </span>
-            {shared && <span className="shrink-0 text-text-3">Shared</span>}
         </span>
     );
 }
@@ -706,7 +718,7 @@ function Grid({ assets, actions }: { assets: Asset[]; actions: Actions }) {
                         />
                         <div className="flex min-w-0 items-start gap-1">
                             <div className="flex min-w-0 flex-1 flex-col">
-                                <Name asset={asset} shared={!actions.own(asset)} />
+                                <Name asset={asset} />
                                 <span className="truncate text-text-2">
                                     {processing(asset) ? (
                                         <State asset={asset} />
@@ -744,7 +756,7 @@ function List({ assets, actions }: { assets: Asset[]; actions: Actions }) {
                             <Thumb asset={asset} />
                         </div>
                         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                            <Name asset={asset} shared={!actions.own(asset)} />
+                            <Name asset={asset} />
                             <span className="flex flex-wrap items-center gap-x-3 text-text-2">
                                 <span className="inline-flex items-center gap-1">
                                     <KindIcon asset={asset} className="size-3.5" />
@@ -819,7 +831,7 @@ function Compact({ assets, actions }: { assets: Asset[]; actions: Actions }) {
                                     </td>
                                 ) : null}
                                 <td className="px-4 py-1.5">
-                                    <Name asset={asset} shared={!actions.own(asset)} />
+                                    <Name asset={asset} />
                                     <State asset={asset} />
                                 </td>
                                 <td className="px-4 py-1.5 whitespace-nowrap text-text-2 max-md:hidden">
