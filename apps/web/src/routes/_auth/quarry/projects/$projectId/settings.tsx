@@ -77,8 +77,8 @@ function Settings() {
                 <section aria-labelledby="controller-page">
                     <SectionHead id="controller-page" title="Controller page" />
                     <p className="mb-3 text-text-2">
-                        The page phones and the controller open for this project, instead of the
-                        default controller.
+                        Replace the standard controller with your own page. Phones and the room’s
+                        tablet open it for this project.
                     </p>
                     <Button
                         variant="outline"
@@ -127,7 +127,7 @@ function Formats({ project, editor }: { project: Project; editor: boolean }) {
                         </span>
                         <span className="min-w-36 flex-1 text-text-2">
                             {stage.publishedCommitId
-                                ? 'Released · in the Gallery'
+                                ? 'Published to the Gallery'
                                 : 'No release yet'}
                         </span>
                         <span className="flex flex-wrap items-center gap-2">
@@ -148,7 +148,7 @@ function Formats({ project, editor }: { project: Project; editor: boolean }) {
                                         />
                                     }
                                 >
-                                    Open in editor
+                                    Edit slides
                                 </Button>
                             )}
                             {mayPublish && (
@@ -270,7 +270,7 @@ function FormatDialog({
                             <ErrorNotice
                                 tone="warn"
                                 title="Slides keep their positions"
-                                body="Anything beyond the new wall’s edge is out of view until you move it. The release stays as it is until you publish again."
+                                body="Anything past the new display’s edge is hidden until you move it. Displays keep the published slides until you publish again."
                             />
                         )}
                     </form>
@@ -455,7 +455,7 @@ function People({ project, owner, self }: { project: Project; owner: boolean; se
                     );
                 })}
             </ul>
-            {!owner && <p className="mt-3 text-text-2">Only an owner changes who is here.</p>}
+            {!owner && <p className="mt-3 text-text-2">Only owners can add or remove people.</p>}
             <ConfirmDialog
                 open={!!promoting}
                 onOpenChange={(open) => !open && setPromoting(undefined)}
@@ -486,8 +486,8 @@ function Archive({ project }: { project: Project }) {
         <section aria-labelledby="archive">
             <SectionHead id="archive" title="Archive" />
             <p className="mb-3 text-text-2">
-                Archiving takes the project out of the Gallery and your library. Owners can restore
-                it from Projects.
+                Archiving removes the project from the Gallery and your project list. Owners can
+                restore it from Projects.
             </p>
             <Button variant="outline" onClick={() => setOpen(true)}>
                 Archive project…
