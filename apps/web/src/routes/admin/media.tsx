@@ -30,7 +30,10 @@ function MediaAndStorage() {
     const tile = 'rounded-box outline-accent hover:bg-hover focus-visible:outline-2';
     return (
         <>
-            <PageHead title="Media and storage" />
+            <PageHead
+                title="Media and storage"
+                description="How much storage each project, owner and organisation uses, and which projects need repair."
+            />
             <div className="grid grid-cols-2 overflow-hidden rounded-box border border-line md:grid-cols-4 md:divide-x md:divide-line">
                 <Metric title="Active projects" value={summary?.projects ?? '…'}>
                     {summary ? summary.checked + ' checked' : ' '}
@@ -39,8 +42,8 @@ function MediaAndStorage() {
                     Original files
                 </Metric>
                 <Link to="/admin/projects" search={{ review: 'missing' }} className={tile}>
-                    <Metric title="Media issues" value={summary?.media ?? '…'}>
-                        Projects needing repair
+                    <Metric title="Missing media" value={summary?.media ?? '…'}>
+                        Projects whose slides use files that no longer exist
                     </Metric>
                 </Link>
                 <Link to="/admin/projects" search={{ review: 'inactive' }} className={tile}>

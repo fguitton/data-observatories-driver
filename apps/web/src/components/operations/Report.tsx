@@ -25,7 +25,7 @@ const intro: Record<Section, string> = {
     duplicates:
         'Projects that may be copies of each other: they share slide text or files (up to 64 MB). Select a match code to see its group, then compare.',
     storage:
-        'Original files only; generated variants and tiles are not counted. Shared ownership splits bytes equally.'
+        'Counts the files people uploaded, not the copies Vizzy makes for displays. A project with several owners is split equally between them.'
 };
 
 /** Health, duplicates or storage over every project the caller can open (20 a page). */

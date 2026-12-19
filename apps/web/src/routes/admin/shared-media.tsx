@@ -300,6 +300,7 @@ function SharedMedia() {
         <>
             <PageHead
                 title="Shared media"
+                description="Images, videos and fonts every project can use. Upload them once here."
                 actions={upload(
                     <Button>
                         <UploadSimpleIcon /> Upload
@@ -606,8 +607,8 @@ function SharedMedia() {
                 }}
                 danger
                 title={'Delete “' + (remove?.name ?? '') + '”?'}
-                description="It leaves shared media for every project. Slides that use it can no longer show it."
-                confirmLabel="Delete"
+                description="It is removed for every project. Slides that use it can no longer show it."
+                confirmLabel="Delete file"
                 pendingLabel="Deleting…"
                 pending={del.isPending}
                 onConfirm={() => remove && del.mutate(remove.id)}
