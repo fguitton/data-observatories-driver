@@ -1,3 +1,5 @@
+import { ObjectId } from 'mongodb';
+
 import { actorStorageState, holdHydration } from '../support/harness';
 import { expect, test } from '../support/test';
 
@@ -411,6 +413,43 @@ test.describe('admin navigation', () => {
         await rail.getByRole('link', { name: 'Content' }).click();
         await rail.getByRole('link', { name: 'Processing' }).click();
         await expect(page.getByLabel('Job type')).toHaveValue('process_image_tiles');
+    });
+    // OPS-99, decision 109: a failed job offers one wording, Try again, and asks first.
+    test('offers Try again on a failed job and confirms it', async ({ page, harnessDatabase }) => {
+        const id = new ObjectId();
+        const now = new Date();
+        // oxlint-disable-next-line repo/no-direct-db-collection -- Playwright has no in-process gateway.
+        const jobs = harnessDatabase.collection('jobs');
+        await jobs.insertOne({
+            _id: id,
+            nodeId: 'try-again-check',
+            type: 'process_image_asset',
+            status: 'failed',
+            payload: { uploadId: 'try-again-check' },
+            error: 'ENOENT: original missing',
+            attempts: 3,
+            maxAttempts: 3,
+            runAfter: now,
+            createdAt: now,
+            updatedAt: now
+        });
+        try {
+            await page.goto('/admin/processing?job=' + id.toHexString());
+            const row = page
+                .getByRole('row')
+                .filter({ hasText: 'Original file or processing tool missing' });
+            await expect(row.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+            await expect(page.getByRole('button', { name: /Retry/ })).toHaveCount(0);
+            await row.getByRole('button', { name: 'Try again', exact: true }).click();
+            const confirm = page.getByRole('alertdialog', { name: 'Try this job again?' });
+            await expect(
+                confirm.getByRole('button', { name: 'Try again', exact: true })
+            ).toBeVisible();
+            await confirm.getByRole('button', { name: 'Cancel' }).click();
+            await expect(confirm).toHaveCount(0);
+        } finally {
+            await jobs.deleteOne({ _id: id });
+        }
     });
     test('confirms a full check and signals an offline browser', async ({ page, context }) => {
         await page.goto('/admin/processing');

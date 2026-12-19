@@ -399,7 +399,7 @@ function JobList() {
                                         disabled={action.isPending}
                                         onClick={() => setConfirm(j.id)}
                                     >
-                                        Retry
+                                        Try again
                                     </Button>
                                 )
                             )

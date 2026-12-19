@@ -8,7 +8,7 @@ import type { ReactNode } from 'react';
 
 export { SkeletonRows } from '@repo/ui/components/skeleton';
 
-/** "Could not load" (with Retry) or a warning that does not block. */
+/** "Could not load" (with Try again) or a warning that does not block. */
 export function Notice({
     state,
     affects,
@@ -91,7 +91,7 @@ export function ConnectionStatus() {
     );
 }
 
-/** Confirmation before Retry, Re-encode copy and Check library (OPS-P-80). */
+/** Confirmation before Try again, Re-encode copy and Check library (OPS-P-80). */
 export function ConfirmTask({
     job,
     close,
@@ -114,7 +114,7 @@ export function ConfirmTask({
                     ? 'Re-encode a copy?'
                     : refresh
                       ? 'Look for unread images?'
-                      : 'Retry this job?'
+                      : 'Try this job again?'
             }
             description={
                 encode

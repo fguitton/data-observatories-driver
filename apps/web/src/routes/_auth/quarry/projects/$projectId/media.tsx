@@ -564,7 +564,7 @@ function More({ asset, actions }: { asset: Asset; actions: Actions }) {
                 </DropdownMenuItem>
                 {retry && (
                     <DropdownMenuItem onClick={retry}>
-                        <ArrowClockwiseIcon aria-hidden /> Retry processing
+                        <ArrowClockwiseIcon aria-hidden /> Try again
                     </DropdownMenuItem>
                 )}
                 {actions.move && own && (
