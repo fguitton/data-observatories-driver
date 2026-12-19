@@ -64,6 +64,47 @@ test('an image cut short stays in Media as truncated, with Remove and no Try aga
     await expect(page.getByTitle(name, { exact: true })).toHaveCount(0);
 });
 
+// A file that can never work is refused with its plain reason, on the sheet and on the phone page.
+test('an unsupported file is refused with its reason, on the sheet and from a phone', async ({
+    page
+}) => {
+    // The browser labels it an image, so only the server can tell it isn't one.
+    const text = (name: string) => ({
+        name,
+        mimeType: 'image/png',
+        buffer: Buffer.from('not an image or a video')
+    });
+    // The sheet's own upload carries the phone link's token in its tus metadata.
+    const tokens: string[] = [];
+    page.on('request', (request) => {
+        const meta = request.headers()['upload-metadata'];
+        const token = meta && /(?:^|,)uploadToken ([^,]+)/.exec(meta)?.[1];
+        if (token) tokens.push(Buffer.from(token, 'base64').toString());
+    });
+    const sheetName = 'notes-' + randomUUID() + '.txt';
+    const dialog = await uploadInMedia(page, text(sheetName));
+    const row = dialog.getByRole('listitem').filter({ hasText: sheetName });
+    await expect(row).toContainText('This file type isn’t supported', { timeout: 45_000 });
+    await expect(
+        page.getByText(sheetName + ': This file type isn’t supported', { exact: true })
+    ).toBeVisible();
+    await expect(page.getByText(/didn’t upload\. Try again/)).toHaveCount(0);
+
+    const { privateProjectId } = readHarnessManifest().fixtures;
+    expect(tokens.length).toBeGreaterThan(0);
+    const phone = await page.context().newPage();
+    await phone.goto(`/upload/${privateProjectId}?token=${tokens.at(-1)}`);
+    const phoneName = 'phone-' + randomUUID() + '.txt';
+    await phone.locator('input[type=file]').setInputFiles(text(phoneName));
+    const item = phone.getByRole('listitem').filter({ hasText: phoneName });
+    await expect(item).toContainText(
+        'This file type isn’t supported. Nothing else is affected. Save it as a JPEG, PNG or WebP image, or an MP4 video, and upload it again.',
+        { timeout: 45_000 }
+    );
+    await expect(item).not.toContainText('Try again');
+    await phone.close();
+});
+
 // AUT-54 and AUT-91: a stored failure says why on Media and is listed on the overview.
 test('a failed file says why on Media and under Needs attention on the overview', async ({
     page

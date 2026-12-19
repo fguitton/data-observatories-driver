@@ -5,7 +5,8 @@ import {
     classifyMediaError,
     mediaFailureBody,
     mediaFailureText,
-    refusedUploadCode
+    refusedUploadCode,
+    uploadRefusal
 } from './mediaFailure';
 
 test('real tool errors classify into the reasons people read (AUT-54)', () => {
@@ -41,6 +42,14 @@ test('an upload is refused only when it can never work, and says why', () => {
     expect(mediaFailureText('too-large').title).toBe('The file is too large');
     expect(refusedUploadCode(500, 'Internal server error')).toBeNull();
     expect(refusedUploadCode(undefined, undefined)).toBeNull();
+    // The sheet and the phone page read the same refusal from the upload client's error.
+    const tus = (status: number, body: string) => ({
+        originalResponse: { getStatus: () => status, getBody: () => body }
+    });
+    expect(uploadRefusal(tus(413, ''))).toBe('too-large');
+    expect(uploadRefusal(tus(422, mediaFailureBody('unsupported')))).toBe('unsupported');
+    expect(uploadRefusal(new Error('network'))).toBeNull();
+    expect(uploadRefusal(null)).toBeNull();
 });
 
 test('every reason says what happened, that nothing else is affected, and what to do', () => {

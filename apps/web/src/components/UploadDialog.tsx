@@ -23,7 +23,7 @@ import { toast } from 'sonner';
 import { UploadFolderField, type MediaFolders } from '~/components/media/MediaFolders';
 import { QrCode } from '~/components/QrCode';
 import { PUBLIC_ASSET_PROJECT_ID } from '~/lib/constants';
-import { mediaFailureText, refusedUploadCode } from '~/lib/mediaFailure';
+import { mediaFailureText, uploadRefusal } from '~/lib/mediaFailure';
 import { transferLabel } from '~/lib/mediaUtils';
 import { enableUploadRecovery, scrubInsecureTusResumeEntries } from '~/lib/tusClient';
 import { $createUploadToken, $revokeUploadToken } from '~/server/projects.fns';
@@ -275,12 +275,7 @@ function ProjectUploadDialog({
 
                 uppy.on('upload-error', (file, error) => {
                     if (!file || !uppyRef.current?.getFile(file.id)) return;
-                    const response = (
-                        error as {
-                            originalResponse?: { getStatus?: () => number; getBody?: () => string };
-                        }
-                    )?.originalResponse;
-                    const code = refusedUploadCode(response?.getStatus?.(), response?.getBody?.());
+                    const code = uploadRefusal(error);
                     const refusal = code ? mediaFailureText(code) : null;
                     if (refusal) refusedRef.current.add(file.id);
                     if (mountedRef.current)

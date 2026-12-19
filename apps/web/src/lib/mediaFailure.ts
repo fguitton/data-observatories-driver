@@ -72,6 +72,14 @@ export function refusedUploadCode(
     return body?.startsWith(prefix) ? classifyMediaError(body) : null;
 }
 
+/** Why an upload client's error says the server refused the file, or null (Uppy's tus error). */
+export function uploadRefusal(error: unknown): MediaFailureCode | null {
+    const response = (
+        error as { originalResponse?: { getStatus?: () => number; getBody?: () => string } } | null
+    )?.originalResponse;
+    return refusedUploadCode(response?.getStatus?.(), response?.getBody?.());
+}
+
 /**
  * What a person reads (content guidelines, Errors): what happened, that nothing else is affected,
  * and what to do next.

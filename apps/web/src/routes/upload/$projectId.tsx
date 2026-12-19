@@ -15,6 +15,7 @@ import Uppy from '@uppy/core';
 import Tus from '@uppy/tus';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { mediaFailureText, uploadRefusal } from '~/lib/mediaFailure';
 import { transferLabel } from '~/lib/mediaUtils';
 import { enableUploadRecovery, scrubInsecureTusResumeEntries } from '~/lib/tusClient';
 import { $validateUploadToken } from '~/server/projects.fns';
@@ -33,6 +34,8 @@ interface FileProgress {
     name: string;
     progress: number;
     receipt?: string;
+    /** Why the server refused a file that can never work: its type or size. */
+    refusal?: string;
     status: 'uploading' | 'complete' | 'error';
 }
 
@@ -139,10 +142,16 @@ function MobileUpload() {
                     setTotalComplete((c) => c + 1);
                 });
 
-                uppy.on('upload-error', (file) => {
+                uppy.on('upload-error', (file, error) => {
                     if (!file) return;
+                    const code = uploadRefusal(error);
+                    const refusal = code
+                        ? mediaFailureText(code).title + '. ' + mediaFailureText(code).body
+                        : undefined;
                     setFiles((prev) =>
-                        prev.map((f) => (f.name === file.name ? { ...f, status: 'error' } : f))
+                        prev.map((f) =>
+                            f.name === file.name ? { ...f, status: 'error', refusal } : f
+                        )
                     );
                 });
             }
@@ -273,7 +282,9 @@ function MobileUpload() {
                                         <span className="text-text-2">{f.receipt}</span>
                                     )}
                                     {f.status === 'error' && (
-                                        <span className="text-err">Not uploaded. Try again.</span>
+                                        <span className="text-err">
+                                            {f.refusal ?? 'Not uploaded. Try again.'}
+                                        </span>
                                     )}
                                     {f.status === 'uploading' && (
                                         <div
