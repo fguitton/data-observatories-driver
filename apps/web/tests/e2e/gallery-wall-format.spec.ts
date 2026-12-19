@@ -47,7 +47,7 @@ test('a signed-out visitor signs in from the card and comes back to the Gallery'
             .toBe(true);
         await page.getByRole('button', { name: PUBLIC_PROJECT }).click();
         const dialog = page.getByRole('dialog');
-        await expect(dialog.getByText('Sign in to show this on a wall.')).toBeVisible();
+        await expect(dialog.getByText('Sign in to show this on a display.')).toBeVisible();
         const signIn = dialog.getByRole('link', { name: 'Sign in' });
         await expect(signIn).toHaveAttribute(
             'href',

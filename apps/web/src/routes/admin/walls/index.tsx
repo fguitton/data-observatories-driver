@@ -56,7 +56,7 @@ function Facility() {
     const [state, setState] = useAdminState<State>('walls:state', 'all');
     const { rows, toolbar, reset } = useAdminRows(
         walls,
-        'Search walls or what they show',
+        'Search displays or what they show',
         (w) => [w.name, w.wallId, w.id, w.site, w.boundProjectId].join(' '),
         [
             {
@@ -94,18 +94,18 @@ function Facility() {
                 actions={
                     <Button variant="outline" disabled={!hydrated} onClick={() => setAdding(true)}>
                         <PlusIcon />
-                        Add wall
+                        Add display
                     </Button>
                 }
             />
             <AttentionSection />
             {walls.length ? (
-                <section aria-label="Walls" className="flex flex-col gap-4">
+                <section aria-label="Displays" className="flex flex-col gap-4">
                     <div className="flex flex-wrap items-center gap-3">
                         {toolbar}
                         <SegmentedControl
                             disabled={!hydrated}
-                            aria-label="Wall state"
+                            aria-label="Display state"
                             value={[state]}
                             onValueChange={([next]) => next && setState(next as State)}
                         >
@@ -133,7 +133,7 @@ function Facility() {
                         </ul>
                     ) : (
                         <EmptyList
-                            title="No walls match"
+                            title="No displays match"
                             reset={() => {
                                 setState('all');
                                 reset?.();
@@ -145,12 +145,12 @@ function Facility() {
                 </section>
             ) : (
                 <EmptyState
-                    title="No walls yet"
-                    body="Add a wall, then enrol its screens by scanning the code each one shows."
+                    title="No displays yet"
+                    body="Add a display, then enrol its screens by scanning the code each one shows."
                     action={
                         <Button disabled={!hydrated} onClick={() => setAdding(true)}>
                             <PlusIcon />
-                            Add wall
+                            Add display
                         </Button>
                     }
                 />

@@ -66,7 +66,7 @@ async function removeLoop(operator: Page, page: string) {
 }
 
 async function askForWall(studio: Page) {
-    await studio.locator('button[title="Show on wall"]').click();
+    await studio.locator('button[title="Show on display"]').click();
     const wall = studio.getByRole('button', { name: new RegExp(WALL) });
     await wall.click();
     // No screen of the wall is connected: the picker asks for a second click.

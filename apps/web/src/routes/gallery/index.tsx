@@ -418,7 +418,7 @@ function HomePage() {
                     return;
                 toast.message(
                     result.reason === 'denied'
-                        ? 'You kept the wall'
+                        ? 'You kept the display'
                         : result.reason === 'unknown_wall'
                           ? 'This display has been removed. Ask a member of staff.'
                           : 'Couldn’t hand over the display. Your project is still showing.'
@@ -500,7 +500,7 @@ function HomePage() {
     const decideOverride = (allow: boolean) => {
         if (!galleryEngine || !pendingOverride) return;
         galleryEngine.decideBindOverride(pendingOverride.requestId, pendingOverride.wallId, allow);
-        // The result toast ("You kept the wall", "This wall no longer exists.") follows from the server.
+        // The result toast ("You kept the display", "This display no longer exists.") follows from the server.
         setPendingOverride(null);
     };
 
@@ -801,7 +801,7 @@ function HomePage() {
                                 }
                                 body={
                                     projectsData.length === 0
-                                        ? 'Projects appear here once they are published for this wall.'
+                                        ? 'Projects appear here once they are published for this display.'
                                         : undefined
                                 }
                             />

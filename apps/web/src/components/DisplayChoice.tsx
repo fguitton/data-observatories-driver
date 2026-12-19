@@ -80,7 +80,7 @@ export function DisplayChoice({
                 >
                     {selectValue === '' && (
                         <option value="">
-                            {isLoading ? 'Finding displays…' : 'Select a wall…'}
+                            {isLoading ? 'Finding displays…' : 'Select a display…'}
                         </option>
                     )}
                     {presets?.map((preset) => {

@@ -57,7 +57,7 @@ One connection reserves one container. The supervisor starts two warm guests, re
 
 Each guest has a read-only root, an 8 MiB temporary directory, no host volumes, no external networking and limits of one CPU, 256 MiB RAM, zero swap and 48 processes. Delegate CPU, memory and pids controllers to the rootless systemd user manager. Guest startup checks the effective limits before accepting project code. The existing five-second call and twelve-second idle deadlines apply.
 
-Use `sudo vizzy status` for pool counts and `sudo vizzy doctor` to request a fresh guest. After supervisor restart the agent removes leftover labelled containers. Test a supervisor restart, task recovery and a wall failover in staging before enabling production traffic.
+Use `sudo vizzy status` for pool counts and `sudo vizzy doctor` to request a fresh guest. After supervisor restart the agent removes leftover labelled containers. Test a supervisor restart, task recovery and a display failover in staging before enabling production traffic.
 
 ## Upgrade and recovery
 

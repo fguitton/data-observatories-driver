@@ -78,7 +78,7 @@ Run the [role migration rehearsal](ROLES.md#rehearse-an-upgrade) and verify the 
 
 **Schedule downtime.** Follow the [migration rehearsal](STUDIO_RC.md#migration-rehearsal) before changing the running installation. This procedure also applies to sites moving from a manually managed service to the agent.
 
-1. Inventory the previous package or service, storage, wall bindings, external demos, active schedules and Git refs. Stop if any application depends on the port-based Serve gateway. Arrange and verify its migration first.
+1. Inventory the previous package or service, storage, what each display shows, external demos, active schedules and Git refs. Stop if any application depends on the port-based Serve gateway. Arrange and verify its migration first.
 2. Freeze writes and stop all old processes, including workers and schedulers. Preserve the original keys and take matching database and media backups. Verify a restore into empty isolated targets. [Backup coverage and exclusions](SHARED_STORAGE.md#offline-application-archive) explain what to save separately.
 3. Follow the [cutover checklist](STUDIO_RC.md#upgrade). Use setup once on new hosts or activation on previously configured hosts. Check one node before adding the rest. An active service can collect external inputs even with no viewers.
 4. Complete the [acceptance checks](#before-reopening-traffic) and record the chosen release, sign-off and recovery point.
@@ -121,7 +121,7 @@ SERVER_DATABASE_URL=... node apps/web/.output/number-releases.mjs --apply
 ## Before reopening traffic
 
 - Sign in with an ordinary project account. Open an existing slide, verify its assets and check the expected Studio controls.
-- Launch a known release from Gallery. Verify the wall, controller, slide navigation and a representative video or tiled image.
+- Launch a known release from Gallery. Verify the display, controller, slide navigation and a representative video or tiled image.
 - Confirm a programmed screen and controller use the intended release. Check one scheduled service and its active source. Reconnect through each load balancer.
 - Compare the cluster inventory and worker queues with the pre-upgrade record. Confirm that live editors can reconnect. Record exceptions and the operator who accepted them.
 

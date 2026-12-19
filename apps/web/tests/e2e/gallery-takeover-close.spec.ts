@@ -68,7 +68,7 @@ test('a Gallery that loses its wall to Studio returns its card to the feed and s
             .locator('button[aria-haspopup="dialog"]')
             .filter({ hasText: PROJECT })
             .click();
-        await galleryPage.getByRole('button', { name: 'Show on wall' }).click();
+        await galleryPage.getByRole('button', { name: 'Show on display' }).click();
         await waitForWallHydrated(wallPage, { source: 'gallery', foregroundLayerCount: 6 });
 
         const editorContext = await createContext(actorStorageState('user_editor'));
@@ -107,7 +107,7 @@ test('a Gallery that loses its wall to Studio returns its card to the feed and s
             }
         );
         const takeover = galleryPage.getByRole('alertdialog', {
-            name: 'Editor Test wants the wall'
+            name: 'Editor Test wants the display'
         });
         await expect(takeover).toBeVisible({ timeout: 15_000 });
         const card = galleryPage.getByRole('dialog').filter({ hasText: PROJECT });
@@ -119,7 +119,9 @@ test('a Gallery that loses its wall to Studio returns its card to the feed and s
         // The Gallery has lost its wall: the card leaves full screen for the feed, says why,
         // and its controller stops connecting.
         await expect(
-            galleryPage.getByText('Someone else is presenting on this wall now.', { exact: true })
+            galleryPage.getByText('Someone else is presenting on this display now.', {
+                exact: true
+            })
         ).toBeVisible();
         await expect(controller).toHaveCount(0);
         await expect(card).toBeHidden();
@@ -136,7 +138,7 @@ test('a Gallery that loses its wall to Studio returns its card to the feed and s
 
         // The visitor may start again from the feed; reopening the card takes nothing back.
         await galleryPage.getByRole('button', { name: PROJECT }).click();
-        await expect(card.getByRole('button', { name: 'Show on wall' })).toBeVisible();
+        await expect(card.getByRole('button', { name: 'Show on display' })).toBeVisible();
         await galleryPage.keyboard.press('Escape');
         await expect(card).toBeHidden();
         // Long enough for an unbind to reach the wall.
@@ -223,7 +225,7 @@ test('a Gallery that gives the wall to another Gallery says so and takes nothing
         await (
             await openCard(a, { hasText: PROJECT })
         )
-            .getByRole('button', { name: 'Show on wall' })
+            .getByRole('button', { name: 'Show on display' })
             .click();
         await expect(presenting(b)).toBeVisible({ timeout: 20_000 });
         await expect(async () => {
@@ -235,9 +237,9 @@ test('a Gallery that gives the wall to another Gallery says so and takes nothing
         await (
             await openCard(b, { hasNotText: PROJECT })
         )
-            .getByRole('button', { name: 'Show on wall' })
+            .getByRole('button', { name: 'Show on display' })
             .click();
-        const ask = a.getByRole('alertdialog', { name: 'Another Gallery wants the wall' });
+        const ask = a.getByRole('alertdialog', { name: 'Another Gallery wants the display' });
         await expect(ask).toBeVisible({ timeout: 10_000 });
         await ask.getByRole('button', { name: 'Hand over the display' }).click();
 
@@ -261,7 +263,7 @@ test('a Gallery that gives the wall to another Gallery says so and takes nothing
         await (
             await openCard(a, { hasText: PROJECT })
         )
-            .getByRole('button', { name: 'Show on wall' })
+            .getByRole('button', { name: 'Show on display' })
             .click();
         await expect(inController(a, 'End presentation now')).toBeVisible({ timeout: 20_000 });
         // B opens A's presentation full screen too; minimised, its feed is in reach again.
@@ -277,7 +279,7 @@ test('a Gallery that gives the wall to another Gallery says so and takes nothing
         await inController(a, 'End presentation now').press('Enter');
         const undo = a.locator('[data-sonner-toast] button', { hasText: 'Undo' }).last();
         await expect(undo).toBeVisible();
-        await next.getByRole('button', { name: 'Show on wall' }).click();
+        await next.getByRole('button', { name: 'Show on display' }).click();
         await expect(presenting(a)).toBeVisible({ timeout: 5_000 });
         await undo.click();
         await expect(

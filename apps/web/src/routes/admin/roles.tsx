@@ -98,7 +98,7 @@ function Roles() {
             <p className="max-w-160 text-text-2">
                 Only {PUBLISHERS} publish, and only projects they own or edit. What someone may do
                 inside a project comes from their project role (owner, editor, viewer), set on each
-                project: a project viewer looks at the slides and changes nothing. Acting on wall
+                project: a project viewer looks at the slides and changes nothing. Acting on display
                 hardware happens in the hardware manager with the person’s own account.
             </p>
         </>

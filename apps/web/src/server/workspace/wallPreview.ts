@@ -53,7 +53,7 @@ export async function previewWall(
 ) {
     const { wall: wallId, commit, slide, artifact } = input;
     const wall = await dbCol.walls.findByWallId(wallId);
-    if (!wall) throw new WorkspaceError('Unknown wall');
+    if (!wall) throw new WorkspaceError('Unknown display');
     if (input.token) {
         if (wall.boundProjectId !== repo.id || wall.programPreview?.id !== input.token)
             throw new WorkspaceError('Preview has ended', 409);

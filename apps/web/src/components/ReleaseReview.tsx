@@ -123,7 +123,7 @@ function ComposedPreview({
                     value={panel}
                     onChange={(e) => setPanel(Number(e.target.value))}
                 >
-                    <option value={-1}>Wall overview · scaled</option>
+                    <option value={-1}>Display overview · scaled</option>
                     {Array.from({ length: layout.columns * layout.rows }, (_, i) => (
                         <option value={i} key={i}>
                             Column {(i % layout.columns) + 1} · Row{' '}
@@ -344,7 +344,7 @@ export function ReleaseReview({
                     ' for 5 minutes? ' +
                     (target.occupied
                         ? 'What the room is watching stops for that time.'
-                        : 'The wall will show the selected slide.')
+                        : 'The display will show the selected slide.')
             )
         )
             return;

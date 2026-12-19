@@ -53,20 +53,20 @@ interface WallShape {
  */
 export function bindFailureMessage(reason: BindWallFailure | null, wall?: WallShape | null) {
     const because = {
-        not_allowed: 'this Gallery cannot show on that wall',
-        signage_owned: 'signage runs on this wall',
-        unknown_wall: 'this wall is not set up',
+        not_allowed: 'this Gallery cannot show on that display',
+        signage_owned: 'signage runs on this display',
+        unknown_wall: 'this display is not set up',
         invalid_slide: 'this release changed. Try again',
         invalid_commit: 'this release changed. Try again',
         invalid_stage: 'this release changed. Try again',
         stale_binding: 'this release changed. Try again',
         layout_mismatch: wall
-            ? `this wall needs a ${wall.columns} × ${wall.rows} presentation`
-            : 'this presentation does not fit this wall',
-        bind_failed: 'the wall did not respond',
-        room_kept: 'the Gallery presenting on this wall kept it',
+            ? `this display needs a ${wall.columns} × ${wall.rows} presentation`
+            : 'this presentation does not fit this display',
+        bind_failed: 'the display did not respond',
+        room_kept: 'the Gallery presenting on this display kept it',
         no_answer: 'nobody at the other Gallery answered',
-        replaced: 'a newer request for this wall replaced yours'
+        replaced: 'a newer request for this display replaced yours'
     } satisfies Record<BindWallFailure, string>;
     return `Nothing changed, because ${reason ? because[reason] : because.bind_failed}.`;
 }

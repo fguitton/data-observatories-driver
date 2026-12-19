@@ -421,8 +421,8 @@ function ProjectCardDialogBody({
                                             The controller couldn’t connect
                                         </p>
                                         <p className="text-ui text-text-2">
-                                            The presentation is still on the wall. Try again, or end
-                                            it from the side bar.
+                                            The presentation is still on the display. Try again, or
+                                            end it from the side bar.
                                         </p>
                                         <Button
                                             variant="outline"
@@ -436,7 +436,7 @@ function ProjectCardDialogBody({
                                 ) : (
                                     <p className="flex items-center gap-3 text-ui text-text-2">
                                         <CircleNotchIcon className="size-5 animate-spin" />
-                                        Connecting to wall…
+                                        Connecting to display…
                                     </p>
                                 )}
                             </div>
@@ -511,7 +511,7 @@ function ProjectCardDialogBody({
                                     className="flex flex-1 items-center gap-3 text-ui text-text-2"
                                 >
                                     <CircleNotchIcon className="size-5 animate-spin" />
-                                    Showing on {wallName ?? 'the wall'}…
+                                    Showing on {wallName ?? 'the display'}…
                                 </p>
                             ) : showError ? (
                                 <>
@@ -519,7 +519,7 @@ function ProjectCardDialogBody({
                                         <WarningIcon className="mt-0.5 size-5 shrink-0 text-warn" />
                                         <div>
                                             <p className="text-ui font-semibold">
-                                                Couldn’t show it on the wall
+                                                Couldn’t show it on the display
                                             </p>
                                             <p className="text-xs text-text-2">{showError}</p>
                                         </div>
@@ -538,7 +538,7 @@ function ProjectCardDialogBody({
                                     onClick={() => void handleShowOnWall()}
                                 >
                                     <PlayIcon weight="fill" />
-                                    Show on wall
+                                    Show on display
                                 </Button>
                             )
                         ) : showUnavailableMessage && signInHref ? (
@@ -567,7 +567,7 @@ function ProjectCardDialogBody({
                                     aria-describedby={`${reasonId}`}
                                 >
                                     <PlayIcon weight="fill" />
-                                    Show on wall
+                                    Show on display
                                 </Button>
                             </>
                         ) : null}

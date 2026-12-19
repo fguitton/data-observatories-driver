@@ -93,7 +93,7 @@ test('gallery binding converges across the wall and enrolled controller while po
             .locator('button[aria-haspopup="dialog"]')
             .filter({ hasText: 'Harness Public Project' })
             .click();
-        await galleryPage.getByRole('button', { name: 'Show on wall' }).click();
+        await galleryPage.getByRole('button', { name: 'Show on display' }).click();
 
         await waitForWallHydrated(wallPage, {
             source: 'gallery',

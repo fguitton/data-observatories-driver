@@ -93,9 +93,9 @@ test('server dry run maps an exception and keeps test logs out of live history',
     await expect(page.getByRole('heading', { name: 'Server code', exact: true })).toBeVisible();
     await expect(page.getByRole('tab', { name: /^Services/ })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole('tab', { name: /^Walls/ }).click();
+    await page.getByRole('tab', { name: /^Displays/ }).click();
     // The panel being left stays mounted while it animates out, so name the one shown.
-    await expect(page.getByRole('tabpanel', { name: /^Walls/ })).toBeVisible();
+    await expect(page.getByRole('tabpanel', { name: /^Displays/ })).toBeVisible();
     await expect
         .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
         .toBeLessThanOrEqual(0);

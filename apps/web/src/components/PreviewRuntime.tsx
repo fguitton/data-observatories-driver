@@ -191,7 +191,7 @@ export function PreviewRuntime({
                             <>
                                 <p className="text-xs text-text-2">
                                     Reset clears test data for everyone. Stopping ends the shared
-                                    test.{data.automatic && ' A live wall can start it again.'}
+                                    test.{data.automatic && ' A live display can start it again.'}
                                 </p>
                                 <div className="flex flex-wrap gap-2">
                                     {(data.mode !== 'sandbox' || data.canManageInputs) && (

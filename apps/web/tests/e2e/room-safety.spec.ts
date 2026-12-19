@@ -307,7 +307,7 @@ test('a second Gallery asks the room, and the hold and its alternative behave as
             });
         }).toPass({ timeout: 20_000 });
         await showProject(b, { hasNotText: PUBLIC_PROJECT });
-        const card = a.getByRole('alertdialog', { name: 'Another Gallery wants the wall' });
+        const card = a.getByRole('alertdialog', { name: 'Another Gallery wants the display' });
         await expect(card).toBeVisible({ timeout: 10_000 });
         // GAL-45: the card is the only announcement; no toast repeats it.
         await expect(a.getByText(/wants to take over/)).toHaveCount(0);
@@ -315,10 +315,10 @@ test('a second Gallery asks the room, and the hold and its alternative behave as
         // GAL-45: Esc means Keep.
         await a.keyboard.press('Escape');
         await expect(card).toBeHidden();
-        await expect(a.getByText('You kept the wall')).toBeVisible();
+        await expect(a.getByText('You kept the display')).toBeVisible();
         await expect(
             b.getByRole('alert').filter({
-                hasText: 'Nothing changed, because the Gallery presenting on this wall kept it.'
+                hasText: 'Nothing changed, because the Gallery presenting on this display kept it.'
             })
         ).toBeVisible({ timeout: 10_000 });
         await expect(a.getByText('Presenting', { exact: true }).first()).toBeVisible();
@@ -414,7 +414,7 @@ test('the takeover card counts down the time left, even on a kiosk clock running
         }).toPass({ timeout: 20_000 });
         await showProject(b, { hasNotText: PUBLIC_PROJECT });
 
-        const card = a.getByRole('alertdialog', { name: 'Another Gallery wants the wall' });
+        const card = a.getByRole('alertdialog', { name: 'Another Gallery wants the display' });
         await expect(card).toBeVisible({ timeout: 10_000 });
         await expect(card.getByText(/answer within 1[5-9] s|answer within 20 s/)).toBeVisible();
         // Still asking a few seconds later: the skew did not lapse it.
@@ -481,7 +481,7 @@ test('Studio asks a Gallery that is reloading, and goes live directly once it is
         );
         await waitForCanvasReady(studio, '#slate canvas');
         const ask = async (expected: Locator) => {
-            await studio.locator('button[title="Show on wall"]').click();
+            await studio.locator('button[title="Show on display"]').click();
             const wall = studio.getByRole('button', { name: new RegExp(wallName) });
             await wall.click();
             // No screen of the wall is connected: the picker asks for a second click.
@@ -508,7 +508,9 @@ test('Studio asks a Gallery that is reloading, and goes live directly once it is
         await ask(studio.getByText(`Asking the room on ${wallName}`));
         gallery = await galleryContext.newPage();
         await gallery.goto(`/gallery?w=${ownershipWallId}&c=0&r=0&enroll`);
-        const takeover = gallery.getByRole('alertdialog', { name: 'Editor Test wants the wall' });
+        const takeover = gallery.getByRole('alertdialog', {
+            name: 'Editor Test wants the display'
+        });
         await expect(takeover).toBeVisible({ timeout: 15_000 });
         await takeover.getByRole('button', { name: 'Hand over the display' }).click();
         await expect(live).toBeVisible({ timeout: 15_000 });
@@ -522,7 +524,7 @@ test('Studio asks a Gallery that is reloading, and goes live directly once it is
         ).newPage();
         await other.goto(`/quarry/editor/${publicProjectId}/${publicCommitId}/${publicSlideId}`);
         await waitForCanvasReady(other, '#slate canvas');
-        await other.locator('button[title="Show on wall"]').click();
+        await other.locator('button[title="Show on display"]').click();
         await other.getByRole('button', { name: new RegExp(wallName) }).click();
         await expect(other.getByText(`LIVE on ${wallName}`)).toBeVisible({ timeout: 15_000 });
         await studio.waitForTimeout(GALLERY_GRACE_MS + 1_000);

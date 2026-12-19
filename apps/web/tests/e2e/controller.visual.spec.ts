@@ -78,7 +78,7 @@ test('controller renders the canonical bound composition @visual', async ({ brow
             .locator('button[aria-haspopup="dialog"]')
             .filter({ hasText: 'Harness Public Project' })
             .click();
-        await galleryPage.getByRole('button', { name: 'Show on wall' }).click();
+        await galleryPage.getByRole('button', { name: 'Show on display' }).click();
         presenting = { gallery: galleryPage, wall: wallPage };
 
         await waitForWallHydrated(wallPage, { source: 'gallery', foregroundLayerCount: 6 });

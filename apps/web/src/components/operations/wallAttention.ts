@@ -50,7 +50,7 @@ export function partialCounts(walls: readonly WallScreens[]): AttentionItem | nu
         id: 'walls:partial',
         level: 'warn',
         title: 'Screen counts are incomplete',
-        body: 'A server has not reported its screens yet, so walls may have more connected than shown.',
+        body: 'A server has not reported its screens yet, so displays may have more connected than shown.',
         to: { to: '/admin/capacity' },
         action: 'Investigate'
     };

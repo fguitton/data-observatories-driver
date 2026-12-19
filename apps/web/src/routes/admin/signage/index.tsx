@@ -53,7 +53,7 @@ function SignageIndex() {
                 <EmptyState
                     icon={SlideshowIcon}
                     title="No loops yet"
-                    body="Create a loop, add published slides and choose the walls it plays on."
+                    body="Create a loop, add published slides and choose the displays it plays on."
                     action={
                         <Button variant="outline" onClick={() => setCreating(true)}>
                             New loop
@@ -95,7 +95,7 @@ function SignageIndex() {
                                             {s.entries.length}{' '}
                                             {s.entries.length === 1 ? 'slide' : 'slides'} ·{' '}
                                             {s.targetWallIds.length}{' '}
-                                            {s.targetWallIds.length === 1 ? 'wall' : 'walls'}
+                                            {s.targetWallIds.length === 1 ? 'display' : 'displays'}
                                         </span>
                                         <Status
                                             className="w-24"

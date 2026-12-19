@@ -7,13 +7,13 @@ import { grantLoss, heldElsewhere, WALL_LOSS_NOTICE } from '../../src/lib/wallLo
 test('a role or scope refusal says the Gallery may no longer present, blaming nobody', () => {
     for (const stillOurs of [true, false])
         expect(grantLoss('not-allowed', stillOurs)).toBe('not-allowed');
-    expect(WALL_LOSS_NOTICE['not-allowed']).toBe('You can no longer present on this wall');
+    expect(WALL_LOSS_NOTICE['not-allowed']).toBe('You can no longer present on this display');
     expect(WALL_LOSS_NOTICE['not-allowed']).not.toContain('Someone else');
 });
 
 test('only another session on the wall reads as someone else presenting', () => {
     expect(grantLoss('taken', false)).toBe('taken');
-    expect(WALL_LOSS_NOTICE.taken).toBe('Someone else is presenting on this wall now.');
+    expect(WALL_LOSS_NOTICE.taken).toBe('Someone else is presenting on this display now.');
     // A stale answer while the wall is still this card's, or an empty wall, loses nothing.
     expect(grantLoss('taken', true)).toBeNull();
     expect(grantLoss('unbound', false)).toBeNull();

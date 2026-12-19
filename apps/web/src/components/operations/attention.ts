@@ -27,7 +27,7 @@ type Health = Awaited<ReturnType<typeof $programHealth>>;
  * devices that could not be read are an `error`, never "all clear".
  */
 /** Shown on the Facility page and named by the rail's marker when walls or devices fail to load. */
-export const ATTENTION_FAILED = 'Could not check the walls and devices';
+export const ATTENTION_FAILED = 'Could not check the displays and devices';
 
 export function facilityAttention(
     walls: Source<Wall[]>,
@@ -101,7 +101,10 @@ export function facilityAttention(
             id: 'devices:pending',
             level: 'info',
             title: `${pending} ${pending === 1 ? 'device' : 'devices'} awaiting enrolment`,
-            body: 'Enrol them on their wall by scanning the code they show.',
+            body:
+                pending === 1
+                    ? 'Enrol it on its display by scanning the code it shows.'
+                    : 'Enrol them on their display by scanning the code they show.',
             to: { to: '/admin/devices', search: { status: 'pending' } },
             action: 'Review'
         });

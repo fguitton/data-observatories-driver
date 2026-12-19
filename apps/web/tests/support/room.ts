@@ -42,10 +42,10 @@ export async function showProject(
 ) {
     const card = gallery.locator('button[aria-haspopup="dialog"]').filter(title).first();
     await card.click();
-    // A minimised presentation keeps its own Show on wall; use the opened card's.
+    // A minimised presentation keeps its own Show on display; use the opened card's.
     const content = await card.getAttribute('aria-controls');
     await gallery
         .locator(`[id="${content}"]`)
-        .getByRole('button', { name: 'Show on wall' })
+        .getByRole('button', { name: 'Show on display' })
         .click();
 }

@@ -102,7 +102,7 @@ export function SlatePreview({
                     const pointer = e.target.getStage()?.getPointerPosition()?.x ?? 0;
                     scrollTo(pointer / Math.max(previewScale, 1e-6) - span.width / 2);
                 }}
-                aria-label="Whole wall"
+                aria-label="Whole display"
                 className="block cursor-pointer bg-stage"
             >
                 <Layer>

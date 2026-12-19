@@ -453,13 +453,13 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         const overview = await page.context().newPage();
         await overview.goto('/quarry/projects/' + project);
         // The publication overview lives in Overview's Needs attention (STU-P-18); the walls and
-        // the release each shows are in Run's Walls tab.
+        // the release each shows are in Run's Displays tab.
         const summary = overview.getByRole('region', { name: 'Needs attention' });
         await expect(summary).toContainText('Showing on 2 displays now');
         await summary.getByRole('link', { name: 'Server code', exact: true }).click();
-        await overview.getByRole('tab', { name: /^Walls/ }).click();
+        await overview.getByRole('tab', { name: /^Displays/ }).click();
         // The panel being left stays mounted while it animates out, so name the one shown.
-        await expect(overview.getByRole('tabpanel', { name: /^Walls/ })).toContainText(
+        await expect(overview.getByRole('tabpanel', { name: /^Displays/ })).toContainText(
             'release ' + live.published.slice(-8)
         );
         await overview.close();
@@ -792,7 +792,7 @@ test('Runtime separates canvas-only, missing code and unavailable presentation r
             'A published version of this presentation can’t be found. Publish it again.'
         );
         await expect(notice(0)).toHaveCount(0);
-        await page.getByRole('tab', { name: /^Walls/ }).click();
+        await page.getByRole('tab', { name: /^Displays/ }).click();
         for (const wall of walls)
             await expect(page.getByRole('row').filter({ hasText: wall.wallId })).toContainText(
                 wall.boundCommitId.slice(-8)

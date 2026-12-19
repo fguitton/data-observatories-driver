@@ -198,7 +198,7 @@ function Runtime() {
                     </TabsTrigger>
                     <TabsTrigger value="feeds">Feeds</TabsTrigger>
                     <TabsTrigger value="walls">
-                        Walls <Count n={data.walls.length} />
+                        Displays <Count n={data.walls.length} />
                     </TabsTrigger>
                     <TabsTrigger value="activity">Activity</TabsTrigger>
                     <TabsTrigger value="files">Files</TabsTrigger>
@@ -709,12 +709,14 @@ function Walls({ data }: { data: Report }) {
         return (
             <EmptyState
                 icon={TerminalWindowIcon}
-                title="No wall shows this project"
+                title="No display shows this project"
                 body="Server code set to run only while on a display starts when a display shows this project."
             />
         );
     return (
-        <Table head={['Wall', 'Shows', 'Screens', 'Controllers', 'Server code for this display']}>
+        <Table
+            head={['Display', 'Shows', 'Screens', 'Controllers', 'Server code for this display']}
+        >
             {data.walls.map((w) => {
                 const run = data.current.find((r) => r.id === w.commit + ':backend:' + w.id);
                 const backend = data.pins.some((p) => p.commit === w.commit && p.backend);
@@ -792,7 +794,7 @@ function Minutes({ data }: { data: Report }) {
             <EmptyState
                 icon={TerminalWindowIcon}
                 title="No activity in the last hour"
-                body="Services and wall code report their work here each minute."
+                body="Services and display code report their work here each minute."
             />
         );
     const rows = subject.run?.history ?? [];

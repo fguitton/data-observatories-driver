@@ -93,7 +93,7 @@ describe('Facility counts across the cluster (decision 95; OPS-02, OPS-13, OPS-1
             screen(1, 0, 'c'),
             screen(0, 0, null)
         ];
-        // Run's Walls table and the editors' wall count.
+        // Run's Displays table and the editors' wall count.
         expect(distinctScreens(screens)).toHaveLength(4);
         // Facility, with no layout: three enrolled devices connected, one waiting.
         expect(wallScreenCounts('lab', { screens, complete: true }, null, 3, assigned)).toEqual({

@@ -38,7 +38,7 @@ test('editor takeover approval and last-editor disconnect hand ownership back to
             .locator('button[aria-haspopup="dialog"]')
             .filter({ hasText: 'Harness Public Project' })
             .click();
-        await galleryPage.getByRole('button', { name: 'Show on wall' }).click();
+        await galleryPage.getByRole('button', { name: 'Show on display' }).click();
     };
 
     try {
@@ -142,7 +142,7 @@ test('editor takeover approval and last-editor disconnect hand ownership back to
 
         // The room device names the requester and never shows their email (GAL-45).
         const takeover = galleryPage.getByRole('alertdialog', {
-            name: 'Editor Test wants the wall'
+            name: 'Editor Test wants the display'
         });
         await expect(takeover).toBeVisible({ timeout: 15_000 });
         await expect(takeover).not.toContainText('@');

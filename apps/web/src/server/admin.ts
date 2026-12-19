@@ -314,7 +314,9 @@ async function wallLayoutTemplate(layout: StageLayout | null, actorEmail: string
     const parsed = StageLayout.parse(layout);
     const limits = await getStageLayoutLimits();
     if (parsed.columns > limits.maxColumns || parsed.rows > limits.maxRows) {
-        throw new Error(`Wall template grid cannot exceed ${limits.maxColumns}×${limits.maxRows}`);
+        throw new Error(
+            `Display template grid cannot exceed ${limits.maxColumns}×${limits.maxRows}`
+        );
     }
     return { ...parsed, configuredAt: Date.now(), configuredBy: actorEmail };
 }

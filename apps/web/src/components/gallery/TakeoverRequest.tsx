@@ -98,7 +98,7 @@ export function TakeoverRequest({
                     </div>
                     <div className="min-w-0">
                         <h2 id="takeover-title" className="text-title font-semibold">
-                            {requester ?? 'Someone'} wants the wall
+                            {requester ?? 'Someone'} wants the display
                         </h2>
                         <p
                             id="takeover-detail"

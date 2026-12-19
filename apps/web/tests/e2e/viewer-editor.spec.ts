@@ -42,7 +42,7 @@ test('a project viewer opens the editor read-only, and the server still refuses 
             'Redo slide change',
             'Save version',
             'Publish…',
-            'Show on wall'
+            'Show on display'
         ])
             await expect(viewer.getByRole('button', { name })).toHaveCount(0);
         await expect(viewer.getByRole('toolbar', { name: 'Tools' })).toHaveCount(0);

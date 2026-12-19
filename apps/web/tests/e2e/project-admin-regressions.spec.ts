@@ -82,7 +82,7 @@ test.describe('project scoped audits tab access control', () => {
 test.describe('wall administration form', () => {
     test.use({ storageState: actorStorageState('user_admin') });
 
-    // Every wall a test adds is deleted after it through the Delete wall action, so later specs
+    // Every wall a test adds is deleted after it through the Delete display action, so later specs
     // (the Facility screenshot among them) see only the fixture walls.
     const added: string[] = [];
     test.afterEach(async ({ page }) => {
@@ -93,18 +93,18 @@ test.describe('wall administration form', () => {
                 .getByRole('button', { name: /^Actions for / })
                 .first()
                 .click();
-            await page.getByRole('menuitem', { name: 'Delete wall' }).click();
+            await page.getByRole('menuitem', { name: 'Delete display' }).click();
             await page.getByRole('textbox', { name: `Type ${slug} to confirm` }).fill(slug);
-            await page.getByRole('button', { name: 'Delete wall', exact: true }).click();
+            await page.getByRole('button', { name: 'Delete display', exact: true }).click();
             await expect(page).toHaveURL(/\/admin\/walls$/);
         }
     });
 
-    /** Opens Add wall; the button waits for hydration, so a click is never lost. */
+    /** Opens Add display; the button waits for hydration, so a click is never lost. */
     async function openAddWall(page: Page, slug: string) {
         added.push(slug);
         await page.goto('/admin/walls');
-        await page.getByRole('button', { name: 'Add wall' }).first().click();
+        await page.getByRole('button', { name: 'Add display' }).first().click();
         const dialog = page.getByRole('dialog');
         await dialog.getByRole('textbox', { name: 'Address' }).fill(slug);
         return dialog;
@@ -117,7 +117,7 @@ test.describe('wall administration form', () => {
         // click opens the dialog instead of being lost.
         const release = await holdHydration(page);
         await page.goto('/admin/walls', { waitUntil: 'commit' });
-        const add = page.getByRole('button', { name: 'Add wall' }).first();
+        const add = page.getByRole('button', { name: 'Add display' }).first();
         await expect(add).toBeVisible({ timeout: 20000 });
         const clicked = add.click();
         await page.waitForTimeout(500);
@@ -126,7 +126,7 @@ test.describe('wall administration form', () => {
         const dialog = page.getByRole('dialog');
         await expect(dialog).toBeVisible();
         const input = dialog.getByRole('textbox', { name: 'Address' });
-        const addButton = dialog.getByRole('button', { name: 'Add wall' });
+        const addButton = dialog.getByRole('button', { name: 'Add display' });
         await expect(addButton).toBeDisabled();
         await input.fill('   ');
         await expect(addButton).toBeDisabled();
@@ -137,11 +137,11 @@ test.describe('wall administration form', () => {
         await expect(page.getByText(`${wallSlug} added`).last()).toBeVisible();
         await expect(page).toHaveURL(new RegExp(`/admin/walls/${wallSlug}$`));
         await page.goto('/admin/walls');
-        await page.getByPlaceholder('Search walls or what they show').fill(wallSlug);
+        await page.getByPlaceholder('Search displays or what they show').fill(wallSlug);
         // A new wall's screens have not joined yet, so Needs attention names it too.
         await expect(
             page
-                .getByRole('region', { name: 'Walls' })
+                .getByRole('region', { name: 'Displays' })
                 .getByRole('listitem')
                 .filter({ hasText: wallSlug })
         ).toHaveCount(1);
@@ -150,16 +150,16 @@ test.describe('wall administration form', () => {
     test('renames a wall without giving it a screen layout', async ({ page }) => {
         const wallSlug = `harness-renamed-${Date.now().toString(36)}`;
         const dialog = await openAddWall(page, wallSlug);
-        await dialog.getByRole('button', { name: 'Add wall' }).click();
+        await dialog.getByRole('button', { name: 'Add display' }).click();
         await expect(page).toHaveURL(new RegExp(`/admin/walls/${wallSlug}$`));
         await expect(page.getByRole('heading', { name: wallSlug, level: 1 })).toBeVisible();
         // A new wall starts with the dialog's grid; clearing it leaves the wall without one.
         await page.getByRole('button', { name: `Actions for ${wallSlug}` }).click();
-        await page.getByRole('menuitem', { name: 'Set up wall' }).click();
+        await page.getByRole('menuitem', { name: 'Set up display' }).click();
         await page.getByRole('dialog').getByRole('button', { name: 'Clear layout' }).click();
         await expect(page.getByText('No screen layout yet')).toBeVisible();
         await page.getByRole('button', { name: `Actions for ${wallSlug}` }).click();
-        await page.getByRole('menuitem', { name: 'Set up wall' }).click();
+        await page.getByRole('menuitem', { name: 'Set up display' }).click();
         const setup = page.getByRole('dialog');
         await setup.getByRole('textbox', { name: 'Name' }).fill('Harness renamed wall');
         await setup.getByRole('button', { name: 'Save', exact: true }).click();
@@ -173,12 +173,12 @@ test.describe('wall administration form', () => {
     test('saves a wall set-up in one step, or not at all', async ({ page }) => {
         const wallSlug = `harness-setup-${Date.now().toString(36)}`;
         const dialog = await openAddWall(page, wallSlug);
-        await dialog.getByRole('button', { name: 'Add wall' }).click();
+        await dialog.getByRole('button', { name: 'Add display' }).click();
         await expect(page).toHaveURL(new RegExp(`/admin/walls/${wallSlug}$`));
         // The URL changes before the wall page replaces the list, whose row has the same menu.
         await expect(page.getByRole('heading', { name: wallSlug, level: 1 })).toBeVisible();
         await page.getByRole('button', { name: `Actions for ${wallSlug}` }).click();
-        await page.getByRole('menuitem', { name: 'Set up wall' }).click();
+        await page.getByRole('menuitem', { name: 'Set up display' }).click();
         const setup = page.getByRole('dialog');
         await setup.getByRole('textbox', { name: 'Name' }).fill('Harness refused set-up');
         await setup.getByRole('spinbutton', { name: 'Columns' }).fill('99');
@@ -194,13 +194,13 @@ test.describe('wall administration form', () => {
         const wallSlug = `harness-layout-${Date.now().toString(36)}`;
         const dialog = await openAddWall(page, wallSlug);
         await dialog.getByRole('spinbutton', { name: 'Columns' }).fill('99');
-        await dialog.getByRole('button', { name: 'Add wall' }).click();
+        await dialog.getByRole('button', { name: 'Add display' }).click();
         await expect(page.getByText(/cannot exceed/).last()).toBeVisible();
         await expect(dialog).toBeVisible();
         // The refused layout left no wall behind, so the corrected one adds it.
         await dialog.getByRole('spinbutton', { name: 'Columns' }).fill('2');
         await dialog.getByRole('spinbutton', { name: 'Rows' }).fill('1');
-        await dialog.getByRole('button', { name: 'Add wall' }).click();
+        await dialog.getByRole('button', { name: 'Add display' }).click();
         await expect(page).toHaveURL(new RegExp(`/admin/walls/${wallSlug}$`));
         await expect(page.getByText('2 × 1 · 1920 × 1080')).toBeVisible();
     });
@@ -210,7 +210,7 @@ test.describe('wall administration form', () => {
         const dialog = await openAddWall(page, wallSlug);
         await dialog.getByRole('spinbutton', { name: 'Columns' }).fill('2');
         await dialog.getByRole('spinbutton', { name: 'Rows' }).fill('1');
-        await dialog.getByRole('button', { name: 'Add wall' }).click();
+        await dialog.getByRole('button', { name: 'Add display' }).click();
         await expect(page).toHaveURL(new RegExp(`/admin/walls/${wallSlug}$`));
         const screens = page.getByRole('region', { name: 'Screens' });
         await expect(screens.getByRole('img', { name: 'Screen 1, not connected' })).toBeVisible();
@@ -256,7 +256,7 @@ test.describe('wall administration form', () => {
         await expect(
             page
                 .getByRole('navigation', { name: 'Operations' })
-                .getByRole('img', { name: 'Could not check the walls and devices' })
+                .getByRole('img', { name: 'Could not check the displays and devices' })
         ).toBeVisible({ timeout: 20000 });
     });
 

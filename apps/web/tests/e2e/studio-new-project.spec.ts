@@ -35,12 +35,12 @@ test('a new project shows its missing fields, opens in the editor and can branch
     await create.click();
     const format = page.getByRole('combobox', { name: 'Display size' });
     await expect(format).toBeFocused();
-    await expect(page.getByText('Choose a wall format.')).toBeVisible();
+    await expect(page.getByText('Choose a display size.')).toBeVisible();
     await expect(page).toHaveURL('/quarry/projects/new');
     // Only the facility's displays are offered, to everyone; none can be given a size of its own.
     await expect(format.locator('option', { hasText: 'Custom size' })).toHaveCount(0);
     await format.selectOption({ index: 1 });
-    await expect(page.getByText('Choose a wall format.')).toHaveCount(0);
+    await expect(page.getByText('Choose a display size.')).toHaveCount(0);
     await create.click();
 
     // A new project has nothing to resume: it opens in the editor.

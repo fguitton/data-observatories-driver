@@ -48,10 +48,10 @@ export const Route = createFileRoute('/admin/walls/$wallId/')({
             adminWallQueryOptions(params.wallId)
         );
         void context.queryClient.prefetchQuery(adminDevicesForWallQueryOptions(params.wallId));
-        return { wallName: wall?.name || wall?.wallId || 'Wall' };
+        return { wallName: wall?.name || wall?.wallId || 'Display' };
     },
     head: ({ loaderData }) => ({
-        meta: [{ title: `${loaderData?.wallName ?? 'Wall'} · Operations · Vizzy Studio` }]
+        meta: [{ title: `${loaderData?.wallName ?? 'Display'} · Operations · Vizzy Studio` }]
     }),
     component: WallPage
 });
@@ -69,7 +69,7 @@ function WallPage() {
     const name = wallName(wall);
     return (
         <>
-            <nav aria-label="Walls" className="-mb-2 flex gap-1 overflow-x-auto">
+            <nav aria-label="Displays" className="-mb-2 flex gap-1 overflow-x-auto">
                 <Link
                     to="/admin/devices"
                     className="flex h-control shrink-0 items-center gap-2 rounded-ctl px-3 text-text-2 hover:bg-hover hover:text-text"
@@ -203,7 +203,7 @@ function ScreenMap({ wall }: { wall: WallDetail }) {
             <EmptyState
                 icon={MonitorIcon}
                 title="No screen layout yet"
-                body="Connect the wall's screens, or set the layout from the wall menu."
+                body="Connect the display's screens, or set the layout from the display menu."
             />
         );
     const online = new Set(wall.connectedScreens.map((s) => `${s.col}:${s.row}`));
@@ -342,7 +342,7 @@ function WallFacts({ wall }: { wall: WallDetail }) {
             </div>
             <div>
                 <dt className="text-text-2">Drafts</dt>
-                <dd>{wall.allowLivePreview ? 'Allowed on this wall' : 'Not allowed'}</dd>
+                <dd>{wall.allowLivePreview ? 'Allowed on this display' : 'Not allowed'}</dd>
             </div>
         </dl>
     );
@@ -360,7 +360,7 @@ function Diagnostics({ wall }: { wall: WallDetail }) {
             void queryClient.invalidateQueries({
                 queryKey: adminWallQueryOptions(wall.wallId).queryKey
             });
-            toast.success(enabled ? 'Timing shows on the wall' : 'Timing overlay stopped');
+            toast.success(enabled ? 'Timing shows on the display' : 'Timing overlay stopped');
         },
         onError: (e: Error) => toast.error(e.message)
     });
@@ -385,7 +385,7 @@ function Diagnostics({ wall }: { wall: WallDetail }) {
                         On until <DateDisplay value={wall.timingUntil} />
                     </Status>
                 ) : !wall.timingAvailable ? (
-                    <span className="text-text-2">Show something on the wall to use this.</span>
+                    <span className="text-text-2">Show something on the display to use this.</span>
                 ) : null}
             </div>
         </section>

@@ -1,6 +1,11 @@
 import { resolve } from 'node:path';
 
-import { waitForGalleryReady, actorStorageState, waitForFonts } from '../support/harness';
+import {
+    waitForGalleryReady,
+    actorStorageState,
+    readHarnessManifest,
+    waitForFonts
+} from '../support/harness';
 import { test, expect } from '../support/test';
 
 const stylePath = ['visual', 'project-surfaces'].map((name) =>
@@ -20,7 +25,15 @@ test('Gallery project details @visual', async ({ page }) => {
 
 test.describe('Project management', () => {
     test.use({ storageState: actorStorageState('user_admin') });
-    test('Administration wall list and filters @visual', async ({ page }) => {
+    test('Administration wall list and filters @visual', async ({ page, harnessDatabase }) => {
+        // Earlier specs open display pages in fresh browsers, which register as devices awaiting
+        // enrolment; how many land before their page closes varies. The image starts from the
+        // seeded devices.
+        const seeded = Object.keys(readHarnessManifest().devices);
+        await harnessDatabase
+            // oxlint-disable-next-line repo/no-direct-db-collection -- Playwright has no in-process gateway.
+            .collection<{ deviceId: string; status: string }>('devices')
+            .deleteMany({ status: 'pending', deviceId: { $nin: seeded } });
         // Whether the stack's preview compiler answers depends on the runner, so the programmable
         // services check is held at ready: the image does not change with it. The real answer is
         // covered by "Needs attention shows the services check as the server answers it" in
@@ -38,7 +51,7 @@ test.describe('Project management', () => {
             });
         });
         await page.goto('/admin/walls');
-        await page.getByPlaceholder('Search walls or what they show').fill('Test Wall 1');
+        await page.getByPlaceholder('Search displays or what they show').fill('Test Wall 1');
         await expect(page.getByRole('link', { name: 'Test Wall 1', exact: true })).toHaveCount(1);
         await expect(page.getByText('Test Wall 1', { exact: true })).toBeVisible();
         await expect.poll(() => healthChecks).toBeGreaterThan(0);

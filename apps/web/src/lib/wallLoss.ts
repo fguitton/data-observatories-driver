@@ -6,8 +6,8 @@ export type WallLoss = 'not-allowed' | 'taken' | 'other-gallery';
 
 export const WALL_LOSS_NOTICE: Record<WallLoss, string> = {
     // A role or scope refusal: nobody else is presenting, so nobody is blamed (finding 2a).
-    'not-allowed': 'You can no longer present on this wall',
-    taken: 'Someone else is presenting on this wall now.',
+    'not-allowed': 'You can no longer present on this display',
+    taken: 'Someone else is presenting on this display now.',
     // Flow review 12: another Gallery in the room loaded its project.
     'other-gallery': 'Loaded from another Gallery'
 };

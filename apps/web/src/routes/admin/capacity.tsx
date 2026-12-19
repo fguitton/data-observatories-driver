@@ -222,7 +222,7 @@ function Capacity() {
                 <SectionHead id="cap-live" title="Connected to this gateway" />
                 <Tiles columns="sm:grid-cols-3">
                     <Metric title="Editors" value={stats.live.editor} />
-                    <Metric title="Wall screens" value={stats.live.wall} />
+                    <Metric title="Display screens" value={stats.live.wall} />
                     <Metric title="Controllers" value={stats.live.controller} />
                 </Tiles>
             </section>
@@ -423,7 +423,7 @@ function Capacity() {
                         )}
                         <p className="text-ui text-text-3">
                             Counts are sampled across connected gateways. Which gateway monitors a
-                            wall does not affect playback.
+                            display does not affect playback.
                         </p>
                     </>
                 ) : (

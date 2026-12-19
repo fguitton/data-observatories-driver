@@ -62,7 +62,7 @@ export function GalleryRoomHeader({
         if (!wallId) return;
         try {
             GalleryEngine.getInstance().refreshScreens(wallId);
-            toast.message('Refreshing the screens of ' + (wallName ?? 'this wall'));
+            toast.message('Refreshing the screens of ' + (wallName ?? 'this display'));
         } catch {
             toast.error('Couldn’t reload the screens. Try again.');
         }
@@ -92,7 +92,7 @@ export function GalleryRoomHeader({
                     render={
                         <button
                             type="button"
-                            aria-label={`${wallName ?? 'This wall'}. Press and hold for the screen menu`}
+                            aria-label={`${wallName ?? 'This display'}. Press and hold for the screen menu`}
                             className="flex h-touch min-w-0 touch-none items-center gap-3 rounded-ctl px-2 text-body font-medium text-text select-none [-webkit-touch-callout:none]"
                             onKeyDown={(event) => {
                                 // A tap does nothing, but Enter and Space open it from the keyboard.
@@ -148,7 +148,7 @@ export function GalleryRoomHeader({
                             <span className="flex flex-1 flex-col">
                                 <span>Reload display screens</span>
                                 <span className="text-xs text-text-3">
-                                    Reloads every screen of {wallName ?? 'this wall'}
+                                    Reloads every screen of {wallName ?? 'this display'}
                                 </span>
                             </span>
                         </DropdownMenuItem>

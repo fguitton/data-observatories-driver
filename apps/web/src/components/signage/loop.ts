@@ -26,7 +26,7 @@ export function loopStatus(loop: Loop): { label: string; tone: 'neutral' | 'warn
     if (!loop.entries.length) return { label: 'Empty', tone: 'warn' };
     if (loop.enabled && loop.targetWallIds.length)
         return {
-            label: `Playing on ${loop.targetWallIds.length} ${loop.targetWallIds.length === 1 ? 'wall' : 'walls'}`,
+            label: `Playing on ${loop.targetWallIds.length} ${loop.targetWallIds.length === 1 ? 'display' : 'displays'}`,
             tone: 'ok'
         };
     return { label: 'Not scheduled', tone: 'neutral' };

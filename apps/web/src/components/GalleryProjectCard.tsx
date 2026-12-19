@@ -142,7 +142,7 @@ export function GalleryProjectCard({
                 return;
             }
             void show(commit, slide).catch((e: unknown) =>
-                toast.error('Couldn’t show it on the wall', {
+                toast.error('Couldn’t show it on the display', {
                     description: e instanceof Error ? e.message : undefined
                 })
             );
@@ -257,8 +257,8 @@ export function GalleryProjectCard({
                     : !wallId
                       ? 'This Gallery isn’t linked to a display, so it can’t show projects. Use the Gallery screen beside the display, or Show on display in Studio.'
                       : !user
-                        ? 'Sign in to show this on a wall.'
-                        : 'Only administrators and this wall’s Gallery screen can show projects here.'
+                        ? 'Sign in to show this on a display.'
+                        : 'Only administrators and this display’s Gallery screen can show projects here.'
             }
             signInHref={!canBindWall && wallId && !user ? signInPath(here) : undefined}
             autoOpenSignal={autoOpenSignal}

@@ -22,7 +22,7 @@ export function serviceState(
     const status = run?.paused
         ? 'Paused'
         : config.mode === 'demand' && !onWalls
-          ? 'Waiting for wall'
+          ? 'Waiting for display'
           : run?.error
             ? 'Crashed'
             : !run?.active

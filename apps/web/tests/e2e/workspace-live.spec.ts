@@ -116,7 +116,7 @@ test('live code survives a bad edit and follows two gateways without publishing'
         await expect(
             visual.getByLabel('Editing mode').getByText('Source', { exact: true })
         ).toHaveAttribute('href', '/quarry/projects/' + id + '/source');
-        await page.getByRole('button', { name: 'Show on wall', exact: true }).click();
+        await page.getByRole('button', { name: 'Show on display', exact: true }).click();
         await page.getByRole('button', { name: /Test Grid Wall/ }).click();
         await expect(second.getByText('Live · ' + wall)).toBeVisible({ timeout: 14000 });
         for (const screen of displays)
@@ -389,7 +389,7 @@ test('live code survives a bad edit and follows two gateways without publishing'
         await page.getByRole('button', { name: 'Stop live' }).click();
         // Stop live only clears the binding; nothing earlier comes back (AUT-47).
         const stop = page.getByRole('alertdialog', { name: /^Stop live on / });
-        await expect(stop).toContainText('The wall is cleared.');
+        await expect(stop).toContainText('The display is cleared.');
         await stop.getByRole('button', { name: 'Stop live', exact: true }).click();
         await expect(stop).toBeHidden();
         await expect(second.getByText('Live · ' + wall)).toBeHidden({ timeout: 12000 });

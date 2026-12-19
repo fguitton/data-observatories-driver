@@ -26,9 +26,9 @@ async function context(browser: Browser, manifest: HarnessManifest, actor?: Acto
     });
 }
 
-/** Studio's Show on wall for one wall; a wall with no screen asks for a second click. */
+/** Studio's Show on display for one wall; a wall with no screen asks for a second click. */
 async function pickWall(studio: Page, wallName: string) {
-    await studio.locator('button[title="Show on wall"]').click();
+    await studio.locator('button[title="Show on display"]').click();
     const wall = studio.getByRole('button', { name: new RegExp(wallName) });
     await wall.click();
     return wall;
@@ -90,14 +90,14 @@ test('an administrator stops a Gallery presentation after naming it, then shows 
         const editor = await editorContext.newPage();
         await editor.goto(slide);
         await waitForCanvasReady(editor, '#slate canvas');
-        await editor.locator('button[title="Show on wall"]').click();
+        await editor.locator('button[title="Show on display"]').click();
         await expect(editor.getByRole('button', { name: 'Stop the presentation…' })).toHaveCount(0);
         await editor.keyboard.press('Escape');
         await pickWall(editor, wallName);
         await expect(editor.getByText(`Asking the room on ${wallName}`)).toBeVisible({
             timeout: 15_000
         });
-        const asked = gallery.getByRole('alertdialog', { name: 'Editor Test wants the wall' });
+        const asked = gallery.getByRole('alertdialog', { name: 'Editor Test wants the display' });
         await expect(asked).toBeVisible({ timeout: 15_000 });
         await editor.getByRole('button', { name: 'Cancel' }).click();
         await expect(asked).toBeHidden({ timeout: 15_000 });
@@ -106,7 +106,7 @@ test('an administrator stops a Gallery presentation after naming it, then shows 
         const admin = await adminContext.newPage();
         await admin.goto(slide);
         await waitForCanvasReady(admin, '#slate canvas');
-        await admin.locator('button[title="Show on wall"]').click();
+        await admin.locator('button[title="Show on display"]').click();
         await admin
             .getByRole('group', { name: wallName })
             .getByRole('button', { name: 'Stop the presentation…' })
@@ -225,7 +225,7 @@ test('an operator clears a live presentation from the wall page, and Activity sa
             new RegExp(`Editor Test is presenting .+ on ${wallName}\\.`)
         );
         await expect(confirm).toContainText('The room won’t be asked');
-        await confirm.getByRole('button', { name: 'Clear wall' }).click();
+        await confirm.getByRole('button', { name: 'Clear display' }).click();
         await expect(operator.getByText(`${wallName} shows nothing now`)).toBeVisible();
         await expect(live).toBeHidden({ timeout: 15_000 });
 

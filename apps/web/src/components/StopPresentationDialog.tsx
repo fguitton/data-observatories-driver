@@ -64,7 +64,7 @@ export function StopPresentationDialog({
     });
     const consequence =
         via === 'wall'
-            ? 'The wall goes dark until someone shows something on it again. The project is not changed.'
+            ? 'The display goes dark until someone shows something on it again. The project is not changed.'
             : 'You can then show your project on it.';
     return (
         <ConfirmDialog
@@ -79,7 +79,7 @@ export function StopPresentationDialog({
                       ? `${presenterLine(presenter)} The room won’t be asked: it ends now. ${consequence}`
                       : `${wallName} is not presenting anything you can stop here.`
             }
-            confirmLabel={via === 'wall' ? 'Clear wall' : 'Stop the presentation'}
+            confirmLabel={via === 'wall' ? 'Clear display' : 'Stop the presentation'}
             pendingLabel="Stopping…"
             pending={stop.isPending}
             unavailable={!presenter}

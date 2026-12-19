@@ -31,7 +31,7 @@ export const OPS_GROUPS: OpsGroup[] = [
         icon: MonitorIcon,
         admin: false,
         links: [
-            { to: '/admin/walls', label: 'Walls' },
+            { to: '/admin/walls', label: 'Displays' },
             { to: '/admin/devices', label: 'Screens and controllers' },
             { to: '/admin/signage', label: 'Signage' }
         ]

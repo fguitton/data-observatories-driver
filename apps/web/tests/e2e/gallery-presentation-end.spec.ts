@@ -70,7 +70,7 @@ test('ending a presentation restores its card and tells the other Gallery', asyn
         }, manifest.fixtures.galleryWallId);
 
         await here.getByRole('button', { name: PROJECT }).click();
-        await here.getByRole('button', { name: 'Show on wall' }).click();
+        await here.getByRole('button', { name: 'Show on display' }).click();
         await expect(here.locator('iframe[title="Controller for ' + PROJECT + '"]')).toBeVisible({
             timeout: 20_000
         });

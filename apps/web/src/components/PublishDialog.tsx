@@ -132,7 +132,7 @@ export function PublishDialog({
                     <DialogBody>
                         <DialogDescription>
                             {custom
-                                ? 'The Gallery opens this project’s own page on the wall.'
+                                ? 'The Gallery opens this project’s own page on the display.'
                                 : 'Choose which version visitors get in the Gallery. Displays showing it now keep the current one until it ends.'}
                         </DialogDescription>
                         <p className="flex items-center justify-between gap-3 rounded-ctl border border-line px-3 py-2">

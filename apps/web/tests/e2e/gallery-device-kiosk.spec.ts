@@ -126,7 +126,7 @@ test('a tag filter keeps the running presentation and its orb', async ({ browser
             ).__GALLERY_ENGINE__?.unbindWall(wallId);
         }, manifest.fixtures.galleryWallId);
         await page.getByRole('button', { name: PROJECT }).click();
-        await page.getByRole('button', { name: 'Show on wall' }).click();
+        await page.getByRole('button', { name: 'Show on display' }).click();
         const controller = page.locator(`iframe[title="Controller for ${PROJECT}"]`);
         await expect(controller).toBeVisible({ timeout: 20_000 });
         await controller.contentFrame().getByRole('button', { name: 'Hide controls' }).click();

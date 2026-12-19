@@ -92,7 +92,7 @@ async function openCard(page: Page, projectName: string): Promise<void> {
 }
 
 function showOnWall(page: Page) {
-    return page.getByRole('button', { name: 'Show on wall' });
+    return page.getByRole('button', { name: 'Show on display' });
 }
 
 /** Resolves to true when the server rejects the handshake outright. */
@@ -134,7 +134,7 @@ test('an anonymous enrolled device sees only public projects and binds its assig
         await openCard(page, PUBLIC_PROJECT);
         await expect(showOnWall(page)).toBeVisible();
         // The kiosk binds its assigned wall directly, so no picker is offered.
-        await expect(page.getByText('Select a wall')).toHaveCount(0);
+        await expect(page.getByText('Select a display')).toHaveCount(0);
     } finally {
         await context.close();
     }
@@ -186,7 +186,7 @@ test('a signed-in non-admin on a non-enrolled device cannot bind any wall', asyn
         await openCard(page, PRIVATE_PUBLISHED_PROJECT);
         await expect(showOnWall(page)).toBeDisabled();
         await expect(showOnWall(page)).toHaveAccessibleDescription(
-            'Only administrators and this wall’s Gallery screen can show projects here.'
+            'Only administrators and this display’s Gallery screen can show projects here.'
         );
     } finally {
         await context.close();
@@ -248,7 +248,7 @@ test('a revoked gallery device is rejected and cannot bind or request controller
         await openCard(page, PUBLIC_PROJECT);
         await expect(showOnWall(page)).toHaveCount(0);
         const dialog = page.getByRole('dialog');
-        await expect(dialog.getByText('Sign in to show this on a wall.')).toBeVisible();
+        await expect(dialog.getByText('Sign in to show this on a display.')).toBeVisible();
         await expect(dialog.getByRole('link', { name: 'Sign in' })).toBeVisible();
     } finally {
         await context.close();
@@ -336,9 +336,13 @@ test('a bind that never reaches the server is not reported as a successful load'
         await showOnWall(page).click();
 
         // An unacknowledged bind is a failure that says nothing changed, never a presentation.
-        const failure = page.getByRole('alert').filter({ hasText: 'Couldn’t show it on the wall' });
+        const failure = page
+            .getByRole('alert')
+            .filter({ hasText: 'Couldn’t show it on the display' });
         await expect(failure).toBeVisible({ timeout: 20_000 });
-        await expect(failure).toContainText('Nothing changed, because the wall did not respond.');
+        await expect(failure).toContainText(
+            'Nothing changed, because the display did not respond.'
+        );
         await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
         await expect(page.getByText('Presenting', { exact: true })).toHaveCount(0);
     } finally {

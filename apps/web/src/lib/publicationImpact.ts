@@ -31,7 +31,7 @@ export function impactLines(i: Impact) {
                 ' → ' +
                 (i.tasksAfter.join(', ') || 'none')
         );
-    if (i.walls) lines.push('Walls that keep what they show: ' + i.wallNames.join(', '));
+    if (i.walls) lines.push('Displays that keep what they show: ' + i.wallNames.join(', '));
     if (i.incompatible.length)
         lines.push(
             'Saved states the new code can’t read are replaced when it next saves. Publishing an earlier release can’t bring that data back.'

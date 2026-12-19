@@ -400,7 +400,7 @@ export function ProjectForm({
                         name="layout"
                         validators={{
                             onChange: ({ value }) =>
-                                value ? undefined : { message: 'Choose a wall format.' }
+                                value ? undefined : { message: 'Choose a display size.' }
                         }}
                     >
                         {(field) => {
@@ -578,9 +578,9 @@ export function ProjectForm({
                             <div className="flex flex-col gap-3">
                                 <Field
                                     id={field.name}
-                                    label="Custom wall address"
+                                    label="Custom display address"
                                     optional
-                                    help="The wall shows this page instead of slides. The slide editor is then unavailable."
+                                    help="The display shows this page instead of slides. The slide editor is then unavailable."
                                     error={error}
                                 >
                                     <Input

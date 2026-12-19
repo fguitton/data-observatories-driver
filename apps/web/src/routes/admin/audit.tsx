@@ -71,7 +71,7 @@ const RESOURCE_FILTERS = [
     { value: 'upload_token', label: 'Upload link' },
     { value: 'user', label: 'User' },
     { value: 'device', label: 'Device' },
-    { value: 'wall', label: 'Wall' },
+    { value: 'wall', label: 'Display' },
     { value: 'signage_slideshow', label: 'Signage loop' },
     { value: 'bootstrap', label: 'First-run setup' },
     { value: 'config', label: 'Settings' },

@@ -23,15 +23,15 @@ test('a controller waits for the wall instead of calling it idle', async ({ brow
             });
         });
         await page.goto(`/controller?w=${manifest.fixtures.galleryWallId}`);
-        await expect(page.getByText('Connecting to wall…')).toBeVisible();
+        await expect(page.getByText('Connecting to display…')).toBeVisible();
         // Longer than any fallback guess: the page still waits for the wall.
         await page.waitForTimeout(3000);
-        await expect(page.getByText('Connecting to wall…')).toBeVisible();
+        await expect(page.getByText('Connecting to display…')).toBeVisible();
         await expect(page.getByText('This display is free')).toHaveCount(0);
 
         holding = false;
         for (const release of held.splice(0)) release();
-        await expect(page.getByText('Connecting to wall…')).toHaveCount(0, { timeout: 15_000 });
+        await expect(page.getByText('Connecting to display…')).toHaveCount(0, { timeout: 15_000 });
     } finally {
         await context.close();
     }

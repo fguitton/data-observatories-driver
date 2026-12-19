@@ -72,7 +72,7 @@ const RESOURCE_FILTERS = [
     { value: 'asset', label: 'Media' },
     { value: 'upload_token', label: 'Phone upload link' },
     { value: 'device', label: 'Device' },
-    { value: 'wall', label: 'Wall' },
+    { value: 'wall', label: 'Display' },
     { value: 'user', label: 'User' },
     { value: 'bootstrap', label: 'Initial setup' },
     { value: 'config', label: 'Settings' }

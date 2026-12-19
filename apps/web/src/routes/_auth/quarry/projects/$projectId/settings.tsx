@@ -250,7 +250,7 @@ function FormatDialog({
                         <Field
                             id="format-name"
                             label="Name"
-                            help="People see it in the presentation switch, for example the wall’s room."
+                            help="People see it in the presentation switch, for example the display’s room."
                         >
                             <Input
                                 id="format-name"
@@ -271,7 +271,7 @@ function FormatDialog({
                         />
                         {clash && (
                             <p role="alert" className="text-err">
-                                Another presentation already uses this wall.
+                                Another presentation already uses this display.
                             </p>
                         )}
                         {resized && (
@@ -505,7 +505,7 @@ function Archive({ project }: { project: Project }) {
                 onOpenChange={setOpen}
                 danger
                 title={'Archive ' + project.name + '?'}
-                description="It leaves the Gallery and walls stop showing it. Its versions, media and people stay, and an owner can restore it from Projects."
+                description="It leaves the Gallery and displays stop showing it. Its versions, media and people stay, and an owner can restore it from Projects."
                 confirmLabel="Archive project"
                 pending={archive.isPending}
                 onConfirm={() => archive.mutate()}

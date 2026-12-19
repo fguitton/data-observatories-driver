@@ -180,13 +180,13 @@ export function AddWallDialog({
             setDrafts(false);
             void navigate({ to: '/admin/walls/$wallId', params: { wallId } });
         },
-        onError: (e: Error) => toast.error(e.message || 'Could not add the wall')
+        onError: (e: Error) => toast.error(e.message || 'Could not add the display')
     });
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent size="md">
                 <DialogHeader>
-                    <DialogTitle>Add wall</DialogTitle>
+                    <DialogTitle>Add display</DialogTitle>
                 </DialogHeader>
                 <form
                     className="contents"
@@ -197,13 +197,13 @@ export function AddWallDialog({
                 >
                     <DialogBody>
                         <DialogDescription>
-                            Screens join a wall by its address. Enrol them from the wall page once
-                            it exists.
+                            Screens join a display by its address. Enrol them from the display page
+                            once it exists.
                         </DialogDescription>
                         <Field
                             id={`${id}-slug`}
                             label="Address"
-                            help="Screens join the wall at this address. It cannot change later."
+                            help="Screens join the display at this address. It cannot change later."
                         >
                             <Input
                                 id={`${id}-slug`}
@@ -235,7 +235,7 @@ export function AddWallDialog({
                             <span className="flex flex-col">
                                 <span className="font-medium">Allow drafts</span>
                                 <span className="text-text-2">
-                                    Authors may show unpublished drafts on this wall.
+                                    Authors may show unpublished drafts on this display.
                                 </span>
                             </span>
                             <Switch checked={drafts} onCheckedChange={setDrafts} />
@@ -246,7 +246,7 @@ export function AddWallDialog({
                             </h3>
                             <LayoutFields layout={layout} change={setLayout} prefix={id} />
                             <p className="text-text-2">
-                                New projects for this wall start from this grid.
+                                New projects for this display start from this grid.
                             </p>
                         </section>
                     </DialogBody>
@@ -255,7 +255,7 @@ export function AddWallDialog({
                             Cancel
                         </Button>
                         <Button type="submit" disabled={!slug.trim() || create.isPending}>
-                            Add wall
+                            Add display
                         </Button>
                     </DialogFooter>
                 </form>
@@ -306,10 +306,10 @@ export function WallSetupDialog({
             }),
         onSuccess: (_, template) => {
             invalidateWalls(queryClient);
-            toast.success(template === null ? 'Layout cleared' : 'Wall saved');
+            toast.success(template === null ? 'Layout cleared' : 'Display saved');
             onOpenChange(false);
         },
-        onError: (e: Error) => toast.error(e.message || 'Could not save the wall')
+        onError: (e: Error) => toast.error(e.message || 'Could not save the display')
     });
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -364,8 +364,8 @@ export function WallSetupDialog({
                             <div>
                                 <h3 className="font-semibold">Screen layout</h3>
                                 <p className="text-text-2">
-                                    Used when authors make a project for this wall. It does not
-                                    change what the wall shows.
+                                    Used when authors make a project for this display. It does not
+                                    change what the display shows.
                                     {wall.observedLayout
                                         ? ` The connected screens report ${wall.observedLayout.columns} × ${wall.observedLayout.rows} from ${wall.observedLayout.connectedNodes} ${wall.observedLayout.connectedNodes === 1 ? 'screen' : 'screens'}.`
                                         : ''}
@@ -443,7 +443,7 @@ export function WallMenu({ wall, open: showOpen = true }: { wall: WallSummary; o
             setDialog(null);
             void navigate({ to: '/admin/walls' });
         },
-        onError: (e: Error) => toast.error(e.message || 'Could not delete the wall')
+        onError: (e: Error) => toast.error(e.message || 'Could not delete the display')
     });
     return (
         <>
@@ -468,12 +468,12 @@ export function WallMenu({ wall, open: showOpen = true }: { wall: WallSummary; o
                             }
                         >
                             <MonitorIcon />
-                            Open wall
+                            Open display
                         </DropdownMenuItem>
                     ) : null}
                     <DropdownMenuItem onClick={() => setDialog('setup')}>
                         <PencilSimpleIcon />
-                        Set up wall
+                        Set up display
                     </DropdownMenuItem>
                     <DropdownMenuCheckboxItem
                         checked={wall.allowLivePreview === true}
@@ -492,7 +492,7 @@ export function WallMenu({ wall, open: showOpen = true }: { wall: WallSummary; o
                     </DropdownMenuItem>
                     <DropdownMenuItem variant="destructive" onClick={() => setDialog('delete')}>
                         <TrashIcon />
-                        Delete wall
+                        Delete display
                     </DropdownMenuItem>
                 </DropdownMenuContent>
             </DropdownMenu>
@@ -511,8 +511,8 @@ export function WallMenu({ wall, open: showOpen = true }: { wall: WallSummary; o
                 open={dialog === 'delete'}
                 onOpenChange={(open) => !open && setDialog(null)}
                 title={`Delete ${name}?`}
-                description="Its screens and controllers are unassigned and must be enrolled again on another wall. This cannot be undone."
-                confirmLabel="Delete wall"
+                description="Its screens and controllers are unassigned and must be enrolled again on another display. This cannot be undone."
+                confirmLabel="Delete display"
                 danger
                 typed={wall.wallId}
                 pending={remove.isPending}

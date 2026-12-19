@@ -124,7 +124,7 @@ export function WebLayerPanel({ activeLayer, projectId }: WebLayerPanelProps) {
     if (activeLayer.url.startsWith('vizzy:element/'))
         return (
             <div className="flex flex-col gap-2">
-                <p className="text-text-2">Shown here as a still. It runs on a wall.</p>
+                <p className="text-text-2">Shown here as a still. It runs on a display.</p>
                 <div className="flex flex-wrap gap-2">
                     <ElementSettings
                         key={activeLayer.numericId + activeLayer.url}

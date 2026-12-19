@@ -539,8 +539,8 @@ function LoopEditor({ saved }: { saved: Loop }) {
                         <SectionHead id="h-plays" title="Where and when it plays" />
                         <p className="max-w-160 text-text-2">
                             {saved.enabled && saved.targetWallIds.length
-                                ? `Operations plays this loop on ${saved.targetWallIds.length} ${saved.targetWallIds.length === 1 ? 'wall' : 'walls'}. Changes reach the walls at each slide's next turn.`
-                                : 'Operations chooses the walls and times. Tell them when the loop is ready.'}{' '}
+                                ? `Operations plays this loop on ${saved.targetWallIds.length} ${saved.targetWallIds.length === 1 ? 'display' : 'displays'}. Changes reach the displays at each slide's next turn.`
+                                : 'Operations chooses the displays and times. Tell them when the loop is ready.'}{' '}
                             Slides follow each project's current release.
                         </p>
                     </section>

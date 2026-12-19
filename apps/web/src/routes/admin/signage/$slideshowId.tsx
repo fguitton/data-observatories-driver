@@ -201,7 +201,7 @@ function SignageEditor({
                             disabled={!canDelete || deleteMutation.isPending}
                             title={
                                 canManage && initial.enabled
-                                    ? 'Turn off “Play this loop on its walls” before deleting it.'
+                                    ? 'Turn off “Play this loop on its displays” before deleting it.'
                                     : undefined
                             }
                             onClick={() => setDeleteConfirmOpen(true)}
@@ -342,7 +342,7 @@ function SignageEditor({
                 )}
 
                 {runtimeQuery.isLoading ? (
-                    <p className="text-ui text-text-2">Loading walls…</p>
+                    <p className="text-ui text-text-2">Loading displays…</p>
                 ) : runtime?.walls.length ? (
                     <div className="grid gap-2 md:grid-cols-2">
                         {runtime.walls.map((wall) => (
@@ -565,9 +565,9 @@ function SignageEditor({
             {globalManager && (
                 <section className="flex flex-col gap-3 rounded-box border border-line p-5">
                     <div>
-                        <h2 className="text-body font-semibold">Walls</h2>
+                        <h2 className="text-body font-semibold">Displays</h2>
                         <p className="text-ui text-text-2">
-                            A wall plays one enabled loop at a time.
+                            A display plays one enabled loop at a time.
                         </p>
                     </div>
                     {wallsQuery.data?.map((wall) => {
@@ -620,7 +620,7 @@ function SignageEditor({
                                 setDraft((current) => ({ ...current, enabled }))
                             }
                         />
-                        Play this loop on its walls
+                        Play this loop on its displays
                     </label>
                 </section>
             )}

@@ -63,7 +63,7 @@ export function bindOutcomeAnnouncement(
                 ? 'An operator declined. The loop keeps playing.'
                 : 'The room declined. The display keeps showing what it was showing.';
         case 'withdrawn':
-            return 'A newer request for this wall replaced yours.';
+            return 'A newer request for this display replaced yours.';
         case 'cancelled':
             return 'Request cancelled.';
         case 'failed':

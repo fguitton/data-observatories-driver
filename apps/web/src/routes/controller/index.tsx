@@ -369,7 +369,7 @@ function Controller() {
         });
     }, [engine]);
 
-    // Until the wall's state arrives the page says "Connecting to wall…": guessing it idle would
+    // Until the wall's state arrives the page says "Connecting to display…": guessing it idle would
     // contradict a Gallery that is presenting (the server answers every controller at once).
     // Hydrate metadata from bus is authoritative for custom render config.
     // Reset readiness when binding changes so we don't flash stale content.
@@ -1023,7 +1023,7 @@ function Controller() {
             </>
         );
 
-    if (!renderState.hydrationReady) return notice(busy('Connecting to wall…'));
+    if (!renderState.hydrationReady) return notice(busy('Connecting to display…'));
 
     if (!binding.bound)
         return notice(
@@ -1091,7 +1091,7 @@ function Controller() {
             ? {
                   onRefresh: () => {
                       engine.refreshScreens();
-                      toast.message('Refreshing the screens of this wall');
+                      toast.message('Refreshing the screens of this display');
                   },
                   onEnd:
                       binding.boundSource === 'signage'

@@ -367,7 +367,7 @@ function ProjectList() {
                 creates ? (
                     <EmptyState
                         title="Create your first project"
-                        body="A project holds one presentation for the wall, with its media and its saved versions."
+                        body="A project holds one presentation for the display, with its media and its saved versions."
                         action={
                             <Button
                                 nativeButton={false}

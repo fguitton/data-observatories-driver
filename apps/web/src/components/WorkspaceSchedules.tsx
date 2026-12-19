@@ -40,7 +40,7 @@ type TaskDraft = Record<string, { every: string; bound: boolean }>;
 
 const MODES: { value: Mode; label: string }[] = [
     { value: 'off', label: 'Off' },
-    { value: 'demand', label: 'While the project is on a wall' },
+    { value: 'demand', label: 'While the project is on a display' },
     { value: 'always', label: 'Always' }
 ];
 
@@ -375,7 +375,7 @@ export function TaskSchedules({
                                     checked={current[name].bound}
                                     onCheckedChange={(bound) => set(name, { bound })}
                                 />
-                                Keep running while this release is on a wall
+                                Keep running while this release is on a display
                             </label>
                         </li>
                     ))}

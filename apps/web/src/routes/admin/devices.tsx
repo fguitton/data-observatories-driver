@@ -33,7 +33,7 @@ function AllDevices() {
     const wallNames = new Map(walls.map((w) => [w.wallId, w.name || w.wallId]));
     const { rows, toolbar, reset, set } = useAdminRows(
         devices,
-        'Search devices or walls',
+        'Search devices or displays',
         (d) => [d.id, d.label, d.assignedWallId, wallNames.get(d.assignedWallId ?? '')].join(' '),
         [
             {
@@ -110,7 +110,7 @@ function AllDevices() {
                             },
                             {
                                 id: 'wall',
-                                header: 'Wall',
+                                header: 'Display',
                                 cell: ({ row: { original: d } }) =>
                                     d.assignedWallId ? (
                                         <Link
@@ -150,7 +150,7 @@ function AllDevices() {
                 <EmptyState
                     icon={MonitorIcon}
                     title="No devices yet"
-                    body="Open Vizzy on a screen, controller or Gallery tablet; it appears here once it connects. Enrol it from its wall."
+                    body="Open Vizzy on a screen, controller or Gallery tablet; it appears here once it connects. Enrol it from its display."
                 />
             )}
         </>

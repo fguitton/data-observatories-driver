@@ -87,17 +87,17 @@ test('gallery reports the server’s reason as soon as a bind is refused', async
 test('every refusal reads "Nothing changed, because …"', () => {
     assert.equal(
         bindFailureMessage('layout_mismatch', { columns: 16, rows: 4 }),
-        'Nothing changed, because this wall needs a 16 × 4 presentation.'
+        'Nothing changed, because this display needs a 16 × 4 presentation.'
     );
     assert.equal(
         bindFailureMessage('signage_owned'),
-        'Nothing changed, because signage runs on this wall.'
+        'Nothing changed, because signage runs on this display.'
     );
     assert.equal(
         bindFailureMessage('stale_binding'),
         'Nothing changed, because this release changed. Try again.'
     );
-    assert.equal(bindFailureMessage(null), 'Nothing changed, because the wall did not respond.');
+    assert.equal(bindFailureMessage(null), 'Nothing changed, because the display did not respond.');
 });
 
 test('gallery reports a bind that was not sent to its socket', async () => {
@@ -150,6 +150,6 @@ test('a Gallery waits through the room’s window and says when it kept the wall
     assert.equal(state.subscribed, 0);
     assert.equal(
         bindFailureMessage('room_kept'),
-        'Nothing changed, because the Gallery presenting on this wall kept it.'
+        'Nothing changed, because the Gallery presenting on this display kept it.'
     );
 });

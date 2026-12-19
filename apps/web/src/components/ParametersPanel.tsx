@@ -418,7 +418,7 @@ export function ParametersPanel() {
                             disabled={isSelectedLayerLocked}
                             onClick={fitToCanvasWidth}
                         >
-                            <ArrowsOutLineHorizontalIcon /> Fit to wall width
+                            <ArrowsOutLineHorizontalIcon /> Fit to display width
                         </Button>
                     )}
                 </div>

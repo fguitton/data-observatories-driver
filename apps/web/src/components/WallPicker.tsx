@@ -194,7 +194,7 @@ export function WallPicker({ onSelect, onClose }: WallPickerOverlayProps) {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
             <div className="w-72 rounded-xl border border-line bg-panel p-4 shadow-lg">
                 <div className="mb-3 flex items-center justify-between">
-                    <h3 className="text-sm font-semibold">Select a wall</h3>
+                    <h3 className="text-sm font-semibold">Select a display</h3>
                     <button
                         onClick={onClose}
                         className="cursor-pointer text-text-2 hover:text-text"

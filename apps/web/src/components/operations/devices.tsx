@@ -77,7 +77,7 @@ export function ForgetDevice({
                             render={<Link to="/admin/walls/$wallId" params={{ wallId }} />}
                         >
                             <MonitorIcon />
-                            Open its wall
+                            Open its display
                         </DropdownMenuItem>
                     ) : null}
                     <DropdownMenuItem variant="destructive" onClick={() => setConfirm(true)}>

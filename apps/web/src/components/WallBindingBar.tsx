@@ -172,7 +172,8 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
             if (result.reason === 'timeout') toast.error(say('timeout'));
             else if (result.reason === 'denied') toast.error(say('denied'));
             else if (result.reason === 'withdrawn') toast.error(say('withdrawn'));
-            else if (result.reason === 'unknown_wall') toast.error('This wall no longer exists.');
+            else if (result.reason === 'unknown_wall')
+                toast.error('This display no longer exists.');
             else toast.error(say('failed'));
         });
     }, [engine, bindPending, walls]);
@@ -217,7 +218,7 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                     open={stopping}
                     onOpenChange={setStopping}
                     title={`Stop live on ${wallName(boundWallId)}?`}
-                    description="The wall is cleared. Your edits stay here."
+                    description="The display is cleared. Your edits stay here."
                     confirmLabel="Stop live"
                     onConfirm={() => {
                         setStopping(false);
@@ -267,9 +268,9 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                 onSelect={handleWallSelect}
                 onStop={(wall) => setOverride({ ...wall, stopped: false })}
                 trigger={
-                    <Button variant="outline" className="shrink-0" title="Show on wall">
+                    <Button variant="outline" className="shrink-0" title="Show on display">
                         <MonitorIcon />
-                        <span className="max-xl:sr-only">Show on wall</span>
+                        <span className="max-xl:sr-only">Show on display</span>
                         <CaretDownIcon />
                     </Button>
                 }
@@ -288,7 +289,7 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                         open={override.stopped}
                         onOpenChange={(open) => !open && setOverride(null)}
                         title={`Show your project on ${override.name}?`}
-                        description="The wall shows nothing now. Show this slide there, or leave it dark."
+                        description="The display shows nothing now. Show this slide there, or leave it dark."
                         confirmLabel="Show it"
                         onConfirm={() => {
                             const wallId = override.wallId;

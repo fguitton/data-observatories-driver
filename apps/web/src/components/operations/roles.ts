@@ -37,7 +37,7 @@ export const ROLE_LADDER: { id: PlatformRole; name: string; summary: string }[] 
         id: 'user',
         name: builtins.user.name,
         summary:
-            'Creates projects, and in the projects they own or edit, edits slides and source and shows drafts on walls that allow them.'
+            'Creates projects, and in the projects they own or edit, edits slides and source and shows drafts on displays that allow them.'
     }
 ];
 
@@ -75,7 +75,7 @@ export const ROLE_MATRIX: { area: string; rows: [string, LadderRole][] }[] = [
         rows: [
             ['Create projects', 'user'],
             ['Edit slides and source', 'user'],
-            ['Show drafts on walls that allow them', 'user'],
+            ['Show drafts on displays that allow them', 'user'],
             ['Publish projects they own or edit', PUBLISH_FROM],
             ['Build signage loops from projects they own', 'user']
         ]

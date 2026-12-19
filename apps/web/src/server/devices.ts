@@ -91,7 +91,7 @@ export async function adminEnrollDeviceBySignature(input: {
     const wallId = input.wallId.trim();
     if (!id) throw new Error('Device ID is required');
     if (!signature) throw new Error('Signature is required');
-    if (!wallId) throw new Error('Wall ID is required');
+    if (!wallId) throw new Error('Enter an address for the display.');
 
     const device = await dbCol.devices.findById(id);
     if (!device) throw new Error('Unknown device');

@@ -41,7 +41,7 @@ test('the standalone controller refreshes and ends its own wall only', async ({ 
             .locator('button[aria-haspopup="dialog"]')
             .filter({ hasText: PROJECT })
             .click();
-        await gallery.getByRole('button', { name: 'Show on wall' }).click();
+        await gallery.getByRole('button', { name: 'Show on display' }).click();
         presenting.set(gallery, wall);
         await waitForWallHydrated(wall, { source: 'gallery', foregroundLayerCount: 6 });
     };
