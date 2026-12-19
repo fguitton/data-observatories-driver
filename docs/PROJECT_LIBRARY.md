@@ -60,11 +60,11 @@ MongoDB grants one 30-second lease per claim. Workers renew active leases. An ex
 
 This isolated branch uses a shared filesystem. Integrate the cluster branch’s object storage adapter before using it with bucket-only installations. Verify takeover and tile serving in staging before rollout.
 
-The Nitro build copies the worker, engine and English model to the server output. OCR results persist in projectImageText, keyed by asset ID. Searches recheck asset visibility, version, project membership and current slide references. Outdated entries are excluded and replaced on the next scan. Include this derived collection in data retention and permanent deletion procedures.
+The Nitro build copies the worker, engine, WebAssembly binary and English model to the server output and fails if any of them is missing or empty. OCR results persist in projectImageText, keyed by asset ID. Searches recheck asset visibility, version, project membership and current slide references. Outdated entries are excluded and replaced on the next scan. Include this derived collection in data retention and permanent deletion procedures.
 
 ## Verification
 
-Set LIBRARY_TEST_MONGO to a disposable replica set URI. From the repository root run the following commands.
+Set LIBRARY_TEST_MONGO to a disposable replica set URI. From the repository root run the following commands. CI's unit suite runs the first command's tests against the test stack's MongoDB replica set. With `CI` set they fail instead of skipping when LIBRARY_TEST_MONGO is missing.
 
 ```sh
 bun test apps/web/src/server/projectLibrary.test.ts apps/web/src/server/libraryOcr.test.ts apps/web/src/server/governance.test.ts
@@ -72,4 +72,4 @@ bun apps/web/tools/test-media-recovery.ts
 bun apps/web/tools/benchmark-library.ts
 ```
 
-The recovery test starts competing Bun processes, expires the winning lease and verifies the replacement worker publishes variants and reconciles metadata. The benchmark compares cold and warm queries from two database clients on 3,000 synthetic presentations with ten slides each. Run apps/web/tests/e2e/project-library.spec.ts using the seeded Playwright harness for the staff shell and regular user checks.
+The recovery test starts competing Bun processes, expires the winning lease and verifies the replacement worker publishes variants and reconciles metadata. The benchmark compares cold and warm queries from two database clients on 3,000 synthetic presentations with ten slides each. Run apps/web/tests/e2e/project-library.spec.ts using the seeded Playwright harness for the staff shell and regular user checks. apps/web/tests/e2e/image-text-search.spec.ts uploads a rendered poster to a slide in the harness's production Bun server, waits for the media worker's OCR job and finds the project through the Image text search.
