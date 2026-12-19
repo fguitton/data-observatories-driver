@@ -131,7 +131,7 @@ function MobileUpload() {
                                       ...f,
                                       progress: 100,
                                       status: 'complete',
-                                      receipt: transferLabel(response.body)
+                                      receipt: transferLabel(response.body).text
                                   }
                                 : f
                         )

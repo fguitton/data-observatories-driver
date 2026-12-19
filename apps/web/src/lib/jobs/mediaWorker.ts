@@ -17,8 +17,10 @@ import { libraryReader } from '~/server/libraryStorage';
 import { settleCleanup } from '../../server/drain';
 import { holdProcessSlot } from '../../server/processSlot';
 import { objectStore, videoKey } from '../assetStorage';
+import { MediaIntegrityError, classifyMediaError, type MediaFailureCode } from '../mediaFailure';
 import { SharedUploads } from '../sharedUploads';
 import { drainImageTextQueue } from './imageTextWorker';
+import { checkImage, checkTranscode } from './mediaIntegrity';
 import { mediaPool, adoptJobs, startWorkerPresence, videoInputs } from './mediaPool';
 import { reconcileMedia } from './mediaReconcile';
 import { publishMedia, stageSource } from './mediaResults';
@@ -88,6 +90,8 @@ async function processImageJob(job: JobDocument, dir: string) {
     const sourcePath =
         getCleanString(payload.sourcePath) ??
         (await stageSource(payload.sourceFilename, ASSET_DIR, dir));
+    // SVG is drawing instructions, not stored pixels: there is nothing to cut short.
+    if (payload.sourceExt !== '.svg') await checkImage(sourcePath);
     const blurhash = await computeBlurhash(sourcePath);
     const sizes =
         payload.sourceExt === '.svg'
@@ -202,6 +206,41 @@ async function extractVideoPreview(
     });
 }
 
+/** Causes in the file itself: processing it again fails the same way. */
+const fileFaults = new Set<MediaFailureCode>(['truncated', 'corrupt', 'unsupported']);
+
+/**
+ * How long the source's video stream says it is, or null when it does not say (AUT-55). A source
+ * FFprobe cannot open fails here with its reason: a missing index means a cut-short file.
+ */
+async function sourceDuration(probe: string, path: string) {
+    try {
+        const { stdout } = await promisify(execFile)(
+            probe,
+            [
+                '-v',
+                'error',
+                '-select_streams',
+                'v:0',
+                '-show_entries',
+                'stream=duration',
+                '-of',
+                'default=nw=1:nk=1',
+                path
+            ],
+            { timeout: 15000, windowsHide: true }
+        );
+        const duration = Number(stdout.trim());
+        return Number.isFinite(duration) && duration > 0 ? duration : null;
+    } catch (error) {
+        const stderr = (error as { stderr?: unknown }).stderr;
+        const log = typeof stderr === 'string' ? stderr : '';
+        const code = classifyMediaError(log);
+        if (fileFaults.has(code)) throw new MediaIntegrityError(code, log.split('\n')[0] ?? '');
+        throw error;
+    }
+}
+
 async function processVideoJob(job: JobDocument, dir: string) {
     const workerId = job.leaseOwner!;
     const payload = job.payload as ProcessVideoAssetPayload;
@@ -216,6 +255,11 @@ async function processVideoJob(job: JobDocument, dir: string) {
     if (!sourceExists) {
         throw new Error(`Video source file not found: ${sourcePath}`);
     }
+
+    const probe =
+        process.env.FFPROBE_PATH ||
+        (process.env.FFMPEG_PATH ? join(dirname(FFMPEG_COMMAND), 'ffprobe') : 'ffprobe');
+    const declared = await sourceDuration(probe, sourcePath);
 
     let lastProgressAt = 0;
     const result = await runFFmpegWithProgress(
@@ -244,14 +288,14 @@ async function processVideoJob(job: JobDocument, dir: string) {
     );
 
     if (result.code !== 0) {
+        const cause = classifyMediaError(result.stderr);
+        if (fileFaults.has(cause))
+            throw new MediaIntegrityError(cause, `FFmpeg exited with ${result.code}`);
         throw new Error(`FFmpeg transcode failed (source=${sourcePath}): ${result.stderr}`);
     }
 
     let blurhash: string | undefined;
     let sizes: number[] | undefined;
-    const probe =
-        process.env.FFPROBE_PATH ||
-        (process.env.FFMPEG_PATH ? join(dirname(FFMPEG_COMMAND), 'ffprobe') : 'ffprobe');
     const { stdout } = await promisify(execFile)(
         probe,
         ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', outputPath],
@@ -259,6 +303,7 @@ async function processVideoJob(job: JobDocument, dir: string) {
     );
     const duration = Number(stdout.trim());
     if (!Number.isFinite(duration) || duration <= 0) throw Error('Invalid encoded video duration');
+    checkTranscode({ declared, encoded: duration, log: result.stderr });
     const previewOk = await extractVideoPreview(outputPath, previewPath, duration);
     if (previewOk) {
         const hash = await computeBlurhash(previewPath);
@@ -303,7 +348,7 @@ async function processJob(job: JobDocument) {
         throw new Error('Unsupported job type');
     } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        await failJob(job._id, workerId, message);
+        await failJob(job._id, workerId, message, err instanceof MediaIntegrityError);
     } finally {
         clearInterval(heartbeats);
         if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});

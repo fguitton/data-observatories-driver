@@ -32,8 +32,15 @@ test('a check that knows the cause records it in the job error, ahead of any sig
     // The detail mentions a timeout, but the check already established truncation.
     const error = new MediaIntegrityError('truncated', 'stream ended at 1.5 s of 4 s (timeout)');
     expect(classifyMediaError(error.message)).toBe('truncated');
-    expect(refusedUploadCode(mediaFailureBody('unsupported'))).toBe('unsupported');
-    expect(refusedUploadCode('Internal server error')).toBeNull();
+});
+
+test('an upload is refused only when it can never work, and says why', () => {
+    expect(refusedUploadCode(422, mediaFailureBody('unsupported'))).toBe('unsupported');
+    // The upload service answers 413 over the size limit, with its own text.
+    expect(refusedUploadCode(413, 'Maximum size exceeded')).toBe('too-large');
+    expect(mediaFailureText('too-large').title).toBe('The file is too large');
+    expect(refusedUploadCode(500, 'Internal server error')).toBeNull();
+    expect(refusedUploadCode(undefined, undefined)).toBeNull();
 });
 
 test('every reason says what happened, that nothing else is affected, and what to do', () => {

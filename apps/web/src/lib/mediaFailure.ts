@@ -54,8 +54,21 @@ export function classifyMediaError(error: string | null | undefined): MediaFailu
     return 'unknown';
 }
 
-/** The code of a refused upload's response body, or null when it names none. */
-export function refusedUploadCode(body: string | null | undefined): MediaFailureCode | null {
+/** A failure code a response header names, or unknown. */
+export const failureCode = (value: string | null | undefined): MediaFailureCode =>
+    (mediaFailureCodes as readonly string[]).includes(value ?? '')
+        ? (value as MediaFailureCode)
+        : 'unknown';
+
+/**
+ * Why the server refused an upload that can never work, from its status and body, or null when
+ * the response names no such reason. Over the size limit, the upload service answers 413.
+ */
+export function refusedUploadCode(
+    status: number | null | undefined,
+    body: string | null | undefined
+): MediaFailureCode | null {
+    if (status === 413) return 'too-large';
     return body?.startsWith(prefix) ? classifyMediaError(body) : null;
 }
 
@@ -86,8 +99,8 @@ const texts: Record<
         retry: false
     },
     'too-large': {
-        title: 'The file is too large to prepare',
-        about: 'is too large to prepare',
+        title: 'The file is too large',
+        about: 'is too large',
         next: 'Upload a smaller version.',
         retry: false
     },

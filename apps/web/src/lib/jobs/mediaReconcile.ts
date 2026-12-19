@@ -5,6 +5,22 @@ import { assetReader } from '../assetStorage';
 import { classifyMediaError, type MediaFailure } from '../mediaFailure';
 import type { JobDocument } from './types';
 
+/** Why a processing job that did not complete failed, as its asset stores it (AUT-54). */
+export const jobFailure = (job: {
+    _id: unknown;
+    status: string;
+    error?: string | null;
+}): MediaFailure => ({
+    code:
+        job.status === 'stalled'
+            ? 'worker-interrupted'
+            : job.status === 'failed'
+              ? classifyMediaError(job.error)
+              : 'unknown',
+    jobId: String(job._id),
+    at: Date.now()
+});
+
 // The job and the upload can finish in either order. Persist the result on
 // the asset even if the process disappears between those two writes.
 export async function reconcileMedia(db: Db, pools: string[], directory: string) {
@@ -29,8 +45,8 @@ export async function reconcileMedia(db: Db, pools: string[], directory: string)
         const url = video ? p.uploadId + '.mp4' : p.sourceFilename;
         const assets = projectLibraryCollections(db).assets;
         const filter = { url, deletedAt: null };
-        // Failed blocking uploads have no asset row. Back off so these cannot
-        // occupy the entire sweep and starve later successful uploads.
+        // An upload whose row is not there yet backs off so it cannot occupy the
+        // entire sweep and starve later successful uploads.
         const expired = Number(job.completedAt) < Date.now() - 86400000;
         const acknowledge = (matched: boolean) =>
             jobs.updateOne(
@@ -48,21 +64,21 @@ export async function reconcileMedia(db: Db, pools: string[], directory: string)
         if (job.status !== 'completed' || (video && !size && expired)) {
             // Only a terminal attempt can fail an asynchronous upload. The job can
             // finish before the upload handler inserts the corresponding row.
-            const mediaFailure: MediaFailure = {
-                code:
-                    job.status === 'stalled'
-                        ? 'worker-interrupted'
-                        : job.status === 'failed'
-                          ? classifyMediaError(job.error)
-                          : 'unknown',
-                jobId: String(job._id),
-                at: Date.now()
-            };
             const result = await assets.updateOne(
                 { ...filter, mediaProcessing: true },
-                { $set: { mediaFailure }, $unset: { mediaProgress: '', mediaProcessing: '' } }
+                {
+                    $set: { mediaFailure: jobFailure(job) },
+                    $unset: { mediaProgress: '', mediaProcessing: '' }
+                }
             );
-            await acknowledge(result.matchedCount > 0);
+            // A blocking upload stores this failure on the row it creates.
+            const stored =
+                result.matchedCount > 0 ||
+                (await assets.findOne(
+                    { ...filter, 'mediaFailure.jobId': String(job._id) },
+                    { projection: { _id: 1 } }
+                ));
+            await acknowledge(Boolean(stored));
             continue;
         }
         const result = job.result;

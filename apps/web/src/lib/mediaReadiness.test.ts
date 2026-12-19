@@ -4,6 +4,7 @@ import {
     assetProcessingLabel,
     canPlaceAsset,
     isAssetProcessing,
+    mediaStateHeaders,
     toLibraryAsset,
     transferLabel
 } from './mediaUtils';
@@ -32,8 +33,28 @@ test('video transfer, processing, failure and placement are distinct', () => {
     ).toBe('Preparing image');
 });
 test('missing transfer metadata never implies ready', () => {
-    expect(transferLabel({})).toBe('Uploaded');
-    expect(transferLabel({ xhr: { getResponseHeader: () => 'processing' } })).toContain(
+    expect(transferLabel({}).text).toBe('Uploaded');
+    expect(transferLabel({ xhr: { getResponseHeader: () => 'processing' } }).text).toContain(
         'being prepared'
     );
+});
+test('a file that arrived but failed processing says why on the upload sheet', () => {
+    const failure = { code: 'truncated' as const, jobId: 'job', at: 1 };
+    const headers = mediaStateHeaders({ mediaFailure: failure, mediaProcessing: false });
+    expect(headers).toEqual({
+        'X-Vizzy-Media-State': 'failed',
+        'X-Vizzy-Media-Failure': 'truncated'
+    });
+    expect(mediaStateHeaders({ mediaProcessing: true })).toEqual({
+        'X-Vizzy-Media-State': 'processing'
+    });
+    expect(mediaStateHeaders({ deepZoom: { status: 'ready' } })).toEqual({
+        'X-Vizzy-Media-State': 'ready'
+    });
+    const xhr = { getResponseHeader: (name: string) => headers[name] ?? null };
+    expect(transferLabel({ xhr })).toEqual({ text: 'The file is truncated', failure: 'truncated' });
+    const unnamed = {
+        getResponseHeader: (name: string) => (name.endsWith('State') ? 'failed' : null)
+    };
+    expect(transferLabel({ xhr: unnamed }).failure).toBe('unknown');
 });

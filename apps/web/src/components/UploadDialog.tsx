@@ -23,6 +23,7 @@ import { toast } from 'sonner';
 import { UploadFolderField, type MediaFolders } from '~/components/media/MediaFolders';
 import { QrCode } from '~/components/QrCode';
 import { PUBLIC_ASSET_PROJECT_ID } from '~/lib/constants';
+import { mediaFailureText, refusedUploadCode } from '~/lib/mediaFailure';
 import { transferLabel } from '~/lib/mediaUtils';
 import { enableUploadRecovery, scrubInsecureTusResumeEntries } from '~/lib/tusClient';
 import { $createUploadToken, $revokeUploadToken } from '~/server/projects.fns';
@@ -42,6 +43,10 @@ interface FileProgress {
     name: string;
     progress: number;
     receipt?: string;
+    /** The file arrived but could not be prepared; Media keeps it with this reason. */
+    failed?: boolean;
+    /** Why the server refused a file that can never work: its type or size. */
+    refusal?: string;
     status: 'uploading' | 'complete' | 'error' | 'cancelled';
 }
 
@@ -84,6 +89,10 @@ function ProjectUploadDialog({
     const [dragOver, setDragOver] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const uppyRef = useRef<Uppy | null>(null);
+    /** Files the server refused with a reason: trying them again cannot help. */
+    const refusedRef = useRef(new Set<string>());
+    /** Files that arrived but could not be prepared: each already has its own message. */
+    const unpreparedRef = useRef(new Set<string>());
     const onUploadCompleteRef = useRef(onUploadComplete);
     const createTokenFnRef = useRef(createTokenFn);
     const openRef = useRef(false);
@@ -241,6 +250,13 @@ function ProjectUploadDialog({
 
                 uppy.on('upload-success', (file, response) => {
                     if (!file || !uppyRef.current?.getFile(file.id)) return;
+                    const receipt = transferLabel(response.body);
+                    if (receipt.failure) {
+                        unpreparedRef.current.add(file.id);
+                        toast.error(`${file.name}: ${receipt.text}`, {
+                            description: mediaFailureText(receipt.failure).body
+                        });
+                    }
                     if (mountedRef.current)
                         setFiles((prev) =>
                             prev.map((f) =>
@@ -249,7 +265,8 @@ function ProjectUploadDialog({
                                           ...f,
                                           progress: 100,
                                           status: 'complete',
-                                          receipt: transferLabel(response.body)
+                                          receipt: receipt.text,
+                                          failed: Boolean(receipt.failure)
                                       }
                                     : f
                             )
@@ -258,33 +275,54 @@ function ProjectUploadDialog({
 
                 uppy.on('upload-error', (file, error) => {
                     if (!file || !uppyRef.current?.getFile(file.id)) return;
+                    const response = (
+                        error as {
+                            originalResponse?: { getStatus?: () => number; getBody?: () => string };
+                        }
+                    )?.originalResponse;
+                    const code = refusedUploadCode(response?.getStatus?.(), response?.getBody?.());
+                    const refusal = code ? mediaFailureText(code) : null;
+                    if (refusal) refusedRef.current.add(file.id);
                     if (mountedRef.current)
                         setFiles((prev) =>
                             prev.map((f) =>
                                 f.id === file.id && f.status === 'uploading'
-                                    ? { ...f, status: 'error' }
+                                    ? { ...f, status: 'error', refusal: refusal?.title }
                                     : f
                             )
                         );
-                    const message = error instanceof Error ? error.message : 'Upload failed';
-                    toast.error(`${file.name}: ${message}`);
+                    if (refusal)
+                        toast.error(`${file.name}: ${refusal.title}`, {
+                            description: refusal.body
+                        });
+                    else {
+                        const message = error instanceof Error ? error.message : 'Upload failed';
+                        toast.error(`${file.name}: ${message}`);
+                    }
                 });
 
                 uppy.on('complete', (result) => {
                     const failed = result.failed?.length ?? 0;
                     const successful = result.successful?.length ?? 0;
+                    const refused =
+                        result.failed?.filter((f) => refusedRef.current.has(f.id)).length ?? 0;
                     if (successful === 0 && failed === 0) {
                         cleanupFinishedUploads();
                         return;
                     }
                     if (successful > 0) onUploadCompleteRef.current?.();
-                    if (failed > 0) {
+                    // A refused file already says why and what to do; Try again cannot help it.
+                    const retryable = failed - refused;
+                    if (retryable > 0) {
                         toast.error(
                             successful > 0
-                                ? `${successful} uploaded. ${failed} ${failed === 1 ? 'file' : 'files'} didn’t upload. The others are safe. Try ${failed === 1 ? 'it' : 'those'} again.`
-                                : `${failed} ${failed === 1 ? 'file' : 'files'} didn’t upload. Try again.`
+                                ? `${successful} uploaded. ${retryable} ${retryable === 1 ? 'file' : 'files'} didn’t upload. The others are safe. Try ${retryable === 1 ? 'it' : 'those'} again.`
+                                : `${retryable} ${retryable === 1 ? 'file' : 'files'} didn’t upload. Try again.`
                         );
-                    } else {
+                    } else if (
+                        !failed &&
+                        !result.successful?.some((f) => unpreparedRef.current.has(f.id))
+                    ) {
                         toast.success(
                             'Uploaded. Media shows when each file is ready for the display.'
                         );
@@ -568,13 +606,17 @@ function ProjectUploadDialog({
                                             </Button>
                                         )}
                                         {f.status === 'complete' && (
-                                            <span className="text-ok">{f.receipt}</span>
+                                            <span className={f.failed ? 'text-err' : 'text-ok'}>
+                                                {f.receipt}
+                                            </span>
                                         )}
                                         {f.status === 'cancelled' && (
                                             <span className="text-text-2">Cancelled</span>
                                         )}
                                         {f.status === 'error' && (
-                                            <span className="text-err">Failed</span>
+                                            <span className="text-err">
+                                                {f.refusal ?? 'Failed'}
+                                            </span>
                                         )}
                                     </li>
                                 ))}

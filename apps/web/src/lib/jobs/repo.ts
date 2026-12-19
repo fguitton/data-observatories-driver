@@ -236,12 +236,13 @@ export async function deferJob(jobId: ObjectId, workerId: string, delayMs: numbe
     return write.matchedCount === 1;
 }
 
-export async function failJob(jobId: ObjectId, workerId: string, error: string) {
+/** `final`: the cause is in the file itself (AUT-55), so another attempt would fail the same way. */
+export async function failJob(jobId: ObjectId, workerId: string, error: string, final = false) {
     const now = new Date();
     const current = await collections.jobs.findOne({ _id: jobId });
     if (!current) return;
 
-    const shouldRetry = current.attempts < current.maxAttempts;
+    const shouldRetry = !final && current.attempts < current.maxAttempts;
     await collections.jobs.updateOne(
         running(jobId, workerId),
         shouldRetry

@@ -1,6 +1,11 @@
 import { ImageDeepZoomLayer, type ImageDeepZoomAsset } from '@repo/db/schema';
 
-import { mediaFailureText, type MediaFailure } from './mediaFailure';
+import {
+    failureCode,
+    mediaFailureText,
+    type MediaFailure,
+    type MediaFailureCode
+} from './mediaFailure';
 import type { Layer } from './types';
 
 export function deriveVideoStillImageFilename(url: string): string | null {
@@ -324,13 +329,42 @@ export function isImageTileInBounds(
     return tile.x < Math.ceil(image.width / span) && tile.y < Math.ceil(image.height / span);
 }
 
-/** A resumed Tus HEAD or proxy may omit the finalisation header. */
-export function transferLabel(body: unknown) {
+/** What a finished upload's response says about its media: ready, still preparing, or failed. */
+export function mediaStateHeaders(asset: {
+    mediaProcessing?: boolean;
+    mediaFailure?: MediaFailure | null;
+    deepZoom?: { status: string } | null;
+}): Record<string, string> {
+    if (asset.mediaFailure)
+        return {
+            'X-Vizzy-Media-State': 'failed',
+            'X-Vizzy-Media-Failure': asset.mediaFailure.code
+        };
+    return {
+        'X-Vizzy-Media-State':
+            asset.mediaProcessing || (asset.deepZoom && asset.deepZoom.status !== 'ready')
+                ? 'processing'
+                : 'ready'
+    };
+}
+
+/**
+ * The upload sheet's line for a finished upload. A file that arrived but failed processing is in
+ * Media with its reason. A resumed Tus HEAD or proxy may omit the finalisation header.
+ */
+export function transferLabel(body: unknown): { text: string; failure?: MediaFailureCode } {
     const xhr = (body as { xhr?: XMLHttpRequest } | undefined)?.xhr;
     const state = xhr?.getResponseHeader?.('X-Vizzy-Media-State');
-    return state === 'processing'
-        ? 'Uploaded · being prepared'
-        : state === 'ready'
-          ? 'Ready'
-          : 'Uploaded';
+    if (state === 'failed') {
+        const failure = failureCode(xhr?.getResponseHeader?.('X-Vizzy-Media-Failure'));
+        return { text: mediaFailureText(failure).title, failure };
+    }
+    return {
+        text:
+            state === 'processing'
+                ? 'Uploaded · being prepared'
+                : state === 'ready'
+                  ? 'Ready'
+                  : 'Uploaded'
+    };
 }

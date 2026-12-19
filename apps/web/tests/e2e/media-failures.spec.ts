@@ -1,11 +1,63 @@
+import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 import { MongoClient, ObjectId } from 'mongodb';
 
 import { actorStorageState, readHarnessManifest } from '../support/harness';
-import { expect, test } from '../support/test';
+import { expect, test, type Page } from '../support/test';
 
 test.use({ storageState: actorStorageState('user_editor') });
+
+const cut = (bytes: Buffer) => bytes.subarray(0, Math.floor(bytes.length * 0.6));
+
+async function uploadInMedia(page: Page, file: { name: string; mimeType: string; buffer: Buffer }) {
+    const { privateProjectId } = readHarnessManifest().fixtures;
+    await page.goto('/quarry/projects/' + privateProjectId + '/media');
+    await page.getByRole('button', { name: 'Upload', exact: true }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Upload media' });
+    await expect(dialog.getByAltText('Code for uploading from a phone')).toBeVisible();
+    await dialog.locator('input[type=file]').setInputFiles(file);
+    return dialog;
+}
+
+// AUT-55: a file cut short arrives, fails its check, and stays in Media saying why.
+test('an image cut short stays in Media as truncated, with no Try again', async ({ page }) => {
+    const name = 'cut-' + randomUUID() + '.png';
+    const png = readFileSync(resolve(process.cwd(), 'apps/web/public/favicon-96x96.png'));
+    const dialog = await uploadInMedia(page, {
+        name,
+        mimeType: 'image/png',
+        buffer: cut(png)
+    });
+    await expect(dialog.getByRole('listitem').filter({ hasText: name })).toContainText(
+        'The file is truncated',
+        { timeout: 45_000 }
+    );
+    await expect(page.getByText(name + ': The file is truncated', { exact: true })).toBeVisible();
+    await expect(
+        page.getByText(
+            'Nothing else is affected. It ends before all of its data. Upload the full file.'
+        )
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Media', exact: true })).toBeVisible();
+    await expect(page.getByTitle(name, { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'More actions for ' + name }).click();
+    // Processing the same bytes again cannot help a truncated file.
+    await expect(page.getByRole('menuitem', { name: 'Try again' })).toHaveCount(0);
+    await page.getByRole('menuitem', { name: 'Why it failed' }).click();
+    const detail = page.getByRole('dialog', { name });
+    await expect(detail.getByRole('alert')).toContainText('The file is truncated');
+    await expect(detail.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'More actions for ' + name }).click();
+    await page.getByRole('menuitem', { name: 'Delete…' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+    await expect(page.getByTitle(name, { exact: true })).toHaveCount(0);
+});
 
 // AUT-54 and AUT-91: a stored failure says why on Media and is listed on the overview.
 test('a failed file says why on Media and under Needs attention on the overview', async ({

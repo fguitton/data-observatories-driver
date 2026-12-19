@@ -19,8 +19,11 @@ import { assetKey, publishAsset, objectStore, videoKey, assetReader } from '~/li
 import { PUBLIC_ASSET_PROJECT_ID } from '~/lib/constants';
 import { readImageTileUploadSettings } from '~/lib/jobs/imageTileRuntime';
 import { mediaPool, videoInput } from '~/lib/jobs/mediaPool';
+import { jobFailure } from '~/lib/jobs/mediaReconcile';
 import { finalizeImageTileUpload, findAcceptedImageTileUpload, enqueueJob } from '~/lib/jobs/repo';
 import { jobSignalBus } from '~/lib/jobs/signalBus';
+import { mediaFailureBody, type MediaFailure } from '~/lib/mediaFailure';
+import { mediaStateHeaders } from '~/lib/mediaUtils';
 import { readImageUploadPolicy, inspectNewImageUpload } from '~/lib/serverAssetUtils';
 import { UPLOAD_DIR, ASSET_DIR } from '~/lib/serverVariables';
 import { SharedUploads } from '~/lib/sharedUploads';
@@ -40,6 +43,17 @@ import {
     getClientIpFromHeaders
 } from '~/server/rateLimit';
 import { uploaderMayUse } from '~/server/uploadAccess';
+
+/**
+ * A file that can never become media is refused with a reason the upload sheet shows. A file
+ * that arrives but fails processing is kept, with its stored reason (AUT-54).
+ */
+class Refusal extends Error {
+    readonly status_code = 422;
+    constructor(readonly body: string) {
+        super(body);
+    }
+}
 
 const STRICT_BLOCKING = !['0', 'false', 'off', 'no'].includes(
     (process.env.STRICT_BLOCKING || 'true').toLowerCase()
@@ -311,11 +325,7 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                 });
                 if (existing) {
                     await shared.finish(upload.id);
-                    return {
-                        headers: {
-                            'X-Vizzy-Media-State': existing.mediaProcessing ? 'processing' : 'ready'
-                        }
-                    };
+                    return { headers: mediaStateHeaders(existing) };
                 }
                 await mkdir(UPLOAD_DIR, { recursive: true });
                 await shared.materialize(upload.id, tusFilePath);
@@ -353,6 +363,7 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
             let mimeType: string | null = null;
             let sizes: number[] = [];
             let tiledAsset: Awaited<ReturnType<typeof finalizeImageTileUpload>> | null = null;
+            let mediaFailure: MediaFailure | null = null;
 
             if (isData) {
                 assetFilename = upload.id + '.bin';
@@ -403,9 +414,7 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                     });
                     if (STRICT_BLOCKING) {
                         const imageJob = await jobSignalBus.waitForTerminal(imageJobId);
-                        if (imageJob.status !== 'completed') {
-                            throw new Error(imageJob.error || 'Image processing job failed');
-                        }
+                        if (imageJob.status !== 'completed') mediaFailure = jobFailure(imageJob);
                         const result = imageJob.result as
                             | { blurhash?: string; sizes?: number[] }
                             | undefined;
@@ -439,15 +448,15 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                 });
                 if (STRICT_BLOCKING) {
                     const videoJob = await jobSignalBus.waitForTerminal(videoJobId);
-                    if (videoJob.status !== 'completed') {
-                        throw new Error(videoJob.error || 'Video processing job failed');
-                    }
+                    if (videoJob.status !== 'completed') mediaFailure = jobFailure(videoJob);
                     const result = videoJob.result as
                         | { blurhash?: string; sizes?: number[]; previewFilename?: string }
                         | undefined;
                     blurhash = result?.blurhash ?? null;
                     sizes = result?.sizes ?? [];
-                    previewFilename = result?.previewFilename ?? previewFilename;
+                    previewFilename = mediaFailure
+                        ? null
+                        : (result?.previewFilename ?? previewFilename);
                 }
 
                 mimeType = ASSET_MIME_TYPES['.mp4'];
@@ -458,9 +467,10 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                 await publishAsset(assetFilename, finalPath);
                 mimeType = ASSET_MIME_TYPES['.woff2'];
             } else {
-                throw new Error(
-                    `Unsupported upload type: name=${originalName}, ext=${ext}, uploadId=${upload.id}`
+                console.warn(
+                    `[Tus] Unsupported upload type: name=${originalName}, ext=${ext}, uploadId=${upload.id}`
                 );
+                throw new Refusal(mediaFailureBody('unsupported'));
             }
 
             // ── Create asset record in DB ──
@@ -499,6 +509,7 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                                     ...(!STRICT_BLOCKING && (isImage || isVideo)
                                         ? { mediaProcessing: true }
                                         : {}),
+                                    ...(mediaFailure ? { mediaFailure } : {}),
                                     public: isPublicAsset,
                                     createdBy: userEmail,
                                     ...inFolder
@@ -507,13 +518,13 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                             );
                         })
                     ));
-                if (!isPublicAsset && !tiledAsset && !created.mediaProcessing) {
+                if (!isPublicAsset && !tiledAsset && !created.mediaProcessing && !mediaFailure) {
                     const { wakeMediaIndexer } = await import('~/server/workspace/mediaIndexer');
                     wakeMediaIndexer();
                 }
                 // Standard images have a local original and a persisted ID here in
                 // both STRICT_BLOCKING modes. Never join the OCR job to upload success.
-                if (isImage && !tiledAsset && ocrEligible(created)) {
+                if (isImage && !tiledAsset && !mediaFailure && ocrEligible(created)) {
                     void enqueueJob({
                         type: 'recognize_image_text',
                         nodeId: await mediaPool(),
@@ -562,13 +573,8 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                 console.log(
                     `[Tus] Asset created: ${assetFilename} (blurhash: ${blurhash ? 'yes' : 'no'}, sizes: [${sizes.join(', ')}])`
                 );
-                const state =
-                    created.mediaProcessing ||
-                    (created.deepZoom && created.deepZoom.status !== 'ready')
-                        ? 'processing'
-                        : 'ready';
                 await shared?.finish(upload.id);
-                return { headers: { 'X-Vizzy-Media-State': state } };
+                return { headers: mediaStateHeaders(created) };
             }
 
             return {};
@@ -578,11 +584,17 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                 action: 'UPLOAD_FINALIZE_FAILED',
                 resourceType: 'asset',
                 resourceId: upload.id,
-                error: err instanceof Error ? err.message : String(err),
+                error:
+                    err instanceof Refusal
+                        ? err.body
+                        : err instanceof Error
+                          ? err.message
+                          : String(err),
                 authContext: { guest: true },
                 executionContext: auditExecutionContext
             });
             console.error('[Tus] onUploadFinish error:', err);
+            if (err instanceof Refusal) throw err;
             throw err instanceof Error ? err : new Error(String(err));
         } finally {
             clearInterval(renew);

@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { operationsCollections, projectLibraryCollections } from '@repo/db/project-library';
 import { MongoClient, ObjectId } from 'mongodb';
 
-import { reconcileMedia } from '../lib/jobs/mediaReconcile';
+import { jobFailure, reconcileMedia } from '../lib/jobs/mediaReconcile';
+import type { JobDocument } from '../lib/jobs/types';
 import { recordMediaFailures } from './mediaFailures';
 import { retryJob } from './operations';
 import { failedJobOf } from './processingRetry';
@@ -57,12 +58,34 @@ test.skipIf(!uri)(
                 jobId: String(video.insertedId)
             });
             // The stored job is the one a retry queues again.
-            const stored = { createdBy: '', projectId: '', mediaFailure: cut!.mediaFailure };
-            expect(await failedJobOf(db, stored)).toBe(String(image.insertedId));
+            const owner = { createdBy: '', projectId: '', mediaFailure: cut!.mediaFailure };
+            expect(await failedJobOf(db, owner)).toBe(String(image.insertedId));
             await retryJob(db, String(image.insertedId));
             const retried = await assets.findOne({ url: 'cut.jpg' });
             expect(retried?.mediaFailure).toBeUndefined();
             expect(retried?.mediaProcessing).toBe(true);
+
+            // A blocking upload stores the failure on the row it creates; the sweep only
+            // acknowledges that job instead of backing off for a day.
+            const blocked = await jobs.insertOne({
+                nodeId: 'pool',
+                type: 'process_image_asset',
+                payload: { uploadId: 'short', sourceFilename: 'short.png' },
+                status: 'failed',
+                error: 'media-failure:truncated: no IEND chunk',
+                completedAt: new Date()
+            });
+            const job = await operationsCollections<JobDocument>(db).jobs.findOne({
+                _id: blocked.insertedId
+            });
+            const stored = jobFailure(job!);
+            expect(stored).toMatchObject({ code: 'truncated', jobId: String(blocked.insertedId) });
+            await assets.insertOne({ projectId, url: 'short.png', mediaFailure: stored });
+            await reconcileMedia(db, ['pool'], dir);
+            expect(await jobs.findOne({ _id: blocked.insertedId })).toMatchObject({
+                assetStateReconciled: true
+            });
+            expect((await assets.findOne({ url: 'short.png' }))?.mediaFailure).toEqual(stored);
 
             // Failures stored before AUT-54: a boolean, and a deep-zoom status with free text.
             const tile = new ObjectId();
