@@ -57,11 +57,11 @@ test.skipIf(!uri)(
                 files: [],
                 pack: ''
             });
-            await expect(
-                forkSource(main, 'broken', { source: released.commit }, async () => {
+            expect(
+                await forkSource(main, 'broken', { source: released.commit }, async () => {
                     throw Error('slide write failed');
-                })
-            ).rejects.toThrow('slide write failed');
+                }).catch((e: Error) => e.message)
+            ).toBe('slide write failed');
             expect((await main.refs()).some((r) => r.name === 'broken')).toBe(false);
             expect((await main.head()).dirty).toBe(true);
         } finally {

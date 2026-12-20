@@ -647,14 +647,14 @@ for (const side of ['branch', 'main'])
                     }
                     return [];
                 };
-                await expect(
-                    mergeIntoMain(t.deps, {
+                expect(
+                    await mergeIntoMain(t.deps, {
                         project: t.info,
                         branch: t.key,
                         expected: await t.expected(),
                         actor: 'test@example.test'
-                    })
-                ).rejects.toMatchObject({ status: 409 });
+                    }).catch((e: unknown) => e)
+                ).toMatchObject({ status: 409 });
                 expect(late).not.toBe('');
                 expect((await t.main.at(t.key).head()).gitHidden).toBeFalsy();
                 expect(
