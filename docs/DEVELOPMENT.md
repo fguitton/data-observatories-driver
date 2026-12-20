@@ -105,7 +105,7 @@ For separate logs run `bun run dev:setup` once, then run `bun run dev:studio` an
 
 ## Create and preview a project
 
-1. Create a project in Studio and open **Clone repository**. Generate a Git password and copy the displayed clone command. Use your account email and the generated password at the Git prompt. Keep passwords out of remote URLs.
+1. Create a project in Studio and open **Clone repository**. Make a token under **Access tokens** in the account menu and copy the displayed clone command. Use your account email and the token at the Git prompt. Keep tokens out of remote URLs.
 2. Run the command in a separate directory. An untouched project gets its initial commit on the first fetch. To import existing code, push before the first clone or fetch.
 3. In the cloned project run the following commands.
 

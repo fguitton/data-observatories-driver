@@ -272,7 +272,7 @@ export async function checkWorkspaceAccess(
                 impersonatedBy: 'fixture'
             }
         };
-        for (const action of ['token', 'wall-preview', 'freeze', 'releases'])
+        for (const action of ['wall-preview', 'freeze', 'releases'])
             assert.equal((await contextRequest(admin, action, {})).status, 403);
         const actor = { projectId: new ObjectId(project), actorId: 'portal:' + wall };
         const before = await audits.countDocuments(actor);

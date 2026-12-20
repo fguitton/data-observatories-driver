@@ -47,6 +47,7 @@ import { Route as PlaygroundNoopRouteImport } from './routes/playground/noop'
 import { Route as UploadProjectIdRouteImport } from './routes/upload/$projectId'
 import { Route as WallIndexRouteImport } from './routes/wall/index'
 import { Route as YjsSplatRouteImport } from './routes/yjs.$'
+import { Route as AuthAccountTokensRouteImport } from './routes/_auth/account/tokens'
 import { Route as AuthQuarryIndexRouteImport } from './routes/_auth/quarry/index'
 import { Route as AuthQuarryEditorRouteRouteImport } from './routes/_auth/quarry/editor/route'
 import { Route as AuthQuarryProjectsRouteRouteImport } from './routes/_auth/quarry/projects/route'
@@ -275,6 +276,11 @@ const YjsSplatRoute = YjsSplatRouteImport.update({
   id: '/yjs/$',
   path: '/yjs/$',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AuthAccountTokensRoute = AuthAccountTokensRouteImport.update({
+  id: '/account/tokens',
+  path: '/account/tokens',
+  getParentRoute: () => AuthRouteRoute,
 } as any)
 const AuthQuarryIndexRoute = AuthQuarryIndexRouteImport.update({
   id: '/quarry/',
@@ -535,6 +541,7 @@ export interface FileRoutesByFullPath {
   '/wall/': typeof WallIndexRoute
   '/quarry/editor': typeof AuthQuarryEditorRouteRouteWithChildren
   '/quarry/projects': typeof AuthQuarryProjectsRouteRouteWithChildren
+  '/account/tokens': typeof AuthAccountTokensRoute
   '/admin/settings/mail': typeof AdminSettingsMailRoute
   '/admin/settings/sign-in': typeof AdminSettingsSignInRoute
   '/admin/signage/$slideshowId': typeof AdminSignageSlideshowIdRoute
@@ -612,6 +619,7 @@ export interface FileRoutesByTo {
   '/wall': typeof WallIndexRoute
   '/quarry/editor': typeof AuthQuarryEditorRouteRouteWithChildren
   '/quarry/projects': typeof AuthQuarryProjectsRouteRouteWithChildren
+  '/account/tokens': typeof AuthAccountTokensRoute
   '/admin/settings/mail': typeof AdminSettingsMailRoute
   '/admin/settings/sign-in': typeof AdminSettingsSignInRoute
   '/admin/signage/$slideshowId': typeof AdminSignageSlideshowIdRoute
@@ -692,6 +700,7 @@ export interface FileRoutesById {
   '/wall/': typeof WallIndexRoute
   '/_auth/quarry/editor': typeof AuthQuarryEditorRouteRouteWithChildren
   '/_auth/quarry/projects': typeof AuthQuarryProjectsRouteRouteWithChildren
+  '/_auth/account/tokens': typeof AuthAccountTokensRoute
   '/admin/settings/mail': typeof AdminSettingsMailRoute
   '/admin/settings/sign-in': typeof AdminSettingsSignInRoute
   '/admin/signage/$slideshowId': typeof AdminSignageSlideshowIdRoute
@@ -772,6 +781,7 @@ export interface FileRouteTypes {
     | '/wall/'
     | '/quarry/editor'
     | '/quarry/projects'
+    | '/account/tokens'
     | '/admin/settings/mail'
     | '/admin/settings/sign-in'
     | '/admin/signage/$slideshowId'
@@ -849,6 +859,7 @@ export interface FileRouteTypes {
     | '/wall'
     | '/quarry/editor'
     | '/quarry/projects'
+    | '/account/tokens'
     | '/admin/settings/mail'
     | '/admin/settings/sign-in'
     | '/admin/signage/$slideshowId'
@@ -928,6 +939,7 @@ export interface FileRouteTypes {
     | '/wall/'
     | '/_auth/quarry/editor'
     | '/_auth/quarry/projects'
+    | '/_auth/account/tokens'
     | '/admin/settings/mail'
     | '/admin/settings/sign-in'
     | '/admin/signage/$slideshowId'
@@ -1275,6 +1287,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/yjs/$'
       preLoaderRoute: typeof YjsSplatRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_auth/account/tokens': {
+      id: '/_auth/account/tokens'
+      path: '/account/tokens'
+      fullPath: '/account/tokens'
+      preLoaderRoute: typeof AuthAccountTokensRouteImport
+      parentRoute: typeof AuthRouteRoute
     }
     '/_auth/quarry/': {
       id: '/_auth/quarry/'
@@ -1632,6 +1651,7 @@ const AuthQuarryProjectsRouteRouteWithChildren =
 interface AuthRouteRouteChildren {
   AuthQuarryEditorRouteRoute: typeof AuthQuarryEditorRouteRouteWithChildren
   AuthQuarryProjectsRouteRoute: typeof AuthQuarryProjectsRouteRouteWithChildren
+  AuthAccountTokensRoute: typeof AuthAccountTokensRoute
   AuthQuarryIndexRoute: typeof AuthQuarryIndexRoute
   AuthQuarrySignageSlideshowIdRoute: typeof AuthQuarrySignageSlideshowIdRoute
   AuthQuarrySignageIndexRoute: typeof AuthQuarrySignageIndexRoute
@@ -1641,6 +1661,7 @@ interface AuthRouteRouteChildren {
 const AuthRouteRouteChildren: AuthRouteRouteChildren = {
   AuthQuarryEditorRouteRoute: AuthQuarryEditorRouteRouteWithChildren,
   AuthQuarryProjectsRouteRoute: AuthQuarryProjectsRouteRouteWithChildren,
+  AuthAccountTokensRoute: AuthAccountTokensRoute,
   AuthQuarryIndexRoute: AuthQuarryIndexRoute,
   AuthQuarrySignageSlideshowIdRoute: AuthQuarrySignageSlideshowIdRoute,
   AuthQuarrySignageIndexRoute: AuthQuarrySignageIndexRoute,

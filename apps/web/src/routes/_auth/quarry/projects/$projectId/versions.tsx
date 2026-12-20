@@ -1199,7 +1199,7 @@ function NewBranch({ projectId, onClose }: { projectId: string; onClose: (key?: 
     );
 }
 
-/** S13: clone address and command, one-hour password, local preview with linked media. */
+/** S13: clone address and command, Git sign-in with an access token, local preview with linked media. */
 function LocalDevelopment({ projectId }: { projectId: string }) {
     const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
     const { data: user } = useSuspenseQuery(authQueryOptions());
@@ -1250,7 +1250,6 @@ function LocalDevelopment({ projectId }: { projectId: string }) {
             projectId={projectId}
             tree={base}
             blocked={busy}
-            action={action}
             initialize={() =>
                 void action(async () => {
                     await workspace<Tree>(id, 'initialize', 'POST', { version: base.version });

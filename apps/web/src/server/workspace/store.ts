@@ -39,14 +39,12 @@ export type Head = {
     files: FileEntry[];
     dirty: boolean;
 };
-export type Access = { _id: string; project: string; email: string; expires: Date };
 export type Stored = { _id: string; data: string };
 export type WorkspaceDB = {
     client: MongoClient;
     activity?: Collection<Activity>;
     heads: Collection<Head>;
     objects: Collection<Stored>;
-    access: Collection<Access>;
 };
 export class WorkspaceError extends Error {
     constructor(

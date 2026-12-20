@@ -1,27 +1,25 @@
 import { CopyIcon, GitBranchIcon, GitCommitIcon, KeyIcon } from '@phosphor-icons/react';
 import { useAuth } from '@repo/auth/tanstack/hooks';
-import { Button } from '@repo/ui/components/button';
+import { Button, buttonVariants } from '@repo/ui/components/button';
+import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
-import { workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
+import type { SourceBranch, Tree } from '~/lib/workspaceClient';
 
 export function WorkspaceGit({
     refs,
     projectId,
     tree,
     blocked,
-    initialize,
-    action
+    initialize
 }: {
     refs: SourceBranch[];
     projectId: string;
     tree: Tree;
     blocked: boolean;
     initialize: () => void;
-    action: (f: () => Promise<void>) => Promise<void>;
 }) {
-    const [token, setToken] = useState('');
     const { user } = useAuth();
     const username = user?.email ?? '';
     const [command, setCommand] = useState(true);
@@ -136,44 +134,9 @@ export function WorkspaceGit({
                         Git access
                     </h4>
                     <p className="text-text-2">
-                        Use your email and a one-hour project password when Git prompts you.
+                        When Git asks, use your email as the username and one of your access tokens
+                        as the password.
                     </p>
-                    <div className="flex flex-wrap gap-2">
-                        <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={blocked}
-                            onClick={() =>
-                                action(async () =>
-                                    setToken(
-                                        (
-                                            await workspace<{ token: string }>(
-                                                projectId,
-                                                'token',
-                                                'POST'
-                                            )
-                                        ).token
-                                    )
-                                )
-                            }
-                        >
-                            Generate password
-                        </Button>
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            disabled={blocked}
-                            onClick={() =>
-                                action(async () => {
-                                    await workspace(projectId, 'token', 'DELETE');
-                                    setToken('');
-                                    toast.success('Git access revoked');
-                                })
-                            }
-                        >
-                            Revoke my passwords
-                        </Button>
-                    </div>
                     {username && (
                         <GitSecretRow
                             label="Username"
@@ -181,19 +144,12 @@ export function WorkspaceGit({
                             onCopy={() => copy(username, 'Username copied')}
                         />
                     )}
-                    {token && (
-                        <div className="space-y-2 rounded-box border border-line-2 bg-raised p-3">
-                            <p className="font-medium">Shown once. Copy it now.</p>
-                            <GitSecretRow
-                                label="Password"
-                                value={token}
-                                onCopy={() => copy(token, 'Password copied')}
-                            />
-                            <p className="text-text-2">
-                                It works for one hour. Generate another when it expires.
-                            </p>
-                        </div>
-                    )}
+                    <Link
+                        to="/account/tokens"
+                        className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                    >
+                        Access tokens
+                    </Link>
                 </div>
             </div>
             {starter && (
@@ -240,7 +196,7 @@ export function WorkspaceGit({
     );
 }
 
-/** One labelled value in readable, selectable text with a Copy button (Git username and password). */
+/** One labelled value in readable, selectable text with a Copy button (the Git username). */
 function GitSecretRow({
     label,
     value,

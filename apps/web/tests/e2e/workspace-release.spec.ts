@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 
 import { MongoClient, ObjectId } from 'mongodb';
 
+import { gitEnvironment, makeAccessToken } from '../support/accessToken';
 import { actorStorageState, layerRow, readHarnessManifest, saveVersion } from '../support/harness';
 import { test, expect } from '../support/test';
 
@@ -36,25 +37,13 @@ test('link an external Git branch, compare builds and restore a pin without movi
 
     const main = base;
     const starting = await tree();
-    const { token } = await post('token', {});
+    const token = await makeAccessToken(page, 'Release workstation');
     const root = await mkdtemp(join(tmpdir(), 'vizzy-release-'));
     const git = async (...args: string[]) =>
         (
             await promisify(execFile)('git', args, {
                 cwd: root,
-                env: {
-                    ...process.env,
-                    GIT_TERMINAL_PROMPT: '0',
-                    GIT_CONFIG_COUNT: '2',
-                    GIT_CONFIG_KEY_0: 'http.extraHeader',
-                    GIT_CONFIG_VALUE_0:
-                        'Authorization: Basic ' +
-                        Buffer.from(
-                            readHarnessManifest().actors.user_admin.email + ':' + token
-                        ).toString('base64'),
-                    GIT_CONFIG_KEY_1: 'credential.helper',
-                    GIT_CONFIG_VALUE_1: ''
-                }
+                env: gitEnvironment(readHarnessManifest().actors.user_admin.email, token)
             })
         ).stdout.trim();
     const db = await MongoClient.connect(uri.href);

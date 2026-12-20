@@ -6,6 +6,10 @@
 
 /** Whole titles where the words of the code would not read well. */
 const TITLES: Record<string, string> = {
+    ACCESS_TOKEN_CREATED: 'Access token created',
+    ACCESS_TOKEN_REFUSED: 'Git refused an access token',
+    ACCESS_TOKEN_REVOKED: 'Access token revoked',
+    ACCESS_TOKENS_REVOKED: 'All of someone’s access tokens revoked',
     ACTOR_AUTH_CONTEXT_DENIED: 'Request refused: who sent it is unknown',
     ADMIN_CONFIG_UPDATED: 'Settings changed',
     ADMIN_PROJECT_COLLABORATORS_UPDATED: 'People on a project changed',
@@ -149,6 +153,8 @@ const REASONS: Record<string, string> = {
     PROJECT_VIEW_FORBIDDEN: 'Not on this project',
     PROJECT_VIEW_FORBIDDEN_RECOMPUTE: 'Not on this project',
     RATE_LIMITED: 'Too many requests',
+    TOKEN_EXPIRED: 'The token had expired',
+    TOKEN_REVOKED: 'The token was revoked',
     UNAUTHORIZED: 'Not signed in',
     WORKER_HEARTBEAT_STALLED: 'The worker stopped responding',
     WS_BINARY_UNAUTHORIZED: 'Not allowed to send that',

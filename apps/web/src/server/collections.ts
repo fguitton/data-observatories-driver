@@ -9,10 +9,11 @@ import type { PortalGrant } from '~/lib/portalTokens';
 import { EDITING_HOLDS, type EditingHold } from '~/server/cluster/editingHold';
 import { CLUSTER_MEMBERS, type Member, type WallMonitor } from '~/server/cluster/registry';
 
+import type { StoredAccessToken } from './accessTokens';
 import type { StoredPreferences } from './accountPreferences';
 import type { Partition } from './workspace/persistence';
 import type { Release, Run } from './workspace/runs';
-import type { Access, Activity, Head, Stored } from './workspace/store';
+import type { Activity, Head, Stored } from './workspace/store';
 import type { Journal } from './workspace/trace';
 // ── Typed collection layer ────────────────────────────────────────────────────
 
@@ -30,7 +31,6 @@ export type WorkspaceDocuments = {
     activity: Activity;
     heads: Head;
     objects: Stored;
-    access: Access;
 };
 export const collections = {
     previewSessions: db.collection<import('./workspace/previewSession').PreviewSession>(
@@ -48,6 +48,7 @@ export const collections = {
     sessions: db.collection<SessionDocument>('session'),
     jobs: db.collection<JobDocument>('jobs'),
     preferences: db.collection<StoredPreferences>('accountPreferences'),
+    accessTokens: db.collection<StoredAccessToken>('accessTokens'),
     publishRequests:
         db.collection<import('./publishRequestStore').StoredPublishRequest>('publishRequests')
 } as const;

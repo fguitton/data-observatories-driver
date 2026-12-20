@@ -23,8 +23,7 @@ export async function smokeWorkspace(store: ObjectStore | null = null) {
     const db: WorkspaceDB = {
         client: client,
         heads: test.collection('heads'),
-        objects: test.collection('objects'),
-        access: test.collection('access')
+        objects: test.collection('objects')
     };
     const project = new ObjectId().toString();
     const a = repository(db, store, project),
@@ -112,8 +111,7 @@ export async function smokeWorkspace(store: ObjectStore | null = null) {
         const restoreDB: WorkspaceDB = {
             client,
             heads: test.collection('restoredHeads'),
-            objects: test.collection('restoredObjects'),
-            access: test.collection('restoredAccess')
+            objects: test.collection('restoredObjects')
         };
         const restored = repository(restoreDB, null, project);
         for (const [digest, data] of archive) assert.equal(await restored.put(data), digest);

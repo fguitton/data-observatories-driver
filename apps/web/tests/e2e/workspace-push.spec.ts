@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { STUDIO_EDIT } from '../../src/lib/studioWire';
+import { gitEnvironment, makeAccessToken } from '../support/accessToken';
 import { actorStorageState, readHarnessManifest, sourceEditor } from '../support/harness';
 import { checkRecovery } from '../support/recovery';
 import { test, expect, type Page } from '../support/test';
@@ -27,20 +28,9 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
     const api = '/api/projects/' + id;
     const base = api + '/workspace/';
     const headers = { 'x-vizzy-workspace': '1' };
-    const token = await page.request.post(base + 'token', { headers });
-    expect(token.ok()).toBe(true);
+    const token = await makeAccessToken(page, 'Push workstation');
     const dir = await mkdtemp(join(tmpdir(), 'vizzy-push-'));
-    const env = {
-        ...process.env,
-        GIT_TERMINAL_PROMPT: '0',
-        GIT_CONFIG_COUNT: '2',
-        GIT_CONFIG_KEY_0: 'http.extraHeader',
-        GIT_CONFIG_VALUE_0:
-            'Authorization: Basic ' +
-            Buffer.from('admin@test.local:' + (await token.json()).token).toString('base64'),
-        GIT_CONFIG_KEY_1: 'credential.helper',
-        GIT_CONFIG_VALUE_1: ''
-    };
+    const env = gitEnvironment('admin@test.local', token);
     const git = (...args: string[]) =>
         promisify(execFile)(
             'git',

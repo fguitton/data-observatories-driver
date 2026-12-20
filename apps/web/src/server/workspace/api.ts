@@ -1,5 +1,3 @@
-import { randomBytes } from 'node:crypto';
-
 import type { AuthContext } from '@repo/db/documents';
 import { hasPermission } from '@repo/db/permissions';
 import { env } from '@repo/env';
@@ -27,6 +25,7 @@ import {
     history,
     limitedBody
 } from './git';
+import { gitAccount } from './gitAccess';
 import { publicationImpact } from './impact';
 import { initializeWorkspace } from './initialize';
 import { inputSettings } from './inputs';
@@ -244,27 +243,9 @@ async function handleRequest(
         const project = await dbCol.projects.findById(id);
         if (!project || project.deletedAt) return json({ error: 'Project unavailable' }, 404);
         const method = request.method;
-        const tokens = collections.workspace.access;
         if (surface === 'git') {
-            const basic = request.headers.get('authorization')?.match(/^Basic (.+)$/i);
-            const token = basic ? Buffer.from(basic[1], 'base64').toString().split(':')[1] : '';
-            const grant =
-                token &&
-                (await tokens.findOne({
-                    _id: digest(token),
-                    project: id,
-                    expires: { $gt: new Date() }
-                }));
-            const user = grant && (await collections.users.findOne({ email: grant.email }));
-            if (
-                !user ||
-                user.banned ||
-                !(await canEditProject({ email: user.email, role: user.role ?? undefined }, id))
-            )
-                return new Response(null, {
-                    status: 401,
-                    headers: { 'WWW-Authenticate': 'Basic realm="Vizzy workspace"' }
-                });
+            const user = await gitAccount(request, id, path);
+            if (user instanceof Response) return user;
             audit.actorId = 'user:' + user.email.toLowerCase();
             let head = await openWorkspace(repo);
             if (
@@ -689,26 +670,6 @@ async function handleRequest(
                 }
             }
         } else {
-            if (path === 'token' && method === 'POST') {
-                if (auth.user?.impersonatedBy)
-                    return json(
-                        { error: 'You can’t create Git passwords while acting as someone else.' },
-                        403
-                    );
-                const token = randomBytes(32).toString('hex');
-                await tokens.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
-                await tokens.insertOne({
-                    _id: digest(token),
-                    email: actor.email,
-                    project: id,
-                    expires: new Date(Date.now() + 3600000)
-                });
-                return json({ token });
-            }
-            if (path === 'token' && method === 'DELETE') {
-                await tokens.deleteMany({ email: actor.email, project: id });
-                return json({ revoked: true });
-            }
             if (path === 'debug' && method === 'POST') {
                 const { debugInvocation } = await import('./debug');
                 return json(

@@ -95,7 +95,6 @@ export function workspaceCollections<
         activity: Document;
         heads: Document;
         objects: Document;
-        access: Document;
     }
 >(db: Db) {
     return {
@@ -106,8 +105,7 @@ export function workspaceCollections<
         runs: db.collection<T['runs']>('workspaceRuns'),
         activity: db.collection<T['activity']>('workspaceActivity'),
         heads: db.collection<T['heads']>('workspaceHeads'),
-        objects: db.collection<T['objects']>('workspaceObjects'),
-        access: db.collection<T['access']>('workspaceAccess')
+        objects: db.collection<T['objects']>('workspaceObjects')
     };
 }
 

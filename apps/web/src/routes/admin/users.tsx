@@ -1,6 +1,7 @@
 import {
     DotsThreeIcon,
     EyeIcon,
+    KeyIcon,
     ProhibitIcon,
     ArrowCounterClockwiseIcon,
     SealCheckIcon,
@@ -34,6 +35,7 @@ import { toast } from 'sonner';
 import { EmptyList } from '~/components/library/AdminFeedback';
 import { AddPerson } from '~/components/operations/AddPerson';
 import { PeopleTabs } from '~/components/operations/PeopleTabs';
+import { PersonTokens } from '~/components/operations/PersonTokens';
 import { ROLE_LADDER, roleName, roleOf, type PlatformRole } from '~/components/operations/roles';
 import { ResourceTable, useAdminRows } from '~/components/ResourceTable';
 import { lockRecoveryTabs } from '~/lib/recoverySession';
@@ -218,7 +220,7 @@ function PersonMenu({ person, self }: { person: Person; self: boolean }) {
     const router = useRouter();
     const navigate = useNavigate();
     const [confirm, setConfirm] = useState<
-        'suspend' | 'act' | 'grant' | 'revoke' | PlatformRole | null
+        'suspend' | 'act' | 'grant' | 'revoke' | 'tokens' | PlatformRole | null
     >(null);
     // A click on the server-rendered trigger would be lost before hydration; it opens once live.
     const hydrated = useHydrated();
@@ -340,6 +342,10 @@ function PersonMenu({ person, self }: { person: Person; self: boolean }) {
                             </span>
                         </span>
                     </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setConfirm('tokens')}>
+                        <KeyIcon />
+                        Access tokens
+                    </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     {person.banned ? (
                         <DropdownMenuItem disabled={self} onClick={() => ban.mutate(false)}>
@@ -400,11 +406,16 @@ function PersonMenu({ person, self }: { person: Person; self: boolean }) {
                 open={confirm === 'suspend'}
                 onOpenChange={(open) => !open && setConfirm(null)}
                 title={`Suspend ${name}?`}
-                description="They are signed out and cannot sign in until reinstated. Their projects stay as they are."
+                description="They are signed out and cannot sign in until reinstated, and their access tokens are revoked. Their projects stay as they are."
                 confirmLabel="Suspend"
                 danger
                 pending={ban.isPending}
                 onConfirm={() => ban.mutate(true)}
+            />
+            <PersonTokens
+                person={person}
+                open={confirm === 'tokens'}
+                onOpenChange={(open) => !open && setConfirm(null)}
             />
             <ConfirmDialog
                 open={confirm === 'act'}

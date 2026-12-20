@@ -41,8 +41,7 @@ const repo = repository(
     {
         client: client,
         heads: fixture.collection('heads'),
-        objects: fixture.collection('objects'),
-        access: fixture.collection('access')
+        objects: fixture.collection('objects')
     },
     null,
     project

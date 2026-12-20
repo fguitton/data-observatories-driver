@@ -1,4 +1,4 @@
-import { SignOutIcon, UserSwitchIcon } from '@phosphor-icons/react';
+import { KeyIcon, SignOutIcon, UserSwitchIcon } from '@phosphor-icons/react';
 import { useAuthSuspense } from '@repo/auth/tanstack/hooks';
 import { accountRole, roleName } from '@repo/db/permissions';
 import { buttonVariants } from '@repo/ui/components/button';
@@ -163,7 +163,7 @@ export function initials(name: string) {
     return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase() || '?';
 }
 
-/** Account menu: who is signed in, the theme, and Sign out (asks first, decision 74). */
+/** Account menu: who is signed in, Access tokens, the theme, and Sign out (asks first, decision 74). */
 function AccountMenu({ user }: { user: User }) {
     const { actingFor } = useActingAs();
     const { pending, signOut, stopActing } = useSignOut();
@@ -201,6 +201,11 @@ function AccountMenu({ user }: { user: User }) {
                             {role ? <span>{role}</span> : null}
                         </DropdownMenuLabel>
                     </DropdownMenuGroup>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem render={<Link to="/account/tokens" />}>
+                        <KeyIcon />
+                        Access tokens
+                    </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <ThemeChoices />
                     <DropdownMenuSeparator />

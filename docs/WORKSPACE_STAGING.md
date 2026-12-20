@@ -196,7 +196,7 @@ Project editors, owners and administrators can open **Code**. For a new reposito
 
 ## Git and HTTP
 
-Open **Clone repository** in the project header or **Code → Develop locally**. Copy the command or URL for your selected source branch. Use **Generate password** to create a one-hour password. Use your email as username. Keep credentials out of remote URLs and shell history. Revoking passwords removes this user's grants for the project. Permission checks run on each request.
+Open **Clone repository** in the project header or **Code → Develop locally**. Copy the command or URL for your selected source branch. Make a token under **Access tokens** in the account menu. It is shown once. Use your email as the username and the token as the password. Keep tokens out of remote URLs and shell history. A revoked or expired token stops working at once, and Git's refusal is recorded in Activity. Permission checks run on each request.
 
 ```sh
 git clone https://staging.example.org/api/projects/PROJECT_ID/git
@@ -209,7 +209,7 @@ Project IDs remain stable when a project is renamed.
 
 ### First clone
 
-For a new or existing project with no workspace history, branches or edits, the first authenticated Git read creates one audited commit on `main`. Git uses the same upload-pack discovery for clone, fetch and `git ls-remote`, so any of these can initialize the repository, even if the subsequent transfer is cancelled. Concurrent clones share the same commit. Opening a project, generating a password and advertising a push leave the repository untouched. **Edit in Studio** performs the same initialization without a Git client.
+For a new or existing project with no workspace history, branches or edits, the first authenticated Git read creates one audited commit on `main`. Git uses the same upload-pack discovery for clone, fetch and `git ls-remote`, so any of these can initialize the repository, even if the subsequent transfer is cancelled. Concurrent clones share the same commit. Opening a project, making a token and advertising a push leave the repository untouched. **Edit in Studio** performs the same initialization without a Git client.
 
 Run `bun install` and `bun run dev` in the clone. The generated Vite configuration loads the SDK playground at `/`. The SDK tarball is served by the originating Vizzy installation at `/sdk/vizzy-sdk-<version>.tgz` using its configured public origin. Vite comes from the package registry. Keep the SDK URL reachable. After moving hosts or retiring an SDK version, update the URL and lockfile in existing clones.
 

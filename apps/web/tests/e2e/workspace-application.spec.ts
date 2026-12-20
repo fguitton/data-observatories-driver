@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { MongoClient, ObjectId } from 'mongodb';
 import sharp from 'sharp';
 
+import { gitEnvironment, makeAccessToken } from '../support/accessToken';
 import {
     actorStorageState,
     installDeviceIdentity,
@@ -73,25 +74,13 @@ if (app)
             expect(r.ok(), await r.text()).toBe(true);
             return r.json();
         };
-        const { token } = await post('token', {});
+        const token = await makeAccessToken(page, 'Application workstation');
         const root = await mkdtemp(join(tmpdir(), 'vizzy-release-'));
         const git = async (...args: string[]) =>
             (
                 await promisify(execFile)('git', args, {
                     cwd: root,
-                    env: {
-                        ...process.env,
-                        GIT_TERMINAL_PROMPT: '0',
-                        GIT_CONFIG_COUNT: '2',
-                        GIT_CONFIG_KEY_0: 'http.extraHeader',
-                        GIT_CONFIG_VALUE_0:
-                            'Authorization: Basic ' +
-                            Buffer.from(
-                                readHarnessManifest().actors.user_admin.email + ':' + token
-                            ).toString('base64'),
-                        GIT_CONFIG_KEY_1: 'credential.helper',
-                        GIT_CONFIG_VALUE_1: ''
-                    }
+                    env: gitEnvironment(readHarnessManifest().actors.user_admin.email, token)
                 })
             ).stdout.trim();
 

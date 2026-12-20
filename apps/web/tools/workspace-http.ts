@@ -9,6 +9,11 @@ import { ObjectId } from 'mongodb';
 import { chromium } from 'playwright';
 
 import { scaffold } from '../src/lib/workspace';
+import {
+    issueAccessToken,
+    revokeAccessToken,
+    type StoredAccessToken
+} from '../src/server/accessTokens';
 import { commitFiles, forkSource } from '../src/server/workspace/git';
 import { executionAvailable } from '../src/server/workspace/isolate';
 import { repository, type WorkspaceDB } from '../src/server/workspace/store';
@@ -148,8 +153,7 @@ try {
     const fixtures: WorkspaceDB = {
         client: db.client,
         heads: legacyDatabase.collection('workspaceHeads'),
-        objects: legacyDatabase.collection('workspaceObjects'),
-        access: legacyDatabase.collection('workspaceAccess')
+        objects: legacyDatabase.collection('workspaceObjects')
     };
     const repo = repository(fixtures, null, String(project));
     await (
@@ -219,7 +223,16 @@ try {
     );
     await configure('wss://example.invalid/changed');
     assert.equal((await request('inputs')).inputs[0].enabled, false);
-    const access = await request('token', 'POST');
+    // Git signs in with a personal access token (PLT-25); the one-hour passwords are gone.
+    assert.equal((await fetch(base + 'token', { headers, method: 'POST' })).ok, false);
+    const tokens = legacyDatabase.collection<StoredAccessToken>('accessTokens');
+    const access = await issueAccessToken(tokens, {
+        owner: user.id,
+        name: 'Fixture laptop',
+        project: null,
+        scope: 'push',
+        days: 30
+    });
     const gitEnv = {
         ...process.env,
         GIT_TERMINAL_PROMPT: '0',
@@ -247,8 +260,7 @@ try {
     const discovery = gitUrl + '/info/refs?service=git-';
     assert.equal((await fetch(discovery + 'upload-pack')).status, 401);
     assert.equal((await fetch(remote + 'git/info/refs?service=git-upload-pack')).status, 404);
-    const grant = await starter('token', 'POST');
-    const authorization = 'Basic ' + Buffer.from(email + ':' + grant.token).toString('base64');
+    const authorization = 'Basic ' + Buffer.from(email + ':' + access.token).toString('base64');
     assert.equal(
         (await fetch(discovery + 'receive-pack', { headers: { authorization } })).status,
         200
@@ -345,8 +357,7 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
         const target = new ObjectId();
         await collections.projects.insertOne({ ...template, _id: target });
         const url = base.replace(String(project), String(target));
-        const { token } = await request('token', 'POST', undefined, url);
-        const authHeader = 'Basic ' + Buffer.from(email + ':' + token).toString('base64');
+        const authHeader = 'Basic ' + Buffer.from(email + ':' + access.token).toString('base64');
         if (mode === 'draft') {
             await request('files/hello.ts', 'PUT', { text: 'export default 1', version: 0 }, url);
         } else {
@@ -454,14 +465,23 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
     assert.equal((await repo.head()).commit, original.commit);
     assert.equal((await request(forkPath + 'backgrounds')).entries[0].name, 'Globe');
     console.log('Presentation branch clone, independent commit and slide discovery passed');
-    await request('token', 'DELETE');
+    assert.ok((await tokens.findOne({ _id: access.row.id }))?.lastUsed);
+    await revokeAccessToken(tokens, { id: access.row.id, owner: user.id, by: email });
     const revoked = Bun.spawn(['git', 'ls-remote', projectGit], {
         env: gitEnv,
         stdout: 'ignore',
         stderr: 'ignore'
     });
     assert.notEqual(await revoked.exited, 0);
-    console.log('Authenticated Git clone and revocation passed');
+    assert.equal(
+        await collections.audits.countDocuments({
+            action: 'ACCESS_TOKEN_REFUSED',
+            reasonCode: 'TOKEN_REVOKED',
+            actorId: 'user:' + email
+        }),
+        1
+    );
+    console.log('Authenticated Git clone with an access token and revocation passed');
     const eligible = await executionAvailable();
     if (!eligible && process.env.TEST_WORKSPACE_RUNNER === '1')
         throw Error('Required Linux execution unavailable');

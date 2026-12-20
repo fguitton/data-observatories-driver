@@ -20,6 +20,7 @@ import {
     unbindWall
 } from '~/lib/busState';
 import { probeActive } from '~/lib/timingProbe';
+import { revokeAllAccessTokens } from '~/server/accessTokens';
 import type { AuditExecutionContextInput } from '~/server/audit';
 import { logAuditSuccess } from '~/server/audit';
 import { broadcastGalleryStateSnapshot, releaseBinding } from '~/server/bus/bus.binding';
@@ -709,11 +710,17 @@ export async function adminSetUserBanStatus(input: {
         throw new Error('You can’t suspend or reinstate yourself.');
 
     const headers = getRequest().headers;
+    let tokensRevoked = 0;
 
     if (input.banned) {
         await auth.api.banUser({
             headers,
             body: { userId }
+        });
+        // Suspension revokes every access token too (PLT-25): reinstating does not bring them back.
+        tokensRevoked = await revokeAllAccessTokens(collections.accessTokens, {
+            owner: userId,
+            by: input.actorEmail
         });
     } else {
         await auth.api.unbanUser({
@@ -732,7 +739,7 @@ export async function adminSetUserBanStatus(input: {
         actorId: input.actorEmail,
         resourceType: 'user',
         resourceId: userId,
-        changes: { banned: input.banned }
+        changes: { banned: input.banned, ...(tokensRevoked ? { tokensRevoked } : {}) }
     });
 }
 

@@ -23,7 +23,7 @@ Preview, review and pinning read the asset record and manifest only. Missing, hi
 
 At playback the host checks the existing preview or wall and controller authorisation before resolving metadata or content. The SDK receives metadata without internal storage names. The host reads the selected byte ranges and verifies hashes before delivery. An unknown path, undeclared width, changed version or mismatched content fails. Moving an upload or soft-deleting it does not remove the pinned files. Pins do not back up the bytes. Preserve upload records, files, derivatives, workspace objects and release records together. Physical deletion or overwriting files can make an old version unavailable.
 
-The local shell uses an explicit browser message channel to Studio. Studio opens a trusted loopback URL and shares reads of the selected branch snapshot. The local workspace receives no Studio session or Git password. Disconnect closes future reads. Files already delivered can remain cached until the preview closes. The same SDK runs in local and production sandbox frames.
+The local shell uses an explicit browser message channel to Studio. Studio opens a trusted loopback URL and shares reads of the selected branch snapshot. The local workspace receives no Studio session or access token. Disconnect closes future reads. Files already delivered can remain cached until the preview closes. The same SDK runs in local and production sandbox frames.
 
 ## Limits and follow-up
 
