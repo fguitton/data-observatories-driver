@@ -127,6 +127,7 @@ function Capacity() {
                 title="Capacity"
                 description="How busy Vizzy’s servers are: project code, connected screens and controllers, and how display images are delivered. Use it to investigate slow or failing displays."
             />
+            {h?.storageIssue && <Notice state="degraded">{h.storageIssue}</Notice>}
             {h?.mail && (
                 <output className="block text-sm">
                     Sign-in email on this gateway · {new Date(h.mail.at).toLocaleString()} ·{' '}

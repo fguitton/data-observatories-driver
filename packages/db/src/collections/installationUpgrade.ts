@@ -88,6 +88,7 @@ export async function coordinateUpgrade(
         if (status === 'ready') {
             await checkCurrent(db, runtime);
             await verifyDestination(db, target, false);
+            await runtime.checkStorage?.(false);
             return;
         }
         if (status === 'owned') break;

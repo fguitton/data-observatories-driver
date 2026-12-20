@@ -83,10 +83,13 @@ export function createObjectStore(env: Record<string, string | undefined>) {
         key: string,
         options: { body?: Blob; headers?: Record<string, string>; signal?: AbortSignal } = {}
     ) {
-        const path = key
-            .split('/')
-            .map((part) => encodeURIComponent(filename(part)))
-            .join('/');
+        const path =
+            key === '' && method === 'HEAD'
+                ? ''
+                : key
+                      .split('/')
+                      .map((part) => encodeURIComponent(filename(part)))
+                      .join('/');
         const url = base.origin + '/' + bucket + '/' + path;
         const { headers } = await signer.sign(url, { method, headers: options.headers });
         const timeout = AbortSignal.timeout(
@@ -102,12 +105,50 @@ export function createObjectStore(env: Record<string, string | undefined>) {
         if (!response.ok) {
             await response.body?.cancel();
             if (response.status === 404 && (method === 'HEAD' || method === 'DELETE')) return null;
-            throw Error('Object storage ' + method + ' failed (' + response.status + ')');
+            throw Object.assign(
+                Error('Object storage ' + method + ' failed (' + response.status + ')'),
+                { status: response.status }
+            );
         }
         return response;
     }
     return {
         namespace: base.origin + '/' + bucket,
+        async checkAccess(adopt: boolean) {
+            const signal = AbortSignal.timeout(20000);
+            try {
+                if (!(await request('HEAD', '', { signal })))
+                    throw Error('Shared storage bucket not found');
+                if (!adopt) return;
+                const key = 'assets/.vizzy-check-' + crypto.randomUUID();
+                const text = crypto.randomUUID();
+                await this.put(key, new Blob([text]), signal, true);
+                try {
+                    if ((await (await this.read(key, undefined, signal)).text()) !== text)
+                        throw Error('Shared storage read-back mismatch');
+                    let refused = false;
+                    try {
+                        await this.put(key, new Blob(['conflict']), signal, true);
+                    } catch (e) {
+                        if ((e as { status?: number }).status !== 412) throw e;
+                        refused = true;
+                    }
+                    if (!refused) throw Error('Shared storage does not enforce conditional writes');
+                } finally {
+                    await request('DELETE', key, { signal: AbortSignal.timeout(10000) });
+                }
+                if (await request('HEAD', key, { signal }))
+                    throw Error('Shared storage probe deletion failed');
+            } catch (cause) {
+                const status = (cause as { status?: number }).status;
+                throw Error(
+                    status === 401 || status === 403
+                        ? 'Shared storage access denied. Check credentials and bucket permissions.'
+                        : 'Shared storage unavailable or incompatible. Check endpoint, bucket and conditional operations.',
+                    { cause }
+                );
+            }
+        },
         async remove(key: string) {
             const response = await request('DELETE', key);
             await response?.body?.cancel();

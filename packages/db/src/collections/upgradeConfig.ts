@@ -11,6 +11,7 @@ import { workspaceSettings } from '../workspaceSettings';
 
 export interface UpgradeRuntime {
     acknowledgeSignage?: boolean;
+    checkStorage?: (adopt: boolean) => Promise<void>;
     importMedia?: (
         db: Db,
         apply: boolean,

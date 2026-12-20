@@ -16,6 +16,7 @@ export function upgradeRuntime(settings: Record<string, string | undefined>) {
     const root = settings.APP_DATA_DIR ?? join(process.cwd(), '.data');
     const assets = settings.ASSET_DIR || join(root, 'assets');
     return {
+        checkStorage: store ? (adopt: boolean) => store.checkAccess(adopt) : undefined,
         importMedia: store
             ? (db: Db, apply: boolean, check: () => Promise<void>) =>
                   importLegacyAssets(

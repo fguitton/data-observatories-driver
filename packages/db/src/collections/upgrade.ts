@@ -703,6 +703,7 @@ export async function applyUpgrade(
         const before = await check(coordinatorHold ?? lock.reason);
         if (!isDeepStrictEqual(ordered(initial.backgrounds), ordered(before.backgrounds)))
             throw Error('Background conversion plan changed before apply');
+        await runtime?.checkStorage?.(before.configuration.importMedia);
         await ownership?.('applying');
         if (before.configuration.importMedia) {
             await runtime?.importMedia?.(db, true, async () => {

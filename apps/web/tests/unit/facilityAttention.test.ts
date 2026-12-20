@@ -21,6 +21,12 @@ const noWalls = answered([]) as Args[0];
 const noDevices = answered([]) as Args[1];
 
 describe('facility attention', () => {
+    test('storage errors remain visible when the compiler is healthy', () => {
+        const health = answered({ ...ready.data!, storageIssue: 'Access denied' }) as Args[2];
+        expect(facilityAttention(noWalls, noDevices, health).items).toContainEqual(
+            expect.objectContaining({ id: 'storage-health', body: 'Access denied' })
+        );
+    });
     test('is ready, with nothing listed, once every check answered', () => {
         const attention = facilityAttention(noWalls, noDevices, ready);
         expect(attention.state).toBe('ready');

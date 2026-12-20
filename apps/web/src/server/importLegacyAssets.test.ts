@@ -28,14 +28,22 @@ test.skipIf(!uri)(
         const root = await mkdtemp(join(tmpdir(), 'vizzy-import-'));
         const dir = join(root, 'assets');
         const objects = new Map<string, Buffer>();
+        let deny = true,
+            weak = false;
         const server = Bun.serve({
             hostname: '127.0.0.1',
             port: 0,
             async fetch(req) {
                 const key = new URL(req.url).pathname;
+                if (deny) return new Response(null, { status: 403 });
+                if (key === '/test/' && req.method === 'HEAD') return new Response(null);
+                if (req.method === 'DELETE') {
+                    objects.delete(key);
+                    return new Response(null);
+                }
                 const existing = objects.get(key);
                 if (req.method === 'PUT') {
-                    if (existing || req.headers.get('if-none-match') !== '*')
+                    if ((!weak && existing) || req.headers.get('if-none-match') !== '*')
                         return new Response(null, { status: 412 });
                     objects.set(key, Buffer.from(await req.arrayBuffer()));
                     return new Response(null);
@@ -59,6 +67,14 @@ test.skipIf(!uri)(
                 VIZZY_S3_SECRET_KEY: 'test'
             });
             const start = () => coordinateUpgrade(db, runtime);
+            await assert.rejects(start(), /access denied/);
+            expect(await destination()).toBeNull();
+            deny = false;
+            weak = true;
+            await assert.rejects(start(), /incompatible/);
+            expect(await destination()).toBeNull();
+            expect(objects.size).toBe(0);
+            weak = false;
             const original = await sharp({
                 create: { width: 32, height: 12, channels: 3, background: 'red' }
             })
@@ -202,6 +218,9 @@ test.skipIf(!uri)(
             expect(await Bun.file(join(dir, 'photo.png')).arrayBuffer()).toEqual(
                 Uint8Array.from(original).buffer
             );
+            deny = true;
+            await assert.rejects(start(), /access denied/);
+            deny = false;
             await rm(dir, { recursive: true, force: true, maxRetries: 4 });
             await start();
         } finally {

@@ -70,6 +70,16 @@ export function facilityAttention(
             to: { to: '/admin/capacity' },
             action: 'Investigate'
         });
+    if (health.data?.storageIssue)
+        items.push({
+            group: 'execution',
+            id: 'storage-health',
+            level: 'error',
+            title: 'Media storage needs attention',
+            body: health.data.storageIssue,
+            to: { to: '/admin/capacity' },
+            action: 'Investigate'
+        });
     if (health.data?.mail?.delivered === false)
         items.push({
             group: 'execution',

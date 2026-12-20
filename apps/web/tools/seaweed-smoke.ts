@@ -154,6 +154,8 @@ fixture: try {
         VIZZY_S3_SECRET_KEY: secret
     };
     const store = createObjectStore(env)!;
+    await store.checkAccess(true);
+    await store.checkAccess(false);
     const other = assetReader(join(root, 'nonexistent'), createObjectStore(env));
     const source = join(root, 'test.mp4');
     await writeFile(source, data);
