@@ -5,14 +5,34 @@ import { expect, test, type Page } from '../support/test';
 
 test.use({ storageState: actorStorageState('user_admin') });
 
+/** Whether this stack can build code: only with the isolated Linux runner (see mixed-slides). */
+const runner = process.env.TEST_WORKSPACE_RUNNER === '1';
+
 /** Raw stored rows, read from the stack's own database independently of gateway caches. */
 function stored(db: Db, name: 'versions' | 'commits' | 'projects') {
     // oxlint-disable-next-line repo/no-direct-db-collection -- Playwright has no in-process gateway.
     return db.collection<Document>(name);
 }
 
-/** A new project with code: the editor on its first slide, and the workspace API beside it. */
-async function newProjectWithCode(page: Page, name: string) {
+/** Renames a slide in this editor, an unsaved slide change. */
+async function renameSlide(page: Page, slide: string, name: string) {
+    await page.evaluate(
+        ([id, to]) =>
+            (
+                window as Window & {
+                    __EDITOR_STORE__?: {
+                        getState(): { renameSlide(id: string, name: string): void };
+                    };
+                }
+            )
+                .__EDITOR_STORE__!.getState()
+                .renameSlide(id!, to!),
+        [slide, name]
+    );
+}
+
+/** A new project: the editor on its first slide, and the workspace API beside it. */
+async function newProject(page: Page, name: string, code = true) {
     await page.goto('/quarry/projects/new');
     await page.getByLabel('Name', { exact: true }).fill(name);
     await page.getByRole('combobox', { name: 'Display size' }).selectOption({ index: 1 });
@@ -23,11 +43,13 @@ async function newProjectWithCode(page: Page, name: string) {
     const api = '/api/projects/' + project + '/workspace/';
     const headers = { 'x-vizzy-workspace': '1' };
     const tree = async () => (await page.request.get(api + 'tree')).json();
-    const added = await page.request.post(api + 'initialize', {
-        headers,
-        data: { version: (await tree()).version }
-    });
-    expect(added.ok(), await added.text()).toBe(true);
+    if (code) {
+        const added = await page.request.post(api + 'initialize', {
+            headers,
+            data: { version: (await tree()).version }
+        });
+        expect(added.ok(), await added.text()).toBe(true);
+    }
     const writeWelcome = async (text: string) => {
         const written = await page.request.put(api + 'files/elements/Welcome.tsx', {
             headers,
@@ -43,26 +65,14 @@ test('one Save version saves the slides and the code together, as one version (V
     harnessDatabase: db
 }) => {
     test.setTimeout(90_000);
-    const p = await newProjectWithCode(page, 'Save version ' + Date.now());
+    const p = await newProject(page, 'Save version ' + Date.now());
     const before = await p.tree();
     // Unsaved code in the shared draft, and an unsaved slide change in this editor.
     await p.writeWelcome(
         "import { defineElement, h } from '@dsi-icl/vizzy-sdk';\nexport default defineElement(() => <h1>Ocean tides</h1>);\n"
     );
     expect((await p.tree()).dirty).toBe(true);
-    await page.evaluate(
-        ([slide]) =>
-            (
-                window as Window & {
-                    __EDITOR_STORE__?: {
-                        getState(): { renameSlide(id: string, name: string): void };
-                    };
-                }
-            )
-                .__EDITOR_STORE__!.getState()
-                .renameSlide(slide!, 'Ocean tides'),
-        [p.slide]
-    );
+    await renameSlide(page, p.slide, 'Ocean tides');
 
     // The bar has one Save version; it says it saves both.
     await page.getByRole('button', { name: 'Save version', exact: true }).click();
@@ -89,7 +99,9 @@ test('one Save version saves the slides and the code together, as one version (V
         git: true,
         message: 'Tides title and code',
         sourceCommit: after.commit,
-        build: { status: 'passed' }
+        // This stack runs server code only with the isolated Linux runner; elsewhere a
+        // version's build waits until it can run.
+        build: { status: runner ? 'passed' : 'pending' }
     });
     const snapshot = await stored(db, 'commits').findOne({
         _id: new ObjectId(version!.snapshots[0].commitId as string)
@@ -106,12 +118,13 @@ test('one Save version saves the slides and the code together, as one version (V
     await expect(dialog).toContainText('No changes since version 1.');
 });
 
-test('a version whose code didn’t build can’t be published, and Publish says why (VER-12)', async ({
+test('a version whose code didn’t build is saved and says so (VER-12)', async ({
     page,
     harnessDatabase: db
 }) => {
+    test.skip(!runner, 'Requires the isolated Linux runner, which builds code');
     test.setTimeout(120_000);
-    const p = await newProjectWithCode(page, 'Broken build ' + Date.now());
+    const p = await newProject(page, 'Broken build ' + Date.now());
     await saveVersion(page);
     // Code that doesn't compile, saved from Source with ⌘S.
     await p.writeWelcome('export default defineElement(() => <h1>Unclosed</h1>;\n');
@@ -124,9 +137,30 @@ test('a version whose code didn’t build can’t be published, and Publish says
         { sort: { createdAt: -1 } }
     );
     expect(failed!.build.status).toBe('failed');
-    const error = failed!.build.error as string;
-    expect(error).not.toBe('');
-    const failedCommit = failed!.snapshots[0].commitId as string;
+    expect(failed!.build.error).not.toBe('');
+});
+
+test('Publish refuses a version that didn’t build, and says why (VER-12)', async ({
+    page,
+    harnessDatabase: db
+}) => {
+    test.setTimeout(120_000);
+    // Slides only: this stack previews and publishes them without the Linux runner.
+    const p = await newProject(page, 'Refused build ' + Date.now(), false);
+    await renameSlide(page, p.slide, 'First');
+    await saveVersion(page);
+    await expect(page.getByText(/^Saved as version 1/)).toBeVisible();
+    await renameSlide(page, p.slide, 'Second');
+    await saveVersion(page);
+    await expect(page.getByText(/^Saved as version 2/)).toBeVisible();
+    // Version 2's build fails, as the runner records it (the test above covers that step).
+    const error = 'elements/Welcome.tsx:2: Unexpected token';
+    const second = await stored(db, 'versions').findOneAndUpdate(
+        { projectId: p.project },
+        { $set: { build: { status: 'failed', error } } },
+        { sort: { createdAt: -1 } }
+    );
+    const failedCommit = second!.snapshots[0].commitId as string;
 
     // Publish lists it as not built and refuses it in words.
     await page.goto('/quarry/projects/' + p.project + '/versions');
@@ -161,7 +195,12 @@ test('a version whose code didn’t build can’t be published, and Publish says
     const request = await publishing;
     await expect(reviewing).toBeHidden({ timeout: 20_000 });
     const good = request.postData()!;
-    const version1 = /[0-9a-f]{24}/.exec(good.slice(good.indexOf('commitId')))![0];
+    const first = await stored(db, 'versions').findOne(
+        { projectId: p.project },
+        { sort: { createdAt: 1 } }
+    );
+    const version1 = first!.snapshots[0].commitId as string;
+    expect(good).toContain(version1);
     const replay = await page.request.post(request.url(), {
         headers: request.headers(),
         data: good.replaceAll(version1, failedCommit)
