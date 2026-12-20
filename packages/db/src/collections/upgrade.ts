@@ -8,6 +8,7 @@ import { StageLayout, stageLayoutsEqual } from '../schema';
 import { ALLOWED_DOMAINS_KEY, parseAllowedDomains } from '../signIn';
 import { schemaRange } from './_base';
 import { createCollections, numberExistingReleases, moveStoredBackgrounds } from './index';
+import { inspectCoordinator } from './installationState';
 import { adoptLegacyJob, inspectLegacyJobs } from './legacyJobs';
 import { freezePublication } from './legacyPublication';
 import { RolesCollection } from './roles.collection';
@@ -510,13 +511,20 @@ export async function installationIntegrity(db: Db, runtime?: UpgradeRuntime, cu
 }
 
 /** Main to Studio, offline only. The plan is derived from durable data on every retry. */
-export async function planUpgrade(db: Db, registrationChoice?: string, runtime?: UpgradeRuntime) {
+export async function planUpgrade(
+    db: Db,
+    registrationChoice?: string,
+    runtime?: UpgradeRuntime,
+    ownHold?: string
+) {
+    const installation = await inspectCoordinator(db, undefined, ownHold);
     const repos = createCollections(db);
     const schemas: Record<string, number> = {};
     for (const repo of Object.values(repos))
         schemas[repo.collectionName] = await repo.upgradeSchema();
     const { failures, bindings, clearLive, legacyPublications, freezePublications, releases } =
         await installationIntegrity(db, runtime);
+    if (installation.failure) failures.push(installation.failure);
     const auditExpiry = await repos.audits.expiryPlan();
     failures.push(...auditExpiry.failures);
     const signage = await repos.signageSlideshows.checkUpgrade();
@@ -574,6 +582,7 @@ export async function planUpgrade(db: Db, registrationChoice?: string, runtime?:
     const workingCopies = backgrounds.filter((r) => r.action === 'moved').length;
     return {
         database: db.databaseName,
+        installation,
         legacyJobs: await inspectLegacyJobs(db, failures, runtime),
         legacyMediaFailures: await inspectMedia(db, failures),
         historyWarnings: await inspectHistory(db, failures),
@@ -612,10 +621,11 @@ export async function applyUpgrade(
     compact = true,
     registrationChoice?: string,
     runtime?: UpgradeRuntime,
-    ownership?: (phase?: 'applying' | 'verifying') => Promise<void>
+    ownership?: (phase?: 'applying' | 'verifying') => Promise<void>,
+    coordinatorHold?: string
 ) {
-    const check = async () => {
-        const plan = await planUpgrade(db, registrationChoice, runtime);
+    const check = async (ownHold?: string) => {
+        const plan = await planUpgrade(db, registrationChoice, runtime, ownHold);
         if (plan.failures.length) throw Error(plan.failures.join('\n'));
         if (runtime && plan.signage.review.length && !runtime.acknowledgeSignage)
             throw Error(
@@ -627,14 +637,14 @@ export async function applyUpgrade(
             throw Error('Supply the resolved gateway settings before applying the upgrade.');
         return plan;
     };
-    const initial = await check();
+    const initial = await check(coordinatorHold);
     const ordered = (rows: typeof initial.backgrounds) =>
         rows.slice().sort((a, b) => a.id.localeCompare(b.id));
     const holds = db.collection<{ _id: string; reason: string }>('vizzyEditingHolds');
     const lock = { _id: 'editing', reason: 'offline-upgrade-' + crypto.randomUUID() };
     if (!ownership) await holds.insertOne(lock, { writeConcern: { w: 'majority' } });
     try {
-        const before = await check();
+        const before = await check(coordinatorHold ?? lock.reason);
         if (!isDeepStrictEqual(ordered(initial.backgrounds), ordered(before.backgrounds)))
             throw Error('Background conversion plan changed before apply');
         await ownership?.('applying');
@@ -693,7 +703,7 @@ export async function applyUpgrade(
             await moveStoredBackgrounds(db, true, false, before.freezePublications);
         }
         await ownership?.('verifying');
-        const after = await check();
+        const after = await check(coordinatorHold ?? lock.reason);
         if (
             Object.values(after.schemas).some(Boolean) ||
             after.legacyJobs.some((job) => job.action === 'adopt') ||

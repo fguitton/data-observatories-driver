@@ -392,6 +392,8 @@ rehearsal('simultaneous startup and a stale lease resume only the owned migratio
     const state = installation(db);
     const holds = db.collection<{ _id: string; reason: string }>('vizzyEditingHolds');
     await holds.insertOne({ _id: 'editing', reason: 'offline-upgrade-other' });
+    const inspect = async () => (await planUpgrade(db, undefined, fixtureRuntime)).installation;
+    expect((await inspect()).status).toBe('held');
     await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /held/);
     expect(await state.countDocuments()).toBe(0);
     await holds.updateOne({}, { $set: { reason: 'installation-upgrade-dead' } });
@@ -404,6 +406,12 @@ rehearsal('simultaneous startup and a stale lease resume only the owned migratio
         updatedAt: new Date(0),
         until: new Date(0)
     });
+    await state.updateOne({}, { $set: { until: new Date(Date.now() + 60000) } });
+    expect((await inspect()).status).toBe('active');
+    await assert.rejects(apply(db), /already in progress/);
+    await state.updateOne({}, { $set: { until: new Date(0) } });
+    expect((await inspect()).status).toBe('resume');
+    expect(await holds.countDocuments({ reason: 'installation-upgrade-dead' })).toBe(1);
     await Promise.all([1, 2, 3].map(() => coordinateUpgrade(db, fixtureRuntime)));
     expect(await state.countDocuments({ phase: 'ready', version: 1 })).toBe(1);
     expect(await holds.countDocuments()).toBe(0);
@@ -415,7 +423,9 @@ rehearsal('simultaneous startup and a stale lease resume only the owned migratio
     expect(await bytes(db, 'commits')).toEqual(before);
     await db.collection('commits').updateOne({ _id: head }, { $set: { _version: 4 } });
     await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Unsupported schema/);
+    await db.collection('commits').updateOne({ _id: head }, { $set: { _version: 3 } });
     await state.updateOne({}, { $set: { version: 2 } });
+    expect((await inspect()).status).toBe('invalid');
     await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Unsupported installation/);
 });
 rehearsal(

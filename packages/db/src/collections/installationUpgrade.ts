@@ -1,15 +1,12 @@
 import type { Db } from 'mongodb';
 
-import { compatible, installation, installationVersion, type Phase } from '../installation';
+import { installation, installationVersion, type Phase } from '../installation';
+import { reason, holds, live, key, inspectCoordinator } from './installationState';
 import { applyUpgrade, installationIntegrity, registrationPlan } from './upgrade';
 import { inspectConfiguration, type UpgradeRuntime } from './upgradeConfig';
 
 const majority = { writeConcern: { w: 'majority' as const } };
 const ttl = 30000;
-const reason = (owner: string) => 'installation-upgrade-' + owner;
-const holds = (db: Db) => db.collection<{ _id: string; reason: string }>('vizzyEditingHolds');
-const key = { _id: 'studio' as const };
-const live = { $expr: { $gt: ['$until', '$$NOW'] } };
 const extend = { $add: ['$$NOW', ttl] };
 
 async function claim(db: Db, owner: string, force: boolean) {
@@ -17,30 +14,16 @@ async function claim(db: Db, owner: string, force: boolean) {
         session.withTransaction(
             async () => {
                 const state = installation(db);
-                const row = await state.findOne(key, { session });
-                const hold = await holds(db).findOne({ _id: 'editing' }, { session });
-                if (
-                    row &&
-                    (!Number.isSafeInteger(row.version) ||
-                        row.version < 0 ||
-                        row.version > installationVersion ||
-                        row.target !== installationVersion ||
-                        !['checking', 'applying', 'verifying', 'ready', 'blocked'].includes(
-                            row.phase
-                        ))
-                )
-                    throw Error('Unsupported installation schema or migration state');
-                if (hold && (!row?.owner || hold.reason !== reason(row.owner)))
-                    throw Error('Editing held for maintenance. Review the hold before startup.');
-                if (compatible(row) && !force) return 'ready';
-                if (row?.owner && (await state.findOne({ ...key, ...live }, { session })))
-                    return 'wait';
+                const report = await inspectCoordinator(db, session);
+                if (report.status === 'active') return 'wait';
+                if (report.failure) throw Error(report.failure);
+                if (report.status === 'ready' && !force) return 'ready';
                 await state.updateOne(
                     key,
                     [
                         {
                             $set: {
-                                version: row?.version ?? 0,
+                                version: report.version,
                                 target: installationVersion,
                                 phase: 'checking',
                                 owner,
@@ -149,10 +132,17 @@ export async function coordinateUpgrade(
             }, majority)
         );
     try {
-        await applyUpgrade(db, true, options.registration, runtime, async (phase) => {
-            if (options.stopping?.()) throw Error('Stopping during upgrade');
-            await renew(phase);
-        });
+        await applyUpgrade(
+            db,
+            true,
+            options.registration,
+            runtime,
+            async (phase) => {
+                if (options.stopping?.()) throw Error('Stopping during upgrade');
+                await renew(phase);
+            },
+            reason(owner)
+        );
         await options.confirmStorage?.();
         await finish(true);
     } catch (error) {
