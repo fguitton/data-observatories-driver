@@ -4,6 +4,7 @@ import { ObjectId as OID } from 'mongodb';
 
 import type { CommitDocument } from '../documents';
 import { type MigrationMap, type PublicDoc, toEpoch, BaseCollection } from './_base';
+import { projectSlides } from './slideBackgrounds';
 import { migrateCommitV2ToV3 } from './stageMigrations';
 
 export type CanvasCheckpoint = { slideId: string; fingerprint: string; update: string };
@@ -93,7 +94,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
     }
 
     protected fromDB(doc: Document): CommitDocument {
-        const base = super.fromDB(doc) as unknown as CommitDocument & {
+        const base = super.fromDB(projectSlides(doc)) as unknown as CommitDocument & {
             projectId: unknown;
             parentId: unknown;
             mergeParentId?: unknown;
@@ -125,6 +126,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
                 : (data.authorEmail ?? null);
         return {
             ...data,
+            content: { ...projectSlides(data).content, slideSchema: 2 },
             projectId: new OID(data.projectId),
             parentId: data.parentId ? new OID(data.parentId) : null,
             ...(data.mergeParentId ? { mergeParentId: new OID(data.mergeParentId) } : {}),
@@ -321,6 +323,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         return {
             _id: new OID(id),
             isMutableHead: true,
+            'content.slideSchema': { $in: [null, 1, 2] },
             ...this.supportedSchema,
             ...(expected
                 ? { contentRevision: expected }
@@ -384,8 +387,9 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         }
     }
     async readCanvasHead(id: string) {
-        const row = await this.raw.findOne({ _id: new OID(id) });
-        if (!row) return null;
+        const stored = await this.raw.findOne({ _id: new OID(id) });
+        if (!stored) return null;
+        const row = projectSlides(stored);
         const checkpoints: CanvasCheckpoint[] = row.canvasCheckpoints ?? [];
         const indexUpdate: string | undefined = row.canvasIndex;
         return {
@@ -445,7 +449,8 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
             {
                 $set: {
                     parentId: row._id,
-                    'content.slides': snapshot.content.slides,
+                    'content.slides': projectSlides(snapshot).content.slides,
+                    'content.slideSchema': 2,
                     ...(extra.canvasCheckpoints
                         ? { canvasCheckpoints: extra.canvasCheckpoints }
                         : {}),
@@ -477,6 +482,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
             {
                 $set: {
                     'content.slides': slides,
+                    'content.slideSchema': 2,
                     ...(canvasIndex ? { canvasIndex } : {}),
                     ...(canvasHistory !== undefined ? { canvasHistory } : {}),
                     ...(canvasCheckpoints ? { canvasCheckpoints } : {}),

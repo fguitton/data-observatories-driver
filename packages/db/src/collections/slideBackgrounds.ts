@@ -83,13 +83,7 @@ export type MovedBackgrounds = {
     projectId: string;
     workingCopy: boolean;
     slides: number;
-    /**
-     * `moved`: rewritten in place. `kept`: published, pinned by a workspace release or bound to a
-     * wall, so left exactly as it is. `copied`: a kept format head whose moved slides went into a
-     * new working copy on top of it (`id` is that copy, `from` the kept head).
-     */
-    action: 'moved' | 'kept' | 'copied';
-    from?: string;
+    action: 'moved' | 'kept';
 };
 
 /** Ids of commits that are or were published, pinned by a workspace release or bound to a wall. */
@@ -117,91 +111,65 @@ async function protectedCommits(db: Db) {
         .collection('walls')
         .find({ boundCommitId: { $nin: [null, ''] } }, { projection: { boundCommitId: 1 } }))
         add(wall.boundCommitId);
+    for await (const audit of db
+        .collection('audits')
+        .find({ action: 'STAGE_PUBLISHED' }, { projection: { 'changes.publishedCommitId': 1 } }))
+        add(audit.changes?.publishedCommitId);
     return ids;
 }
 
-/**
- * The one-off move for decision 88, run by `apps/web/tools/move-slide-backgrounds.ts`: stored
- * commits with background-style layers get them as slide backgrounds instead. Readers accept only
- * the moved format. A commit that is or was published, is pinned by a workspace release or is
- * bound to a wall is never rewritten. When such a commit is a format's head, the next edit would
- * copy its old layers, so its moved slides go into a new working copy on top of it instead; other
- * kept commits are replaced by the next publish from their format's (moved) working copy. Dry run
- * unless `apply`; repeating it finds nothing left to move.
- */
+/** A compatibility view only. Do not persist this over a saved version. */
+export function projectSlides(row: Document): Document {
+    const version = row.content?.slideSchema;
+    if (version === 2) return row;
+    if (version !== undefined && version !== 1)
+        throw Error('Unsupported slide schema ' + String(version));
+    const plan = moveCommitBackgrounds(row);
+    if (!plan) return row;
+    const fields = plan.update.$set;
+    const { canvasHistory: _history, canvasIndex: _index, ...rest } = row;
+    return {
+        ...rest,
+        content: { ...row.content, slides: fields['content.slides'], slideSchema: 2 },
+        ...(fields.canvasCheckpoints ? { canvasCheckpoints: fields.canvasCheckpoints } : {})
+    };
+}
+
+/** Optional offline compaction. All saved versions, including unaudited history, stay immutable. */
 export async function moveStoredBackgrounds(db: Db, apply: boolean): Promise<MovedBackgrounds[]> {
     const commits = db.collection('commits');
     const kept = await protectedCommits(db);
-    const heads = new Map<string, { project: ObjectId; stage: string }>();
-    for await (const project of db
-        .collection('projects')
-        .find({}, { projection: { 'stages.id': 1, 'stages.headCommitId': 1 } }))
-        for (const stage of (project.stages ?? []) as Document[])
-            if (stage.headCommitId)
-                heads.set(String(stage.headCommitId), { project: project._id, stage: stage.id });
-    const rows = await commits.find({ 'content.slides.layers.type': 'background' }).toArray();
     const moved: MovedBackgrounds[] = [];
-    for (const row of rows) {
+    for await (const row of commits.find({ 'content.slides.layers.type': 'background' })) {
         const plan = moveCommitBackgrounds(row);
         if (!plan) continue;
         const id = String(row._id);
-        const result = {
-            id,
-            projectId: String(row.projectId),
-            workingCopy: row.isMutableHead === true,
-            slides: plan.slides
-        };
-        if (!kept.has(id)) {
-            // Only while the slides are as read, so an edit in between is not overwritten.
-            if (apply) {
-                const written = await commits.updateOne(
-                    { _id: row._id, 'content.slides': row.content.slides },
-                    plan.update
-                );
-                if (!written.modifiedCount) continue;
-            }
-            moved.push({ ...result, action: 'moved' });
-            continue;
-        }
-        moved.push({ ...result, action: 'kept' });
-        const head = heads.get(id);
-        if (!head || row.isMutableHead === true) continue;
-        const copy = {
-            _id: new ObjectId(),
-            projectId: row.projectId,
-            stageId: row.stageId,
-            parentId: row._id,
-            ...(row.workspaceBranch ? { workspaceBranch: row.workspaceBranch } : {}),
-            authorEmail: null,
-            message: 'HEAD',
-            content: { ...row.content, slides: plan.update.$set['content.slides'] },
-            isAutoSave: false,
-            isMutableHead: true,
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-            _version: row._version
-        };
-        if (apply) {
-            await commits.insertOne(copy);
-            // Only while the format still has this head.
-            const pointed = await db.collection('projects').updateOne(
+        const workingCopy = row.isMutableHead === true;
+        const writable = workingCopy && !kept.has(id);
+        if (apply && writable) {
+            const result = await commits.updateOne(
                 {
-                    _id: head.project,
-                    stages: { $elemMatch: { id: head.stage, headCommitId: row._id } }
+                    _id: row._id,
+                    _version: 3,
+                    isMutableHead: true,
+                    contentRevision: row.contentRevision ?? null,
+                    'content.slideSchema': { $in: [null, 1] },
+                    'content.slides': row.content.slides
                 },
-                { $set: { 'stages.$.headCommitId': copy._id, updatedAt: Date.now() } }
+                {
+                    $set: { ...plan.update.$set, 'content.slideSchema': 2 },
+                    $unset: { canvasHistory: '', canvasIndex: '' },
+                    $inc: { contentRevision: 1 }
+                }
             );
-            if (!pointed.modifiedCount) {
-                await commits.deleteOne({ _id: copy._id });
-                continue;
-            }
+            if (!result.modifiedCount) throw Error('Changed or unsupported working copy ' + id);
         }
         moved.push({
-            ...result,
-            id: apply ? String(copy._id) : id,
-            workingCopy: true,
-            action: 'copied',
-            from: id
+            id,
+            projectId: String(row.projectId),
+            workingCopy,
+            slides: plan.slides,
+            action: writable ? 'moved' : 'kept'
         });
     }
     return moved;

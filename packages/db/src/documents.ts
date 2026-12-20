@@ -93,6 +93,8 @@ export interface CommitDocument {
     authorEmail: string | null;
     message: string;
     content: {
+        /** Absent on main and early V2 snapshots. */
+        slideSchema?: 1 | 2;
         slides: Array<{
             /** The slide's one background (decision 88): a screen program or a built-in style. */
             program?:

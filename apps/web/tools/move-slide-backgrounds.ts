@@ -1,8 +1,4 @@
-// Move background-style layers into slide backgrounds in stored commits (decision 88). Dry run
-// unless --apply is supplied. Uses SERVER_DATABASE_URL. Safe to repeat: moved commits have no
-// style layers left. Readers accept only the moved format.
-// It never rewrites a commit that is or was published, is pinned by a workspace release or is
-// bound to a wall; a format head among those gets a new working copy with the moved slides.
+// Optional compaction of unpinned working copies. Saved versions use the compatible reader.
 // --apply rewrites working copies in place, so it first holds editing in the database: every
 // gateway refuses new editor sessions until the run ends, and the run refuses unless every live
 // gateway then reports, in a heartbeat after the hold, that it has no editor open.
@@ -41,7 +37,6 @@ try {
             row.action,
             row.projectId,
             row.id,
-            row.from ? 'from ' + row.from : '',
             row.workingCopy ? 'working copy' : 'version',
             row.slides + (row.slides === 1 ? ' slide' : ' slides')
         );
@@ -49,7 +44,6 @@ try {
     console.log({
         database: db.databaseName,
         [values.apply ? 'commitsMoved' : 'commitsToMove']: count('moved'),
-        [values.apply ? 'workingCopiesWritten' : 'workingCopiesToWrite']: count('copied'),
         commitsKept: count('kept')
     });
 } finally {

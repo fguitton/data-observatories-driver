@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { MongoClient, ObjectId } from 'mongodb';
 
+import { CommitsCollection } from './commits.collection';
 import { moveStoredBackgrounds } from './slideBackgrounds';
 
 const uri = process.env.VIZZY_TEST_MONGO;
@@ -58,10 +59,15 @@ test.skipIf(!uri)(
             };
             await db.collection('commits').insertMany([head, version, plain]);
 
+            const commits = new CommitsCollection(db);
+            const projected = await commits.readCanvasHead(String(head._id));
+            expect(projected?.checkpoints).toEqual([]);
+            expect(projected?.history).toBeUndefined();
+            expect(projected?.content.slides[0]?.program).toMatchObject({ style: 'waves' });
             const dry = await moveStoredBackgrounds(db, false);
             expect(dry.map((r) => [r.id, r.workingCopy, r.slides, r.action])).toEqual([
                 [String(head._id), true, 1, 'moved'],
-                [String(version._id), false, 1, 'moved']
+                [String(version._id), false, 1, 'kept']
             ]);
             expect(
                 await db
@@ -81,12 +87,13 @@ test.skipIf(!uri)(
             expect('canvasHistory' in movedHead).toBe(false);
             expect(movedHead._version).toBe(3);
             // A slide that ran a screen program keeps it.
-            expect((await read(version._id))!.content.slides[0]).toEqual({
+            expect(await read(version._id)).toEqual(version);
+            expect((await commits.findById(version._id))!.content.slides[0]).toMatchObject({
                 id: 'a',
                 program: { kind: 'slide', name: 'Globe' },
                 layers: []
             });
-            expect(await moveStoredBackgrounds(db, true)).toEqual([]);
+            expect((await moveStoredBackgrounds(db, true)).map((r) => r.action)).toEqual(['kept']);
         } finally {
             await db.dropDatabase();
             await client.close();
@@ -139,28 +146,17 @@ test.skipIf(!uri)(
                 [String(released._id), 'kept'],
                 [String(pinned._id), 'kept'],
                 [String(bound._id), 'kept'],
-                [String(head._id), 'kept'],
-                [String(head._id), 'copied']
+                [String(head._id), 'kept']
             ]);
             const applied = await moveStoredBackgrounds(db, true);
-            const copy = applied.find((r) => r.action === 'copied')!;
-            expect(copy.from).toBe(String(head._id));
+            expect(applied).toEqual(dry);
             for (const commit of [published, released, pinned, bound, head])
                 expect(await db.collection('commits').findOne({ _id: commit._id })).toEqual(commit);
-            const written = (await db
-                .collection('commits')
-                .findOne({ _id: new ObjectId(copy.id) }))!;
-            expect(written).toMatchObject({
-                parentId: head._id,
-                stageId: 'main',
-                workspaceBranch: branch,
-                isMutableHead: true
-            });
-            expect(written.content.slides[0].layers).toEqual([shape]);
-            expect(written.content.slides[0].program).toMatchObject({ style: 'waves' });
-            const project = (await db.collection('projects').findOne({ _id: projectId }))!;
-            expect(project.stages[0].headCommitId).toEqual(written._id);
-            // Nothing new the second time: the kept commits stay kept, the head is now the copy.
+            expect(
+                (await new CommitsCollection(db).findById(published._id))?.content.slides[0]
+                    ?.program
+            ).toMatchObject({ style: 'waves' });
+            expect(await db.collection('commits').countDocuments()).toBe(5);
             expect(
                 (await moveStoredBackgrounds(db, true)).filter((r) => r.action !== 'kept')
             ).toEqual([]);

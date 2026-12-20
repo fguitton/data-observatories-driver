@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import assert from 'node:assert/strict';
 
 import { MongoClient, ObjectId } from 'mongodb';
 
@@ -39,9 +40,7 @@ test.skipIf(!uri)(
             expect(await projects.upgradeSchema(true)).toBe(1);
             expect(await projects.upgradeSchema(true)).toBe(0);
             const future = await insert(4);
-            await expect(projects.update(future, { name: 'unsafe' })).rejects.toThrow(
-                'unsupported schema'
-            );
+            await assert.rejects(projects.update(future, { name: 'unsafe' }), /unsupported schema/);
             expect(await rows.findOne({ _id: future })).toEqual({
                 _id: future,
                 _version: 4,
