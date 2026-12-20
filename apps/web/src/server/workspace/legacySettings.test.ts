@@ -1,0 +1,116 @@
+import { expect, test } from 'bun:test';
+import assert from 'node:assert/strict';
+
+import { importWorkspaceSettings } from '@repo/db/config';
+import { workspaceCollections } from '@repo/db/project-library';
+import { planUpgrade } from '@repo/db/upgrade';
+import { MongoClient, ObjectId } from 'mongodb';
+
+import type { WorkspaceDocuments } from '../collections';
+import { commitFiles } from './git';
+import { openWorkspace } from './settings';
+import { repository } from './store';
+const uri = process.env.LIBRARY_TEST_MONGO ?? process.env.VIZZY_TEST_MONGO;
+test.skipIf(!uri)(
+    'legacy settings and the exact Git head move together or both stay intact',
+    async () => {
+        const client = await MongoClient.connect(uri!);
+        const db = client.db('import_' + new ObjectId());
+        const stored = workspaceCollections<WorkspaceDocuments>(db);
+        // oxlint-disable-next-line repo/no-direct-db-collection -- Synthetic legacy records in this isolated test database.
+        const config = db.collection('config');
+        const value = { sdk: 1 as const, schedules: { update: 60 } };
+        const legacy = { version: 1, ...value };
+        async function seed(input: unknown, clean = false) {
+            const repo = repository(stored, null, String(new ObjectId()));
+            const base = await repo.save(await repo.head(), {
+                dirty: true,
+                files: [
+                    await repo.entry('vizzy.json', JSON.stringify(input)),
+                    await repo.entry('notes.md', 'other work')
+                ]
+            });
+            if (clean) await commitFiles(repo, base, 'Initial version');
+            return repo;
+        }
+        try {
+            for (const extra of [
+                { services: {} },
+                { library: {} },
+                { boundTasks: [] },
+                { unknown: true },
+                { version: 2 }
+            ]) {
+                const repo = await seed({ ...legacy, ...extra });
+                const before = await repo.head();
+                expect(await openWorkspace(repo, db)).toEqual(before);
+                expect(await config.countDocuments({ projectId: repo.id })).toBe(0);
+            }
+            const conflict = await seed(legacy);
+            const before = await conflict.head();
+            const filter = {
+                projectId: conflict.id,
+                scope: 'workspace',
+                key: 'workspace.' + conflict.id
+            };
+            await config.insertOne({
+                ...filter,
+                value: { sdk: 1, schedules: { other: 120 } },
+                version: 1
+            });
+            expect(await openWorkspace(conflict, db)).toEqual(before);
+            await config.updateOne(filter, { $set: { value } });
+            expect(
+                await importWorkspaceSettings(
+                    conflict.id,
+                    value,
+                    async () => {
+                        await config.updateOne(filter, { $inc: { version: 1 } });
+                        return async () => {
+                            throw Error('A concurrent edit must prevent cleanup');
+                        };
+                    },
+                    db
+                )
+            ).toBeNull();
+            expect(await conflict.head()).toEqual(before);
+            expect((await openWorkspace(conflict, db)).files.map((f) => f.path)).toEqual([
+                'notes.md'
+            ]);
+            const dirty = await seed(legacy);
+            await assert.rejects(
+                openWorkspace(
+                    {
+                        ...dirty,
+                        stage: async () => {
+                            throw Error('interrupted');
+                        }
+                    },
+                    db
+                ),
+                /interrupted/
+            );
+            expect(await config.countDocuments({ projectId: dirty.id })).toBe(0);
+            expect((await dirty.head()).files.length).toBe(2);
+            for (const repo of [dirty, await seed(legacy, true)]) {
+                const old = await repo.head();
+                const result = await openWorkspace(repo, db);
+                expect(result.files.map((f) => f.path)).toEqual(['notes.md']);
+                expect(result.dirty).toBe(old.dirty);
+                expect(result.commit === old.commit).toBe(old.dirty);
+                expect(await config.findOne({ projectId: repo.id })).toMatchObject({
+                    value,
+                    version: 1
+                });
+                expect(await openWorkspace(repo, db)).toEqual(result);
+            }
+            expect((await planUpgrade(db)).configuration.warnings.join()).toContain('vizzy.json');
+            await config.updateOne(filter, { $set: { 'value.sdk': 2 } });
+            expect((await planUpgrade(db)).failures.join()).toContain('Invalid workspace settings');
+        } finally {
+            await db.dropDatabase();
+            await client.close();
+        }
+    },
+    30000
+);

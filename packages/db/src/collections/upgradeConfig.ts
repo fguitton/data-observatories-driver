@@ -4,6 +4,7 @@ import type { Db } from 'mongodb';
 import { decryptValue } from '../configEnvelope';
 import { validMailSetting } from '../mailSettings';
 import { destinationId, destinationKey } from '../storageDestination';
+import { workspaceSettings } from '../workspaceSettings';
 
 export interface UpgradeRuntime {
     acknowledgeSignage?: boolean;
@@ -26,6 +27,18 @@ export async function inspectConfiguration(db: Db, failures: string[], runtime?:
         if (typeof key !== 'string' || !key) {
             failures.push('Configuration record missing key');
             continue;
+        }
+        if (row.scope === 'workspace' || key.startsWith('workspace.')) {
+            if (
+                row.scope !== 'workspace' ||
+                typeof row.projectId !== 'string' ||
+                key !== 'workspace.' + row.projectId ||
+                row.encrypted ||
+                !Number.isSafeInteger(row.version) ||
+                row.version < 1 ||
+                !workspaceSettings.safeParse(row.value).success
+            )
+                failures.push('Invalid workspace settings ' + key);
         }
         if (seen.has(key)) failures.push('Duplicate configuration key ' + key);
         seen.add(key);
@@ -114,6 +127,12 @@ export async function inspectConfiguration(db: Db, failures: string[], runtime?:
     if (!seen.has(destinationKey))
         warnings.push(
             'No destination recorded. Verify original storage and backup inventory before first start.'
+        );
+    for await (const head of db
+        .collection('workspaceHeads')
+        .find({ 'files.path': 'vizzy.json' }, { projection: { _id: 1 } }))
+        warnings.push(
+            'Review legacy vizzy.json in workspace ' + String(head._id) + ' before building.'
         );
     return { storage, encrypted, checked, warnings, unverified };
 }

@@ -103,7 +103,7 @@ export async function buildRevision(
         throw new WorkspaceError('Save your code as a version first.', 409);
     if (base.files.some((f) => f.path === 'vizzy.json'))
         throw new WorkspaceError(
-            'Unrecognised legacy settings. Review the file, save schedules in Studio and remove the legacy file before building.'
+            'Review vizzy.json against Studio settings. Save any settings you need, then remove the file before building.'
         );
     const assetParts = await indexLargeAssets(repo, base.files);
     const files = await repo.source(base.files.filter((f) => !assetParts[f.path]));

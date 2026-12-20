@@ -1,11 +1,14 @@
-import { env } from '@repo/env';
+import { isDeepStrictEqual } from 'node:util';
+
 import '@tanstack/react-start/server-only';
-import type { ClientSession } from 'mongodb';
+import { env } from '@repo/env';
+import type { ClientSession, Db } from 'mongodb';
 
 import { type SecretEnvelope, encryptValue, decryptValue } from './configEnvelope';
 import { db } from './index';
 import { validMailSetting } from './mailSettings';
 import { deriveRecovery, nextRing } from './recoveryKeys';
+import type { Settings as WorkspaceSettings } from './workspaceSettings';
 
 type ConfigDoc = {
     key: string;
@@ -19,9 +22,9 @@ type ConfigDoc = {
     version: number;
 };
 
-function configCollection() {
+function configCollection(database: Db = db) {
     // oxlint-disable-next-line repo/no-direct-db-collection -- This is the shared DB package.
-    return db.collection<ConfigDoc>('config');
+    return database.collection<ConfigDoc>('config');
 }
 
 let recoveryIndex: Promise<string> | undefined;
@@ -74,13 +77,7 @@ export async function recoveryKeys(scope: string) {
 
 // Workspace settings share the existing configuration collection but have their
 // own namespace. The key index makes competing first writes mutually exclusive.
-export type WorkspaceSettings = {
-    sdk: 1;
-    services?: Record<string, { mode: 'always' | 'demand'; warm: boolean; version: number }>;
-    boundTasks?: string[];
-    library?: Record<string, string>;
-    schedules: Record<string, number>;
-};
+export type { WorkspaceSettings };
 const workspaceFilter = (projectId: string) => ({
     scope: 'workspace' as const,
     projectId,
@@ -92,7 +89,89 @@ export async function getWorkspaceSettings(projectId: string) {
     });
     return row ? { version: row.version, value: row.value as WorkspaceSettings } : null;
 }
-let workspaceIndex: Promise<string> | undefined;
+const indexes = new WeakMap<Db, Promise<string>>();
+async function ensureWorkspaceIndex(database: Db) {
+    let index = indexes.get(database);
+    if (!index) {
+        index = configCollection(database)
+            .createIndex(
+                { projectId: 1 },
+                {
+                    unique: true,
+                    partialFilterExpression: { scope: 'workspace' },
+                    name: 'workspace_config'
+                }
+            )
+            .catch((error) => {
+                indexes.delete(database);
+                throw error;
+            });
+        indexes.set(database, index);
+    }
+    await index;
+}
+
+/** Commit the matching config and file removal under the same head/settings fences. */
+export async function importWorkspaceSettings<T>(
+    projectId: string,
+    value: WorkspaceSettings,
+    prepare: () => Promise<(session: ClientSession) => Promise<T>>,
+    database: Db = db
+): Promise<T | null> {
+    const rows = configCollection(database);
+    const filter = workspaceFilter(projectId);
+    const before = await rows.findOne(filter, { readConcern: { level: 'majority' } });
+    if (
+        before &&
+        (before.encrypted ||
+            !Number.isSafeInteger(before.version) ||
+            before.version < 1 ||
+            !isDeepStrictEqual(before.value, value))
+    )
+        return null;
+    await ensureWorkspaceIndex(database);
+    const stage = await prepare();
+    try {
+        return await database.client.withSession((session) =>
+            session.withTransaction(
+                async () => {
+                    if (before) {
+                        const result = await rows.updateOne(
+                            {
+                                ...filter,
+                                _id: before._id,
+                                version: before.version,
+                                value: before.value,
+                                encrypted: { $ne: true }
+                            },
+                            { $inc: { version: 1 } },
+                            { session }
+                        );
+                        if (!result.matchedCount) return null;
+                    } else {
+                        await rows.insertOne(
+                            {
+                                ...filter,
+                                value,
+                                version: 1,
+                                updatedAt: new Date().toISOString(),
+                                updatedBy: 'workspace-migration',
+                                encrypted: false
+                            },
+                            { session }
+                        );
+                    }
+                    return stage(session);
+                },
+                { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } }
+            )
+        );
+    } catch (error) {
+        if ((error as { code?: number }).code === 11000) return null;
+        throw error;
+    }
+}
+
 export async function saveWorkspaceSettings(
     projectId: string,
     value: WorkspaceSettings,
@@ -101,20 +180,7 @@ export async function saveWorkspaceSettings(
     session?: ClientSession
 ) {
     const rows = configCollection();
-    workspaceIndex ??= rows
-        .createIndex(
-            { projectId: 1 },
-            {
-                unique: true,
-                partialFilterExpression: { scope: 'workspace' },
-                name: 'workspace_config'
-            }
-        )
-        .catch((error) => {
-            workspaceIndex = undefined;
-            throw error;
-        });
-    await workspaceIndex;
+    await ensureWorkspaceIndex(db);
     const filter = workspaceFilter(projectId);
     try {
         const result = await rows.updateOne(

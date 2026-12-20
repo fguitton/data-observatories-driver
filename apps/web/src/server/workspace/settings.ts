@@ -1,10 +1,14 @@
-import { getWorkspaceSettings, saveWorkspaceSettings } from '@repo/db/config';
-import type { ClientSession } from 'mongodb';
+import {
+    importWorkspaceSettings,
+    getWorkspaceSettings,
+    saveWorkspaceSettings
+} from '@repo/db/config';
+import { legacyWorkspaceSettings } from '@repo/db/workspace-settings';
+import type { ClientSession, Db } from 'mongodb';
 
 import { workspaceSettings, type Settings, discover } from '~/lib/workspace';
-import { z } from '~/lib/zod';
 
-import { commitFiles } from './git';
+import { prepareCommit } from './git';
 import { WorkspaceError, type Repository, type Head } from './store';
 
 const scope = (repo: Repository) => (repo.branch ? repo.id + ':' + repo.branch : repo.id);
@@ -61,34 +65,34 @@ export async function updateSettings(
     return { version: version + 1, value };
 }
 
-// Retryable, one-way import. Persist the settings first, so an interrupted
-// cleanup can only retry removal, never overwrite an edited schedule.
-export async function openWorkspace(repo: Repository) {
+export async function openWorkspace(repo: Repository, database?: Db) {
     const base = await repo.head();
     const legacy = base.files.find((f) => f.path === 'vizzy.json');
     if (!legacy) return base;
     const raw = (await repo.read(legacy.hash)).toString();
     let value: Settings;
     try {
-        const parsed = workspaceSettings
-            .extend({
-                version: z.literal(1),
-                schedules: workspaceSettings.shape.schedules.default({})
-            })
-            .parse(JSON.parse(raw));
+        const parsed = legacyWorkspaceSettings.parse(JSON.parse(raw));
         value = { sdk: parsed.sdk, schedules: parsed.schedules };
     } catch {
-        // Leave unrecognised user content available for inspection and explicit deletion.
         return base;
     }
-    if (!(await getWorkspaceSettings(scope(repo))))
-        await saveWorkspaceSettings(scope(repo), value, 0, 'workspace-migration');
-    const files = base.files.filter((f) => f !== legacy);
-    if (base.dirty) return repo.save(base, { files, dirty: true });
-    // Existing Git history stays intact. Never commit unrelated draft edits.
-    return commitFiles(
-        repo,
-        { ...base, files, dirty: true },
-        'Move project schedules into Vizzy settings'
+    const next = await importWorkspaceSettings(
+        scope(repo),
+        value,
+        async () => {
+            const files = base.files.filter((f) => f !== legacy);
+            const patch = base.dirty
+                ? { files, dirty: true }
+                : await prepareCommit(
+                      repo,
+                      { ...base, files, dirty: true },
+                      'Move project schedules into Vizzy settings'
+                  );
+            return (session) =>
+                repo.stage(base, patch, session, { by: 'workspace-migration', path: legacy.path });
+        },
+        database
     );
+    return next ?? base;
 }
