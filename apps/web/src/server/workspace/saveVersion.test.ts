@@ -529,3 +529,20 @@ test.skipIf(!uri)(
             expect((await t.save('Fixed'))!.build.status).toBe('passed');
         })
 );
+
+test.skipIf(!uri)('Save refuses an editor head outside the selected branch', async () =>
+    withDb(async (db) => {
+        const t = await setUp(db);
+        await t.edit('wide', [slide('intro', 'Never save this')]);
+        await expect(
+            saveVersion(t.deps, {
+                project: t.info,
+                branch: '',
+                expectedHead: String(new ObjectId()),
+                actor: 'alice',
+                message: 'Wrong editor'
+            })
+        ).rejects.toThrow('selected branch');
+        expect(await t.versions.count()).toBe(1);
+    })
+);

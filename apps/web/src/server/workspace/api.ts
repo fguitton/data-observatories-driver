@@ -772,13 +772,18 @@ async function handleRequest(
                     .object({
                         message: z.string().max(500),
                         /** The format on screen, which names the version's number. */
-                        format: z.string().max(100).optional()
+                        format: z.string().max(100).optional(),
+                        head: z
+                            .string()
+                            .regex(/^[a-f0-9]{24}$/)
+                            .optional()
                     })
                     .strict()
                     .parse(JSON.parse(raw));
                 const deps = await mergeDeps();
                 const key = branch?.[1] ?? '';
                 const saved = await saveVersion(deps, {
+                    expectedHead: input.head,
                     project,
                     branch: key,
                     actor: actor.email,

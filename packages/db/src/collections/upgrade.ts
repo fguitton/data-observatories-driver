@@ -118,6 +118,99 @@ async function checkVersions(db: Db, published: Set<string>, failures: string[])
     return legacyPublications.sort((a, b) => a.snapshot.localeCompare(b.snapshot));
 }
 
+type LegacyDraft = { project: string; stage: string; head: string; branch: string; name: string };
+
+/** Main allowed several mutable heads without an experiment key, including a demoted main. */
+async function legacyDrafts(db: Db, failures: string[]) {
+    const planned: LegacyDraft[] = [];
+    const heads = db.collection<Document & { _id: string }>('workspaceHeads');
+    const counts = new Map<string, number>();
+    for await (const row of db
+        .collection('commits')
+        .find(
+            { isMutableHead: true, workspaceBranch: null },
+            { projection: { projectId: 1, stageId: 1, isAutoSave: 1, versionId: 1 } }
+        )) {
+        const head = String(row._id),
+            project = String(row.projectId),
+            stage = row.stageId ?? 'main';
+        const raw = ObjectId.isValid(project)
+            ? await db.collection('projects').findOne({ _id: new ObjectId(project) })
+            : null;
+        const owner = raw && ((raw._version ?? 0) < 2 ? migrateProjectV1ToV2(raw) : raw);
+        const format = owner?.stages?.find((item: Document) => item.id === stage);
+        if (String(format?.headCommitId) === head) continue;
+        if (!format?.headCommitId || row.isAutoSave || row.versionId) {
+            failures.push('Review unassigned working copy ' + head + ' in ' + project);
+            continue;
+        }
+        const branch = '00000000' + head,
+            name = 'legacy-' + head;
+        const count =
+            counts.get(project) ??
+            (await heads.countDocuments({
+                _id: { $regex: '^' + project + ':' },
+                refName: { $exists: true }
+            }));
+        counts.set(project, count + 1);
+        if (
+            count >= 128 ||
+            (await heads.findOne({
+                $or: [
+                    { _id: project + ':' + branch },
+                    {
+                        _id: { $regex: '^' + project + ':' },
+                        refName: { $regex: '^' + name + '(/|$)', $options: 'i' }
+                    }
+                ]
+            }))
+        ) {
+            failures.push('Cannot reserve experiment ' + name + ' in ' + project);
+            continue;
+        }
+        planned.push({ project, stage, head, branch, name });
+    }
+    return planned;
+}
+
+async function recoverDraft(db: Db, draft: LegacyDraft) {
+    const { project, stage, head, branch, name } = draft;
+    await db.client.withSession((session) =>
+        session.withTransaction(
+            async () => {
+                const result = await db.collection('commits').updateOne(
+                    {
+                        _id: new ObjectId(head),
+                        _version: 3,
+                        projectId: new ObjectId(project),
+                        stageId: stage,
+                        isMutableHead: true,
+                        workspaceBranch: null
+                    },
+                    { $set: { workspaceBranch: branch } },
+                    { session }
+                );
+                if (!result.matchedCount)
+                    throw Error('Working copy changed during upgrade ' + head);
+                await db.collection<Document & { _id: string }>('workspaceHeads').insertOne(
+                    {
+                        _id: project + ':' + branch,
+                        refName: name,
+                        version: 1,
+                        files: [],
+                        commit: '',
+                        pack: '',
+                        dirty: false,
+                        legacyVisual: { version: 1, head }
+                    },
+                    { session }
+                );
+            },
+            { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } }
+        )
+    );
+}
+
 async function checkReferences(db: Db) {
     const published = new Set<string>();
     const failures: string[] = [];
@@ -279,6 +372,7 @@ export async function planUpgrade(db: Db) {
         accounts,
         accessReview,
         legacyPublications,
+        recoverDrafts: await legacyDrafts(db, failures),
         bindings,
         clearLive,
         releases: releases.plan.length,
@@ -299,10 +393,11 @@ export async function applyUpgrade(db: Db, compact = false) {
     const lock = { _id: 'editing', reason: 'offline-upgrade-' + crypto.randomUUID() };
     await holds.insertOne(lock, { writeConcern: { w: 'majority' } });
     try {
-        await check();
+        const before = await check();
         const repos = createCollections(db);
         await repos.signageSlideshows.ensureIndexes();
         for (const repo of Object.values(repos)) await repo.upgradeSchema(true);
+        for (const draft of before.recoverDrafts) await recoverDraft(db, draft);
         const releases = await numberExistingReleases(db, true);
         if (releases.refused.length) throw Error('Release numbering refused');
         await new RolesCollection(db).migrate();
@@ -312,6 +407,7 @@ export async function applyUpgrade(db: Db, compact = false) {
         if (
             Object.values(after.schemas).some(Boolean) ||
             after.retireSignageIndex ||
+            after.recoverDrafts.length ||
             after.releases ||
             after.accounts ||
             after.bindings ||

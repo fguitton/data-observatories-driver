@@ -367,3 +367,69 @@ test.skipIf(!uri)(
         }
     }
 );
+
+test.skipIf(!uri)(
+    'main-era extra drafts become separate experiments with unchanged history on replay',
+    async () => {
+        const client = await MongoClient.connect(uri!);
+        const db = client.db('legacy_' + new ObjectId());
+        try {
+            const projectId = new ObjectId();
+            const commits = db.collection('commits');
+            const insert = async (
+                title: string,
+                mutable: boolean,
+                parentId: ObjectId | null = null
+            ) =>
+                (
+                    await commits.insertOne({
+                        _version: 3,
+                        projectId,
+                        stageId: 'wide',
+                        createdAt: Date.now(),
+                        parentId,
+                        content: { slides: [{ id: 'intro', name: title, order: 0, layers: [] }] },
+                        isAutoSave: false,
+                        isMutableHead: mutable
+                    })
+                ).insertedId;
+            const base = await insert('old', false);
+            const head = await insert('main', true, base);
+            await db.collection('projects').insertOne({
+                _id: projectId,
+                _version: 2,
+                defaultStageId: 'wide',
+                stages: [{ id: 'wide', headCommitId: head, publishedCommitId: base }]
+            });
+            const extra = await insert('other draft', true, base);
+            const original = (await commits.findOne({ _id: extra }))!;
+            const plan = await planUpgrade(db);
+            expect(plan.failures).toEqual([]);
+            expect(plan.recoverDrafts).toHaveLength(1);
+            expect(await commits.findOne({ _id: extra })).toEqual(original);
+            const ref = plan.recoverDrafts[0]!;
+            const heads = db.collection<{ _id: string; refName: string }>('workspaceHeads');
+            const id = ref.project + ':' + ref.branch;
+            await heads.insertOne({ _id: id, refName: ref.name });
+            await assert.rejects(applyUpgrade(db), /Cannot reserve/);
+            await heads.deleteOne({ _id: id });
+            const after = await applyUpgrade(db);
+            expect(after.recoverDrafts).toEqual([]);
+            expect(await applyUpgrade(db)).toEqual(after);
+            expect(await commits.findOne({ _id: extra })).toEqual({
+                ...original,
+                workspaceBranch: ref.branch
+            });
+            expect(await heads.findOne({ _id: id })).toMatchObject({
+                refName: ref.name,
+                commit: '',
+                dirty: false,
+                legacyVisual: { version: 1, head: String(extra) }
+            });
+            expect(await heads.countDocuments()).toBe(1);
+        } finally {
+            await db.dropDatabase();
+            await client.close();
+        }
+    }
+);

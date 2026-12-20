@@ -237,6 +237,7 @@ export function StudioBarSave({
  * save keeps every draft and says why.
  */
 function SaveVersionDialog({
+    head,
     projectId,
     branch,
     format,
@@ -246,6 +247,7 @@ function SaveVersionDialog({
     projectId: string;
     branch: string;
     format: string;
+    head?: string;
     steps: Steps;
     onClose: () => void;
 }) {
@@ -258,7 +260,7 @@ function SaveVersionDialog({
                 branch ? projectId + ':' + branch : projectId,
                 'versions',
                 'POST',
-                { message: note.trim(), format }
+                { message: note.trim(), format, head }
             );
         },
         onSuccess: (saved) => {
@@ -658,6 +660,7 @@ export function StudioShell({
             </div>
             {saving && (
                 <SaveVersionDialog
+                    head={editing?.commit}
                     projectId={projectId}
                     branch={branch}
                     format={stageId}

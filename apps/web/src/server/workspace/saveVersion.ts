@@ -170,6 +170,7 @@ export async function saveVersion(
         branch: string;
         actor: string;
         message: string;
+        expectedHead?: string;
         /** Records the save in the audit log, in the save's transaction. */
         record?: (session: ClientSession) => Promise<void>;
     }
@@ -180,6 +181,11 @@ export async function saveVersion(
     await deps.versions.ensureIndexes();
     const repo = repository(deps.workspace, deps.storage, project.id, branch || undefined);
     const copies = await workingCopies(deps, project, branch, actor);
+    if (input.expectedHead && !copies.some((c) => c.head === input.expectedHead))
+        throw new WorkspaceError(
+            'This draft no longer belongs to the selected branch. Reload before saving.',
+            409
+        );
     for (const { head } of copies)
         if (!(await deps.flush(head)))
             throw new WorkspaceError(
