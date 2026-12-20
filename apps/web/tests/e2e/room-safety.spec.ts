@@ -772,6 +772,19 @@ test('Switch now asks the room, then relaunches the display on the newer release
         expect((await walls.findOne({ wallId: ownershipWallId }))?.boundCommitId).toBe(
             publicCommitId
         );
+
+        // The room keeps it: the dialog that asked says so, and stays open to ask again.
+        await card.getByRole('button', { name: 'Keep the display' }).click();
+        await expect(confirm.getByRole('alert')).toHaveText(
+            'The room kept the display. Nothing changed.',
+            { timeout: 15_000 }
+        );
+        expect((await walls.findOne({ wallId: ownershipWallId }))?.boundCommitId).toBe(
+            publicCommitId
+        );
+        await confirm.getByRole('button', { name: 'Switch now', exact: true }).click();
+        await expect(card).toBeVisible({ timeout: 15_000 });
+        await expect(confirm.getByRole('alert')).toHaveCount(0);
         await card.getByRole('button', { name: 'Hand over the display' }).click();
         await expect(author.getByText(`${wallName} switched to Release ${to}.`)).toBeVisible({
             timeout: 15_000

@@ -345,6 +345,26 @@ test('a refused publish or withdrawal says why in the dialog that asked for it',
     await expect(reviewing).toBeHidden();
     expect(await published()).toBe(version!.snapshots[0].commitId);
 
+    // Undo is refused once the presentation is archived: the message that offered Undo says why,
+    // and keeps saying it until it is closed.
+    const toasts = page.locator('[data-sonner-toast]');
+    const offered = toasts.filter({ hasText: 'Published to the Gallery' });
+    await expect(offered).toBeVisible();
+    await stored(db, 'projects').updateOne(project, {
+        $set: { 'stages.0.archivedAt': Date.now() }
+    });
+    await offered.getByRole('button', { name: 'Undo' }).click();
+    const refused = toasts.filter({ hasText: 'Couldn’t undo. Nothing changed.' });
+    await expect(refused).toContainText('This presentation is archived, so it can’t be published.');
+    // Away from the messages, which hold still while pointed at, and past their usual 4 s.
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(6_000);
+    await expect(refused).toBeVisible();
+    expect(await published()).toBe(version!.snapshots[0].commitId);
+    await refused.getByRole('button', { name: 'Close toast' }).click();
+    await expect(refused).toBeHidden();
+    await stored(db, 'projects').updateOne(project, { $unset: { 'stages.0.archivedAt': '' } });
+
     // The presentation is archived after Withdraw was asked: it is refused, and says why.
     await releases.getByRole('button', { name: 'Publish…', exact: true }).click();
     await chooser.getByRole('button', { name: 'Withdraw from Gallery…' }).click();
