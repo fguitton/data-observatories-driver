@@ -804,3 +804,37 @@ rehearsal(
         await start();
     }
 );
+
+rehearsal(
+    'ready restart checks slide layers and pending background work without rewriting snapshots',
+    async (db) => {
+        const { commits, published, head } = await fixture(db);
+        const start = () => coordinateUpgrade(db, fixtureRuntime);
+        const layer = { type: 'background', backgroundType: 'waves' };
+        const change = async (id: ObjectId, entry: object) =>
+            commits.updateOne({ _id: id }, { $set: { 'content.slides.0.layers': [entry] } });
+        await start();
+        await change(published, layer);
+        await start();
+        const snapshot = await commits.findOne({ _id: published });
+        for (const [entry, reason] of [
+            [{ type: 'unrecognized' }, /Invalid layer/],
+            [layer, /requires conversion/],
+            [{ ...layer, config: { visible: false } }, /requires review/]
+        ] as const) {
+            await change(head, entry);
+            const original = await bytes(db, 'commits');
+            await assert.rejects(start(), reason);
+            expect(await bytes(db, 'commits')).toEqual(original);
+        }
+        await change(head, layer);
+        await coordinateUpgrade(db, fixtureRuntime, { force: true });
+        await start();
+        expect(await commits.findOne({ _id: published })).toEqual(snapshot);
+        expect((await commits.findOne({ _id: head }))?.content.slides[0].program.style).toBe(
+            'waves'
+        );
+        await change(published, { type: 'broken' });
+        await assert.rejects(start(), /Invalid layer/);
+    }
+);

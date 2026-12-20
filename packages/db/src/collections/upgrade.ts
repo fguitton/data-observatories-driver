@@ -470,8 +470,7 @@ export async function registrationPlan(
     return { action: 'initialize', domains };
 }
 
-/** Shared checks for a full preflight and a restart after restore. Keep canvas
- * parsing and DAG traversal in the offline plan. Never repair a live system. */
+/** Shared checks for a full preflight and a restart after restore. Never repair a live system. */
 export async function installationIntegrity(db: Db, runtime?: UpgradeRuntime, current = false) {
     const references = await checkReferences(db, runtime);
     const { failures, freezePublications } = references;
@@ -494,6 +493,20 @@ export async function installationIntegrity(db: Db, runtime?: UpgradeRuntime, cu
                 );
         }
         await inspectHistory(db, failures);
+        await inspectSlides(db, failures);
+        // Saved versions retain their source bytes and use the compatibility view.
+        // A restored working copy needs the same conversion and review as first startup.
+        if (!failures.length) {
+            for (const row of await moveStoredBackgrounds(db, false)) {
+                if (row.action !== 'kept')
+                    failures.push(
+                        'Restored background requires ' +
+                            (row.action === 'review' ? 'review' : 'conversion') +
+                            ' on ' +
+                            row.id
+                    );
+            }
+        }
         if (freezePublications.length || references.bindings)
             failures.push('Legacy publications or bindings require offline upgrade');
     }
