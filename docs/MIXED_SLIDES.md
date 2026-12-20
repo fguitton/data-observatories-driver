@@ -82,6 +82,8 @@ Test forward, backward, direct entry, rapid skipping, repeated hydration, reconn
 
 **Merge into main** checks the saved parents and slide revisions on both sides again after compilation. If someone saves, edits a slide or opens another format while the merge is being checked, reload and review the changes before retrying. The automatic saves made before the merge remain in history and the experiment stays open.
 
+Changing code affects every active format, even if the experiment was created in Git and has no slides. Studio checks the resulting slides against the compiled programs before applying the merge. If a slide needs a missing program, restore the program or change the slide and try again. A successful code change saves the active formats together with the merged code.
+
 **Save version** checks the Git head and the working copies together. If they changed while waiting for another editor, reload the latest state and retry. The first save can open an older format for editing without moving its publication. An immutable snapshot stays in the history as the parent.
 
 **Review** and **Publish** use the Git commit recorded with the selected snapshot, even after another push. If edits arrive between review and pinning, review the same version again to confirm the workspace change. A slide-only save checks every format against an empty program list. A slide that needs a missing program fails validation. Publishing retries interrupted slide-only checks and requires a passed result. Save a new version to include newer code.

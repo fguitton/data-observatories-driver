@@ -3,7 +3,7 @@ import type { CommitDocument } from '@repo/db/documents';
 import type { ClientSession } from 'mongodb';
 
 import type { ObjectStore } from '~/lib/assetStorage';
-import { checkPrograms, requiresPrograms, type ProgramInfo } from '~/lib/releaseChecks';
+import { checkPrograms, type ProgramInfo } from '~/lib/releaseChecks';
 import { mergeSlides, type MergeChoices } from '~/lib/slideMerge';
 import { makeScopeLabel, type Layer } from '~/lib/types';
 import { divergence, tipOf, type Divergence } from '~/lib/versionGraph';
@@ -12,15 +12,7 @@ import { Canvas } from '../yjs/canvas';
 import { fingerprint } from '../yjs/canvasFingerprint';
 import { editIndex } from '../yjs/slideIndex';
 import { divergence as codeDivergence, mergeSource } from './git';
-import {
-    buildVersion,
-    canvasBuild,
-    holding,
-    numbers,
-    same,
-    saveVersion,
-    type SavedVersion
-} from './saveVersion';
+import { holding, numbers, same, saveVersion, type SavedVersion } from './saveVersion';
 import { CodeUnavailable, repository, WorkspaceError, type Head, type WorkspaceDB } from './store';
 
 type Slides = CommitDocument['content']['slides'];
@@ -177,7 +169,7 @@ type Plan = {
     stage: Project['stages'][number];
     head: string;
     mainTip: string | null;
-    branchTip: string;
+    branchTip: string | null;
     main: Slides;
     merged: Slides;
 };
@@ -308,6 +300,7 @@ export async function mergeIntoMain(
         branchCopies: Copy[] = [];
     const conflicts: MergeConflict[] = [];
     const plans: Plan[] = [];
+    const unchanged: Plan[] = [];
     for (const stage of project.stages) {
         if (stage.archivedAt || !stage.headCommitId) continue;
         const commits = await deps.commits.findByProjectStage(project.id, stage.id);
@@ -326,14 +319,24 @@ export async function mergeIntoMain(
         }
         const copy = capture(current);
         mainCopies.push(copy);
-        const own = branches.get(input.branch);
-        if (!own) continue;
-        const experiment = capture(own);
-        branchCopies.push(experiment);
         const { head, parentId: mainTip } = copy;
-        const branchTip = experiment.parentId;
-        const split = divergence(commits, mainTip, branchTip);
-        if (!split.ahead) continue;
+        const mainSlides = byId.get(mainTip!)!.content.slides;
+        const own = branches.get(input.branch);
+        const experiment = own ? capture(own) : null;
+        if (experiment) branchCopies.push(experiment);
+        const branchTip = experiment?.parentId ?? null;
+        const split = branchTip ? divergence(commits, mainTip, branchTip) : null;
+        if (!split?.ahead) {
+            unchanged.push({
+                stage,
+                head,
+                mainTip,
+                branchTip: null,
+                main: mainSlides,
+                merged: mainSlides
+            });
+            continue;
+        }
         if (!split.known)
             throw new MergeRefused(
                 name +
@@ -341,7 +344,7 @@ export async function mergeIntoMain(
                     stage.name +
                     ' can’t be merged. Start a new experiment from main and copy its slides there.'
             );
-        const mainSlides = mainTip ? byId.get(mainTip)!.content.slides : [];
+
         const branchSlides = byId.get(branchTip!)!.content.slides;
         const prefix = 'slides:' + stage.id + ':';
         const result = split.behind
@@ -399,9 +402,12 @@ export async function mergeIntoMain(
         source.kind === 'fast-forward' || source.kind === 'merge'
             ? { ...mainCode, commit: source.commit, pack: source.pack, files: source.files }
             : mainCode;
-    const usesPrograms = plans.some((p) => requiresPrograms({ slides: p.merged }));
-    if (code.commit && (code !== mainCode || usesPrograms)) {
-        let programs: ProgramInfo[];
+    // Project code is shared by every format, including those never opened
+    // on the experiment. A code change also needs a complete saved slide set.
+    const resulting = [...plans, ...unchanged];
+    if (code !== mainCode) plans.push(...unchanged);
+    let programs: ProgramInfo[] = [];
+    if (code.commit) {
         try {
             programs = await deps.build(main, code);
         } catch (error) {
@@ -423,15 +429,15 @@ export async function mergeIntoMain(
                     ', then merge.'
             );
         }
-        for (const plan of plans)
-            try {
-                checkPrograms({ slides: plan.merged }, programs);
-            } catch (error) {
-                throw new MergeRefused(
-                    plan.stage.name + ': ' + (error as Error).message + ' Nothing changed.'
-                );
-            }
     }
+    for (const plan of resulting)
+        try {
+            checkPrograms({ slides: plan.merged }, programs);
+        } catch (error) {
+            throw new MergeRefused(
+                plan.stage.name + ': ' + (error as Error).message + ' Nothing changed.'
+            );
+        }
 
     // Everything main gets lands in one transaction: the merged slides in every format, the
     // merged code, the record of who merged, and the experiment archived. A failure anywhere
@@ -481,7 +487,9 @@ export async function mergeIntoMain(
                                         stageId: p.plan.stage.id,
                                         content: { slides: p.slides },
                                         parentId: p.plan.mainTip,
-                                        mergeParentId: p.plan.branchTip,
+                                        ...(p.plan.branchTip
+                                            ? { mergeParentId: p.plan.branchTip }
+                                            : {}),
                                         authorEmail: actor,
                                         message: 'Merged ' + name,
                                         isAutoSave: false,
@@ -525,9 +533,7 @@ export async function mergeIntoMain(
                                 commitId: ids[i]!
                             })),
                             sourceCommit: (moved ?? mainCode).commit || null,
-                            build: (moved ?? mainCode).commit
-                                ? { status: 'pending' }
-                                : canvasBuild(prepared.map((p) => ({ slides: p.slides })))
+                            build: { status: 'passed' }
                         });
                         await input.record?.(session);
                         return { ids, moved, prepared };
@@ -538,15 +544,6 @@ export async function mergeIntoMain(
         }
     );
     for (const p of prepared) for (const delta of p.deltas) deps.relay(delta);
-    if ((moved ?? mainCode).commit) {
-        const build = await buildVersion(
-            deps,
-            main,
-            moved ?? mainCode,
-            prepared.map((p) => ({ slides: p.slides }))
-        );
-        await deps.versions.setBuild(versionId, build);
-    }
     await deps
         .announce({
             project: project.id,

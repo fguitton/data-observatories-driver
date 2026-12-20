@@ -663,3 +663,75 @@ for (const side of ['branch', 'main'])
                 ).toBe(late);
             })
     );
+
+test.skipIf(!uri)(
+    'a code-only merge checks a program used only by a second format and pairs both snapshots',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            const { manifest } = await import('~/lib/workspace');
+            const screen =
+                "import {defineElement,h} from '@dsi-icl/vizzy-sdk';export default defineElement(()=><div/>)";
+            const kept = { 'slides/Intro/screen.tsx': screen, 'slides/Chart/screen.tsx': screen };
+            await t.code(t.main, kept);
+            const fresh = await createSourceBranch(t.main, await t.main.head(), 'example/code');
+            const branch = fresh._id.slice(25);
+            const slides = (await t.commits.findById(t.mainHead))!.content.slides;
+            slides[0]!.program = { kind: 'slide', name: 'Chart' };
+            const second = await t.commits.insert({
+                stageId: 'tall',
+                projectId: t.info.id,
+                parentId: null,
+                message: 'HEAD',
+                authorEmail: 'test@example.test',
+                content: { slides },
+                isMutableHead: true,
+                isAutoSave: false
+            });
+            const stage = { id: 'tall', name: 'Tall', headCommitId: second.id };
+            t.info.stages.push(stage);
+            // oxlint-disable-next-line repo/no-direct-db-collection -- persist the second format in this disposable fixture
+            await db.collection('projects').updateOne(
+                { _id: new ObjectId(t.info.id) },
+                {
+                    $set: {
+                        stages: t.info.stages.map((s) => ({
+                            ...s,
+                            headCommitId: new ObjectId(s.headCommitId)
+                        }))
+                    }
+                }
+            );
+            t.deps.build = async (repo, code) => manifest(await repo.source(code.files)).entries;
+            const oldTip = (await t.main.head()).commit;
+            const merge = async () =>
+                mergeIntoMain(t.deps, {
+                    project: t.info,
+                    branch,
+                    expected: {
+                        main: (await t.main.head()).version,
+                        branch: (await t.main.at(branch).head()).version
+                    },
+                    actor: 'test@example.test'
+                });
+            await t.code(t.main.at(branch), { 'slides/Intro/screen.tsx': screen });
+            expect(await merge().catch((error: Error) => error.message)).toContain(
+                'Tall: Intro needs slide/Chart'
+            );
+            expect((await t.main.head()).commit).toBe(oldTip);
+            expect((await t.main.at(branch).head()).gitHidden).toBeFalsy();
+            await t.code(t.main.at(branch), {
+                ...kept,
+                'src/added.ts': 'export const added = true'
+            });
+            const merged = await merge();
+            expect(merged.versions.map((v) => v.stage).sort()).toEqual(['tall', 'wide']);
+            const row = await t.commits.findById(merged.versions[0]!.id);
+            const [version] = await t.deps.versions.findByIds([row!.versionId!]);
+            expect(version).toMatchObject({
+                build: { status: 'passed' },
+                sourceCommit: merged.head!.commit
+            });
+            expect(version!.snapshots).toHaveLength(2);
+        })
+);
