@@ -70,10 +70,11 @@ test.skipIf(!uri)(
             expect(
                 await db.collection('signageSlideshows').findOne({ _id: loop.insertedId })
             ).toMatchObject({
-                _version: 2,
+                _version: 3,
                 liveRevision: 22,
                 updatedAt: 33,
-                draft: { entries: [] }
+                schedule: [],
+                draft: { entries: [], schedule: [] }
             });
         } finally {
             await db.dropDatabase();
