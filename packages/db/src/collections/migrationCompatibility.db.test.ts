@@ -695,9 +695,11 @@ rehearsal(
         await assert.rejects(start(), /first-admin claim/);
         await config.insertOne({ key: 'bootstrap.smtpVerifiedAt', value: now });
         await start();
-        await db.collection('user').insertOne({ email, role: 'user' });
+        await db.collection('user').insertOne({ email, role: 'user', permissionsVersion: 1 });
         await start();
-        await db.collection('user').insertOne({ email: 'another@outside.test', role: 'user' });
+        await db
+            .collection('user')
+            .insertOne({ email: 'another@outside.test', role: 'user', permissionsVersion: 1 });
         await assert.rejects(start(), /first-admin claim/);
         const users = db.collection('user');
         await users.updateOne({ email }, { $set: { role: 'admin', banned: true } });
@@ -711,6 +713,9 @@ rehearsal(
         await users.updateOne({ email: 'another@outside.test' }, { $set: { role: 'admin' } });
         await start();
         expect((await users.findOne({ email }))?.banned).toBe(true);
+        await users.updateOne({ email }, { $unset: { permissionsVersion: '' } });
+        await assert.rejects(start(), /Unsupported permissions version/);
+        await users.updateOne({ email }, { $set: { permissionsVersion: 1 } });
         expect((await config.findOne({ key: 'auth.allowedDomains' }))!.value).toEqual([]);
     }
 );
@@ -773,6 +778,29 @@ rehearsal(
             expect(await bytes(db, 'commits')).toEqual(prior);
         }
         await commits.updateOne({ _id: published }, { $unset: { mergeParentId: '' } });
+        await start();
+    }
+);
+
+rehearsal(
+    'absent repository and workspace markers migrate initially but fail on a ready restore',
+    async (db) => {
+        const { head, commits, projects } = await fixture(db);
+        const start = () => coordinateUpgrade(db, fixtureRuntime);
+        await commits.updateOne({ _id: head }, { $unset: { _version: '' } });
+        await start();
+        await start();
+        for (const [rows, field, version] of [
+            [projects, '_version', 3],
+            [projects, 'workspaceVersion', 1],
+            [commits, '_version', 3]
+        ] as const) {
+            await rows.updateOne({}, { $unset: { [field]: '' } });
+            const before = await bytes(db, rows.collectionName);
+            await assert.rejects(start(), /Unsupported (schema|workspaceVersion)/);
+            expect(await bytes(db, rows.collectionName)).toEqual(before);
+            await rows.updateOne({ [field]: { $exists: false } }, { $set: { [field]: version } });
+        }
         await start();
     }
 );

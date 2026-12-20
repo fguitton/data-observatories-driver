@@ -317,6 +317,7 @@ export async function seed(
                         emailVerified: true,
                         // The viewer account is a User who views the demo projects (decision 107).
                         role: email === admin ? 'admin' : 'user',
+                        permissionsVersion: 1,
                         name: 'Demo ' + email.split('@')[0],
                         createdAt: new Date(),
                         updatedAt: new Date(),
@@ -506,7 +507,8 @@ export async function seed(
                         createdBy: owner,
                         createdAt: now,
                         updatedAt: now,
-                        _version: 2
+                        _version: 3,
+                        workspaceVersion: 1
                     },
                     { session }
                 );

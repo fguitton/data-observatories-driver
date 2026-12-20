@@ -133,6 +133,13 @@ const core = betterAuth({
     database: mongodbAdapter(db),
     user: {
         additionalFields: {
+            permissionsVersion: {
+                type: 'number',
+                required: false,
+                defaultValue: 1,
+                input: false,
+                returned: false
+            },
             trustedPublisher: {
                 type: 'boolean',
                 required: false,

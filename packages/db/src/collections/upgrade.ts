@@ -477,12 +477,17 @@ export async function installationIntegrity(db: Db, runtime?: UpgradeRuntime, cu
     const { failures, freezePublications } = references;
     if (current) {
         for (const repo of Object.values(createCollections(db))) {
-            const bad = await db
-                .collection(repo.collectionName)
-                .findOne(
-                    { $nor: [schemaRange('_version', repo.currentVersion, repo.currentVersion)] },
-                    { projection: { _id: 1 } }
-                );
+            const bad = await db.collection(repo.collectionName).findOne(
+                {
+                    $nor: [
+                        {
+                            _version: { $exists: true },
+                            ...schemaRange('_version', repo.currentVersion, repo.currentVersion)
+                        }
+                    ]
+                },
+                { projection: { _id: 1 } }
+            );
             if (bad)
                 failures.push(
                     'Unsupported schema in ' + repo.collectionName + ' on ' + String(bad._id)
@@ -497,9 +502,15 @@ export async function installationIntegrity(db: Db, runtime?: UpgradeRuntime, cu
         ['projects', 'workspaceVersion', 1],
         ['user', 'permissionsVersion', 1]
     ] as const) {
+        // Historic snapshots preserve their original content, including absent slideSchema.
+        const required = current && name !== 'commits';
+        const valid = {
+            ...schemaRange(field, max, 1),
+            ...(required ? { [field]: { $exists: true } } : {})
+        };
         const bad = await db
             .collection(name)
-            .findOne({ $nor: [schemaRange(field, max, 1)] }, { projection: { _id: 1 } });
+            .findOne({ $nor: [valid] }, { projection: { _id: 1 } });
         if (bad)
             failures.push(
                 (field === 'content.slideSchema'
