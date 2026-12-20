@@ -79,6 +79,14 @@ Build with Bun 1.4.5, Node 26.15 and the checked-in lockfile. The development st
 | Reverting binaries after new writes can strand newer revisions, artifacts or media.                                       | Plan a maintenance window. No mixed-version writes during this transition. Require a restore test and an agreed recovery point.                                                                                                                                                                 |
 | Browser GPU success does not prove that a screen displayed a frame.                                                       | Check a real screenshot and a real app on the target browser. Keep full broadcast enabled. No diagnostic overlays on audience screens.                                                                                                                                                          |
 
+### Main to Studio rehearsal after the redesign
+
+The audit used main `8a98d7f8`, PR base `799c602c` and the migration changes in this branch. Earlier RC evidence below is historical. An offline copy of development held 12 projects, 20 commits, five walls, nine assets, one Yjs document and one signage loop. The new preflight identified one pending signage migration, eight releases to number, nine working copies with legacy backgrounds and seven protected versions. Three of four accounts gained loop editing subject to ownership or collaboration. There were no signage-only publishers or operators in the copy, so the role rehearsal also exercised those cases with synthetic accounts.
+
+For a cross-version check we added a project with a saved head, a current publication and an audited previous publication through the main repositories. A dry run preserved the BSON snapshot. Applying twice preserved the stage IDs and publication pointers and assigned the historical release first. Restoring the pre-upgrade BSON let main read the original slides again. Chromium compared the two WallBackgroundCanvas implementations using the same migrated slide inputs, a 2 × 2 layout of 320 × 180 canvases, and two aligned time samples per style. All 32 frames matched (solid, waves, particles and noise). This checks pixels at corresponding times. Actual display cadence and physical seam alignment require wall qualification.
+
+Separately, `bash tooling/testing/workspace-acceptance.sh --restore` passed four release scenarios on two gateways and a restored-release check with SeaweedFS, including checkpoint advancement. This was a disposable installation. A full site restore including production credentials, deployment configuration, original objects, identities and real devices remains a release gate.
+
 ### Migration rehearsal
 
 Use a read-only account on a stopped installation snapshot. Check these counts in its application database with mongosh. Investigate any partial, zero-revision or unknown bindings before cutover.

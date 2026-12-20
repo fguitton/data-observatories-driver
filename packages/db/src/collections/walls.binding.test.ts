@@ -4,7 +4,7 @@ import { MongoClient } from 'mongodb';
 
 import { WallsCollection } from './walls.collection';
 
-const uri = process.env.VIZZY_TEST_MONGO;
+const uri = process.env.VIZZY_TEST_MONGO ?? process.env.LIBRARY_TEST_MONGO;
 test.skipIf(!uri)(
     'a stale legacy read preserves the newer live binding and keeps its owner private',
     async () => {

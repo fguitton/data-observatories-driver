@@ -399,6 +399,47 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
             history: row.canvasHistory as string | undefined
         };
     }
+    /** A partial first save must not re-expose legacy canvas bytes the reader suppressed. */
+    private async writeSlides(
+        id: string | ObjectId,
+        expected: number,
+        fields: Document,
+        session?: ClientSession
+    ) {
+        const guard = this.head(id, expected);
+        const options = session ? { session } : { writeConcern: { w: 'majority' as const } };
+        const written = await this.raw.updateOne(
+            {
+                ...guard,
+                $and: [
+                    ...guard.$and,
+                    {
+                        $or: [
+                            { 'content.slideSchema': 2 },
+                            { 'content.slides.layers.type': { $ne: 'background' } }
+                        ]
+                    }
+                ]
+            },
+            { $set: fields },
+            options
+        );
+        if (written.matchedCount) return written;
+        // Only retry when this exact revision still contains the old layers. Keep the
+        // unaffected slides' checkpoints and any freshly supplied history or index.
+        const legacy = { ...guard, 'content.slides.layers.type': 'background' };
+        const row = await this.raw.findOne(legacy, { session });
+        if (!row) return written;
+        const projected = projectSlides(row);
+        const $unset: Document = {};
+        if (!('canvasIndex' in fields)) $unset.canvasIndex = '';
+        if (!('canvasHistory' in fields)) $unset.canvasHistory = '';
+        return this.raw.updateOne(
+            legacy,
+            { $set: { canvasCheckpoints: projected.canvasCheckpoints ?? [], ...fields }, $unset },
+            options
+        );
+    }
     async saveHeadSnapshot(
         commitId: string,
         expected: number,
@@ -444,25 +485,22 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
             updatedAt: now
         };
         await this.raw.insertOne(row, { session });
-        const result = await this.raw.updateOne(
-            this.head(commitId, expected),
+        const result = await this.writeSlides(
+            commitId,
+            expected,
             {
-                $set: {
-                    parentId: row._id,
-                    'content.slides': projectSlides(snapshot).content.slides,
-                    'content.slideSchema': 2,
-                    ...(extra.canvasCheckpoints
-                        ? { canvasCheckpoints: extra.canvasCheckpoints }
-                        : {}),
-                    ...(extra.canvasIndex ? { canvasIndex: extra.canvasIndex } : {}),
-                    ...(extra.canvasHistory !== undefined
-                        ? { canvasHistory: extra.canvasHistory }
-                        : {}),
-                    contentRevision: expected + 1,
-                    updatedAt: now
-                }
+                parentId: row._id,
+                'content.slides': projectSlides(snapshot).content.slides,
+                'content.slideSchema': 2,
+                ...(extra.canvasCheckpoints ? { canvasCheckpoints: extra.canvasCheckpoints } : {}),
+                ...(extra.canvasIndex ? { canvasIndex: extra.canvasIndex } : {}),
+                ...(extra.canvasHistory !== undefined
+                    ? { canvasHistory: extra.canvasHistory }
+                    : {}),
+                contentRevision: expected + 1,
+                updatedAt: now
             },
-            { session }
+            session
         );
         if (!result.matchedCount) throw Error('Working copy changed during save. Retry the save.');
         return row._id.toHexString();
@@ -477,22 +515,16 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         canvasIndex?: string,
         canvasHistory?: string
     ): Promise<void> {
-        const result = await this.raw.updateOne(
-            this.head(id, expected),
-            {
-                $set: {
-                    'content.slides': slides,
-                    'content.slideSchema': 2,
-                    ...(canvasIndex ? { canvasIndex } : {}),
-                    ...(canvasHistory !== undefined ? { canvasHistory } : {}),
-                    ...(canvasCheckpoints ? { canvasCheckpoints } : {}),
-                    contentRevision: expected + 1,
-                    updatedAt: Date.now(),
-                    ...(message !== undefined ? { message } : {})
-                }
-            },
-            { writeConcern: { w: 'majority' } }
-        );
+        const result = await this.writeSlides(id, expected, {
+            'content.slides': projectSlides({ content: { slides } }).content.slides,
+            'content.slideSchema': 2,
+            ...(canvasIndex ? { canvasIndex } : {}),
+            ...(canvasHistory !== undefined ? { canvasHistory } : {}),
+            ...(canvasCheckpoints ? { canvasCheckpoints } : {}),
+            contentRevision: expected + 1,
+            updatedAt: Date.now(),
+            ...(message !== undefined ? { message } : {})
+        });
         if (!result.matchedCount) throw new SlideRevisionConflict();
     }
 }

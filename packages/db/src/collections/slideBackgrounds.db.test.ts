@@ -5,7 +5,7 @@ import { MongoClient, ObjectId } from 'mongodb';
 import { CommitsCollection } from './commits.collection';
 import { moveStoredBackgrounds } from './slideBackgrounds';
 
-const uri = process.env.VIZZY_TEST_MONGO;
+const uri = process.env.VIZZY_TEST_MONGO ?? process.env.LIBRARY_TEST_MONGO;
 
 const style = {
     numericId: 1,
@@ -64,6 +64,15 @@ test.skipIf(!uri)(
             expect(projected?.checkpoints).toEqual([]);
             expect(projected?.history).toBeUndefined();
             expect(projected?.content.slides[0]?.program).toMatchObject({ style: 'waves' });
+            const { insertedId } = await db
+                .collection('commits')
+                .insertOne({ ...head, _id: new ObjectId(), canvasIndex: 'stale' });
+            await commits.updateSlides(insertedId, projected!.content.slides, 0);
+            const saved = await commits.readCanvasHead(String(insertedId));
+            expect(saved?.history).toBeUndefined();
+            expect(saved?.indexUpdate).toBeUndefined();
+            expect(saved?.checkpoints).toEqual([]);
+            expect(saved?.content.slideSchema).toBe(2);
             const dry = await moveStoredBackgrounds(db, false);
             expect(dry.map((r) => [r.id, r.workingCopy, r.slides, r.action])).toEqual([
                 [String(head._id), true, 1, 'moved'],

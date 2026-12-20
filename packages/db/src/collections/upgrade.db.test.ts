@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 
 import { MongoClient, ObjectId } from 'mongodb';
 
-import { createCollections } from './index';
+import { ProjectsCollection, createCollections } from './index';
 import { applyUpgrade, planUpgrade } from './upgrade';
 
-const uri = process.env.VIZZY_TEST_MONGO;
+const uri = process.env.VIZZY_TEST_MONGO ?? process.env.LIBRARY_TEST_MONGO;
 test.skipIf(!uri)(
     'first writes upgrade, repair and fence project and signage schemas',
     async () => {
@@ -17,7 +17,19 @@ test.skipIf(!uri)(
             const rows = db.collection('projects');
             const insert = async (version: number) =>
                 (await rows.insertOne({ _version: version, stages: [{ id: 'main' }] })).insertedId;
+            class MissingStep extends ProjectsCollection {
+                protected readonly migrations = {};
+            }
             const direct = await insert(2);
+            await assert.rejects(
+                new MissingStep(db).update(direct, { name: 'unsafe' }),
+                /missing migration/
+            );
+            expect(await rows.findOne({ _id: direct })).toEqual({
+                _id: direct,
+                _version: 2,
+                stages: [{ id: 'main' }]
+            });
             await projects.update(direct, { name: 'updated' });
             expect(await rows.findOne({ _id: direct })).toMatchObject({
                 _version: 3,
