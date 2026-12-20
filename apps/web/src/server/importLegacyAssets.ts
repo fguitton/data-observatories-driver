@@ -10,6 +10,7 @@ import { checkImage } from '../lib/jobs/mediaIntegrity';
 import { publishTiles } from '../lib/jobs/publishTiles';
 import { verifiedCopy } from '../lib/verifiedCopy';
 import { checkSource } from './legacySource';
+import { posterFrame, recoverVideo } from './recoverLegacyVideo';
 import { pyramidPlan } from './tileRetention';
 
 async function regular(path: string) {
@@ -29,10 +30,20 @@ export async function importLegacyAssets(
     directory: string,
     root: string,
     apply: boolean,
-    check: () => Promise<void>
+    check: () => Promise<void>,
+    tmp = join(root, 'tmp')
 ) {
     const assets = projectLibraryCollections(db).assets;
-    const report = { assets: 0, existing: 0, copied: 0, missing: 0, rebuilt: 0, bytes: 0 };
+    const report = {
+        assets: 0,
+        existing: 0,
+        copied: 0,
+        missing: 0,
+        rebuilt: 0,
+        queued: 0,
+        unavailable: 0,
+        bytes: 0
+    };
     const total = await assets.countDocuments();
     const copy = async (key: string, source: Blob) => {
         const state = await verifiedCopy(store, key, source, apply);
@@ -62,8 +73,52 @@ export async function importLegacyAssets(
         last = asset._id;
         await check();
         try {
-            const file = await original(asset.url, (path) => checkSource(path, asset));
-            const source = asset.previewUrl ? await original(asset.previewUrl) : file;
+            const video = asset.url.endsWith('.mp4');
+            const file = pathFor(asset.url);
+            if (video) {
+                const exists = await regular(file);
+                const usable =
+                    exists &&
+                    (await checkSource(file, asset).then(
+                        () => true,
+                        (e) => {
+                            if (e.code === 'ENOENT' || e.killed) throw e;
+                            return false;
+                        }
+                    ));
+                if (!usable) {
+                    const state = await recoverVideo(
+                        db,
+                        asset,
+                        tmp,
+                        store,
+                        apply,
+                        regular,
+                        copy,
+                        check
+                    );
+                    report[state]++;
+                    report.assets++;
+                    continue;
+                }
+                await copy(assetKey(asset.url), Bun.file(file));
+            } else await original(asset.url, (path) => checkSource(path, asset));
+            let source: string | Buffer = file;
+            if (asset.previewUrl) {
+                if (
+                    video &&
+                    !asset.mediaIndex &&
+                    asset.previewUrl === asset.url.slice(0, -4) + '.jpg' &&
+                    !(await regular(pathFor(asset.previewUrl)))
+                ) {
+                    source = await posterFrame(file);
+                    await copy(
+                        assetKey(asset.previewUrl),
+                        new Blob([new Uint8Array(source)], { type: 'image/jpeg' })
+                    );
+                    report.rebuilt++;
+                } else source = await original(asset.previewUrl);
+            }
             const ext = extname(asset.url);
             for (const width of new Set<number>(asset.sizes ?? [])) {
                 if (!Number.isSafeInteger(width) || width <= 0 || !ext)

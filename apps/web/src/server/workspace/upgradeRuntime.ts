@@ -18,7 +18,15 @@ export function upgradeRuntime(settings: Record<string, string | undefined>) {
     return {
         importMedia: store
             ? (db: Db, apply: boolean, check: () => Promise<void>) =>
-                  importLegacyAssets(db, store, assets, root, apply, check)
+                  importLegacyAssets(
+                      db,
+                      store,
+                      assets,
+                      root,
+                      apply,
+                      check,
+                      settings.TMP_DIR || join(root, 'tmp')
+                  )
             : undefined,
         legacyMedia: store
             ? undefined

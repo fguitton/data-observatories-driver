@@ -1,12 +1,13 @@
 import { Database } from 'bun:sqlite';
 import { test, expect } from 'bun:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { coordinateUpgrade } from '@repo/db/installation-upgrade';
-import { projectLibraryCollections } from '@repo/db/project-library';
+import { operationsCollections, projectLibraryCollections } from '@repo/db/project-library';
 import { planUpgrade } from '@repo/db/upgrade';
 import { MongoClient, ObjectId } from 'mongodb';
 import sharp from 'sharp';
@@ -96,6 +97,51 @@ test.skipIf(!uri)(
             expect(objects.get(key)).toEqual(original);
             await writeFile(join(dir, 'poster.png'), original);
 
+            const video = Bun.which('ffmpeg') && Bun.which('ffprobe');
+            let movie: Buffer | undefined;
+            const jobs = operationsCollections(db).jobs;
+            if (video) {
+                const tmp = join(root, 'tmp');
+                await mkdir(tmp);
+                const path = join(dir, 'movie.mp4');
+                execFileSync(
+                    'ffmpeg',
+                    [
+                        '-v',
+                        'error',
+                        '-f',
+                        'lavfi',
+                        '-i',
+                        'color=size=48x32:duration=1',
+                        '-c:v',
+                        'libx264',
+                        path
+                    ],
+                    { windowsHide: true }
+                );
+                movie = Buffer.from(await Bun.file(path).arrayBuffer());
+                await assets.insertMany([
+                    { url: 'movie.mp4', previewUrl: 'movie.jpg', size: 999999 },
+                    { url: 'broken.mp4', mediaFailed: true },
+                    { url: 'missing.mp4', mediaFailed: true }
+                ]);
+                await writeFile(join(tmp, 'broken_raw.mov'), movie);
+                await jobs.insertOne({
+                    type: 'process_video_asset',
+                    nodeId: 'legacy',
+                    status: 'failed',
+                    payload: {
+                        uploadId: 'broken',
+                        sourceFilename: 'broken_raw.mov',
+                        sourceExt: '.mov',
+                        duration: 1,
+                        numericId: 1
+                    }
+                });
+                const dry = await planUpgrade(db, undefined, runtime);
+                expect(dry.mediaImport).toMatchObject({ queued: 1, unavailable: 1 });
+                expect(await jobs.countDocuments({ status: 'queued' })).toBe(0);
+            }
             const id = new ObjectId();
             const sourceId = 'img_' + id + '_v1';
             await assets.insertOne({
@@ -140,7 +186,19 @@ test.skipIf(!uri)(
             expect((await sharp(objects.get('/test/assets/photo_16.webp')).metadata()).width).toBe(
                 16
             );
-            expect(objects.size).toBe(6);
+            if (movie) {
+                expect(objects.get('/test/video-inputs/broken_raw.mov')).toEqual(movie);
+                expect((await sharp(objects.get('/test/assets/movie.jpg')).metadata()).format).toBe(
+                    'jpeg'
+                );
+                expect(
+                    await jobs.countDocuments({ status: 'queued', 'payload.pooled': true })
+                ).toBe(1);
+                expect((await assets.findOne({ url: 'missing.mp4' }))?.mediaFailure.code).toBe(
+                    'source-missing'
+                );
+            }
+            expect(objects.size).toBe(movie ? 9 : 6);
             expect(await Bun.file(join(dir, 'photo.png')).arrayBuffer()).toEqual(
                 Uint8Array.from(original).buffer
             );
