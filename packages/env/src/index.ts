@@ -2,13 +2,16 @@ import { join } from 'node:path';
 
 import { z } from 'zod';
 
+import { readImageUploadPolicy, TileWorkerSettings } from './tiles';
+
 const RawEnvSchema = z.object({
     NODE_ENV: z.enum(['development', 'test', 'production']).optional(),
-    PORT: z.coerce.number().int().positive().optional(),
+    PORT: z.coerce.number().int().positive().max(65535).optional(),
+    VIZZY_CLUSTER_PORT: z.coerce.number().int().min(0).max(65535).optional(),
     VITE_BASE_URL: z.string().optional(),
     BOOT_NETWORK_CHECK_ENABLED: z.string().optional(),
     BOOT_NETWORK_CHECK_HOST: z.string().optional(),
-    BOOT_NETWORK_CHECK_PORT: z.coerce.number().int().positive().optional(),
+    BOOT_NETWORK_CHECK_PORT: z.coerce.number().int().positive().max(65535).optional(),
     BOOT_NETWORK_CHECK_TIMEOUT_MS: z.coerce.number().int().positive().optional(),
 
     SERVER_DATABASE_URL: z.string().min(1).optional(),
@@ -47,56 +50,80 @@ const RawEnvSchema = z.object({
     FFMPEG_STATIC_SHA256: z.string().optional()
 });
 
-// Blank optional map aliases should behave like omitted sample settings.
-const input: Record<string, string | undefined> = { ...process.env };
-for (const key of [
-    'MAP_TILE_BASE_URL',
-    'MAP_TILE_ARCHIVE',
-    'MAP_TILE_TIMEOUT_MS',
-    'MARTIN_BASE_URL',
-    'MARTIN_TILE_TIMEOUT_MS'
-])
-    input[key] = input[key]?.trim() || undefined;
-const parsedRaw = RawEnvSchema.safeParse(input);
-const invalid = new Set(
-    parsedRaw.success ? [] : parsedRaw.error.issues.map((i) => String(i.path[0]))
-);
-// Each field is optional. Keep valid values and identify the offending keys
-// without exposing any values on the boot error page.
-for (const key of invalid) delete input[key];
-const raw = parsedRaw.success ? parsedRaw.data : RawEnvSchema.parse(input);
+export function parseEnvironment(settings: Record<string, string | undefined>) {
+    // Blank optional map aliases should behave like omitted sample settings.
+    const input: Record<string, string | undefined> = { ...settings };
+    for (const key of [
+        'MAP_TILE_BASE_URL',
+        'MAP_TILE_ARCHIVE',
+        'MAP_TILE_TIMEOUT_MS',
+        'MARTIN_BASE_URL',
+        'MARTIN_TILE_TIMEOUT_MS'
+    ])
+        input[key] = input[key]?.trim() || undefined;
+    const parsedRaw = RawEnvSchema.safeParse(input);
+    const invalid = new Set(
+        parsedRaw.success ? [] : parsedRaw.error.issues.map((i) => String(i.path[0]))
+    );
+    // Each field is optional. Keep valid values and identify the offending keys
+    // without exposing any values on the boot error page.
+    for (const key of invalid) delete input[key];
+    const raw = parsedRaw.success ? parsedRaw.data : RawEnvSchema.parse(input);
 
-const criticalChecks = [
-    {
-        key: 'SERVER_DATABASE_URL',
-        ok: !!raw.SERVER_DATABASE_URL,
-        message: 'Missing SERVER_DATABASE_URL (MongoDB connection string).'
-    },
-    {
-        key: 'SERVER_AUTH_SECRET',
-        ok: !!raw.SERVER_AUTH_SECRET,
-        message: 'Missing SERVER_AUTH_SECRET (session/auth signing secret).'
-    },
-    {
-        key: 'SERVER_CONFIG_ENCRYPTION_KEY',
-        ok: !!raw.SERVER_CONFIG_ENCRYPTION_KEY,
-        message: 'Missing SERVER_CONFIG_ENCRYPTION_KEY (encryption key for config secrets).'
+    const criticalChecks = [
+        {
+            key: 'SERVER_DATABASE_URL',
+            ok: !!raw.SERVER_DATABASE_URL?.trim(),
+            message: 'Missing SERVER_DATABASE_URL (MongoDB connection string).'
+        },
+        {
+            key: 'SERVER_AUTH_SECRET',
+            ok: !!raw.SERVER_AUTH_SECRET?.trim(),
+            message: 'Missing SERVER_AUTH_SECRET (session/auth signing secret).'
+        },
+        {
+            key: 'SERVER_CONFIG_ENCRYPTION_KEY',
+            ok: !!raw.SERVER_CONFIG_ENCRYPTION_KEY?.trim(),
+            message: 'Missing SERVER_CONFIG_ENCRYPTION_KEY (encryption key for config secrets).'
+        }
+    ] as const;
+
+    const issues = [
+        ...criticalChecks.filter((c) => !c.ok).map((c) => c.message),
+        ...[...invalid]
+            .filter((k) => !criticalChecks.some((c) => c.key === k))
+            .map((k) => 'Invalid ' + k + '. Check this setting.')
+    ];
+
+    try {
+        if (readImageUploadPolicy(raw).enabled) {
+            const result = TileWorkerSettings.safeParse({
+                ...raw,
+                IMAGE_TILE_WORKER_NODE: raw.IMAGE_TILE_WORKER_NODE || process.execPath,
+                IMAGE_TILE_WORKER_PATH: raw.IMAGE_TILE_WORKER_PATH || process.execPath
+            });
+            if (!result.success)
+                for (const issue of result.error.issues)
+                    issues.push('Invalid ' + String(issue.path[0]) + '. Check this setting.');
+        }
+    } catch (e) {
+        if (e instanceof z.ZodError)
+            for (const issue of e.issues)
+                issues.push('Invalid ' + String(issue.path[0]) + '. Check this setting.');
+        else issues.push('Invalid IMAGE_DEEP_ZOOM_UPLOADS_ENABLED.');
     }
-] as const;
+    const bootHealth = {
+        ok: issues.length === 0,
+        issues
+    } as const;
 
-const issues = [
-    ...criticalChecks.filter((c) => !c.ok).map((c) => c.message),
-    ...[...invalid]
-        .filter((k) => !criticalChecks.some((c) => c.key === k))
-        .map((k) => 'Invalid ' + k + '. Check this setting.')
-];
-
-export const bootHealth = {
-    ok: issues.length === 0,
-    issues
-} as const;
-
+    return { raw, bootHealth };
+}
+const parsed = parseEnvironment(process.env);
+export const bootHealth = parsed.bootHealth;
+const raw = parsed.raw;
 export const env = {
+    VIZZY_CLUSTER_PORT: raw.VIZZY_CLUSTER_PORT ?? 0,
     NODE_ENV: raw.NODE_ENV ?? 'development',
     PORT: raw.PORT ?? 3000,
     VITE_BASE_URL: raw.VITE_BASE_URL ?? 'http://localhost:3000',

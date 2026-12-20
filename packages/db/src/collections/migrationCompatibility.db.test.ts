@@ -5,6 +5,7 @@ import { BSON, MongoClient, ObjectId, type Db } from 'mongodb';
 
 import { createCollections } from './index';
 import { planUpgrade, applyUpgrade } from './upgrade';
+import { fixtureRuntime } from './upgradeFixture';
 
 const uri = process.env.VIZZY_TEST_MONGO ?? process.env.LIBRARY_TEST_MONGO;
 function rehearsal(name: string, run: (db: Db) => Promise<void>) {
@@ -23,7 +24,7 @@ function rehearsal(name: string, run: (db: Db) => Promise<void>) {
         30000
     );
 }
-const apply = (db: Db) => applyUpgrade(db, undefined, 'invite-only');
+const apply = (db: Db) => applyUpgrade(db, undefined, 'invite-only', fixtureRuntime);
 const bytes = async (db: Db, name: string) =>
     BSON.serialize({ rows: await db.collection(name).find().sort({ _id: 1 }).toArray() });
 rehearsal(
@@ -226,5 +227,59 @@ rehearsal(
         await assert.rejects(apply(db), /Invalid layout/);
         expect(await bytes(db, 'commits')).toEqual(before);
         expect(await db.collection('config').countDocuments()).toBe(0);
+    }
+);
+
+rehearsal(
+    'the shared apply entry point enforces site policy and gateway readiness before any writes',
+    async (db) => {
+        await fixture(db);
+        const original = await bytes(db, 'projects');
+        const config = db.collection('config');
+        await assert.rejects(
+            applyUpgrade(db, true, undefined, fixtureRuntime),
+            /Choose --registration/
+        );
+        await assert.rejects(applyUpgrade(db, true, 'invite-only'), /resolved gateway/);
+        for (const [key, value] of Object.entries({
+            MAP_TILE_TIMEOUT_MS: 'bad',
+            VIZZY_CLUSTER_PORT: '65536',
+            SERVER_AUTH_SECRET: '',
+            PORT: '90000',
+            IMAGE_DEEP_ZOOM_WORKERS: '9',
+            IMAGE_DEEP_ZOOM_NODE_ID: ''
+        })) {
+            const settings = {
+                ...fixtureRuntime.settings,
+                IMAGE_DEEP_ZOOM_UPLOADS_ENABLED: 'true',
+                IMAGE_DEEP_ZOOM_NODE_ID: 'worker',
+                [key]: value
+            };
+            await assert.rejects(
+                applyUpgrade(db, true, 'imperial.ac.uk', { ...fixtureRuntime, settings }),
+                new RegExp(key)
+            );
+        }
+        expect(await config.countDocuments()).toBe(0);
+        const rows = {
+            'smtp.host': 'mail.example.test',
+            'smtp.port': 587,
+            'smtp.user': 'user',
+            'smtp.from': 'user@example.test',
+            'smtp.pass': 'test',
+            'smtp.secure': 'false',
+            'smtp.connectionTimeoutMs': -1
+        };
+        await config.insertMany(
+            Object.entries(rows).map(([key, value]) => ({ key, value, version: 1 }))
+        );
+        const configBefore = await bytes(db, 'config');
+        const result = await planUpgrade(db, 'invite-only', fixtureRuntime);
+        expect(result.failures.join(' ')).toContain('smtp.secure');
+        expect(result.failures.join(' ')).toContain('smtp.connectionTimeoutMs');
+        await assert.rejects(apply(db), /smtp.secure/);
+        expect(await bytes(db, 'projects')).toEqual(original);
+        expect(await bytes(db, 'config')).toEqual(configBefore);
+        expect(await db.collection('vizzyEditingHolds').countDocuments()).toBe(0);
     }
 );

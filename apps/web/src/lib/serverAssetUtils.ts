@@ -1,48 +1,12 @@
 import { extname, join } from 'node:path';
 
 import { env } from '@repo/env';
+import { readImageUploadPolicy, type ImageUploadPolicy } from '@repo/env/tiles';
 import { encode } from 'blurhash';
 import sharp from 'sharp';
 
 import { ASSET_DIR } from './serverVariables';
-import { z } from './zod';
-
-export type ImageUploadPolicy =
-    | { enabled: false }
-    | { enabled: true; tilePixels: number; tileEdge: number; maxPixels: number };
-
-type ImageUploadSettings = {
-    IMAGE_DEEP_ZOOM_UPLOADS_ENABLED?: string;
-    IMAGE_DEEP_ZOOM_TILE_PIXELS?: string;
-    IMAGE_DEEP_ZOOM_TILE_EDGE?: string;
-    IMAGE_DEEP_ZOOM_MAX_PIXELS?: string;
-};
-
-const EnabledSettings = z.object({
-    IMAGE_DEEP_ZOOM_TILE_PIXELS: z.coerce.number().int().positive().default(24_000_000),
-    IMAGE_DEEP_ZOOM_TILE_EDGE: z.coerce.number().int().positive().default(8192),
-    // Match do-image's default, with an optional deployment-specific override.
-    IMAGE_DEEP_ZOOM_MAX_PIXELS: z.coerce.number().int().positive().default(16_000_000_000)
-});
-
-export function readImageUploadPolicy(settings: ImageUploadSettings): ImageUploadPolicy {
-    const flag = (settings.IMAGE_DEEP_ZOOM_UPLOADS_ENABLED ?? 'false').trim().toLowerCase();
-    if (['', '0', 'false', 'off', 'no'].includes(flag)) return { enabled: false };
-    if (!['1', 'true', 'on', 'yes'].includes(flag)) {
-        throw new Error('Invalid IMAGE_DEEP_ZOOM_UPLOADS_ENABLED.');
-    }
-    const values = EnabledSettings.parse({
-        ...settings,
-        // @repo/env exposes an unset value as an empty string.
-        IMAGE_DEEP_ZOOM_MAX_PIXELS: settings.IMAGE_DEEP_ZOOM_MAX_PIXELS?.trim() || undefined
-    });
-    return {
-        enabled: true,
-        tilePixels: values.IMAGE_DEEP_ZOOM_TILE_PIXELS,
-        tileEdge: values.IMAGE_DEEP_ZOOM_TILE_EDGE,
-        maxPixels: values.IMAGE_DEEP_ZOOM_MAX_PIXELS
-    };
-}
+export { readImageUploadPolicy, type ImageUploadPolicy } from '@repo/env/tiles';
 
 // Structural subset of Sharp metadata, deliberately excluding client filename,
 // MIME type and supplied dimensions. Call only for a newly completed upload.

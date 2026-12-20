@@ -79,7 +79,7 @@ export function startGatewayCluster() {
                 node: process.env.VIZZY_NODE_ID || advertise,
                 advertise,
                 host: process.env.VIZZY_CLUSTER_BIND || '0.0.0.0',
-                port: Number(process.env.VIZZY_CLUSTER_PORT || 0),
+                port: env.VIZZY_CLUSTER_PORT,
                 secret: process.env.VIZZY_CLUSTER_SECRET || env.SERVER_AUTH_SECRET,
                 walls: () => localWallPresence(wallsByWallId, controllersByWallId),
                 changed(projectId) {

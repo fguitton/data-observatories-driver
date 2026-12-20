@@ -1,6 +1,8 @@
+import { parseEnvironment } from '@repo/env';
 import type { Db } from 'mongodb';
 
 import { decryptValue } from '../configEnvelope';
+import { validMailSetting } from '../mailSettings';
 import { destinationId, destinationKey } from '../storageDestination';
 
 export interface UpgradeRuntime {
@@ -12,6 +14,7 @@ export interface UpgradeRuntime {
 
 /** Inspect the intended gateway configuration without initializing storage or writing secrets. */
 export async function inspectConfiguration(db: Db, failures: string[], runtime?: UpgradeRuntime) {
+    if (runtime) failures.push(...parseEnvironment(runtime.settings).bootHealth.issues);
     const warnings: string[] = [];
     const unverified: string[] = [];
     const seen = new Set<string>();
@@ -57,22 +60,10 @@ export async function inspectConfiguration(db: Db, failures: string[], runtime?:
         );
     const smtp = ['smtp.host', 'smtp.port', 'smtp.user', 'smtp.pass', 'smtp.from'];
     if ([...seen].some((k) => k.startsWith('smtp.')) || seen.has('bootstrap.completedAt')) {
-        for (const k of smtp) {
-            const value = values.get(k);
-            if (
-                !seen.has(k) ||
-                (values.has(k) &&
-                    (k === 'smtp.port'
-                        ? typeof value !== 'number' ||
-                          !Number.isInteger(value) ||
-                          value < 1 ||
-                          value > 65535
-                        : typeof value !== 'string' || !value.trim()))
-            )
-                failures.push('Missing or invalid ' + k);
-        }
+        for (const k of smtp) if (!seen.has(k)) failures.push('Missing or invalid ' + k);
     }
     for (const [key, value] of values) {
+        if (!validMailSetting(key, value)) failures.push('Missing or invalid ' + key);
         const max =
             key === 'auth.tokenMaxDays'
                 ? 365

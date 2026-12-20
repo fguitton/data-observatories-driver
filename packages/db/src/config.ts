@@ -4,6 +4,7 @@ import type { ClientSession } from 'mongodb';
 
 import { type SecretEnvelope, encryptValue, decryptValue } from './configEnvelope';
 import { db } from './index';
+import { validMailSetting } from './mailSettings';
 import { deriveRecovery, nextRing } from './recoveryKeys';
 
 type ConfigDoc = {
@@ -153,6 +154,7 @@ export async function setConfigValue(
     session?: ClientSession
 ): Promise<void> {
     const now = new Date().toISOString();
+    if (!validMailSetting(input.key, input.value)) throw Error('Invalid ' + input.key);
     if (input.key === 'studio.recovery') throw Error('Reserved config key');
     const prev = await configCollection().findOne({ key: input.key }, { session });
     const version = (prev?.version ?? 0) + 1;
@@ -265,6 +267,22 @@ export async function getSmtpConfig(): Promise<SmtpConfig | null> {
         getConfigValue<string>('smtp.from')
     ]);
 
+    for (const [key, value] of Object.entries({
+        host,
+        port,
+        secure,
+        requireTLS,
+        ignoreTLS,
+        tlsRejectUnauthorized,
+        tlsServername,
+        connectionTimeoutMs,
+        user,
+        pass,
+        from
+    })) {
+        if (value != null && !validMailSetting('smtp.' + key, value))
+            throw Error('Invalid smtp.' + key);
+    }
     if (!host || !port || !user || !pass || !from) {
         return null;
     }

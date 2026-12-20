@@ -459,13 +459,19 @@ export async function applyUpgrade(
 ) {
     const check = async () => {
         const plan = await planUpgrade(db, registrationChoice, runtime);
+        if (plan.failures.length) throw Error(plan.failures.join('\n'));
         if (runtime && plan.signage.review.length && !runtime.acknowledgeSignage)
             throw Error(
                 'Review unplayable signage before applying. Repair it or pass --acknowledge-signage.'
             );
-        if (runtime && plan.configuration.unverified.length)
+        if (plan.configuration.unverified.length && runtime)
             throw Error(plan.configuration.unverified.join('\n'));
-        if (plan.failures.length) throw Error(plan.failures.join('\n'));
+        if (plan.registration.action === 'choose')
+            throw Error(
+                'Choose --registration DOMAIN[,DOMAIN] or --registration invite-only for this installation.'
+            );
+        if (!runtime)
+            throw Error('Supply the resolved gateway settings before applying the upgrade.');
         return plan;
     };
     await check();

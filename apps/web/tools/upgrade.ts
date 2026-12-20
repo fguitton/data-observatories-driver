@@ -34,10 +34,6 @@ try {
     const before = await planUpgrade(db, values.registration, runtime);
     console.log(JSON.stringify(before, null, 2));
     if (before.failures.length) throw Error('Resolve preflight failures before upgrading');
-    if (values.apply && before.registration.action === 'choose')
-        throw Error(
-            'Choose --registration DOMAIN[,DOMAIN] or --registration invite-only for this installation.'
-        );
     if (values.apply)
         console.log('Verified', await applyUpgrade(db, true, values.registration, runtime));
 } finally {

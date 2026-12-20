@@ -1,31 +1,15 @@
 import { spawn } from 'node:child_process';
 import { lstat, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
-import { isAbsolute, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+
+import { TileWorkerSettings } from '@repo/env/tiles';
 
 import { z } from '../zod';
 import type { ProcessImageTilesPayload } from './types';
-
-const UploadSettings = z.object({
-    IMAGE_DEEP_ZOOM_NODE_ID: z.string().trim().min(1).max(120)
-});
-
-/** The web process only needs the destination, not the worker's executable paths. */
-export function readImageTileUploadSettings(settings: Record<string, unknown>) {
-    return { nodeId: UploadSettings.parse(settings).IMAGE_DEEP_ZOOM_NODE_ID };
-}
-
-export type ImageTileUploadSettings = ReturnType<typeof readImageTileUploadSettings>;
-
-const Settings = UploadSettings.extend({
-    IMAGE_DEEP_ZOOM_WORKERS: z.coerce.number().int().min(1).max(8).default(1),
-    IMAGE_DEEP_ZOOM_THREADS: z.coerce.number().int().min(1).max(16).default(2),
-    IMAGE_DEEP_ZOOM_TIMEOUT_MS: z.coerce.number().int().positive().default(3_600_000),
-    IMAGE_TILE_WORKER_NODE: z.string().refine(isAbsolute, 'Use an explicit absolute Node path.'),
-    IMAGE_TILE_WORKER_PATH: z.string().refine(isAbsolute, 'Use an absolute worker entry path.')
-});
+export { readImageTileUploadSettings, type ImageTileUploadSettings } from '@repo/env/tiles';
 
 export function readImageTileSettings(settings: Record<string, unknown>) {
-    const parsed = Settings.parse(settings);
+    const parsed = TileWorkerSettings.parse(settings);
     return {
         nodeId: parsed.IMAGE_DEEP_ZOOM_NODE_ID,
         workers: parsed.IMAGE_DEEP_ZOOM_WORKERS,

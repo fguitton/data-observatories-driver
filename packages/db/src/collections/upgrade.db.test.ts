@@ -6,7 +6,14 @@ import { MongoClient, ObjectId } from 'mongodb';
 import { encryptValue } from '../configEnvelope';
 import { destinationId } from '../storageDestination';
 import { ProjectsCollection, createCollections, numberExistingReleases } from './index';
-import { applyUpgrade, planUpgrade } from './upgrade';
+import { applyUpgrade as applyChecked, planUpgrade } from './upgrade';
+import { fixtureRuntime } from './upgradeFixture';
+const applyUpgrade = (
+    db: Parameters<typeof applyChecked>[0],
+    compact = true,
+    registration = 'invite-only',
+    runtime: Parameters<typeof applyChecked>[3] = fixtureRuntime
+) => applyChecked(db, compact, registration, runtime);
 
 const layout = { columns: 2, rows: 1, screenWidth: 1920, screenHeight: 1080 };
 const uri = process.env.VIZZY_TEST_MONGO ?? process.env.LIBRARY_TEST_MONGO;
@@ -197,12 +204,20 @@ test.skipIf(!uri)(
             );
             expect((await planUpgrade(db)).retireSignageIndex).toBe(true);
             expect(await loops.indexExists(name)).toBe(true);
-            const after = await applyUpgrade(db);
+            const after = await applyUpgrade(db, true, 'invite-only', {
+                ...fixtureRuntime,
+                acknowledgeSignage: true
+            });
             expect(await loops.indexExists(name)).toBe(false);
             expect(await loops.countDocuments({ _version: 3, 'schedule.0.toMinute': 1440 })).toBe(
                 4
             );
-            expect(await applyUpgrade(db)).toEqual(after);
+            expect(
+                await applyUpgrade(db, true, 'invite-only', {
+                    ...fixtureRuntime,
+                    acknowledgeSignage: true
+                })
+            ).toEqual(after);
             const duplicate = await loops.insertOne({
                 _version: 1,
                 name: 'extra',
@@ -214,7 +229,14 @@ test.skipIf(!uri)(
                 { _id: duplicate.insertedId },
                 { $set: { targetWallIds: ['c'] } }
             );
-            expect((await applyUpgrade(db)).schemas.signageSlideshows).toBe(0);
+            expect(
+                (
+                    await applyUpgrade(db, true, 'invite-only', {
+                        ...fixtureRuntime,
+                        acknowledgeSignage: true
+                    })
+                ).schemas.signageSlideshows
+            ).toBe(0);
         } finally {
             await db.dropDatabase();
             await client.close();
@@ -560,7 +582,7 @@ test.skipIf(!uri)(
             }>('config');
             const runtime = {
                 key: 'test',
-                settings: { target: 'test/bucket' },
+                settings: { ...fixtureRuntime.settings, target: 'test/bucket' },
                 namespace: (s: Record<string, string | undefined>) => s.target
             };
             const key = 'storage.s3';
@@ -650,7 +672,7 @@ test.skipIf(!uri)(
                 targetWallIds: ['wall'],
                 entries: [{ id: 'item', projectId: String(projectId), slideId: 'absent' }]
             });
-            const runtime = { settings: {}, namespace: () => undefined };
+            const runtime = fixtureRuntime;
             const before = await planUpgrade(db);
             expect(before.failures).toEqual([]);
             expect(before.signage.review).toHaveLength(1);
