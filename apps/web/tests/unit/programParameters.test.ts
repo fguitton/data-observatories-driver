@@ -12,8 +12,8 @@ test('slide controls accept static TS literals with typed defaults, including fa
         live: false,
         title: 'Hi'
     });
-    for (const bad of [{ zoom: 99 }, { zoom: '1' }, { other: 42 }])
-        expect(() => valuesFor(schema, bad)).toThrow();
+    const invalid: Record<string, number | string>[] = [{ zoom: 99 }, { zoom: '1' }, { other: 42 }];
+    for (const bad of invalid) expect(() => valuesFor(schema, bad)).toThrow();
     expect(() => parameters('export const parameters = compute();', 'bad.ts')).toThrow();
     expect(() =>
         parameters('export const parameters = {x:{default:0,min:2}};', 'bad.ts')

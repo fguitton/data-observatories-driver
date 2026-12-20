@@ -74,8 +74,11 @@ describe('stroke colour updates', () => {
         state.setStrokeColor('#ff0000');
 
         expect(state.strokeColor).toBe('#ff0000');
-        expect(state.layers.get(SHAPE.numericId)?.strokeColor).toBe('#ff0000');
+        expect(state.layers.get(SHAPE.numericId)).toMatchObject({
+            type: 'shape',
+            strokeColor: '#ff0000'
+        });
         expect(sentLayers).toHaveLength(1);
-        expect(sentLayers[0]?.strokeColor).toBe('#ff0000');
+        expect(sentLayers[0]).toMatchObject({ type: 'shape', strokeColor: '#ff0000' });
     });
 });

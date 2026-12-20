@@ -1,24 +1,6 @@
-import { z } from './zod';
-const point = z.object({
-    at: z.number().int().min(0).max(3600000),
-    dx: z.number().min(-100000).max(100000),
-    dy: z.number().min(-100000).max(100000),
-    turn: z.number().min(-3600).max(3600),
-    opacity: z.number().min(0).max(1)
-});
-export const motionSchema = z.object({
-    easing: z.enum(['linear', 'smooth']),
-    repeat: z.boolean(),
-    frames: z
-        .array(point)
-        .min(2)
-        .max(32)
-        .refine(
-            (frames) =>
-                frames[0]?.at === 0 && frames.every((f, i) => i === 0 || f.at > frames[i - 1].at)
-        )
-});
-export type Motion = z.infer<typeof motionSchema>;
+import type { Motion } from '@repo/db/slide-schema';
+export { motionSchema, type Motion } from '@repo/db/slide-schema';
+
 export const entrance: Motion = {
     easing: 'smooth',
     repeat: false,

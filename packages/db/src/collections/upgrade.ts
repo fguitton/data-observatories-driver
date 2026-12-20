@@ -2,12 +2,13 @@ import { inspectMedia, recordMediaFailures } from './upgradeMedia';
 export { recordMediaFailures };
 import { type Db, type Document, ObjectId } from 'mongodb';
 
+import { StageLayout } from '../schema';
 import { ALLOWED_DOMAINS_KEY, parseAllowedDomains } from '../signIn';
 import { createCollections, numberExistingReleases, moveStoredBackgrounds } from './index';
 import { RolesCollection } from './roles.collection';
 import { commitStage, migrateProjectV1ToV2 } from './stageMigrations';
 import { inspectConfiguration, type UpgradeRuntime } from './upgradeConfig';
-import { inspectHistory, inspectSignage } from './upgradeReferences';
+import { inspectHistory, inspectSignage, inspectSlides } from './upgradeReferences';
 import { matchesSnapshot } from './versions.collection';
 
 /** Inspect both sides of every saved pair, without loading slide payloads or guessing a Git ref. */
@@ -68,6 +69,7 @@ async function checkVersions(db: Db, published: Set<string>, failures: string[])
         const id = String(row._id);
         if (
             !Array.isArray(row.snapshots) ||
+            (!row.snapshots.length && !row.sourceCommit) ||
             row.snapshots.some((link: Document) => !link?.stageId || !link.commitId) ||
             typeof row.branch !== 'string' ||
             (row.sourceCommit !== null && !/^[a-f0-9]{40}$/.test(row.sourceCommit))
@@ -267,6 +269,8 @@ async function checkReferences(db: Db) {
             if (typeof stage.id !== 'string' || !stage.id || ids.has(stage.id))
                 failures.push('Missing or duplicate format ID on ' + String(row._id));
             ids.add(stage.id);
+            if (!StageLayout.safeParse(stage.layout).success)
+                failures.push('Invalid layout for format ' + stage.id + ' in ' + String(row._id));
             if (stage.headCommitId) await reference(row._id, stage.headCommitId, stage.id);
             if (stage.publishedCommitId)
                 await reference(row._id, stage.publishedCommitId, stage.id, undefined, true);
@@ -378,6 +382,7 @@ export async function planUpgrade(db: Db, registrationChoice?: string, runtime?:
         failures.push('Stop gateways and wait for membership expiry');
     const releases = await numberExistingReleases(db, false);
     for (const refusal of releases.refused) failures.push(refusal.key + ' ' + refusal.reason);
+    await inspectSlides(db, failures);
     const backgrounds = await moveStoredBackgrounds(db, false);
     for (const row of backgrounds)
         if (row.action === 'review') {

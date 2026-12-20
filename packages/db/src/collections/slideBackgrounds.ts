@@ -35,7 +35,7 @@ export function backgroundFromLayer(layer: Row) {
  * screen program keeps it; a hidden style layer is dropped.
  */
 export function moveSlideBackground(slide: Row): { slide: Row; changed: boolean } {
-    const layers = Array.isArray(slide.layers) ? (slide.layers as Row[]) : [];
+    const layers = Array.isArray(slide?.layers) ? (slide.layers as Row[]) : [];
     const styles = layers.filter((layer) => layer?.type === 'background');
     if (!styles.length) return { slide, changed: false };
     const shown = styles.find((layer) => (layer.config as Row | undefined)?.visible !== false);

@@ -10,6 +10,7 @@
         "./sign-in": "./src/signIn.ts",
         "./roles": "./src/collections/roles.collection.ts",
         "./signage-schedule": "./src/signageSchedule.ts",
+        "./slide-schema": "./src/slideSchema.ts",
         "./schema": "./src/schema.ts",
         "./documents": "./src/documents.ts",
         "./media-error": "./src/mediaError.ts",

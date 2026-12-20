@@ -123,7 +123,7 @@ rehearsal(
     'all historical background styles convert once, with no writes on ambiguous settings',
     async (db) => {
         const { commits, head, published } = await fixture(db);
-        const styles = ['waves', 'particle', 'i-pattern', 'solid'];
+        const styles = ['waves', 'particle', 'i-pattern', 'solid'] as const;
         const props = {
             backgroundColor: '#123456',
             atmosphereColor: '#204060',
@@ -180,11 +180,51 @@ rehearsal(
         for (const id of [head, published]) {
             const content = (await repo.readCanvasHead(String(id)))!.content;
             expect(content.slides.map((s) => s.program)).toEqual(
-                styles.map((style) => ({ kind: 'builtin', style, ...props }))
+                styles.map((style) => ({ kind: 'builtin' as const, style, ...props }))
             );
         }
         const after = await bytes(db, 'commits');
         await apply(db);
         expect(await bytes(db, 'commits')).toEqual(after);
+    }
+);
+
+rehearsal(
+    'reject unreadable projected slides, layouts and version records before writing',
+    async (db) => {
+        const { commits, head, projects, projectId } = await fixture(db);
+        await projects.updateOne({}, { $set: { 'stages.0.layout.columns': 0 } });
+        await commits.updateOne(
+            { _id: head },
+            {
+                $set: {
+                    'content.slides.0.layers': [
+                        { type: 'graph', numericId: 1 },
+                        { type: 'video', url: 'incomplete' }
+                    ],
+                    'content.slides.0.program': { kind: 'slide', name: 'bad/name' }
+                }
+            }
+        );
+        await db.collection('versions').insertOne({
+            _version: 1,
+            projectId: String(projectId),
+            snapshots: [],
+            branch: '',
+            sourceCommit: null
+        });
+        const before = await bytes(db, 'commits');
+        const { failures } = await planUpgrade(db);
+        for (const issue of [
+            'Invalid layout',
+            'Invalid saved version',
+            'Retired graph',
+            'Invalid slide metadata',
+            'Invalid layer'
+        ])
+            expect(failures.join(' ')).toContain(issue);
+        await assert.rejects(apply(db), /Invalid layout/);
+        expect(await bytes(db, 'commits')).toEqual(before);
+        expect(await db.collection('config').countDocuments()).toBe(0);
     }
 );

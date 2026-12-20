@@ -8,6 +8,7 @@ import { destinationId } from '../storageDestination';
 import { ProjectsCollection, createCollections, numberExistingReleases } from './index';
 import { applyUpgrade, planUpgrade } from './upgrade';
 
+const layout = { columns: 2, rows: 1, screenWidth: 1920, screenHeight: 1080 };
 const uri = process.env.VIZZY_TEST_MONGO ?? process.env.LIBRARY_TEST_MONGO;
 test.skipIf(!uri)(
     'first writes upgrade, repair and fence project and signage schemas',
@@ -99,11 +100,18 @@ test.skipIf(!uri)(
                 _id: projectId,
                 _version: 2,
                 defaultStageId: 'main',
-                stages: [{ id: 'main', publishedCommitId: published, headCommitId: head }]
+                stages: [{ id: 'main', layout, publishedCommitId: published, headCommitId: head }]
             };
             await db.collection('projects').insertOne({ ...project });
             const content = {
-                slides: [{ id: 'title', layers: [{ type: 'background', backgroundType: 'solid' }] }]
+                slides: [
+                    {
+                        id: 'title',
+                        order: 0,
+                        name: 'Title',
+                        layers: [{ type: 'background', backgroundType: 'solid' }]
+                    }
+                ]
             };
             await db.collection('commits').insertMany(
                 [historical, published, head].map((_id, i) => ({
@@ -232,7 +240,7 @@ test.skipIf(!uri)(
                 _version: 3,
                 workspaceVersion: 1,
                 defaultStageId: 'main',
-                stages: [{ id: 'main', publishedCommitId: id }]
+                stages: [{ id: 'main', layout, publishedCommitId: id }]
             });
             await commits.insertOne({
                 _id: id,
@@ -327,7 +335,7 @@ test.skipIf(!uri)(
             await rows.insertOne({ ...snapshot });
             await db.collection('projects').insertOne({
                 _id: snapshot.projectId,
-                stages: [{ id: 'main', publishedCommitId: id }]
+                stages: [{ id: 'main', layout, publishedCommitId: id }]
             });
             expect(await commits.findById(key)).toBeTruthy();
             for (const future of [
@@ -401,7 +409,7 @@ test.skipIf(!uri)(
                 _id: projectId,
                 _version: 2,
                 defaultStageId: 'wide',
-                stages: [{ id: 'wide', headCommitId: head, publishedCommitId: base }]
+                stages: [{ id: 'wide', layout, headCommitId: head, publishedCommitId: base }]
             });
             const extra = await insert('other draft', true, base);
             const original = (await commits.findOne({ _id: extra }))!;
@@ -458,7 +466,7 @@ test.skipIf(!uri)(
                 _id: id,
                 _version: 2,
                 defaultStageId: 'wide',
-                stages: [{ id: 'wide', publishedCommitId: pair.insertedIds[0] }]
+                stages: [{ id: 'wide', layout, publishedCommitId: pair.insertedIds[0] }]
             });
             await applyUpgrade(db);
             await db.collection('releaseSequences').deleteMany({});
@@ -603,13 +611,12 @@ test.skipIf(!uri)(
             const projectId = new ObjectId(),
                 base = new ObjectId(),
                 head = new ObjectId();
-            const layout = { columns: 2, rows: 1, screenWidth: 1920, screenHeight: 1080 };
             const stage = { id: 'wide', layout, headCommitId: head, publishedCommitId: base };
             const row = {
                 _version: 3,
                 projectId,
                 stageId: 'wide',
-                content: { slides: [{ id: 'intro', layers: [] }] },
+                content: { slides: [{ id: 'intro', order: 0, name: 'Intro', layers: [] }] },
                 createdAt: 1
             };
             await commits.insertMany([
