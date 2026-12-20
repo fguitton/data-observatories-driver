@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { ImageDeepZoomLayer } from '@repo/db/schema';
 
-import { replaceMediaSource } from './mediaReplace';
+import { replaceMediaSource, restartReplacedVideo } from './mediaReplace';
 import { LayerSchema, type LayerWithEditorState } from './types';
 
 type Image = Extract<LayerWithEditorState, { type: 'image' }>;
@@ -75,7 +75,8 @@ const video = LayerSchema.parse({
 /** The layer without the fields that describe its file. */
 function kept(layer: Image | Video) {
     const rest: Record<string, unknown> = { ...layer };
-    for (const key of ['url', 'blurhash', 'deepZoom', 'stillImage', 'duration']) delete rest[key];
+    for (const key of ['url', 'blurhash', 'deepZoom', 'stillImage', 'duration', 'playback'])
+        delete rest[key];
     return rest;
 }
 
@@ -106,26 +107,60 @@ describe('replaceMediaSource', () => {
         expect(kept(next)).toEqual(kept(image));
     });
 
-    test('a video takes the new file and keeps its box, look, loop and play state', () => {
+    test('a video takes the new file from its beginning and keeps its box, look and loop', () => {
         const next = replaceMediaSource(video, {
             kind: 'video',
             url: '/api/assets/tide.mp4',
             duration: 8,
-            previewUrl: 'tide.jpg'
+            previewUrl: 'tide.jpg',
+            serverTime: 2_000_000
         });
         expect(next.url).toBe('/api/assets/tide.mp4');
         expect(next.duration).toBe(8);
         expect(next.stillImage).toBe('tide.jpg');
         expect(next.blurhash).toBe('');
         expect(kept(next)).toEqual(kept(video));
-        // Play, pause and seek own the timeline, here and on the server: the layer plays or
-        // stays paused as before.
-        expect(next.playback).toEqual(video.playback);
+        // The old position means nothing in another file: it plays on, from 0, from now.
+        expect(next.playback).toEqual({
+            status: 'playing',
+            anchorMediaTime: 0,
+            anchorServerTime: 2_000_000
+        });
         expect(next.loop).toBe(false);
         expect(next.rvfcActive).toBe(true);
         expect(next.name).toBe('surf');
         expect(next.numericId).toBe(43);
         expect(LayerSchema.parse(next)).toEqual(next);
+    });
+
+    test('a paused video stays paused, at the start of its new file', () => {
+        const paused = {
+            ...video,
+            playback: { status: 'paused', anchorMediaTime: 20, anchorServerTime: 0 }
+        } as Video;
+        const next = replaceMediaSource(paused, { kind: 'video', url: 'tide.mp4', duration: 8 });
+        expect(next.playback).toEqual({
+            status: 'paused',
+            anchorMediaTime: 0,
+            anchorServerTime: 0
+        });
+        expect(restartReplacedVideo(next, 2_000_000)).toEqual([
+            {
+                type: 'video_seek',
+                numericId: 43,
+                mediaTime: 0,
+                issuedAt: 2_000_000,
+                playback: { status: 'paused', anchorMediaTime: 0, anchorServerTime: 0 }
+            }
+        ]);
+    });
+
+    test('a playing video restarts through seek and play, which own the timeline', () => {
+        const next = replaceMediaSource(video, { kind: 'video', url: 'tide.mp4', duration: 8 });
+        expect(restartReplacedVideo(next, 2_000_000).map((m) => m.type)).toEqual([
+            'video_seek',
+            'video_play'
+        ]);
     });
 
     test('a video without a poster drops the old file’s poster', () => {

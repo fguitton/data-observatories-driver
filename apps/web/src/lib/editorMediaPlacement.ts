@@ -15,7 +15,7 @@ import {
 } from './editorPlacementSession';
 import { useEditorStore } from './editorStore';
 import { fitSizeToViewport } from './fitSizeToViewport';
-import { replaceMediaSource } from './mediaReplace';
+import { replaceMediaSource, restartReplacedVideo } from './mediaReplace';
 import {
     canPreviewImageLocally,
     canPlaceAsset,
@@ -96,20 +96,25 @@ export async function replaceAssetInEditor(input: { numericId: number; assetId: 
         if (layer?.type !== 'image' && layer?.type !== 'video')
             throw new Error('The element to replace is gone.');
         if (layer.config.locked) throw new Error('Unlock this element to replace its file.');
+        const engine = EditorEngine.getInstance();
         const replaced = replaceMediaSource(layer, {
             kind: media.isVideo ? 'video' : 'image',
             url: asset.url,
             blurhash: asset.blurhash,
             previewUrl: asset.previewUrl,
             duration: media.duration,
-            deepZoom: media.deepZoom
+            deepZoom: media.deepZoom,
+            serverTime: engine.getServerTime()
         });
         store.upsertLayer(replaced);
-        EditorEngine.getInstance().sendJSON({
+        engine.sendJSON({
             type: 'upsert_layer',
             origin: 'editor:replace_media',
             layer: replaced
         });
+        if (replaced.type === 'video')
+            for (const command of restartReplacedVideo(replaced, engine.getServerTime()))
+                engine.sendJSON(command);
         store.markDirty();
         return replaced;
     } finally {
