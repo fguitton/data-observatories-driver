@@ -1,8 +1,11 @@
+import { ObjectId } from 'mongodb';
+
 import {
     actorStorageState,
     forceRuntimeReconnect,
     layerRow,
     readHarnessManifest,
+    saveVersion,
     selectLayer,
     waitForCanvasReady,
     waitForFonts
@@ -40,7 +43,10 @@ async function setNumberField(locator: Locator, value: string) {
     await locator.press('Enter');
 }
 
-test('two editors converge bidirectionally on authoritative layer updates', async ({ browser }) => {
+test('two editors converge bidirectionally on authoritative layer updates', async ({
+    browser,
+    harnessDatabase: db
+}) => {
     test.setTimeout(90_000);
     const manifest = readHarnessManifest();
     const contexts: BrowserContext[] = [];
@@ -155,27 +161,33 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
         await secondPage.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
         await secondPage.keyboard.press('ArrowRight');
         await expect(first.x).toHaveValue('770');
-        const saved = await firstPage.evaluate(
+        // Save version stores what both gateways hold: B's last move, sent through the other
+        // gateway, is in the saved slides.
+        const cx = await firstPage.evaluate(
             () =>
-                new Promise<boolean>((resolve) => {
-                    const engine = (
-                        window as unknown as {
-                            __EDITOR_ENGINE__: {
-                                subscribeToSaveResponse: (
-                                    cb: (data: { success: boolean }) => void
-                                ) => () => void;
-                                requestSave: (message: string) => void;
-                            };
-                        }
-                    ).__EDITOR_ENGINE__;
-                    const off = engine.subscribeToSaveResponse((data) => {
-                        off();
-                        resolve(data.success);
-                    });
-                    engine.requestSave('Cross-gateway snapshot');
-                })
+                (
+                    window as unknown as {
+                        __EDITOR_ENGINE__: { projected: Map<number, { config: { cx: number } }> };
+                    }
+                ).__EDITOR_ENGINE__.projected.get(3)!.config.cx
         );
-        expect(saved).toBe(true);
+        await saveVersion(firstPage);
+        // oxlint-disable-next-line repo/no-direct-db-collection -- Playwright has no in-process gateway.
+        const snapshot = await db.collection('commits').findOne(
+            {
+                projectId: new ObjectId(manifest.fixtures.convergenceProjectId),
+                isMutableHead: false,
+                versionId: { $exists: true }
+            },
+            { sort: { createdAt: -1 } }
+        );
+        const layers = (
+            snapshot?.content.slides as {
+                id: string;
+                layers: { numericId: number; config: { cx: number } }[];
+            }[]
+        ).find((slide) => slide.id === manifest.fixtures.convergenceSlideId)!.layers;
+        expect(layers.find((layer) => layer.numericId === 3)?.config.cx).toBe(cx);
         await firstPage.getByRole('button', { name: 'Undo', exact: true }).click();
         await expect(firstPage.getByText(/Couldn’t undo or redo this step/)).toBeVisible();
         await expect(first.x).toHaveValue('770');
