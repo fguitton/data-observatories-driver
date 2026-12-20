@@ -41,7 +41,7 @@ redesign of the realtime bus.
 - Selecting a whole project in the slideshow UI expands its currently published matching stage
   into explicit slide entries.
 - Slideshow entries always resolve content from the latest published commit of the matching stage.
-- Slideshow configuration owns its target wall list.
+- Slideshow configuration owns its schedule: which walls, on which days and at what times.
 - A wall does not store a slideshow configuration ID.
 - The server owns slideshow timing and playback progression.
 - Gallery and Controller cannot override a signage-targeted wall.
@@ -202,7 +202,7 @@ interface SignageSlideshowDocument {
     defaultGapDurationMs: number;
     gapMode: 'hold' | 'blank';
     entries: SignageSlideEntry[];
-    targetWallIds: string[];
+    schedule: SignageScheduleEntry[];
     enabled: boolean;
     createdBy: string;
     collaborators: Array<{
@@ -659,14 +659,21 @@ After server restart, each enabled slideshow begins at its first valid entry.
 
 ## Slideshow Targeting and Binding Authority
 
-`targetWallIds` is stored on the slideshow.
+Where and when a slideshow plays is its `schedule` (GAL-64): entries of displays, days of the
+week, a local start and end time, optional first and last dates, and the time zone
+(`apps/web/src/lib/signageSchedule.ts`). Each entry repeats every week; an end before the start
+runs past midnight. A display with nothing scheduled shows nothing.
 
 Invariants:
 
-- A slideshow may target multiple walls.
-- A wall may belong to at most one enabled slideshow.
-- Only an admin or operator can edit targets or enable/disable a slideshow.
-- Target conflicts must be rejected by the server.
+- A slideshow may be scheduled on several walls, and a wall may hold several slideshows at
+  different times.
+- An operator or administrator changes the schedule at once and turns a slideshow on or off. The
+  owner and editors change the schedule in the draft, which waits for an operator's approval with
+  the rest of the slideshow.
+- Overlapping times are allowed and flagged (GAL-65). Until an operator resolves one, the time
+  that joined the schedule first keeps playing.
+- Every scheduled wall exists, and each entry names it once.
 
 Persistent targeting and current runtime binding are separate:
 
@@ -687,7 +694,7 @@ Editor lease     = temporary suppression of signage for one wall
 - The slideshow timeline continues for other walls and continues advancing server-side.
 - When the last relevant Editor disconnects or releases the wall, that wall immediately joins the
   slideshow's current phase.
-- Removing the target or disabling the slideshow is the authoritative way to stop signage.
+- Removing its scheduled time or disabling the slideshow is the authoritative way to stop signage.
 
 The current generic bind and unbind handlers require centralized policy checks so callers cannot
 bypass these rules.
@@ -908,7 +915,6 @@ At minimum, add or review indexes for:
 - Commits by `{ projectId, stageId, createdAt }`.
 - Mutable commit heads by `{ projectId, stageId, isMutableHead }`.
 - Signage slideshows by creator/collaborator lookup.
-- Signage slideshows by `targetWallIds`.
 - Enabled/non-deleted signage slideshows.
 
 Service-level invariants:
@@ -920,9 +926,7 @@ Service-level invariants:
 - Slide IDs are unique inside a commit.
 - Slideshow entry IDs are unique inside a slideshow, but the same project slide may intentionally
   appear more than once.
-- `targetWallIds` contains no duplicates.
-- Every target wall exists.
-- A wall belongs to at most one enabled slideshow.
+- Schedule entry IDs are unique inside a slideshow, and each names existing walls once.
 
 The embedded-stage layout uniqueness check and slideshow target assignment must not be implemented
 as an unguarded read-then-write sequence. Concurrent server requests could both pass validation.

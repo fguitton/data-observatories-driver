@@ -7,6 +7,7 @@ import type {
     MediaFailure,
     ProjectStage,
     ProjectVisibility,
+    SignageScheduleEntry,
     StageLayout
 } from './schema';
 
@@ -223,7 +224,8 @@ export interface SignageSlideEntry {
 
 /**
  * What a loop plays (GAL-63): the display size, which decides each project's release, its slides
- * in order, their time and the pause between them.
+ * in order, their time and the pause between them; and its schedule, where and when it plays
+ * (GAL-64).
  */
 export interface SignageLoopContent {
     layout: StageLayout;
@@ -231,6 +233,7 @@ export interface SignageLoopContent {
     defaultDisplayDurationMs: number;
     defaultGapDurationMs: number;
     gapMode: 'hold' | 'blank';
+    schedule: SignageScheduleEntry[];
 }
 
 /** A loop's draft as its owner published it, waiting for an operator to approve it (GAL-63). */
@@ -253,12 +256,16 @@ export interface SignageSlideshowDocument {
     _id: ObjectId;
     id: string;
     name: string;
-    /** What the displays play (size, slides, their time and pause): the last draft published. */
+    /**
+     * What the displays play (size, slides, their time and pause) and where and when: the last
+     * draft published, and Operations' schedule changes.
+     */
     layout: StageLayout;
     defaultDisplayDurationMs: number;
     defaultGapDurationMs: number;
     gapMode: 'hold' | 'blank';
     entries: SignageSlideEntry[];
+    schedule: SignageScheduleEntry[];
     /**
      * The version of what plays and where: the published content and the displays. The planner
      * keeps its place against it (GAL-69); publishing and Operations' settings move it, drafts
@@ -269,7 +276,7 @@ export interface SignageSlideshowDocument {
     draft: SignageLoopContent;
     review: SignageReview | null;
     declined: SignageDecline | null;
-    targetWallIds: string[];
+    /** Off, a loop keeps its schedule but never plays. */
     enabled: boolean;
     createdBy: string;
     collaborators: Array<{ email: string; role: 'viewer' | 'editor' }>;

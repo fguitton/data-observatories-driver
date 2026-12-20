@@ -1,10 +1,13 @@
 import type { SignageSlideEntry } from '@repo/db/documents';
+import type { SignageScheduleEntry } from '@repo/db/schema';
+
+import { scheduledWalls } from '~/lib/signageSchedule';
 
 type Loop = {
     entries: readonly SignageSlideEntry[];
     defaultDisplayDurationMs: number;
     enabled: boolean;
-    targetWallIds: readonly string[];
+    schedule: readonly SignageScheduleEntry[];
 };
 
 /** How long an entry shows, in whole seconds: its own time or the loop's default. */
@@ -24,9 +27,10 @@ export const loopLength = (loop: Loop) =>
 /** Where a loop stands for its owner: Operations decides when and where it plays (decision 4). */
 export function loopStatus(loop: Loop): { label: string; tone: 'neutral' | 'warn' | 'ok' } {
     if (!loop.entries.length) return { label: 'Empty', tone: 'warn' };
-    if (loop.enabled && loop.targetWallIds.length)
+    const displays = scheduledWalls([loop]).length;
+    if (loop.enabled && displays)
         return {
-            label: `Playing on ${loop.targetWallIds.length} ${loop.targetWallIds.length === 1 ? 'display' : 'displays'}`,
+            label: `Scheduled on ${displays} ${displays === 1 ? 'display' : 'displays'}`,
             tone: 'ok'
         };
     return { label: 'Not scheduled', tone: 'neutral' };

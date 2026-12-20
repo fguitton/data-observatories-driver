@@ -23,7 +23,7 @@ export interface Planner {
 
 export class SignageSlideshowsCollection extends BaseCollection<SignageSlideshowDocument> {
     readonly collectionName = 'signageSlideshows';
-    readonly currentVersion = 2;
+    readonly currentVersion = 3;
 
     protected readonly migrations: MigrationMap = {
         0: (doc) => ({
@@ -45,25 +45,47 @@ export class SignageSlideshowsCollection extends BaseCollection<SignageSlideshow
             review: null,
             declined: null,
             liveRevision: doc.updatedAt
-        })
+        }),
+        // Displays gain schedules (GAL-64): a loop set on displays plays there all day, every
+        // day, as it did, in its draft and any request too. The place it holds stays valid.
+        2: ({ targetWallIds, ...doc }) => {
+            const walls: string[] = Array.isArray(targetWallIds) ? targetWallIds : [];
+            const schedule = walls.length
+                ? [
+                      {
+                          id: 'always',
+                          wallIds: walls,
+                          days: [0, 1, 2, 3, 4, 5, 6],
+                          fromMinute: 0,
+                          toMinute: 1440,
+                          firstDate: null,
+                          lastDate: null,
+                          timeZone: 'Europe/London',
+                          addedAt: toEpoch(doc.createdAt ?? 0)
+                      }
+                  ]
+                : [];
+            return {
+                ...doc,
+                schedule,
+                draft: { ...doc.draft, schedule },
+                review: doc.review
+                    ? { ...doc.review, content: { ...doc.review.content, schedule } }
+                    : null
+            };
+        }
     };
 
     constructor(db: Db) {
         super(db.collection('signageSlideshows'));
     }
 
+    /** Several loops share a display at different times now (GAL-64): one each is gone. */
     async ensureIndexes(): Promise<void> {
-        await this.raw.createIndex(
-            { targetWallIds: 1 },
-            {
-                unique: true,
-                name: 'enabled_target_wall_unique',
-                partialFilterExpression: {
-                    enabled: true,
-                    deletedAt: null
-                }
-            }
-        );
+        await this.raw.dropIndex('enabled_target_wall_unique').catch((error: unknown) => {
+            const code = (error as { codeName?: string }).codeName;
+            if (code !== 'IndexNotFound' && code !== 'NamespaceNotFound') throw error;
+        });
     }
 
     protected fromDB(doc: Document): SignageSlideshowDocument {
@@ -73,7 +95,7 @@ export class SignageSlideshowsCollection extends BaseCollection<SignageSlideshow
             ...base,
             collaborators: Array.isArray(base.collaborators) ? base.collaborators : [],
             entries: Array.isArray(base.entries) ? base.entries : [],
-            targetWallIds: Array.isArray(base.targetWallIds) ? base.targetWallIds : []
+            schedule: Array.isArray(base.schedule) ? base.schedule : []
         };
     }
 
@@ -184,13 +206,8 @@ export class SignageSlideshowsCollection extends BaseCollection<SignageSlideshow
         );
     }
 
-    async findEnabledByTargetWall(
-        wallId: string
-    ): Promise<PublicDoc<SignageSlideshowDocument> | null> {
-        return this.findOne({
-            enabled: true,
-            deletedAt: null,
-            targetWallIds: wallId
-        });
+    /** The loops that are on and scheduled on a display at some time (GAL-64). */
+    async findEnabledOnWall(wallId: string): Promise<PublicDoc<SignageSlideshowDocument>[]> {
+        return this.find({ enabled: true, deletedAt: null, 'schedule.wallIds': wallId });
     }
 }

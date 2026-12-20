@@ -8,8 +8,6 @@ import {
     WarningCircleIcon
 } from '@phosphor-icons/react';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
-import { stageLayoutsEqual } from '@repo/db/schema';
-import { Badge } from '@repo/ui/components/badge';
 import { Button } from '@repo/ui/components/button';
 import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@repo/ui/components/dialog';
@@ -26,19 +24,22 @@ import { toast } from 'sonner';
 
 import { field } from '~/components/library/ProjectLibrary';
 import { NewTabLink } from '~/components/NewTabLink';
+import { SchedulePlanner } from '~/components/signage/SchedulePlanner';
 import { SignageEntryList } from '~/components/SignageEntryList';
 import { canEditSlideshow, canManageSlideshow, managesAllSignage } from '~/lib/signageAccess';
-import { adminWallsQueryOptions } from '~/server/admin.queries';
+import { describeEntry, sameSchedule } from '~/lib/signageSchedule';
 import { wallLayoutTemplatesQueryOptions } from '~/server/projects.queries';
 import {
     $approveSignageLoop,
     $declineSignageLoop,
     $deleteSignageSlideshow,
+    $saveSignageSchedule,
     $updateSignageSlideshow
 } from '~/server/signage.fns';
 import {
     signageEntryStatusQueryOptions,
     signageRuntimeStatusQueryOptions,
+    signageSchedulingQueryOptions,
     signageSlideshowQueryOptions,
     signageSlideshowsQueryOptions
 } from '~/server/signage.queries';
@@ -48,6 +49,7 @@ export const Route = createFileRoute('/admin/signage/$slideshowId')({
         Promise.all([
             context.queryClient.ensureQueryData(signageSlideshowQueryOptions(params.slideshowId)),
             context.queryClient.ensureQueryData(signageEntryStatusQueryOptions(params.slideshowId)),
+            context.queryClient.ensureQueryData(signageSchedulingQueryOptions(params.slideshowId)),
             context.queryClient.ensureQueryData(wallLayoutTemplatesQueryOptions())
         ]),
     component: SignageDetail,
@@ -93,10 +95,9 @@ function SignageEditor({
     const canManage = canManageSlideshow(user, initial);
     const canDelete = canManage && !initial.enabled;
     const runtimeQuery = useQuery(signageRuntimeStatusQueryOptions(initial.id));
-    const wallsQuery = useQuery({
-        ...adminWallsQueryOptions(),
-        enabled: globalManager
-    });
+    const { data: scheduling } = useSuspenseQuery(signageSchedulingQueryOptions(initial.id));
+    const wallName = (wallId: string) =>
+        scheduling.walls.find((wall) => wall.wallId === wallId)?.name ?? wallId;
     const statusByEntryId = new Map(
         persistedStatus.live.map((status) => [status.entry.id, status])
     );
@@ -107,7 +108,6 @@ function SignageEditor({
                 data: {
                     id: draft.id,
                     name: draft.name,
-                    targetWallIds: draft.targetWallIds,
                     enabled: draft.enabled,
                     collaborators: draft.collaborators.filter(
                         ({ email }) => email.trim().length > 0
@@ -124,6 +124,19 @@ function SignageEditor({
                 })
             ]);
             toast.success('Loop saved');
+        },
+        onError: (error: Error) => toast.error(error.message)
+    });
+
+    // An operator's schedule plays at once (GAL-64, decision 4).
+    const scheduleMutation = useMutation({
+        mutationFn: (schedule: typeof initial.schedule) =>
+            $saveSignageSchedule({
+                data: { id: initial.id, schedule, expectedLiveRevision: initial.liveRevision }
+            }),
+        onSuccess: async () => {
+            await queryClient.invalidateQueries({ queryKey: ['signage', 'slideshows'] });
+            toast.success('Schedule saved. The displays follow it now.');
         },
         onError: (error: Error) => toast.error(error.message)
     });
@@ -195,7 +208,7 @@ function SignageEditor({
                 title={draft.name || 'Untitled loop'}
                 description={
                     <>
-                        Choose the displays the loop plays on. Owned by {initial.createdBy}, who
+                        Choose where and when the loop plays. Owned by {initial.createdBy}, who
                         builds it in Studio. Its slides and timing change in Studio, by Publish
                         loop.
                         {canEdit ? null : ' You can see this loop but not change it.'}
@@ -220,7 +233,7 @@ function SignageEditor({
                             disabled={!canDelete || deleteMutation.isPending}
                             title={
                                 canManage && initial.enabled
-                                    ? 'Turn off “Play this loop on its displays” before deleting it.'
+                                    ? 'Turn off “Play this loop on its schedule” before deleting it.'
                                     : undefined
                             }
                             onClick={() => setDeleteConfirmOpen(true)}
@@ -265,9 +278,14 @@ function SignageEditor({
                 </div>
             </section>
 
-            <section className="flex flex-col gap-3 rounded-box border border-line p-5">
+            <section
+                aria-labelledby="h-playback"
+                className="flex flex-col gap-3 rounded-box border border-line p-5"
+            >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-body font-semibold">Playback status</h2>
+                    <h2 id="h-playback" className="text-body font-semibold">
+                        Playback status
+                    </h2>
                     <Status
                         tone={runtime?.state === 'waiting' ? 'warn' : 'neutral'}
                         icon={
@@ -288,7 +306,9 @@ function SignageEditor({
                                 ? 'Waiting for a slide it can play'
                                 : runtime?.state === 'starting'
                                   ? 'Starting'
-                                  : 'Disabled'}
+                                  : runtime?.state === 'unscheduled'
+                                    ? 'Not its time on any display'
+                                    : 'Disabled'}
                     </Status>
                 </div>
 
@@ -316,22 +336,24 @@ function SignageEditor({
                                 key={wall.wallId}
                                 className="flex items-center justify-between gap-3 rounded-ctl border border-line px-3 py-2"
                             >
-                                <span className="font-mono text-ui">{wall.wallId}</span>
+                                <span>{wallName(wall.wallId)}</span>
                                 <Status
                                     tone={wall.lastBindError ? 'err' : 'neutral'}
                                     icon={wall.lastBindError ? WarningCircleIcon : undefined}
                                 >
                                     {wall.lastBindError
                                         ? `Could not show the loop: ${wall.lastBindError}`
-                                        : wall.suppressed
-                                          ? 'Someone is presenting'
-                                          : 'Playing the loop'}
+                                        : !wall.scheduled
+                                          ? 'Not its time'
+                                          : wall.suppressed
+                                            ? 'Someone is presenting'
+                                            : 'Playing the loop'}
                                 </Status>
                             </div>
                         ))}
                     </div>
                 ) : (
-                    <p className="text-ui text-text-2">Not set to play on any display yet.</p>
+                    <p className="text-ui text-text-2">Not scheduled on any display yet.</p>
                 )}
             </section>
 
@@ -371,6 +393,25 @@ function SignageEditor({
                         </div>
                     </div>
                     <p className="text-ui text-text-2">{timingSummary(review.content)}</p>
+                    {sameSchedule(review.content.schedule, initial.schedule) ? null : (
+                        <div className="flex flex-col gap-1.5">
+                            <h3 className="font-medium">Requested times</h3>
+                            {review.content.schedule.length ? (
+                                <ul aria-label="Requested times" className="list-disc pl-5">
+                                    {review.content.schedule.map((entry) => (
+                                        <li key={entry.id}>
+                                            {entry.wallIds.map(wallName).join(', ')}:{' '}
+                                            {describeEntry(entry)}
+                                        </li>
+                                    ))}
+                                </ul>
+                            ) : (
+                                <p className="text-ui text-text-2">
+                                    No times: the loop would play nowhere.
+                                </p>
+                            )}
+                        </div>
+                    )}
                     <SignageEntryList
                         label="Published by the owner"
                         entries={review.content.entries}
@@ -540,57 +581,28 @@ function SignageEditor({
             </section>
 
             {globalManager && (
-                <section className="flex flex-col gap-3 rounded-box border border-line p-5">
+                <section
+                    aria-labelledby="h-schedule"
+                    className="flex flex-col gap-3 rounded-box border border-line p-5"
+                >
                     <div>
-                        <h2 className="text-body font-semibold">Displays</h2>
+                        <h2 id="h-schedule" className="text-body font-semibold">
+                            Schedule
+                        </h2>
                         <p className="text-ui text-text-2">
-                            A display plays one enabled loop at a time.
+                            Where and when the loop plays, every week. Your changes play at once.
+                            Between scheduled times a display shows nothing.
                         </p>
                     </div>
-                    {wallsQuery.data?.map((wall) => {
-                        const template = wall.layoutTemplate;
-                        const layoutMatches =
-                            template && stageLayoutsEqual(template, initial.layout);
-                        return (
-                            <label
-                                key={wall.wallId}
-                                className="flex min-h-10 flex-wrap items-center gap-3 rounded-ctl border border-line px-3 py-2"
-                            >
-                                <input
-                                    type="checkbox"
-                                    className="accent-accent"
-                                    checked={draft.targetWallIds.includes(wall.wallId)}
-                                    onChange={(event) =>
-                                        setDraft((current) => ({
-                                            ...current,
-                                            targetWallIds: event.target.checked
-                                                ? [...current.targetWallIds, wall.wallId]
-                                                : current.targetWallIds.filter(
-                                                      (wallId) => wallId !== wall.wallId
-                                                  )
-                                        }))
-                                    }
-                                />
-                                <span>{wall.name || wall.wallId}</span>
-                                <span className="font-mono text-ui text-text-2">{wall.wallId}</span>
-                                <Badge
-                                    variant={
-                                        !template
-                                            ? 'outline'
-                                            : layoutMatches
-                                              ? 'secondary'
-                                              : 'destructive'
-                                    }
-                                >
-                                    {!template
-                                        ? 'Display size not set'
-                                        : layoutMatches
-                                          ? 'Same size'
-                                          : `Different size · ${template.columns} × ${template.rows} · ${template.screenWidth} × ${template.screenHeight}`}
-                                </Badge>
-                            </label>
-                        );
-                    })}
+                    <SchedulePlanner
+                        loop={initial}
+                        playing={initial.schedule}
+                        displays={scheduling.walls}
+                        others={scheduling.loops}
+                        canEdit
+                        pending={scheduleMutation.isPending}
+                        onChange={(schedule) => scheduleMutation.mutate(schedule)}
+                    />
                     <label className="flex items-center gap-3 font-medium">
                         <Switch
                             checked={draft.enabled}
@@ -598,7 +610,7 @@ function SignageEditor({
                                 setDraft((current) => ({ ...current, enabled }))
                             }
                         />
-                        Play this loop on its displays
+                        Play this loop on its schedule
                     </label>
                 </section>
             )}

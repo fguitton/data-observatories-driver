@@ -8,13 +8,18 @@ import type {
     SignageSlideEntry,
     SignageSlideshowDocument
 } from '@repo/db/documents';
-import { stageLayoutsEqual, type StageLayout } from '@repo/db/schema';
+import { stageLayoutsEqual, type SignageScheduleEntry, type StageLayout } from '@repo/db/schema';
 
 import { requireDisplayLayout } from '~/lib/displayLayout';
 import { canEditSlideshow, canManageSlideshow, managesAllSignage } from '~/lib/signageAccess';
 import { STALE_LOOP_MESSAGE } from '~/lib/signageAutosave';
-import type { LoopDisplay, LoopOverlap } from '~/lib/signageNotices';
 import { sameContent } from '~/lib/signagePublication';
+import {
+    describeEntry,
+    SCHEDULE_TIME_ZONE,
+    sameSchedule,
+    stampSchedule
+} from '~/lib/signageSchedule';
 import { logAuditSuccess } from '~/server/audit';
 import { collections, dbCol } from '~/server/collections';
 import { listWallLayoutTemplates } from '~/server/displayLayouts';
@@ -97,29 +102,31 @@ async function assertLayoutWithinConfiguredGrid(layout: StageLayout) {
     }
 }
 
-async function assertTargetsAvailable(slideshowId: string | null, wallIds: string[]) {
-    await dbCol.signageSlideshows.ensureIndexes();
-    const uniqueWallIds = Array.from(new Set(wallIds.map((id) => id.trim()).filter(Boolean)));
-    if (uniqueWallIds.length !== wallIds.length) {
-        throw new Error('Choose at least one display, and each display once.');
-    }
-    const walls = await Promise.all(
-        uniqueWallIds.map((wallId) => dbCol.walls.findByWallId(wallId))
-    );
-    const missingIndex = walls.findIndex((wall) => !wall);
-    if (missingIndex >= 0) throw new Error('One of the chosen displays no longer exists.');
+/**
+ * A schedule names existing displays, in the installation's time zone, each time once (GAL-64).
+ * Times on a display whose size differs from the loop's are allowed, as choosing displays was.
+ */
+async function assertSchedule(schedule: readonly SignageScheduleEntry[]) {
+    if (new Set(schedule.map(({ id }) => id)).size !== schedule.length)
+        throw new Error('This schedule lists the same time twice. Reload and try again.');
+    if (schedule.some((entry) => entry.timeZone !== SCHEDULE_TIME_ZONE))
+        throw new Error(`Times are in ${SCHEDULE_TIME_ZONE} time.`);
+    if (schedule.some((entry) => new Set(entry.wallIds).size !== entry.wallIds.length))
+        throw new Error('Choose each display once.');
+    const wallIds = [...new Set(schedule.flatMap((entry) => entry.wallIds))];
+    const walls = await dbCol.walls.find({ wallId: { $in: wallIds } });
+    if (walls.length !== wallIds.length)
+        throw new Error('One of the chosen displays no longer exists.');
+}
 
-    const active = await dbCol.signageSlideshows.findActive();
-    const conflicting = active.find(
-        (candidate) =>
-            candidate.id !== slideshowId &&
-            candidate.targetWallIds.some((wallId) => uniqueWallIds.includes(wallId))
+/** A schedule in words, display by display, for Activity. */
+async function scheduleWords(schedule: readonly SignageScheduleEntry[]) {
+    const wallIds = [...new Set(schedule.flatMap((entry) => entry.wallIds))];
+    const walls = await dbCol.walls.find({ wallId: { $in: wallIds } });
+    const name = (wallId: string) => walls.find((w) => w.wallId === wallId)?.name || wallId;
+    return schedule.map(
+        (entry) => `${entry.wallIds.map(name).join(', ')}: ${describeEntry(entry)}`
     );
-    if (conflicting) {
-        const wallId = conflicting.targetWallIds.find((id) => uniqueWallIds.includes(id));
-        throw new Error(`One of the chosen displays already plays ${conflicting.name}.`);
-    }
-    return uniqueWallIds;
 }
 
 export async function listSignageSlideshows(actor: SignageActor): Promise<Slideshow[]> {
@@ -161,17 +168,18 @@ export async function createSignageSlideshow(
         defaultGapDurationMs: input.defaultGapDurationMs,
         gapMode: input.gapMode,
         entries: [],
+        schedule: [],
         liveRevision: Date.now(),
         draft: {
             layout: input.layout,
             entries: [],
             defaultDisplayDurationMs: input.defaultDisplayDurationMs,
             defaultGapDurationMs: input.defaultGapDurationMs,
-            gapMode: input.gapMode
+            gapMode: input.gapMode,
+            schedule: []
         },
         review: null,
         declined: null,
-        targetWallIds: [],
         enabled: false,
         createdBy: owner,
         collaborators: []
@@ -213,28 +221,24 @@ async function writeIf(
     $set: Parameters<typeof dbCol.signageSlideshows.writeIf>[2],
     refusal: string
 ) {
-    let updated;
-    try {
-        updated = await dbCol.signageSlideshows.writeIf(id, expected, $set);
-    } catch (error) {
-        if (error && typeof error === 'object' && 'code' in error && error.code === 11_000) {
-            throw new Error('One of these displays already plays another loop.');
-        }
-        throw error;
-    }
+    const updated = await dbCol.signageSlideshows.writeIf(id, expected, $set);
     // Changed (or deleted) between the read and this write.
     if (!updated) throw new Error(refusal);
     return updated;
 }
 
-/** What a draft or request puts on the displays, with a new version of what plays. */
-const playing = (content: SignageLoopContent, liveRevision: number) => ({
+/**
+ * What a draft or request puts on the displays, where and when, with a new version of what plays.
+ * Its new times join the schedule now (GAL-65).
+ */
+const playing = (content: SignageLoopContent, current: Slideshow) => ({
     layout: content.layout,
     entries: content.entries,
     defaultDisplayDurationMs: content.defaultDisplayDurationMs,
     defaultGapDurationMs: content.defaultGapDurationMs,
     gapMode: content.gapMode,
-    liveRevision: after(liveRevision)
+    schedule: stampSchedule(content.schedule, current.schedule, Date.now()),
+    liveRevision: after(current.liveRevision)
 });
 
 /**
@@ -264,6 +268,7 @@ export async function saveSignageDraft(
         throw new Error('This loop lists the same slide entry twice. Reload and try again.');
     }
     await assertAddedEntryProjectsPermitted(actor, current.draft.entries, entries);
+    await assertSchedule(input.draft.schedule);
     return writeIf(
         id,
         { updatedAt: input.expectedUpdatedAt },
@@ -308,7 +313,7 @@ export async function publishSignageLoop(
         id,
         expected,
         {
-            ...(approver && !unchanged ? playing(draft, current.liveRevision) : {}),
+            ...(approver && !unchanged ? playing(draft, current) : {}),
             review,
             declined: null
         },
@@ -322,6 +327,7 @@ export async function publishSignageLoop(
         resourceId: id,
         changes: {
             entries: draft.entries.length,
+            schedule: await scheduleWords(draft.schedule),
             outcome: approver ? 'playing' : review ? 'waiting' : 'withdrawn'
         }
     });
@@ -344,7 +350,7 @@ export async function approveSignageLoop(
     const updated = await writeIf(
         input.id,
         { reviewId: input.reviewId, liveRevision: input.expectedLiveRevision },
-        { ...playing(current.review.content, current.liveRevision), review: null },
+        { ...playing(current.review.content, current), review: null },
         REQUEST_GONE_MESSAGE
     );
     process.__SIGNAGE_CONFIG_CHANGED__?.(updated.id);
@@ -353,7 +359,11 @@ export async function approveSignageLoop(
         actorId: actor.email,
         resourceType: 'signage_slideshow',
         resourceId: updated.id,
-        changes: { entries: updated.entries.length, requestedBy: current.review.requestedBy }
+        changes: {
+            entries: updated.entries.length,
+            schedule: await scheduleWords(updated.schedule),
+            requestedBy: current.review.requestedBy
+        }
     });
     return updated;
 }
@@ -395,17 +405,16 @@ export async function declineSignageLoop(
 }
 
 /**
- * Operations' settings for a loop: where and whether it plays (its displays, on or off), against
- * the version of what plays. What it plays, size included, changes only by Publish loop and
- * approval. The name and sharing are the editor's too, so changing them also needs the editor's
- * version.
+ * Operations' settings for a loop: whether it plays (on or off), against the version of what
+ * plays. What it plays, size included, changes only by Publish loop and approval, and where and
+ * when by its schedule. The name and sharing are the editor's too, so changing them also needs the
+ * editor's version.
  */
 export async function updateSignageSlideshow(
     actor: SignageActor,
     id: string,
     input: {
         name: string;
-        targetWallIds: string[];
         enabled: boolean;
         collaborators: Slideshow['collaborators'];
         expectedUpdatedAt: number;
@@ -415,11 +424,8 @@ export async function updateSignageSlideshow(
     const current = await getSignageSlideshow(actor, id);
     if (!canEditSlideshow(actor, current)) throw new Error('Forbidden');
     if (current.liveRevision !== input.expectedLiveRevision) throw new Error(LIVE_CHANGED_MESSAGE);
-    const changesTargets =
-        current.enabled !== input.enabled ||
-        current.targetWallIds.join('\0') !== input.targetWallIds.join('\0');
-    if (changesTargets && !managesAllSignage(actor)) {
-        throw new Error('Only Operations can choose displays or start and stop a loop.');
+    if (current.enabled !== input.enabled && !managesAllSignage(actor)) {
+        throw new Error('Only Operations can start and stop a loop.');
     }
     const collaborators = assertSharing(actor, current, input.collaborators);
     const name = input.name.trim();
@@ -427,9 +433,6 @@ export async function updateSignageSlideshow(
         name !== current.name || !collaboratorsEqual(current.collaborators, collaborators);
     if (editorFields && current.updatedAt !== input.expectedUpdatedAt)
         throw new Error(STALE_LOOP_MESSAGE);
-    const targetWallIds = input.enabled
-        ? await assertTargetsAvailable(id, input.targetWallIds)
-        : Array.from(new Set(input.targetWallIds.map((wallId) => wallId.trim()).filter(Boolean)));
     const updated = await writeIf(
         id,
         {
@@ -437,7 +440,6 @@ export async function updateSignageSlideshow(
             ...(editorFields ? { updatedAt: input.expectedUpdatedAt } : {})
         },
         {
-            targetWallIds,
             enabled: input.enabled,
             liveRevision: after(input.expectedLiveRevision),
             ...(editorFields
@@ -452,11 +454,57 @@ export async function updateSignageSlideshow(
         actorId: actor.email,
         resourceType: 'signage_slideshow',
         resourceId: updated.id,
-        changes: {
-            enabled: updated.enabled,
-            entries: updated.entries.length,
-            targetWallIds: updated.targetWallIds
-        }
+        changes: { enabled: updated.enabled, entries: updated.entries.length }
+    });
+    return updated;
+}
+
+/**
+ * An operator's schedule for a loop (GAL-64, decision 4): it plays from now. A loop's owner and
+ * editors change its schedule in their draft instead, which waits for approval like the rest of
+ * it. Where the owner's draft or request asked for nothing else, they follow the new schedule, so
+ * publishing later does not undo it.
+ */
+export async function saveSignageSchedule(
+    actor: SignageActor,
+    id: string,
+    input: { schedule: SignageScheduleEntry[]; expectedLiveRevision: number }
+): Promise<Slideshow> {
+    if (!managesAllSignage(actor))
+        throw new Error('Only Operations can schedule a loop. Publish the loop to ask them.');
+    const current = await getSignageSlideshow(actor, id);
+    if (current.liveRevision !== input.expectedLiveRevision) throw new Error(LIVE_CHANGED_MESSAGE);
+    await assertSchedule(input.schedule);
+    const schedule = stampSchedule(input.schedule, current.schedule, Date.now());
+    const draft = sameSchedule(current.draft.schedule, current.schedule);
+    const review =
+        current.review && sameSchedule(current.review.content.schedule, current.schedule)
+            ? current.review
+            : null;
+    const updated = await writeIf(
+        id,
+        {
+            liveRevision: input.expectedLiveRevision,
+            ...(draft ? { updatedAt: current.updatedAt } : {}),
+            ...(review ? { reviewId: review.id } : {})
+        },
+        {
+            schedule,
+            liveRevision: after(input.expectedLiveRevision),
+            ...(draft
+                ? { draft: { ...current.draft, schedule }, updatedAt: after(current.updatedAt) }
+                : {}),
+            ...(review ? { review: { ...review, content: { ...review.content, schedule } } } : {})
+        },
+        STALE_LOOP_MESSAGE
+    );
+    process.__SIGNAGE_CONFIG_CHANGED__?.(updated.id);
+    await logAuditSuccess({
+        action: 'SIGNAGE_SCHEDULE_UPDATED',
+        actorId: actor.email,
+        resourceType: 'signage_slideshow',
+        resourceId: updated.id,
+        changes: { name: updated.name, schedule: await scheduleWords(updated.schedule) }
     });
     return updated;
 }
@@ -482,34 +530,50 @@ export async function deleteSignageSlideshow(actor: SignageActor, id: string): P
 }
 
 /**
- * The displays a loop is set to play on and the other loops set on the same ones (GAL-65), for
- * the owner's overlap and empty-loop notices. Operations resolves an overlap, not the owner.
+ * What a loop's schedule is planned against (GAL-64, GAL-65): the facility's displays, and the
+ * other loops that are on with their schedules, for the week view and the overlap notices.
+ * Operations resolves an overlap, not the owner.
  */
-export async function listSignageLoopPlacement(
+export interface SignageScheduling {
+    walls: Array<{ wallId: string; name: string; layout: StageLayout | null }>;
+    loops: Array<{
+        id: string;
+        name: string;
+        enabled: boolean;
+        schedule: SignageScheduleEntry[];
+    }>;
+}
+
+export async function listSignageScheduling(
     actor: SignageActor,
     id: string
-): Promise<{ displays: LoopDisplay[]; overlaps: LoopOverlap[] }> {
+): Promise<SignageScheduling> {
     const loop = await getSignageSlideshow(actor, id);
-    if (!loop.targetWallIds.length) return { displays: [], overlaps: [] };
     const [walls, others] = await Promise.all([
-        dbCol.walls.find({ wallId: { $in: loop.targetWallIds } }),
-        dbCol.signageSlideshows.find(
-            { deletedAt: null, targetWallIds: { $in: loop.targetWallIds } },
-            { sort: { name: 1 } }
-        )
+        dbCol.walls.find({}, { sort: { name: 1 } }),
+        dbCol.signageSlideshows.find({ enabled: true, deletedAt: null }, { sort: { name: 1 } })
     ]);
     return {
-        displays: loop.targetWallIds.map((wallId) => ({
-            wallId,
-            name: walls.find((wall) => wall.wallId === wallId)?.name || wallId
+        walls: walls.map((wall) => ({
+            wallId: wall.wallId,
+            name: wall.name || wall.wallId,
+            layout: wall.layoutTemplate
+                ? {
+                      columns: wall.layoutTemplate.columns,
+                      rows: wall.layoutTemplate.rows,
+                      screenWidth: wall.layoutTemplate.screenWidth,
+                      screenHeight: wall.layoutTemplate.screenHeight
+                  }
+                : null
         })),
-        overlaps: others
+        loops: others
             .filter((other) => other.id !== loop.id)
-            .flatMap((other) =>
-                other.targetWallIds
-                    .filter((wallId) => loop.targetWallIds.includes(wallId))
-                    .map((wallId) => ({ wallId, loopName: other.name }))
-            )
+            .map(({ id: loopId, name, enabled, schedule }) => ({
+                id: loopId,
+                name,
+                enabled,
+                schedule
+            }))
     };
 }
 

@@ -151,38 +151,69 @@ test('an owner publishes a loop and the displays play it once an operator approv
     }
 });
 
-test('the owner sees an overlap and an empty loop on its display (GAL-65, AUT-97)', async ({
+test('the owner sees an overlap and an empty loop where it is scheduled (GAL-65, AUT-97)', async ({
     browser
 }) => {
     test.setTimeout(120_000);
     const manifest = readHarnessManifest();
     const wallId = manifest.fixtures.ownershipWallId;
+    const wall = 'Test Ownership Wall';
     const editorContext = await context(browser, manifest, 'user_editor');
     const operatorContext = await context(browser, manifest, 'user_operator');
     const editor = await editorContext.newPage();
     const operator = await operatorContext.newPage();
-    const ids: string[] = [];
     const welcome = `Welcome ${Date.now()}`;
-    // Operations sets a loop on the display without starting it.
-    const place = async (id: string) => {
-        await operator.goto(`/admin/signage/${id}`);
-        await operator.getByRole('checkbox', { name: /Test Ownership Wall/ }).check();
-        await operator.getByRole('button', { name: 'Save', exact: true }).click();
-        await expect(operator.getByText('Loop saved')).toBeVisible({ timeout: 10_000 });
-    };
+    const evening = `Open evening ${Date.now()}`;
+    let welcomeId: string | null = null;
+    let eveningId: string | null = null;
     try {
-        ids.push(await newLoop(editor, welcome, wallId));
-        ids.push(await newLoop(editor, `Open evening ${Date.now()}`, wallId));
+        welcomeId = await newLoop(editor, welcome, wallId);
+        eveningId = await newLoop(editor, evening, wallId);
         const notices = editor.getByRole('list', { name: 'Notices' });
-        // On no display, an empty loop darkens nothing and overlaps nothing.
+        // With no times, an empty loop darkens nothing and overlaps nothing.
         await expect(notices).toHaveCount(0);
 
-        await place(ids[0]!);
-        await place(ids[1]!);
+        // Operations plays the Welcome loop on the wall all day, every day.
+        await operator.goto(`/admin/signage/${welcomeId}`);
+        await operator.getByRole('button', { name: 'Add a time' }).click();
+        const all = operator.getByRole('dialog', { name: 'Add a time' });
+        await all.getByRole('checkbox', { name: wall }).check();
+        await all.getByRole('button', { name: 'Add time' }).click();
+        await expect(
+            operator.getByText('Schedule saved. The displays follow it now.')
+        ).toBeVisible();
+        await operator.getByRole('switch').click();
+        await operator.getByRole('button', { name: 'Save', exact: true }).click();
+        await expect(operator.getByText('Loop saved')).toBeVisible({ timeout: 10_000 });
+
+        // The owner asks for Thursday evening on the same wall.
         await editor.reload();
+        await editor.getByRole('button', { name: 'Add a time' }).click();
+        const thursday = editor.getByRole('dialog', { name: 'Add a time' });
+        await thursday.getByRole('checkbox', { name: wall }).check();
+        for (const day of ['Monday', 'Tuesday', 'Wednesday', 'Friday', 'Saturday', 'Sunday'])
+            await thursday.getByRole('checkbox', { name: day }).uncheck();
+        await thursday.getByLabel('From').fill('17:00');
+        await thursday.getByLabel('To').fill('21:30');
+        await thursday.getByRole('button', { name: 'Add time' }).click();
+        await saved(editor);
+        await expect(editor.getByRole('list', { name: 'Times' })).toContainText(
+            `${wall}: Thursday, 17:00–21:30`
+        );
         await expect(notices.getByRole('listitem')).toHaveText([
-            `OverlapTest Ownership Wall with ${welcome}. Operations chooses which plays.`,
-            'Empty loopTest Ownership Wall would go dark.'
+            `Overlap${wall}, Thursday, 17:00–21:30, with ${welcome}. Operations chooses which plays.`,
+            `Empty loop${wall} would go dark.`
+        ]);
+        // The week shows it: the Welcome loop, there first, keeps playing.
+        await expect(
+            editor
+                .getByRole('list', { name: 'Scheduled blocks' })
+                .getByRole('listitem')
+                .filter({ hasText: /^Thursday/ })
+        ).toContainText([
+            `${welcome}00:00–17:00`,
+            `${welcome}, overlaps ${evening}17:00–21:30`,
+            `${welcome}21:30–24:00`
         ]);
 
         await editor
@@ -192,10 +223,20 @@ test('the owner sees an overlap and an empty loop on its display (GAL-65, AUT-97
             .getByRole('button', { name: 'Add all' })
             .click();
         await expect(notices.getByRole('listitem')).toHaveText([
-            `OverlapTest Ownership Wall with ${welcome}. Operations chooses which plays.`
+            `Overlap${wall}, Thursday, 17:00–21:30, with ${welcome}. Operations chooses which plays.`
         ]);
     } finally {
-        for (const id of ids) await deleteLoop(editor, id);
+        if (welcomeId) {
+            await operator.goto(`/admin/signage/${welcomeId}`);
+            const on = operator.getByRole('switch');
+            if (await on.isChecked().catch(() => false)) {
+                await on.click();
+                await operator.getByRole('button', { name: 'Save', exact: true }).click();
+                await expect(operator.getByText('Loop saved')).toBeVisible({ timeout: 10_000 });
+            }
+            await deleteLoop(editor, welcomeId);
+        }
+        if (eveningId) await deleteLoop(editor, eveningId);
         await editorContext.close();
         await operatorContext.close();
     }

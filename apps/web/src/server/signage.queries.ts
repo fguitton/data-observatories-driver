@@ -3,7 +3,7 @@ import { queryOptions } from '@tanstack/react-query';
 import {
     $getSignageRuntimeStatus,
     $getSignageSlideshow,
-    $listSignageLoopPlacement,
+    $listSignageScheduling,
     $listSignageSlideshows,
     $listSignageSources,
     $listSignageTakeovers,
@@ -28,11 +28,11 @@ export const signageEntryStatusQueryOptions = (id: string) =>
         queryFn: () => $resolveSignageEntries({ data: { id } })
     });
 
-/** Where a loop is set to play and which other loops share those displays (GAL-65). */
-export const signageLoopPlacementQueryOptions = (id: string) =>
+/** The displays and the other loops' schedules a loop's schedule is planned against (GAL-64). */
+export const signageSchedulingQueryOptions = (id: string) =>
     queryOptions({
-        queryKey: ['signage', 'slideshows', id, 'placement'],
-        queryFn: () => $listSignageLoopPlacement({ data: { id } })
+        queryKey: ['signage', 'slideshows', id, 'scheduling'],
+        queryFn: () => $listSignageScheduling({ data: { id } })
     });
 
 export const signageRuntimeStatusQueryOptions = (id: string) =>

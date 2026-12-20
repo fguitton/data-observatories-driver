@@ -20,7 +20,7 @@ test.skipIf(!uri || isolated)(
             { stderr: 'pipe' }
         );
         const report = child.stderr.toString();
-        expect(report).toMatch(/ 13 pass/);
+        expect(report).toMatch(/ 16 pass/);
         expect(report).toContain(' 0 fail');
         expect(child.exitCode).toBe(0);
     },
@@ -39,6 +39,7 @@ let modules: {
     runner: typeof import('../../src/server/signageRunner');
     playback: typeof import('../../src/server/signagePlayback');
     db: (typeof import('@repo/db'))['db'];
+    schedule: typeof import('../../src/lib/signageSchedule');
 };
 let projectId = '';
 
@@ -52,7 +53,8 @@ beforeAll(async () => {
         signage: await import('../../src/server/signage'),
         runner: await import('../../src/server/signageRunner'),
         playback: await import('../../src/server/signagePlayback'),
-        db: (await import('@repo/db')).db
+        db: (await import('@repo/db')).db,
+        schedule: await import('../../src/lib/signageSchedule')
     };
     const now = new Date();
     // oxlint-disable-next-line repo/no-direct-db-collection -- Fixtures in the disposable database.
@@ -87,8 +89,30 @@ const content = (
     entries: slideIds.map(entry),
     defaultDisplayDurationMs: 10_000,
     defaultGapDurationMs,
-    gapMode
+    gapMode,
+    schedule: []
 });
+/** A time on some displays, every day unless the dates say otherwise (GAL-64). */
+const time = (
+    wallIds: string[],
+    more: Partial<Loop['schedule'][number]> = {}
+): Loop['schedule'][number] => ({
+    id: crypto.randomUUID(),
+    wallIds,
+    days: [0, 1, 2, 3, 4, 5, 6],
+    fromMinute: 0,
+    toMinute: 1440,
+    firstDate: null,
+    lastDate: null,
+    timeZone: 'Europe/London',
+    addedAt: 0,
+    ...more
+});
+const schedule = (loop: Loop, times: Loop['schedule'], actor: Actor = operator) =>
+    modules.signage.saveSignageSchedule(actor, loop.id, {
+        schedule: times,
+        expectedLiveRevision: loop.liveRevision
+    });
 const newLoop = () =>
     modules.signage.createSignageSlideshow(owner, {
         name: 'Open evening',
@@ -208,7 +232,8 @@ describe('a loop has a draft and a published state', () => {
                 {
                     $set: {
                         enabled: true,
-                        targetWallIds: ['atrium'], // Not the Lobby: the overlap test has it to itself.
+                        // Not the Lobby or the Foyer: the schedule tests have them to themselves.
+                        schedule: [time(['atrium'])],
                         planner: {
                             owner: 'gateway',
                             epoch: 1,
@@ -289,7 +314,7 @@ describe('a loop has a draft and a published state', () => {
             defaultGapDurationMs: 1_500,
             gapMode: 'blank',
             entries,
-            targetWallIds: [],
+            targetWallIds: ['lobby'],
             enabled: false,
             createdBy: owner.email,
             collaborators: [],
@@ -299,14 +324,31 @@ describe('a loop has a draft and a published state', () => {
             _version: 1
         });
         const loop = await modules.signage.getSignageSlideshow(owner, _id.toHexString());
+        // Its displays play it all day, every day, as they did (GAL-64).
+        const always = [
+            {
+                id: 'always',
+                wallIds: ['lobby'],
+                days: [0, 1, 2, 3, 4, 5, 6],
+                fromMinute: 0,
+                toMinute: 1440,
+                firstDate: null,
+                lastDate: null,
+                timeZone: 'Europe/London',
+                addedAt: 1
+            }
+        ];
+        expect(loop).not.toHaveProperty('targetWallIds');
         expect(loop).toMatchObject({
             entries,
+            schedule: always,
             draft: {
                 layout: display,
                 entries,
                 defaultDisplayDurationMs: 10_000,
                 defaultGapDurationMs: 1_500,
-                gapMode: 'blank'
+                gapMode: 'blank',
+                schedule: always
             },
             review: null,
             declined: null,
@@ -315,33 +357,186 @@ describe('a loop has a draft and a published state', () => {
         });
     });
 
-    run('the owner sees other loops set on the same displays (GAL-65)', async () => {
-        const welcome = await newLoop();
-        const evening = await newLoop();
-        const place = (loop: Loop, name: string) =>
-            modules.signage.updateSignageSlideshow(operator, loop.id, {
+    run(
+        'an operator’s schedule plays at once, follows the owner’s draft and is recorded (GAL-64)',
+        async () => {
+            const loop = await approve(
+                await publish(await save(await newLoop(), content(['one'])))
+            );
+            const before = Date.now();
+            const lobby = time(['lobby'], {
+                fromMinute: 7 * 60,
+                toMinute: 19 * 60,
+                days: [0, 1, 2, 3, 4]
+            });
+            expect(await failure(schedule(loop, [lobby], owner))).toBe(
+                'Only Operations can schedule a loop. Publish the loop to ask them.'
+            );
+            expect(await failure(schedule(loop, [time(['nowhere'])]))).toBe(
+                'One of the chosen displays no longer exists.'
+            );
+            expect(await failure(schedule(loop, [time(['lobby'], { timeZone: 'UTC' })]))).toBe(
+                'Times are in Europe/London time.'
+            );
+            const scheduled = await schedule(loop, [lobby]);
+            // What plays where and when, at once; the time joined the schedule now.
+            expect(scheduled.schedule).toMatchObject([{ id: lobby.id, wallIds: ['lobby'] }]);
+            expect(scheduled.schedule[0]!.addedAt).toBeGreaterThanOrEqual(before);
+            expect(scheduled.liveRevision).toBeGreaterThan(loop.liveRevision);
+            expect(scheduled.review).toBeNull();
+            // The owner asked for no other times, so their draft follows: publishing undoes nothing.
+            expect(scheduled.draft.schedule).toEqual(scheduled.schedule);
+            expect(scheduled.updatedAt).toBeGreaterThan(loop.updatedAt);
+            expect(await audits('SIGNAGE_SCHEDULE_UPDATED', loop.id)).toMatchObject([
+                {
+                    actorId: operator.email,
+                    changes: { schedule: ['Lobby: Monday to Friday, 07:00–19:00'] }
+                }
+            ]);
+            // Changing the time keeps its place in the schedule.
+            const later = await schedule(scheduled, [{ ...lobby, toMinute: 20 * 60 }]);
+            expect(later.schedule[0]!.addedAt).toBe(scheduled.schedule[0]!.addedAt);
+            // A draft that asked for other times keeps them.
+            const asked = await save(later, { ...later.draft, schedule: [time(['foyer'])] });
+            const again = await schedule(asked, []);
+            expect(again.schedule).toEqual([]);
+            expect(again.draft.schedule).toMatchObject([{ wallIds: ['foyer'] }]);
+        }
+    );
+
+    run('an owner’s times wait for Operations to approve them with the loop (GAL-64)', async () => {
+        const loop = await newLoop();
+        const asked = time(['lobby'], { fromMinute: 17 * 60, toMinute: 21 * 60 + 30 });
+        const waiting = await publish(await save(loop, { ...content(['one']), schedule: [asked] }));
+        expect(waiting.review?.content.schedule).toEqual([asked]);
+        expect(waiting.schedule).toEqual([]);
+        expect(waiting.liveRevision).toBe(loop.liveRevision);
+        expect(await audits('SIGNAGE_SLIDESHOW_PUBLISHED', loop.id)).toMatchObject([
+            { changes: { outcome: 'waiting', schedule: ['Lobby: Every day, 17:00–21:30'] } }
+        ]);
+        const before = Date.now();
+        const approved = await approve(waiting);
+        expect(approved.schedule).toMatchObject([{ id: asked.id, wallIds: ['lobby'] }]);
+        // It joins the schedule when approved, so an earlier time it overlaps keeps playing.
+        expect(approved.schedule[0]!.addedAt).toBeGreaterThanOrEqual(before);
+    });
+
+    run(
+        'the planner sees every display and the other loops’ times, and their overlaps (GAL-65)',
+        async () => {
+            const welcome = await approve(
+                await publish(await save(await newLoop(), content(['one'])))
+            );
+            const evening = await newLoop();
+            await modules.signage.updateSignageSlideshow(operator, welcome.id, {
+                ...welcome,
+                name: 'Welcome',
+                enabled: true,
+                expectedUpdatedAt: welcome.updatedAt,
+                expectedLiveRevision: welcome.liveRevision
+            });
+            const playing = await schedule(
+                await modules.signage.getSignageSlideshow(operator, welcome.id),
+                [time(['foyer'], { fromMinute: 7 * 60, toMinute: 19 * 60, days: [0, 1, 2, 3, 4] })]
+            );
+            const asked = await save(evening, {
+                ...content(['two']),
+                schedule: [time(['foyer'], { days: [3], fromMinute: 17 * 60, toMinute: 21 * 60 })]
+            });
+            const planning = await modules.signage.listSignageScheduling(owner, asked.id);
+            expect(planning.walls.map((wall) => wall.name)).toEqual(['Foyer', 'Lobby']);
+            const others = planning.loops.filter((other) => other.id === playing.id);
+            expect(others).toMatchObject([{ name: 'Welcome', enabled: true }]);
+            const overlaps = modules.schedule.scheduleOverlaps(
+                { id: asked.id, schedule: asked.draft.schedule },
+                planning.loops,
+                Date.now()
+            );
+            expect(
+                overlaps
+                    .filter((o) => o.loopId === playing.id)
+                    .map(modules.schedule.describeOverlap)
+            ).toEqual(['Thursday, 17:00–19:00']);
+            // A deleted or stopped loop no longer meets it.
+            await modules.signage.updateSignageSlideshow(operator, welcome.id, {
+                ...playing,
+                enabled: false,
+                expectedUpdatedAt: playing.updatedAt,
+                expectedLiveRevision: playing.liveRevision
+            });
+            expect(
+                (await modules.signage.listSignageScheduling(owner, asked.id)).loops.some(
+                    (other) => other.id === welcome.id
+                )
+            ).toBe(false);
+        }
+    );
+
+    run(
+        'the runner plays a loop on the displays and at the times its schedule gives (GAL-64)',
+        async () => {
+            // A release of the project, so the loop has a slide it can play.
+            // oxlint-disable-next-line repo/no-direct-db-collection -- Fixtures in the disposable database.
+            const projects = modules.db.collection('projects');
+            const stored = await projects.findOne({ _id: new ObjectId(projectId) });
+            const stageId: string = stored!.stages[0].id;
+            const slideId = 'released';
+            const release = new ObjectId();
+            // oxlint-disable-next-line repo/no-direct-db-collection -- Fixtures in the disposable database.
+            await modules.db.collection('commits').insertOne({
+                _id: release,
+                _version: 3,
+                projectId,
+                stageId,
+                content: { slides: [{ id: slideId, name: 'Released', order: 0, layers: [] }] },
+                createdAt: Date.now(),
+                updatedAt: Date.now()
+            });
+            await projects.updateOne(
+                { _id: new ObjectId(projectId) },
+                { $set: { 'stages.0.publishedCommitId': release.toHexString() } }
+            );
+            const loop = await publish(
+                await save(await newLoop(), content([slideId]), operator),
+                operator
+            );
+            const on = await modules.signage.updateSignageSlideshow(operator, loop.id, {
                 ...loop,
-                name,
-                targetWallIds: ['lobby'],
+                enabled: true,
                 expectedUpdatedAt: loop.updatedAt,
                 expectedLiveRevision: loop.liveRevision
             });
-        expect(await modules.signage.listSignageLoopPlacement(owner, evening.id)).toEqual({
-            displays: [],
-            overlaps: []
-        });
-        await place(welcome, 'Welcome');
-        await place(evening, 'Open evening');
-        expect(await modules.signage.listSignageLoopPlacement(owner, evening.id)).toEqual({
-            displays: [{ wallId: 'lobby', name: 'Lobby' }],
-            overlaps: [{ wallId: 'lobby', loopName: 'Welcome' }]
-        });
-        // A deleted loop no longer overlaps.
-        await modules.signage.deleteSignageSlideshow(owner, welcome.id);
-        expect(
-            (await modules.signage.listSignageLoopPlacement(owner, evening.id)).overlaps
-        ).toEqual([]);
-    });
+            const today = modules.schedule.localDate(Date.now(), 'Europe/London');
+            const tomorrow = modules.schedule.addDays(today, 1);
+            const yesterday = modules.schedule.addDays(today, -1);
+            const wall = (wallId: string) =>
+                // oxlint-disable-next-line repo/no-direct-db-collection -- Reads the disposable database.
+                modules.db.collection('walls').findOne({ wallId });
+            // Now on the Lobby; on the Foyer only from tomorrow.
+            const now = await schedule(on, [
+                time(['lobby']),
+                time(['foyer'], { firstDate: tomorrow })
+            ]);
+            await modules.runner.reconcileSignageRuntimes();
+            expect(await wall('lobby')).toMatchObject({
+                boundSource: 'signage',
+                boundSlideId: slideId
+            });
+            expect((await wall('foyer'))?.boundSource ?? null).toBeNull();
+            expect(await modules.runner.getSignageRuntimeStatus(now)).toMatchObject({
+                state: 'running',
+                walls: [
+                    { wallId: 'lobby', scheduled: true },
+                    { wallId: 'foyer', scheduled: false }
+                ]
+            });
+            // Its time on the Lobby ended yesterday: nothing is scheduled there, so it goes blank.
+            await schedule(now, [time(['lobby'], { lastDate: yesterday })]);
+            await modules.runner.reconcileSignageRuntimes();
+            expect((await wall('lobby'))?.boundSource ?? null).toBeNull();
+            await modules.signage.deleteSignageSlideshow(operator, loop.id);
+        }
+    );
 
     run('an operator’s slide time plays only through Publish loop, and is recorded', async () => {
         const loop = await newLoop();
@@ -429,6 +624,7 @@ describe('a loop has a draft and a published state', () => {
             'deleteSignageSlideshow',
             'publishSignageLoop',
             'saveSignageDraft',
+            'saveSignageSchedule',
             'updateSignageSlideshow'
         ]);
         const loop = await approve(await publish(await save(await newLoop(), content(['one']))));

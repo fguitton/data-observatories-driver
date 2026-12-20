@@ -37,6 +37,7 @@ import {
 import { getCluster } from '~/server/cluster/access';
 import { clusterWallPresence, distinctScreens } from '~/server/cluster/presence';
 import { dbCol } from '~/server/collections';
+import { hasSignageSchedule } from '~/server/signageDisplays';
 
 import { checkBindTarget } from './bus.bindChecks';
 import {
@@ -281,7 +282,7 @@ export async function findWallForBind(wallId: string) {
 
 export async function isWallTargetedBySignage(wallId: string): Promise<boolean> {
     if (process.__SIGNAGE_IS_TARGET_WALL__?.(wallId)) return true;
-    return Boolean(await dbCol.signageSlideshows.findEnabledByTargetWall(wallId));
+    return hasSignageSchedule(wallId);
 }
 
 export type BindOutcome =

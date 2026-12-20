@@ -8,6 +8,7 @@ import { stageLayoutsEqual } from '@repo/db/schema';
 
 import { wallBindingSources } from '~/lib/busState';
 import { wallRevisions } from '~/lib/busState.state';
+import { nextChange, playingAt, scheduledWalls } from '~/lib/signageSchedule';
 
 import { logAuditSuccess } from './audit';
 import {
@@ -26,19 +27,23 @@ type Slideshow = PublicDoc<SignageSlideshowDocument>;
 type Address = { projectId: string; commitId: string; slideId: string };
 
 export interface SignageRuntimeStatus {
-    state: 'disabled' | 'starting' | 'running' | 'waiting';
+    /** `unscheduled`: on, but its schedule gives it no display now (GAL-64). */
+    state: 'disabled' | 'unscheduled' | 'starting' | 'running' | 'waiting';
     phase: 'display' | 'gap' | null;
     currentEntryId: string | null;
     currentIndex: number | null;
     nextTransitionAt: number | null;
     walls: Array<{
         wallId: string;
+        /** Whether the schedule gives this loop the display now (GAL-64). */
+        scheduled: boolean;
         suppressed: boolean;
         lastBindError: string | null;
     }>;
 }
 
 const owner = randomUUID();
+/** Displays some loop's schedule covers now. */
 const targets = new Set<string>();
 /** Slideshows whose planner lease this runner claimed. */
 const planned = new Set<string>();
@@ -71,12 +76,21 @@ async function resolveEntry(
     };
 }
 
-async function plan(show: Slideshow) {
+/** The displays a loop has now: its schedule covers now there, and no earlier time overlaps it. */
+const wallsOf = (show: Slideshow, active: readonly Slideshow[], at: number) =>
+    scheduledWalls([show]).filter((wallId) => playingAt(active, wallId, at)?.loopId === show.id);
+
+async function plan(show: Slideshow, active: readonly Slideshow[]) {
     const start = performance.now();
     const lease = await dbCol.signageSlideshows.claimPlanner(show.id, owner, 10000);
     if (!lease) return pollMs;
     planned.add(show.id);
     const now = lease.now.getTime();
+    // Wake for the next scheduled start or end on any display, whichever loop it is (GAL-64).
+    const boundary = (nextChange(active, now) ?? Infinity) - now;
+    const walls = wallsOf(show, active, now);
+    // Not its time anywhere: the loop keeps its place for when it plays again.
+    if (!walls.length) return boundary;
     const playback = await advance(show, lease.playback, now, (entry) => resolveEntry(show, entry));
     const desired = playback.phase === 'gap' && show.gapMode === 'blank' ? null : playback.current;
     // Even on recovery the checkpoint and every visible wall change commit together.
@@ -93,32 +107,37 @@ async function plan(show: Slideshow) {
                     ))
                 )
                     return 0;
-                return dbCol.walls.publishSignage(show.targetWallIds, desired, session);
+                return dbCol.walls.publishSignage(walls, desired, session);
             },
             { writeConcern: { w: 'majority' } }
         )
     );
     if (changed)
         await Promise.all(
-            show.targetWallIds.map(async (wallId) => {
+            walls.map(async (wallId) => {
                 getCluster()?.relay({ kind: 'binding', wallId });
                 await refreshBinding(wallId);
             })
         );
-    return playback.deadline.getTime() - now - (performance.now() - start);
+    const spent = performance.now() - start;
+    return Math.min(playback.deadline.getTime() - now, boundary) - spent;
 }
 
 async function reconcile() {
     const active = await dbCol.signageSlideshows.findActive();
+    const now = Date.now();
     targets.clear();
-    for (const show of active) for (const id of show.targetWallIds) targets.add(id);
-    // Reap removed targets even if the disabling gateway died before notification.
+    for (const wallId of scheduledWalls(active))
+        if (playingAt(active, wallId, now)) targets.add(wallId);
+    // Nothing scheduled now: the display goes blank (GAL-64). Reap it even if the gateway that
+    // changed the schedule died before notification, checking the schedule afresh first.
     const orphaned = await dbCol.walls.find({
         boundSource: 'signage',
         wallId: { $nin: [...targets] }
     });
     for (const wall of orphaned) {
-        if (!(await dbCol.signageSlideshows.findEnabledByTargetWall(wall.wallId)))
+        const loops = await dbCol.signageSlideshows.findEnabledOnWall(wall.wallId);
+        if (!playingAt(loops, wall.wallId, Date.now()))
             await releaseBinding(wall.wallId, wall.bindingRevision ?? 0);
     }
     for (const id of liveSince.keys()) if (!targets.has(id)) liveSince.delete(id);
@@ -141,7 +160,7 @@ async function reconcile() {
     }
     const waits = await Promise.all(
         active.map((show) =>
-            plan(show).catch((error) => {
+            plan(show, active).catch((error) => {
                 console.error('[Signage] Planner failed', show.id, error);
                 return pollMs;
             })
@@ -199,17 +218,32 @@ export async function reconcileSignageRuntimes() {
 export async function getSignageRuntimeStatus(show: Slideshow): Promise<SignageRuntimeStatus> {
     const planner = show.enabled ? await dbCol.signageSlideshows.readPlanner(show.id) : null;
     const p = planner?.playback?.config === show.liveRevision ? planner.playback : undefined;
-    const walls = await dbCol.walls.find({ wallId: { $in: show.targetWallIds } });
+    const wallIds = scheduledWalls([show]);
+    const [walls, active] = await Promise.all([
+        dbCol.walls.find({ wallId: { $in: wallIds } }),
+        show.enabled ? dbCol.signageSlideshows.findActive() : []
+    ]);
+    const now = Date.now();
+    const mine = wallIds.filter((wallId) => playingAt(active, wallId, now)?.loopId === show.id);
     return {
-        state: !show.enabled ? 'disabled' : !p ? 'starting' : p.current ? 'running' : 'waiting',
+        state: !show.enabled
+            ? 'disabled'
+            : !mine.length
+              ? 'unscheduled'
+              : !p
+                ? 'starting'
+                : p.current
+                  ? 'running'
+                  : 'waiting',
         currentEntryId: p?.current ? p.entryId : null,
         currentIndex: p?.current ? p.index : null,
         phase: p?.phase ?? null,
         nextTransitionAt: p?.deadline.getTime() ?? null,
-        walls: show.targetWallIds.map((wallId) => {
+        walls: wallIds.map((wallId) => {
             const wall = walls.find((w) => w.wallId === wallId);
             return {
                 wallId,
+                scheduled: mine.includes(wallId),
                 suppressed:
                     show.enabled &&
                     (wall?.boundSource === 'live' || wall?.boundSource === 'gallery'),

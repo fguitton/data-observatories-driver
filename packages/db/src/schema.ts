@@ -71,6 +71,35 @@ export const SignageSlideEntry = z.object({
     gapDurationMs: z.int().nonnegative().optional()
 });
 
+/** A local date, `YYYY-MM-DD`. */
+const LocalDate = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/);
+
+/**
+ * When and where a loop plays (GAL-64): on these displays, on these days of the week (0 Monday to
+ * 6 Sunday), from one time to another (minutes after midnight in `timeZone`), every week between
+ * two optional dates. A `to` before `from` runs past midnight.
+ */
+export const SignageScheduleEntry = z
+    .object({
+        id: z.string().min(1).max(100),
+        wallIds: z.array(z.string().min(1)).min(1).max(100),
+        days: z.array(z.int().min(0).max(6)).min(1).max(7),
+        fromMinute: z.int().min(0).max(1439),
+        toMinute: z.int().min(1).max(1440),
+        firstDate: LocalDate.nullable(),
+        lastDate: LocalDate.nullable(),
+        timeZone: z.string().min(1).max(100),
+        /** When it joined what plays: in an overlap, the earlier entry keeps playing (GAL-65). */
+        addedAt: z.int().nonnegative()
+    })
+    .refine((entry) => entry.fromMinute !== entry.toMinute, {
+        message: 'A time must end after it starts.'
+    })
+    .refine((entry) => !entry.firstDate || !entry.lastDate || entry.firstDate <= entry.lastDate, {
+        message: 'The last date must not be before the first.'
+    });
+export type SignageScheduleEntry = z.infer<typeof SignageScheduleEntry>;
+
 // Only new Deep Zoom images carry these fields. Absence keeps the existing
 // image path; reading an old asset must never infer or backfill this metadata.
 const ImageDeepZoomDimensions = z.object({

@@ -1,6 +1,7 @@
 import '@tanstack/react-start/server-only';
 import { clusterWallCount, givenBack } from '~/server/bus/bus.binding';
 import { dbCol } from '~/server/collections';
+import { loopPlayingOn } from '~/server/signageDisplays';
 
 type Wall = Awaited<ReturnType<typeof dbCol.walls.find>>[number];
 
@@ -18,7 +19,7 @@ async function returnsTo(wall: Wall) {
             releaseNumber: back.releaseNumber,
             slideNumber: back.slideNumber
         };
-    const loop = await dbCol.signageSlideshows.findEnabledByTargetWall(wall.wallId);
+    const loop = await loopPlayingOn(wall.wallId);
     return loop ? { kind: 'loop' as const, name: loop.name } : null;
 }
 

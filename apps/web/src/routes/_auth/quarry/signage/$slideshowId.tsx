@@ -56,11 +56,11 @@ import { toast } from 'sonner';
 import { field } from '~/components/library/ProjectLibrary';
 import { ReadOnlySlide } from '~/components/ReadOnlySlide';
 import { entrySeconds, formatSeconds, loopStatus } from '~/components/signage/loop';
+import { SchedulePlanner } from '~/components/signage/SchedulePlanner';
 import { WallPresetPicker } from '~/components/WallPresetPicker';
 import { useFonts } from '~/hooks/useFonts';
 import { canEditSlideshow, canManageSlideshow, managesAllSignage } from '~/lib/signageAccess';
 import { createAutosave, STALE_LOOP_MESSAGE, type AutosaveState } from '~/lib/signageAutosave';
-import { loopNotices } from '~/lib/signageNotices';
 import { publication } from '~/lib/signagePublication';
 import { commitQueryOptions } from '~/server/projects.queries';
 import {
@@ -71,7 +71,7 @@ import {
 } from '~/server/signage.fns';
 import {
     signageEntryStatusQueryOptions,
-    signageLoopPlacementQueryOptions,
+    signageSchedulingQueryOptions,
     signageSlideshowQueryOptions,
     signageSlideshowsQueryOptions,
     signageSourcesQueryOptions
@@ -177,7 +177,7 @@ function LoopEditor({ saved }: { saved: Loop }) {
     const { data: entryStatus } = useSuspenseQuery(signageEntryStatusQueryOptions(saved.id));
     const resolved = entryStatus.draft;
     const sources = useQuery(signageSourcesQueryOptions(loop.draft.layout));
-    const placement = useQuery(signageLoopPlacementQueryOptions(saved.id));
+    const scheduling = useQuery(signageSchedulingQueryOptions(saved.id));
     const canEdit = canEditSlideshow(user, saved);
     const canManage = canManageSlideshow(user, saved);
     /** Operations publish at once; everyone else's Publish loop waits for them (GAL-63). */
@@ -359,12 +359,6 @@ function LoopEditor({ saved }: { saved: Loop }) {
     });
     const state = publication({ live: saved, draft: loop.draft, review: saved.review });
     const unsaved = saving.kind === 'saving' || saving.kind === 'failed' || saving.kind === 'stale';
-
-    const notices = loopNotices(
-        loop.draft.entries,
-        placement.data?.displays ?? [],
-        placement.data?.overlaps ?? []
-    );
 
     const total = entries.reduce((sum, e) => sum + entrySeconds(loop.draft, e), 0);
     const status = loopStatus(saved);
@@ -711,24 +705,31 @@ function LoopEditor({ saved }: { saved: Loop }) {
                     <section aria-labelledby="h-plays" className="flex flex-col gap-2">
                         <SectionHead id="h-plays" title="Where and when it plays" />
                         <p className="max-w-160 text-text-2">
-                            {saved.enabled && saved.targetWallIds.length
-                                ? `Operations plays this loop on ${saved.targetWallIds.length} ${saved.targetWallIds.length === 1 ? 'display' : 'displays'}. Your changes reach them once you publish the loop and Operations approves it.`
-                                : 'Operations chooses the displays and times. Publish the loop when it is ready.'}{' '}
+                            {approves
+                                ? 'Times are part of the draft. Publish the loop to play them.'
+                                : 'Ask for the displays and times you want. They are part of the draft: Operations approves them with the loop when you publish it.'}{' '}
                             Slides follow each project's current release.
                         </p>
-                        {notices.length ? (
-                            <ul aria-label="Notices" className="flex max-w-160 flex-col gap-2">
-                                {notices.map((notice) => (
-                                    <li
-                                        key={`${notice.kind}:${notice.text}`}
-                                        className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-ctl border border-warn bg-warn-bg px-3 py-2"
-                                    >
-                                        <Severity level="warn">{notice.title}</Severity>
-                                        <span className="min-w-0 flex-1">{notice.text}</span>
-                                    </li>
-                                ))}
-                            </ul>
-                        ) : null}
+                        <SchedulePlanner
+                            loop={{
+                                id: saved.id,
+                                name: loop.name,
+                                enabled: saved.enabled,
+                                layout: loop.draft.layout,
+                                entries: loop.draft.entries,
+                                schedule: loop.draft.schedule
+                            }}
+                            playing={saved.schedule}
+                            displays={scheduling.data?.walls ?? []}
+                            others={scheduling.data?.loops ?? []}
+                            canEdit={canEdit && saving.kind !== 'stale'}
+                            onChange={(schedule) =>
+                                change((current) => ({
+                                    ...current,
+                                    draft: { ...current.draft, schedule }
+                                }))
+                            }
+                        />
                     </section>
                 </main>
             </div>

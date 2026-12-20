@@ -12,6 +12,7 @@ import { EmptyList } from '~/components/library/AdminFeedback';
 import { useAdminRows } from '~/components/ResourceTable';
 import { NewLoopDialog } from '~/components/signage/NewLoopDialog';
 import { TakeoverQueue } from '~/components/signage/TakeoverQueue';
+import { scheduledWalls } from '~/lib/signageSchedule';
 import { signageSlideshowsQueryOptions } from '~/server/signage.queries';
 
 export const Route = createFileRoute('/admin/signage/')({
@@ -94,8 +95,10 @@ function SignageIndex() {
                                         <span className="text-ui text-text-2">
                                             {s.entries.length}{' '}
                                             {s.entries.length === 1 ? 'slide' : 'slides'} ·{' '}
-                                            {s.targetWallIds.length}{' '}
-                                            {s.targetWallIds.length === 1 ? 'display' : 'displays'}
+                                            {scheduledWalls([s]).length}{' '}
+                                            {scheduledWalls([s]).length === 1
+                                                ? 'display'
+                                                : 'displays'}
                                         </span>
                                         {s.review ? (
                                             <Status tone="warn" icon={ClockIcon}>

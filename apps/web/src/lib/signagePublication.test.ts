@@ -4,6 +4,7 @@ import type { SignageSlideEntry } from '@repo/db/documents';
 import { DEFAULT_STAGE_LAYOUT } from '@repo/db/schema';
 
 import { publication } from './signagePublication';
+import { SCHEDULE_TIME_ZONE } from './signageSchedule';
 
 const one = { id: 'a', projectId: 'p', slideId: 'one' };
 const two = { id: 'b', projectId: 'p', slideId: 'two' };
@@ -16,8 +17,21 @@ const content = (
     entries,
     defaultDisplayDurationMs: 10_000,
     defaultGapDurationMs,
-    gapMode
+    gapMode,
+    schedule: [] as Array<typeof weekdays>
 });
+/** Monday to Friday, 07:00–19:00 on the Lobby. */
+const weekdays = {
+    id: 'w',
+    wallIds: ['lobby'],
+    days: [0, 1, 2, 3, 4],
+    fromMinute: 420,
+    toMinute: 1140,
+    firstDate: null as string | null,
+    lastDate: null as string | null,
+    timeZone: SCHEDULE_TIME_ZONE,
+    addedAt: 1
+};
 
 describe('where a loop’s draft stands (GAL-63)', () => {
     test('an empty draft is a draft, never published', () => {
@@ -36,7 +50,9 @@ describe('where a loop’s draft stands (GAL-63)', () => {
             content([one, two], 2_000),
             { ...content([one, two]), gapMode: 'blank' as const },
             { ...content([one, two]), defaultDisplayDurationMs: 30_000 },
-            { ...content([one, two]), layout: { ...DEFAULT_STAGE_LAYOUT, rows: 2 } }
+            { ...content([one, two]), layout: { ...DEFAULT_STAGE_LAYOUT, rows: 2 } },
+            // Where and when it plays is part of the draft too (GAL-64).
+            { ...content([one, two]), schedule: [weekdays] }
         ])
             expect(publication({ live, draft, review: null })).toBe('draft');
     });
@@ -52,6 +68,14 @@ describe('where a loop’s draft stands (GAL-63)', () => {
             publication({
                 live: content([one, two], 1_000),
                 draft: content([one, two], 1_000),
+                review: null
+            })
+        ).toBe('published');
+        // When a time joined what plays is the server's to keep, not a change to publish.
+        expect(
+            publication({
+                live: { ...content([one]), schedule: [{ ...weekdays, addedAt: 9 }] },
+                draft: { ...content([one]), schedule: [weekdays] },
                 review: null
             })
         ).toBe('published');

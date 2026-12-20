@@ -2,12 +2,12 @@ import { afterEach, expect, jest, mock, spyOn, test } from 'bun:test';
 
 import { collectionsStub } from './serverStubs';
 
-// The planner's database. One slideshow is active. Its lease claim succeeds and its plan then
-// fails without a real database, which is all this test needs from it.
+// The planner's database. One slideshow is active. Its lease claim succeeds and, with nothing
+// scheduled, its plan ends there, which is all this test needs from it.
 const events: string[] = [];
 let reconciles = 0;
 let held: (() => void) | undefined;
-const show = { id: 'show-1', targetWallIds: [] };
+const show = { id: 'show-1', enabled: true, schedule: [] };
 mock.module('../../src/server/collections', () =>
     collectionsStub({
         dbCol: {
@@ -27,7 +27,7 @@ mock.module('../../src/server/collections', () =>
                 async releasePlanner(id: string, owner: string) {
                     events.push('release ' + owner);
                 },
-                findEnabledByTargetWall: async () => null
+                findEnabledOnWall: async () => []
             },
             walls: { find: async () => [] }
         }

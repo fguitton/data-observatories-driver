@@ -34,6 +34,7 @@ import { dbCol, collections } from '~/server/collections';
 import { adminEnrollDeviceBySignature, adminListDevices } from '~/server/devices';
 import { getStageLayoutLimits } from '~/server/projects';
 import { reportScreen, screenReports } from '~/server/screenReports';
+import { hasSignageSchedule } from '~/server/signageDisplays';
 
 import { presenterOf, stopPresentation, type StopPath, type StopSources } from './presentationStop';
 
@@ -495,9 +496,9 @@ export async function adminDeleteWall(wallId: string) {
     const existing = await findWallById(targetWallId);
     if (!existing) throw new Error('This display no longer exists. Refresh the list.');
     const resolvedWallId = String(existing.wallId ?? targetWallId).trim();
-    if (await dbCol.signageSlideshows.findEnabledByTargetWall(resolvedWallId)) {
+    if (await hasSignageSchedule(resolvedWallId)) {
         throw new Error(
-            'This display plays a signage loop. Take it out of the loop, then delete the display.'
+            'This display has signage scheduled. Take it out of the loop’s schedule, then delete the display.'
         );
     }
 
@@ -603,8 +604,7 @@ const stopSources: StopSources = {
         (await collections.users.findOne({ email }, { projection: { name: 1 } }))?.name?.trim() ||
         null,
     projectName: async (projectId) => (await dbCol.projects.findById(projectId))?.name ?? null,
-    playsSignage: async (wallId) =>
-        Boolean(await dbCol.signageSlideshows.findEnabledByTargetWall(wallId)),
+    playsSignage: hasSignageSchedule,
     release: (wallId, revision) => releaseBinding(wallId, revision),
     record: ({ actorId, wallId, projectId, changes }) =>
         logAuditSuccess({

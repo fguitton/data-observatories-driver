@@ -43,7 +43,14 @@ async function playLoopOnWall(operator: Page, wallId: string, name: string) {
     const id = new URL(operator.url()).pathname.split('/').pop()!;
     const page = `/admin/signage/${id}`;
     await operator.goto(page);
-    await operator.getByRole('checkbox', { name: new RegExp(WALL) }).check();
+    // All day, every day on the wall (GAL-64).
+    await operator.getByRole('button', { name: 'Add a time' }).click();
+    const time = operator.getByRole('dialog', { name: 'Add a time' });
+    await time.getByRole('checkbox', { name: new RegExp(WALL) }).check();
+    await time.getByRole('button', { name: 'Add time' }).click();
+    await expect(operator.getByRole('list', { name: 'Times' })).toContainText(
+        `${WALL}: Every day, all day`
+    );
     await operator.getByRole('switch').click();
     await operator.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(operator.getByRole('switch')).toBeChecked();

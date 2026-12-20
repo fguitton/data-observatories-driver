@@ -127,19 +127,35 @@ try {
     const show = await repos.signageSlideshows.findById(playlist._id.toHexString());
     assert.equal(show?.updatedAt, date.getTime());
     assert.deepEqual(show?.entries, playlist.entries);
+    // Its displays play it all day, every day (GAL-64), as they did.
+    const always = [
+        {
+            id: 'always',
+            wallIds: playlist.targetWallIds,
+            days: [0, 1, 2, 3, 4, 5, 6],
+            fromMinute: 0,
+            toMinute: 1440,
+            firstDate: null,
+            lastDate: null,
+            timeZone: 'Europe/London',
+            addedAt: date.getTime()
+        }
+    ];
+    assert.deepEqual(show?.schedule, always);
+    assert.equal('targetWallIds' in show!, false);
     // What plays becomes the first draft, with nothing waiting for Operations (GAL-63).
     assert.deepEqual(show?.draft, {
         layout: playlist.layout,
         entries: playlist.entries,
         defaultDisplayDurationMs: playlist.defaultDisplayDurationMs,
         defaultGapDurationMs: playlist.defaultGapDurationMs,
-        gapMode: playlist.gapMode
+        gapMode: playlist.gapMode,
+        schedule: always
     });
     assert.equal(show?.review, null);
     assert.equal(show?.declined, null);
     // The planner keeps the place it had against the old version.
     assert.equal(show?.liveRevision, date.getTime());
-    assert.deepEqual(show?.targetWallIds, playlist.targetWallIds);
     assert.deepEqual(show?.collaborators, playlist.collaborators);
     assert.equal(show?.enabled, true);
     const first = await snapshot();

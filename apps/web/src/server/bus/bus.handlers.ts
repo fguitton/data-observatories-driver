@@ -67,6 +67,7 @@ import { getCluster } from '~/server/cluster/access';
 import { collections, dbCol } from '~/server/collections';
 import { ensureDeviceByPublicKey } from '~/server/devices';
 import { resolveAuthContextFromRequest } from '~/server/requestAuthContext';
+import { loopPlayingOn } from '~/server/signageDisplays';
 
 import { canvasFor, storeLayer, projectCanvas } from '../yjs/canvasBridge';
 import { flushLocal, flushPeers } from '../yjs/canvasSave';
@@ -873,7 +874,7 @@ handlers.set('bind_wall', ({ entry, data }) => {
                     data.slideId
                 );
                 if (!slideId) return reply({ ok: false, error: 'invalid_slide' });
-                const loop = await dbCol.signageSlideshows.findEnabledByTargetWall(data.wallId);
+                const loop = await loopPlayingOn(data.wallId);
                 const userEmail = entry.meta.authContext?.user?.email;
                 await askOperatorsForSignageWall(
                     entry.peer.id,
@@ -1081,8 +1082,7 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
 
         const loopName =
             approval.route === 'approve-by-operator'
-                ? ((await dbCol.signageSlideshows.findEnabledByTargetWall(data.wallId))?.name ??
-                  null)
+                ? ((await loopPlayingOn(data.wallId))?.name ?? null)
                 : null;
         // A signage takeover is the author's explicit choice: name the loop and ask them to
         // confirm before any operator is asked (AUT-46).

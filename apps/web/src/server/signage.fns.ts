@@ -1,5 +1,10 @@
 import { authMiddleware, requirePermission } from '@repo/auth/tanstack/middleware';
-import { SignageCollaborator, SignageSlideEntry, StageLayout } from '@repo/db/schema';
+import {
+    SignageCollaborator,
+    SignageScheduleEntry,
+    SignageSlideEntry,
+    StageLayout
+} from '@repo/db/schema';
 import { createServerFn } from '@tanstack/react-start';
 
 import { z } from '~/lib/zod';
@@ -12,12 +17,13 @@ import {
     deleteSignageSlideshow,
     getSignageSlideshow,
     listSignageSlideshows,
-    listSignageLoopPlacement,
+    listSignageScheduling,
     listSignageSources,
     listSignageTakeovers,
     publishSignageLoop,
     resolveSignageEntries,
     saveSignageDraft,
+    saveSignageSchedule,
     updateSignageSlideshow
 } from './signage';
 import { getSignageRuntimeStatus, startSignageRunner } from './signageRunner';
@@ -29,11 +35,11 @@ const SignageDefaults = {
 };
 
 const Version = z.int().nonnegative();
+const Schedule = z.array(SignageScheduleEntry).max(200);
 
 const SlideshowUpdate = z.object({
     id: z.string(),
     name: z.string().trim().min(1).max(100),
-    targetWallIds: z.array(z.string().min(1)).max(100),
     enabled: z.boolean(),
     collaborators: z.array(SignageCollaborator).max(100),
     expectedUpdatedAt: Version,
@@ -80,7 +86,8 @@ export const $saveSignageDraft = createServerFn({ method: 'POST' })
                 entries: z.array(SignageSlideEntry).max(1_000),
                 defaultDisplayDurationMs: SignageDefaults.defaultDisplayDurationMs,
                 defaultGapDurationMs: SignageDefaults.defaultGapDurationMs,
-                gapMode: SignageDefaults.gapMode
+                gapMode: SignageDefaults.gapMode,
+                schedule: Schedule
             }),
             collaborators: z.array(SignageCollaborator).max(100),
             expectedUpdatedAt: Version
@@ -90,6 +97,13 @@ export const $saveSignageDraft = createServerFn({ method: 'POST' })
         const { id, ...input } = data;
         return saveSignageDraft(context.authContext.user!, id, input);
     });
+
+export const $saveSignageSchedule = createServerFn({ method: 'POST' })
+    .middleware([authMiddleware])
+    .validator(z.object({ id: z.string(), schedule: Schedule, expectedLiveRevision: Version }))
+    .handler(({ data: { id, ...input }, context }) =>
+        saveSignageSchedule(context.authContext.user!, id, input)
+    );
 
 export const $publishSignageLoop = createServerFn({ method: 'POST' })
     .middleware([authMiddleware])
@@ -124,10 +138,10 @@ export const $resolveSignageEntries = createServerFn({ method: 'GET' })
     .validator(z.object({ id: z.string() }))
     .handler(({ data, context }) => resolveSignageEntries(context.authContext.user!, data.id));
 
-export const $listSignageLoopPlacement = createServerFn({ method: 'GET' })
+export const $listSignageScheduling = createServerFn({ method: 'GET' })
     .middleware([authMiddleware])
     .validator(z.object({ id: z.string() }))
-    .handler(({ data, context }) => listSignageLoopPlacement(context.authContext.user!, data.id));
+    .handler(({ data, context }) => listSignageScheduling(context.authContext.user!, data.id));
 
 export const $getSignageRuntimeStatus = createServerFn({ method: 'GET' })
     .middleware([authMiddleware])

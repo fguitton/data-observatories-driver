@@ -1,13 +1,16 @@
-/** A display a loop is set to play on, by name. */
+import type { SignageScheduleEntry } from '@repo/db/schema';
+
+import {
+    describeOverlap,
+    scheduledWalls,
+    scheduleOverlaps,
+    type ScheduledLoop
+} from './signageSchedule';
+
+/** A display, by name. */
 export interface LoopDisplay {
     wallId: string;
     name: string;
-}
-
-/** Another loop set to play on one of this loop's displays. */
-export interface LoopOverlap {
-    wallId: string;
-    loopName: string;
 }
 
 export interface LoopNotice {
@@ -20,27 +23,28 @@ const list = (names: string[]) =>
     names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '');
 
 /**
- * What the owner should know about where the loop plays (GAL-65, AUT-97), from the displays
- * Operations set it to play on. There are no schedules yet: an overlap is another loop on the same
- * display, and an empty loop is one with no slides that has displays to darken. Operations, not the
- * owner, chooses which loop plays (decision 4).
+ * What to know about where and when a loop plays (GAL-65, AUT-97), from its schedule and the other
+ * loops' on the same displays: each time it meets another loop, and the displays an empty loop
+ * would darken. Operations, not the owner, chooses which loop plays (decision 4).
  */
 export function loopNotices(
-    draft: readonly unknown[],
+    loop: { id: string; entries: readonly unknown[]; schedule: readonly SignageScheduleEntry[] },
     displays: readonly LoopDisplay[],
-    overlaps: readonly LoopOverlap[]
+    others: readonly ScheduledLoop[],
+    at: number
 ): LoopNotice[] {
     const name = (wallId: string) => displays.find((d) => d.wallId === wallId)?.name ?? wallId;
-    const notices: LoopNotice[] = overlaps.map(({ wallId, loopName }) => ({
+    const notices: LoopNotice[] = scheduleOverlaps(loop, others, at).map((overlap) => ({
         kind: 'overlap',
         title: 'Overlap',
-        text: `${name(wallId)} with ${loopName}. Operations chooses which plays.`
+        text: `${name(overlap.wallId)}, ${describeOverlap(overlap)}, with ${overlap.loopName}. Operations chooses which plays.`
     }));
-    if (!draft.length && displays.length)
+    const walls = scheduledWalls([loop]);
+    if (!loop.entries.length && walls.length)
         notices.push({
             kind: 'empty',
             title: 'Empty loop',
-            text: `${list(displays.map((d) => d.name))} would go dark.`
+            text: `${list(walls.map(name))} would go dark.`
         });
     return notices;
 }
