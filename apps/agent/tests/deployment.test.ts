@@ -143,3 +143,54 @@ test('activation and rollback refuse unknown images and partial database upgrade
     expect(() => checkTransition({ ...ready, version: 2 }, labels, false)).toThrow();
     expect(() => checkTransition(ready, ['1', ''], false)).toThrow();
 });
+
+test('a failed fallback is stopped and preserves the activation, rollback and cleanup errors', async () => {
+    const dir = mkdtempSync(tmpdir() + '/vizzy-stop-');
+    const skip = () => {};
+    const check = async () => {};
+    try {
+        await activate(dir, first, check, skip, check, skip);
+        for (const failStop of [0, 1, 2]) {
+            const steps: string[] = [];
+            let stops = 0;
+            const failed = Error('activation'),
+                rollback = Error('rollback'),
+                cleanup = Error('cleanup');
+            await assert.rejects(
+                activate(
+                    dir,
+                    next,
+                    async (_, text) => {
+                        steps.push(text === next ? 'candidate' : 'fallback');
+                        throw text === next ? failed : rollback;
+                    },
+                    skip,
+                    check,
+                    () => {
+                        steps.push('stop');
+                        if (++stops === failStop) throw cleanup;
+                    }
+                ),
+                (e: unknown) => {
+                    assert(e instanceof AggregateError);
+                    expect(e.errors).toEqual(
+                        failStop === 1
+                            ? [failed, cleanup]
+                            : failStop === 2
+                              ? [failed, rollback, cleanup]
+                              : [failed, rollback]
+                    );
+                    expect(e.message).toContain(failStop ? 'Verify' : 'Services stopped');
+                    return true;
+                }
+            );
+            expect(steps).toEqual(
+                failStop === 1 ? ['candidate', 'stop'] : ['candidate', 'stop', 'fallback', 'stop']
+            );
+            expect(read(dir + '/active')).toBe(first);
+            expect(existsSync(dir + '/previous')).toBeFalse();
+        }
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});

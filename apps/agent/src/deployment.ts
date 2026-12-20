@@ -348,7 +348,17 @@ export async function activate(
         save(active, text);
     } catch (e) {
         // Stop the failed writer before checking whether the previous binary is safe.
-        stop(dir);
+        const cleanup = (errors: unknown[]) => {
+            try {
+                stop(dir);
+            } catch (cause) {
+                throw new AggregateError(
+                    [...errors, cause],
+                    'Activation cleanup failed. Verify all services are stopped before retrying.'
+                );
+            }
+        };
+        cleanup([e]);
         if (old && old !== text) {
             try {
                 await check(dir, old, true);
@@ -358,7 +368,15 @@ export async function activate(
                     'Activation failed. Services stopped. Resume the upgrade or restore matching data before rollback.'
                 );
             }
-            await apply(dir, old);
+            try {
+                await apply(dir, old);
+            } catch (cause) {
+                cleanup([e, cause]);
+                throw new AggregateError(
+                    [e, cause],
+                    'Activation and rollback failed. Services stopped. Inspect the service logs before retrying.'
+                );
+            }
         }
         throw e;
     }
