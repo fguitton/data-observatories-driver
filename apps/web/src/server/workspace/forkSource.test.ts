@@ -47,6 +47,23 @@ test.skipIf(!uri)(
                 (e: Error) => e.message
             );
             expect(again).toBe('Conflicting branch name');
+            const current = await main.head();
+            await main.save(current, { dirty: true, files: [] });
+            const earlier = await forkSource(main, 'from-save', { source: released.commit });
+            expect(earlier.commit).toBe(released.commit);
+            expect(earlier.files).toEqual(released.files);
+            expect(await forkSource(main, 'canvas-only', null)).toMatchObject({
+                commit: '',
+                files: [],
+                pack: ''
+            });
+            await expect(
+                forkSource(main, 'broken', { source: released.commit }, async () => {
+                    throw Error('slide write failed');
+                })
+            ).rejects.toThrow('slide write failed');
+            expect((await main.refs()).some((r) => r.name === 'broken')).toBe(false);
+            expect((await main.head()).dirty).toBe(true);
         } finally {
             await db.dropDatabase();
             await client.close();

@@ -311,7 +311,8 @@ export function repository(
     // Existing heads still use independent compare-and-swap writes.
     async function createNamed(
         name: string,
-        patch: Pick<Head, 'files' | 'commit' | 'pack' | 'lastPush'>
+        patch: Pick<Head, 'files' | 'commit' | 'pack' | 'lastPush'>,
+        initialize?: (key: string, session: ClientSession) => Promise<void>
     ) {
         validateTree(patch.files);
         const key = randomUUID().replaceAll('-', '');
@@ -330,6 +331,7 @@ export function repository(
                 async () => {
                     await reserveRef(name, session);
                     await db.heads.insertOne(created, { session });
+                    await initialize?.(key, session);
                     if (created.lastPush)
                         await record(created, created.lastPush.by, undefined, session);
                 },

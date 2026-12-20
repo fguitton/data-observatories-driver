@@ -336,18 +336,32 @@ test('author a background, review a Linux build and publish a saved version', as
                     )?.stages[0].publishedCommitId ?? null
             )
             .toBeNull();
-        await page.goto('/quarry/view/' + project + '/' + String(published));
-        await page.getByRole('button', { name: 'Start an experiment from here' }).click();
-        await expect(page).toHaveURL(/quarry\/editor\//, { timeout: 15000 });
-        const branchId = page.url().split('/editor/')[1].split('/')[1];
-        const fork = await fixtureCollection(db, 'commits').findOne({
-            _id: new ObjectId(branchId)
+        const saved = await fixtureCollection(db, 'commits').findOne({
+            versionId: (await committed.json()).id,
+            projectId: new ObjectId(project)
         });
-        expect(fork?.workspaceBranch).toMatch(/^[a-f0-9]{32}$/);
-        const forkTree = await page.request.get(
-            api + 'branches/' + fork?.workspaceBranch + '/tree'
-        );
-        expect((await forkTree.json()).commit).toBe(code.commit);
+        expect(saved).toBeTruthy();
+        expect(String(saved!._id)).not.toBe(String(published));
+        expect(
+            await fixtureCollection<Document & { _id: string }>(db, 'workspaceReleases').findOne({
+                _id: String(saved!._id)
+            })
+        ).toBeNull();
+        for (const origin of [published, saved!._id]) {
+            await page.goto('/quarry/view/' + project + '/' + String(origin));
+            await page.getByRole('button', { name: 'Start an experiment from here' }).click();
+            await expect(page).toHaveURL(/quarry\/editor\//, { timeout: 15000 });
+            const branchId = page.url().split('/editor/')[1].split('/')[1];
+            const fork = await fixtureCollection(db, 'commits').findOne({
+                _id: new ObjectId(branchId)
+            });
+            expect(String(fork?.parentId)).toBe(String(origin));
+            expect(fork?.workspaceBranch).toMatch(/^[a-f0-9]{32}$/);
+            const forkTree = await page.request.get(
+                api + 'branches/' + fork?.workspaceBranch + '/tree'
+            );
+            expect((await forkTree.json()).commit).toBe(code.commit);
+        }
         expect((await (await page.request.get(api + 'tree')).json()).commit).toBe(later.commit);
     } finally {
         await client.close();

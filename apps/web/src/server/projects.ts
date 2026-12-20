@@ -861,29 +861,18 @@ export async function createBranchHead(
         throw new Error('Choose a saved version to start an experiment from.');
 
     const { branchWorkspace } = await import('./workspace/branch');
-    const workspaceBranch = await branchWorkspace(
-        projectId,
-        sourceCommitId,
-        source.workspaceBranch,
-        name ?? (await versionExperimentName(projectId, source))
+    const { workspaceBranch, headId } = await branchWorkspace(
+        source,
+        new Set(project.stages.filter((s) => !s.archivedAt).map((s) => s.id)),
+        name ?? (await versionExperimentName(projectId, source)),
+        userEmail
     );
-    const branchHead = await dbCol.commits.insert({
-        workspaceBranch,
-        projectId,
-        stageId: source.stageId,
-        parentId: sourceCommitId,
-        authorEmail: userEmail,
-        message: 'HEAD',
-        content: source.content ?? { slides: [] },
-        isAutoSave: false,
-        isMutableHead: true
-    });
     await logAuditSuccess({
         action: 'BRANCH_HEAD_CREATED',
         actorId: userEmail,
         projectId,
         resourceType: 'commit',
-        resourceId: branchHead.id,
+        resourceId: headId,
         changes: {
             sourceCommitId,
             stageId: source.stageId,
@@ -891,7 +880,7 @@ export async function createBranchHead(
         },
         ...withProjectAuditContext(auditContext)
     });
-    return branchHead.id;
+    return headId;
 }
 
 /**

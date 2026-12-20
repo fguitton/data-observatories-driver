@@ -509,26 +509,26 @@ export function gitHttp(
         }
     });
 }
-/**
- * A new named branch in Vizzy and in Git, from a version's pinned code or the source branch's
- * latest code, so it never needs a generated name (VER-14, VER-15).
- */
+/** An explicit null base preserves a slide-only version even if the source has since gained code. */
 export async function forkSource(
     source: Repository,
     name: string,
-    pinned?: { source: string; pack?: string }
+    pinned?: { source: string; pack?: string } | null,
+    initialize?: Parameters<Repository['createNamed']>[2]
 ) {
     validateBranch(name);
+    if (pinned === null)
+        return source.createNamed(name, { files: [], commit: '', pack: '' }, initialize);
     const base = await source.head();
-    const commit = pinned?.source ?? base.commit;
-    if (!commit) return createSourceBranch(source, base, name);
+    const commit = pinned ? pinned.source : base.commit;
+    if (!commit && !pinned) return createSourceBranch(source, base, name);
     if (!/^[a-f0-9]{40}$/.test(commit)) throw new WorkspaceError('Invalid source revision');
     return withRepo(source, { ...base, pack: pinned?.pack ?? base.pack, commit }, async (git) => {
         const files = await importTree(source, git, commit);
         const pack = await source.put(
             await git(['pack-objects', '--stdout', '--revs'], commit + '\n')
         );
-        return source.createNamed(name, { files, commit, pack });
+        return source.createNamed(name, { files, commit, pack }, initialize);
     });
 }
 
