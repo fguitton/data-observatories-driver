@@ -9,7 +9,7 @@ Use `rc/studio-programmability.5.2` for staging the source of [PR #201](https://
 Keep #201 in draft. The fixes below postdate the signed candidate. Record the tested source SHA and image digests. A run on the older tag alone cannot qualify the updated branch.
 
 - Rehearse [upgrade and recovery](OPERATIONS.md) against a disposable restore. Review recovered visual experiments and check the release counters, including withdrawn releases. Repeat the upgrade and compare saved content. Restore the original documents and indexes into an empty database for rollback.
-- Confirm the registration choice and verify a new address on an approved domain, an outside address and an existing guest. Verify both the resolved storage identity and actual access to retained media. Resolve configuration refusals, review unavailable signage targets and confirm zero pending legacy media failures after apply and first startup.
+- Confirm the stored registration policy and the public hostname used to initialize it and verify a new address on an approved domain, an outside address and an existing guest. Verify both the resolved storage identity and actual access to retained media. Resolve configuration refusals, review unavailable signage targets and confirm zero pending legacy media failures after apply and first startup.
 - Open the recovered and main drafts separately. Save the recovered one and check that only its history advances. Start an experiment from an older unpublished version after changing code and verify its Git source and all active saved formats.
 - Save on either side while a merge is being checked. Repeat between opening a conflict and submitting a choice. Expect a retry and verify both histories. Remove a screen program used only in a second format from a Git experiment. Check that the merge stops, then restore the program and verify both snapshots in the resulting version.
 
@@ -103,6 +103,8 @@ For a cross-version check we added a project with a saved head, a current public
 Separately, `bash tooling/testing/workspace-acceptance.sh --restore` passed four release scenarios on two gateways and a restored-release check with SeaweedFS, including checkpoint advancement. This was a disposable installation. A full site restore including production credentials, deployment configuration, original objects, identities and real devices remains a release gate.
 
 ### Migration rehearsal
+
+Run the [container replacement test](DEVELOPMENT.md#container-replacement) on the candidate. Exercise the [normal startup path](OPERATIONS.md#automatic-upgrade-on-replacement) on an isolated backup without passing migration arguments. Verify one ready marker, one registration policy, stable release numbers and no unexplained removal of checkpoints. Rehearse a refused rollback to a legacy image and recovery from the original database, objects and keys. Keep physical qualification as a separate gate.
 
 Use a read-only account on a stopped installation snapshot. Check these counts in its application database with mongosh. Investigate any partial, zero-revision or unknown bindings before cutover.
 

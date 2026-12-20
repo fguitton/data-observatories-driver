@@ -197,3 +197,16 @@ The matrix checks every step, dry-run stability, repeated apply, future versions
 Additional tests cover audit expiry, format identity, background conversion, invalid slides,
 configuration refusals and Git import races. A site-specific [upgrade rehearsal](OPERATIONS.md#offline-upgrade)
 is still required for retained objects, actual indexes, sign-in, worker access and playback.
+
+## Container replacement
+
+Build the production image and run the upgrade drill on Linux with rootless Podman.
+
+```sh
+podman build --target production -t localhost/vizzy-studio:replacement .
+ENGINE=podman bash tooling/testing/container-upgrade.sh localhost/vizzy-studio:replacement
+```
+
+For Docker, build with the same arguments using Docker and set `ENGINE=docker`. The harness creates a temporary replica set, starts two gateways against main-shaped records, checks immutable releases, replaces the gateway and tests refusal of maintenance holds and future schemas. Podman uses `--replace`. Docker removes the test container and reuses its name. The test exposes no host ports.
+
+When changing the installation format, review the coordinator, the two OCI version labels, the deployment agent's rollback check and the replacement fixtures together. Add interruption and replay tests to the compatibility suite. Test the image worker and public URL with the actual deployment settings before release.

@@ -45,7 +45,7 @@ See [workspace operations](../apps/web/src/server/workspace/api.ts), [program se
 
 ### Account roles
 
-Under **Operations → Settings → Sign-in**, allowed domains apply to first-time accounts. Existing users can still request codes, subject to their normal account checks. An empty list requires an operator to add new people. Exact domain matches exclude subdomains. An [offline upgrade](OPERATIONS.md#offline-upgrade) asks for an explicit policy when the list is missing and preserves any existing list.
+Under **Operations → Settings → Sign-in**, allowed domains apply to first-time accounts. Existing users can still request codes, subject to their normal account checks. An empty list requires an operator to add new people. Exact domain matches exclude subdomains. The [automatic upgrade](OPERATIONS.md#automatic-upgrade-on-replacement) preserves every stored list. With no policy, an existing installation with users at an Imperial public hostname gets the exact imperial.ac.uk email domain. Other hosts and new installations start invite-only.
 
 [People → Roles](ROLES.md) shows the fixed role ladder. Custom assignments from interim builds are ignored. Review the [migration comparison](ROLES.md#rehearse-an-upgrade) before cutover.
 

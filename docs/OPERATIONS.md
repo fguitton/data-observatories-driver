@@ -80,20 +80,45 @@ Run the [role migration rehearsal](ROLES.md#rehearse-an-upgrade) and verify the 
 
 1. Inventory the previous package or service, storage, what each display shows, external demos, active schedules and Git refs. Stop if any application depends on the port-based Serve gateway. Arrange and verify its migration first.
 2. Freeze writes and stop all old processes, including workers and schedulers. Preserve the original keys and take matching database and media backups. Verify a restore into empty isolated targets. [Backup coverage and exclusions](SHARED_STORAGE.md#offline-application-archive) explain what to save separately.
-3. Run the [offline upgrade](#offline-upgrade) on the isolated restore, then repeat against the stopped installation.
+3. Rehearse the [automatic upgrade](#automatic-upgrade-on-replacement) on the isolated restore. Use the [offline tool](#offline-upgrade) to inventory changes before cutover.
 4. Follow the [cutover checklist](STUDIO_RC.md#upgrade). Use setup once on new hosts or activation on previously configured hosts. Check one node before adding the rest. An active service can collect external inputs even with no viewers.
 5. Complete the [acceptance checks](#before-reopening-traffic) and record the chosen release, sign-off and recovery point.
 
-### Offline upgrade
+### Automatic upgrade on replacement
 
-Use a checkout of the exact release with dependencies installed and a replica set. Set `SERVER_DATABASE_URL` securely with an explicit database name. Run from the repository root. The first command only reads. For an Imperial installation use `--registration imperial.ac.uk` as shown. Elsewhere substitute the approved comma-separated domains or `invite-only`. Apply requires a choice when the setting is absent. Existing lists, including an empty list, are preserved. Domains match exactly. Verify new and existing accounts in Operations → Settings → Sign-in after cutover. Review its inventory and the account comparison before applying. Substitute the actual database name for NAME.
+No upgrade arguments are required. Keep the existing database name, storage, keys, public URL and volumes. For a manually managed container, use the usual `podman run --replace` deployment command with the pinned new image. For a managed installation use `sudo vizzy activate`. The gateway starts the check on its first request. Poll `/api/ready` directly on the new node while ingress is still closed. Allow it time to finish. Bring up additional nodes after the first has passed the acceptance checks.
 
-```sh
-bun --no-env-file --conditions=production apps/web/tools/upgrade.ts --registration imperial.ac.uk
-bun --no-env-file --conditions=production apps/web/tools/upgrade.ts --registration imperial.ac.uk --apply --offline --database NAME
+**First upgrade from main requires a maintenance window.** Replacing a single container does not stop old gateways on other machines. Old images cannot observe the V2 maintenance hold. Stop every old writer, including independent image workers. Wait for cluster memberships to expire. Verify the backup and rehearse first. Use the same object store identity and a complete configuration restore. Never adopt an unexpected setup screen as a new installation.
+
+One gateway claims the upgrade in MongoDB and takes the editing hold. Other candidates wait. The owner renews a 30-second lease and records its phase. After interruption another start can resume the owned migration once its lease expires. Already completed data steps are safe to repeat. A current installation skips rewriting data and checks compatibility, configuration, stored Git history and release bundles. The image worker waits for the database marker. A gateway cannot publish a release until the installation is ready.
+
+Inspect the application database from an authorised shell if startup takes longer than expected.
+
+```js
+db.vizzyInstallation.findOne(
+    { _id: 'studio' },
+    { version: 1, target: 1, phase: 1, updatedAt: 1, until: 1, mutated: 1 }
+);
 ```
 
-Run with the intended gateway environment, including the original `SERVER_AUTH_SECRET`, `SERVER_CONFIG_ENCRYPTION_KEY` and resolved storage variables. The commands disable automatic environment file loading. Supply these settings through the same protected environment as the gateway. Preflight reads the encrypted settings, checks mail configuration, validates platform limits and compares storage identities without creating or rotating anything. Review `configuration.unverified` and `configuration.warnings`. Apply refuses unverified encrypted settings. A missing destination marker on a legacy installation requires confirming the backup inventory and original media paths. Test a known object, range request, tile, worker pool and SMTP delivery separately. The configuration check does not contact external services.
+Expect `checking`, `applying`, `verifying`, then `ready` at version 1. A blocked upgrade or repeated HTTP 503 requires checking the gateway log. Keep ingress closed and correct the reported data, storage or configuration problem before restarting. Leave the coordinator's editing hold and version markers intact. A current marker alone cannot certify a restored database. Check HTTP readiness, the image worker and the actual presentation. An unavailable Git pack or pinned program bundle, an invalid recovery key ring, a wall layout mismatch or an unsupported schema can prevent startup.
+
+**Sign-in defaults.** Stored lists are preserved, including an explicit empty list. When no policy exists and the installation already has users, a configured `VITE_BASE_URL` whose hostname is `imperial.ac.uk` or a subdomain initializes the list to `imperial.ac.uk`. The email domain must match exactly. A fresh installation, an unset URL or another hostname defaults to invite-only. Check the URL before first start, particularly on staging hosts. Existing accounts retain access under their normal checks. Administrators can change the policy under **Operations → Settings → Sign-in**. No registration argument belongs on the container command.
+
+**Rollback boundary.** The agent checks the installation version labels on both images. It allows automatic fallback and explicit image rollback only for a ready, compatible database and matching labelled images. It extends the startup wait during a live upgrade. If it cannot establish compatibility, it leaves the failed services stopped. Resume the candidate or restore a matching backup before using the old binaries. Direct Podman starts bypass the agent. Older binaries cannot protect themselves against a newer database. See [recovery](#recovery).
+
+### Offline upgrade
+
+Use the optional diagnostic tool for inventory, an isolated rehearsal or an operator-reviewed repair. It requires a checkout of the exact release with dependencies installed, a replica set and the intended gateway environment. Set `SERVER_DATABASE_URL` securely with an explicit database name. Run from the repository root. The first command only reads. Review the inventory and account comparison before applying. Substitute the actual database name for NAME.
+
+```sh
+bun --no-env-file --conditions=production apps/web/tools/upgrade.ts
+bun --no-env-file --conditions=production apps/web/tools/upgrade.ts --apply --offline --database NAME
+```
+
+For an exceptional site policy, the offline command accepts `--registration DOMAIN[,DOMAIN]` or `--registration invite-only` to initialize a missing setting before a gateway starts. It cannot overwrite a stored choice. Use the same options on the dry run and apply.
+
+Run with the intended gateway environment, including the original `SERVER_AUTH_SECRET`, `SERVER_CONFIG_ENCRYPTION_KEY` and resolved storage variables. The commands disable automatic environment file loading. Supply these settings through the same protected environment as the gateway. Preflight reads the encrypted settings, checks mail configuration, validates platform limits and compares storage identities without creating or rotating anything. Review `configuration.unverified` and `configuration.warnings`. Apply refuses unverified encrypted settings. A missing destination marker on a legacy installation requires confirming the backup inventory and original media paths. Test a known object, range request, tile, worker pool and SMTP delivery separately. Workspace checks read Git packs and release bundles from the configured store. SMTP delivery and the live worker are checked separately.
 
 The offline flag confirms you stopped gateways, schedulers, Git, workers and external writers. Membership expiry alone cannot prove this. Resolve every refusal, including incomplete wall references, unsupported versions, remaining port routes and release ordering. Review any live bindings that will clear. Compare release counts against site records because expired publication audits cannot be reconstructed. Check disabled and archived projects too.
 
@@ -116,7 +141,7 @@ The command migrates repository records, numbers known releases, migrates accoun
 
 Hidden or multiple backgrounds, an existing screen program or settings that would be clamped require review on a working copy. Resolve them on a copy with the owner before retrying. For example, retain the original seed in the backup and explicitly choose an accepted seed if a conversion would change it. Saved slide content stays immutable. Its compatibility view converts the old layer when read. Review any reported exceptions on those versions before projection. Protected counts may remain nonzero. Confirm the animation style, colours, seed and speed in Studio and on a test display.
 
-The steps are resumable, without a single transaction covering the installation. On interruption keep all writers stopped. If a crashed run left the editing hold, verify the process is dead and delete only its exact `_id: "editing"` and matching `reason: "offline-upgrade-…"` record in `vizzyEditingHolds`. Re-run preflight and apply. Verify that `retireSignageIndex` and `retireAuditExpiry` are false and there are zero pending working copies, schemas, accounts, releases and bindings before starting one node. If recovery fails, restore the complete pre-upgrade database, objects, original keys and previous build together into empty targets before restarting. Never point the old binary at the upgraded data.
+The steps are resumable, without a single transaction covering the installation. On interruption keep all writers stopped. A crashed coordinator can resume after its lease expires. For a hold left by an older offline tool, verify its owner is gone and use the original maintenance procedure to release only that hold. Re-run preflight before retrying. Verify that `retireSignageIndex` and `retireAuditExpiry` are false and there are zero pending working copies, schemas, accounts, releases and bindings before starting one node. If recovery fails, restore the complete pre-upgrade database, objects, original keys and previous build together into empty targets before restarting. Never point the old binary at the upgraded data.
 
 ## Gateway readiness and maintenance
 
