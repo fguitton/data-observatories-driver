@@ -18,9 +18,10 @@ export type ReplacementSource = {
 };
 
 /**
- * Replace… (decision 86): the layer shows another file and keeps everything else, its box,
- * rotation, opacity, filters, order, name and id. The new file fills the same box as the old one
- * did. An image takes only an image, a video only a video.
+ * Replace… (decision 86): the layer shows another file and keeps everything else: its box,
+ * rotation, filters, motion, order, visibility, name and id, and a video's loop and play state
+ * (play, pause and seek own that timeline, here and on the server). The new file fills the same
+ * box as the old one did. An image takes only an image, a video only a video.
  */
 export function replaceMediaSource<T extends MediaLayer>(layer: T, source: ReplacementSource): T {
     if (layer.type !== source.kind)
@@ -45,8 +46,6 @@ export function replaceMediaSource<T extends MediaLayer>(layer: T, source: Repla
         url,
         blurhash: source.blurhash ?? '',
         duration: source.duration ?? 0,
-        // The new file starts from its beginning, playing or paused as before.
-        playback: { ...layer.playback, anchorMediaTime: 0 },
         ...(source.previewUrl ? { stillImage: source.previewUrl } : {})
     } as T;
 }
