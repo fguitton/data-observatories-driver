@@ -86,12 +86,13 @@ export class YDocsCollection extends BaseCollection<YDocDocument> {
         const result = await this.raw.updateOne(
             {
                 _id: new OID(id),
+                ...this.supportedSchema,
                 ...(revision
                     ? { revision }
                     : { $or: [{ revision: 0 }, { revision: { $exists: false } }] })
             },
             {
-                $set: { data, updatedAt: Date.now(), _version: this.currentVersion },
+                $set: { data, updatedAt: Date.now() },
                 $inc: { revision: 1 }
             },
             { writeConcern: { w: 'majority' } }

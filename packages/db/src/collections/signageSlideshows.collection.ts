@@ -89,7 +89,7 @@ export class SignageSlideshowsCollection extends BaseCollection<SignageSlideshow
     ): Promise<PublicDoc<SignageSlideshowDocument> | null> {
         const result = await this.raw.findOneAndUpdate(
             {
-                _id: new ObjectId(id),
+                ...(await this.currentId(id)),
                 deletedAt: null,
                 ...(expected.updatedAt === undefined ? {} : { updatedAt: expected.updatedAt }),
                 ...(expected.liveRevision === undefined

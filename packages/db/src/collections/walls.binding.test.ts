@@ -13,7 +13,7 @@ test.skipIf(!uri)(
         try {
             class TestWalls extends WallsCollection {
                 readStale(doc: Record<string, unknown>) {
-                    return this.fromDB(doc);
+                    return this.upgrade(doc);
                 }
             }
             const walls = new TestWalls(db);
@@ -38,9 +38,7 @@ test.skipIf(!uri)(
                     boundByEmail: owner
                 })
             ).toBe(true);
-            walls.readStale(stale!);
-            for (let i = 0; i < 100 && !(await raw.findOne({ wallId, _version: 2 })); i++)
-                await Bun.sleep(10);
+            await walls.readStale(stale!);
             expect(await raw.findOne({ wallId })).toMatchObject({
                 _version: 2,
                 bindingRevision: 2,

@@ -336,8 +336,8 @@ export class WallsCollection extends BaseCollection<WallDocument> {
     async touchLastSeen(wallId: string): Promise<void> {
         const now = Date.now();
         await this.raw.updateOne(
-            { wallId },
-            { $set: { lastSeen: now, updatedAt: now, _version: this.currentVersion } }
+            { wallId, ...this.supportedSchema },
+            { $set: { lastSeen: now, updatedAt: now } }
         );
     }
 
@@ -351,9 +351,9 @@ export class WallsCollection extends BaseCollection<WallDocument> {
         fields: Partial<Omit<WallDocument, '_id' | 'id' | 'createdAt' | '_version'>>
     ): Promise<void> {
         await this.raw.updateOne(
-            { wallId },
+            { wallId, ...this.supportedSchema },
             {
-                $set: { ...fields, updatedAt: Date.now(), _version: this.currentVersion }
+                $set: { ...fields, updatedAt: Date.now() }
             }
         );
     }

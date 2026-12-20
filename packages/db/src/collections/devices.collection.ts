@@ -30,8 +30,8 @@ export class DevicesCollection extends BaseCollection<DeviceDocument> {
     async touchLastSeen(id: string): Promise<void> {
         const now = Date.now();
         await this.raw.updateOne(
-            { _id: new OID(id) },
-            { $set: { lastSeenAt: now, updatedAt: now, _version: this.currentVersion } }
+            { _id: new OID(id), ...this.supportedSchema },
+            { $set: { lastSeenAt: now, updatedAt: now } }
         );
     }
 
@@ -86,13 +86,12 @@ export class DevicesCollection extends BaseCollection<DeviceDocument> {
      */
     async detachFromWall(wallId: string): Promise<void> {
         await this.raw.updateMany(
-            { assignedWallId: wallId },
+            { assignedWallId: wallId, ...this.supportedSchema },
             {
                 $set: {
                     assignedWallId: null,
                     status: 'pending',
-                    updatedAt: Date.now(),
-                    _version: this.currentVersion
+                    updatedAt: Date.now()
                 }
             }
         );
@@ -107,13 +106,12 @@ export class DevicesCollection extends BaseCollection<DeviceDocument> {
         data: { assignedWallId: string; assignedBy: string; assignedAt: number }
     ): Promise<PublicDoc<DeviceDocument> | null> {
         const result = await this.raw.findOneAndUpdate(
-            { _id: new OID(id), status: { $ne: 'revoked' }, assignedWallId: null },
+            { ...(await this.currentId(id)), status: { $ne: 'revoked' }, assignedWallId: null },
             {
                 $set: {
                     ...data,
                     status: 'active',
-                    updatedAt: Date.now(),
-                    _version: this.currentVersion
+                    updatedAt: Date.now()
                 }
             },
             { returnDocument: 'after' }

@@ -54,7 +54,12 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         id: string,
         publish: (session: ClientSession) => Promise<void>
     ): Promise<number> {
-        const saved = { _id: new OID(id), isMutableHead: { $ne: true }, isAutoSave: { $ne: true } };
+        const saved = {
+            ...this.supportedSchema,
+            _id: new OID(id),
+            isMutableHead: { $ne: true },
+            isAutoSave: { $ne: true }
+        };
         return this.database.client.withSession((session) =>
             session.withTransaction(
                 async () => {
@@ -316,6 +321,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         return {
             _id: new OID(id),
             isMutableHead: true,
+            ...this.supportedSchema,
             ...(expected
                 ? { contentRevision: expected }
                 : { $or: [{ contentRevision: 0 }, { contentRevision: { $exists: false } }] })
@@ -448,8 +454,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
                         ? { canvasHistory: extra.canvasHistory }
                         : {}),
                     contentRevision: expected + 1,
-                    updatedAt: now,
-                    _version: this.currentVersion
+                    updatedAt: now
                 }
             },
             { session }
@@ -477,7 +482,6 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
                     ...(canvasCheckpoints ? { canvasCheckpoints } : {}),
                     contentRevision: expected + 1,
                     updatedAt: Date.now(),
-                    _version: this.currentVersion,
                     ...(message !== undefined ? { message } : {})
                 }
             },

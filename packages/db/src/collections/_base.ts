@@ -86,8 +86,8 @@ function sanitizeBsonLike(value: unknown): unknown {
  * Abstract base for all app-owned MongoDB collections.
  *
  * Responsibilities:
- *  - `fromDB`    applies the migration chain for stale documents, then writes back
- *                asynchronously using a version guard to prevent racing a concurrent write.
+ *  - `fromDB`    projects the migration chain for stale documents. Persist only
+ *                on full reads with an awaited compare-and-set.
  *  - `expose`    strips `_id` from a document before returning it to callers.
  *  - `insert`    auto-generates `_id`, `createdAt`, `updatedAt`, `_version`.
  *  - `update`    always stamps `updatedAt` and `_version`.
@@ -128,43 +128,87 @@ export abstract class BaseCollection<TDoc extends BaseDoc> {
         return data as Record<string, unknown>;
     }
 
-    /**
-     * Normalise a raw MongoDB document to `TDoc`:
-     *  1. Apply each migration step from the stored version up to `currentVersion`.
-     *  2. Fire-and-forget write-back if any migration was applied, guarded by a
-     *     version filter so a concurrent update's write is never overwritten.
-     */
-    protected fromDB(doc: Document): TDoc {
-        let current = { ...doc } as Document;
-        let version = (current._version as number | undefined) ?? 0;
-        const initialVersion = version;
+    /** Also repair records incorrectly stamped current by an older partial update. */
+    protected repair(doc: Document): Document {
+        return doc;
+    }
 
+    protected migrate(doc: Document): Document {
+        let version = Object.hasOwn(doc, '_version') ? doc._version : 0;
+        if (!Number.isSafeInteger(version) || version < 0 || version > this.currentVersion)
+            throw Error(this.collectionName + ': unsupported schema ' + String(version));
+        let current = doc;
         while (version < this.currentVersion) {
-            const migrate = this.migrations[version];
-            if (!migrate) break;
-            current = migrate(current);
-            version++;
+            const step = this.migrations[version];
+            if (!step) throw Error(this.collectionName + ': missing migration from ' + version);
+            current = { ...step({ ...current }), _version: ++version };
         }
+        return this.repair(current);
+    }
 
-        // Write back if any migration ran. The filter ensures this is a no-op if
-        // a concurrent update already advanced the version past our starting point.
-        if (version > initialVersion) {
-            this.raw
-                .updateOne(
-                    {
-                        _id: current._id,
-                        _version: { $not: { $gte: this.currentVersion } }
-                    },
-                    buildMigrationWriteback(doc, current, version)
-                )
-                .catch(() => {});
+    /** Compare the original inputs as well as the version. Retry after a concurrent change. */
+    protected async upgrade(original: Document, session?: ClientSession): Promise<Document | null> {
+        let doc: Document | null = original;
+        for (let retry = 0; doc && retry < 5; retry++) {
+            const next = this.migrate(doc);
+            if (next === doc) return doc;
+            const filter: Document = { _id: doc._id };
+            for (const field of new Set([...Object.keys(doc), ...Object.keys(next)])) {
+                if (field === '_id') continue;
+                filter[field] = Object.hasOwn(doc, field)
+                    ? { $eq: doc[field] }
+                    : { $exists: false };
+            }
+            const result = await this.raw.updateOne(
+                filter,
+                buildMigrationWriteback(doc, next, this.currentVersion),
+                { session }
+            );
+            if (result.matchedCount) return next;
+            doc = await this.raw.findOne({ _id: original._id }, { session });
         }
+        if (doc) throw Error(this.collectionName + ': concurrent migration, retry');
+        return null;
+    }
 
+    /** Dry runs validate the entire chain without triggering read-time writes. */
+    async upgradeSchema(apply = false) {
+        let pending = 0;
+        for await (const doc of this.raw.find({})) {
+            if (this.migrate(doc) === doc) continue;
+            pending++;
+            if (apply) await this.upgrade(doc);
+        }
+        return pending;
+    }
+
+    /** High-frequency partial updates must never advance a schema marker. */
+    protected get supportedSchema() {
         return {
-            ...current,
-            _version: version,
-            id: (current._id as OID).toHexString()
-        } as unknown as TDoc;
+            $and: [
+                {
+                    $or: [
+                        { _version: { $exists: false } },
+                        {
+                            _version: {
+                                $in: Array.from({ length: this.currentVersion + 1 }, (_, n) => n)
+                            }
+                        }
+                    ]
+                }
+            ]
+        };
+    }
+
+    protected async currentId(id: string | ObjectId, session?: ClientSession) {
+        const _id = new OID(id);
+        const row = await this.raw.findOne({ _id }, { session });
+        if (row) await this.upgrade(row, session);
+        return { _id, _version: this.currentVersion };
+    }
+
+    protected fromDB(doc: Document): TDoc {
+        return { ...this.migrate(doc), id: (doc._id as OID).toHexString() } as unknown as TDoc;
     }
 
     /** Strip `_id` and `_version` from a fully-migrated document before returning it to app code. */
@@ -178,17 +222,24 @@ export abstract class BaseCollection<TDoc extends BaseDoc> {
 
     async findById(id: string | ObjectId): Promise<PublicDoc<TDoc> | null> {
         const record = await this.raw.findOne({ _id: new OID(id) });
-        return record ? this.expose(this.fromDB(record)) : null;
+        const current = record && (await this.upgrade(record));
+        return current ? this.expose(this.fromDB(current)) : null;
     }
 
     async findOne(filter: Filter<Document>): Promise<PublicDoc<TDoc> | null> {
         const record = await this.raw.findOne(filter);
-        return record ? this.expose(this.fromDB(record)) : null;
+        const current = record && (await this.upgrade(record));
+        return current ? this.expose(this.fromDB(current)) : null;
     }
 
     async find(filter: Filter<Document> = {}, options?: FindOptions): Promise<PublicDoc<TDoc>[]> {
         const records = await this.raw.find(filter, options).toArray();
-        return records.map((r) => this.expose(this.fromDB(r)));
+        const result = [];
+        for (const row of records) {
+            const current = options?.projection ? row : await this.upgrade(row, options?.session);
+            if (current) result.push(this.expose(this.fromDB(current)));
+        }
+        return result;
     }
 
     async count(filter: Filter<Document> = {}): Promise<number> {
@@ -217,7 +268,7 @@ export abstract class BaseCollection<TDoc extends BaseDoc> {
      */
     async update(id: string | ObjectId, $set: UpdateData<TDoc>): Promise<PublicDoc<TDoc> | null> {
         const result = await this.raw.findOneAndUpdate(
-            { _id: new OID(id) },
+            await this.currentId(id),
             {
                 $set: { ...$set, updatedAt: Date.now(), _version: this.currentVersion }
             } as UpdateFilter<Document>,
@@ -235,7 +286,7 @@ export abstract class BaseCollection<TDoc extends BaseDoc> {
         id: string | ObjectId,
         update: UpdateFilter<Document>
     ): Promise<PublicDoc<TDoc> | null> {
-        const result = await this.raw.findOneAndUpdate({ _id: new OID(id) }, update, {
+        const result = await this.raw.findOneAndUpdate(await this.currentId(id), update, {
             returnDocument: 'after'
         });
         return result ? this.expose(this.fromDB(result)) : null;
@@ -244,22 +295,19 @@ export abstract class BaseCollection<TDoc extends BaseDoc> {
     /** Soft-delete: stamps `deletedAt`, `deletedBy`, `updatedAt`, and `_version`. */
     async softDelete(id: string | ObjectId, by: string): Promise<void> {
         const now = Date.now();
-        await this.raw.updateOne(
-            { _id: new OID(id) },
-            {
-                $set: {
-                    deletedAt: now,
-                    deletedBy: by,
-                    updatedAt: now,
-                    _version: this.currentVersion
-                }
+        await this.raw.updateOne(await this.currentId(id), {
+            $set: {
+                deletedAt: now,
+                deletedBy: by,
+                updatedAt: now,
+                _version: this.currentVersion
             }
-        );
+        });
     }
 
     /** Hard-delete — permanent removal. Use with care. */
     async delete(id: string | ObjectId): Promise<void> {
-        await this.raw.deleteOne({ _id: new OID(id) });
+        await this.raw.deleteOne(await this.currentId(id));
     }
 
     /**

@@ -22,7 +22,7 @@ function stageToRaw(stage: ProjectStage): Record<string, unknown> {
 
 export class ProjectsCollection extends BaseCollection<ProjectDocument> {
     async patchMetadata(id: string, changes: Document, expected: Document) {
-        const filter: Document = { _id: new OID(id) };
+        const filter: Document = await this.currentId(id);
         for (const key of Object.keys(changes)) {
             if (!Object.hasOwn(expected, key)) throw Error('Missing prior project value');
             filter[key] = { $eq: expected[key] };
@@ -43,8 +43,14 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
             ...(doc.deletedAt != null ? { deletedAt: toEpoch(doc.deletedAt) } : {})
         }),
         1: migrateProjectV1ToV2,
-        2: (doc) => ({ ...doc, workspaceVersion: 1 })
+        2: (doc) => ({ workspaceVersion: 1, ...doc })
     };
+
+    protected repair(doc: Document): Document {
+        if (doc.workspaceVersion === undefined) return { ...doc, workspaceVersion: 1 };
+        if (doc.workspaceVersion !== 1) throw Error('Unsupported project workspace version');
+        return doc;
+    }
 
     constructor(db: Db) {
         super(db.collection('projects'));
@@ -133,7 +139,7 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
     /** Set a stage's mutable HEAD pointer. Accepts a string commit ID. */
     async setStageHeadCommit(projectId: string, stageId: string, commitId: string): Promise<void> {
         await this.raw.updateOne(
-            { _id: new OID(projectId), 'stages.id': stageId },
+            { ...(await this.currentId(projectId)), 'stages.id': stageId },
             {
                 $set: {
                     'stages.$[stage].headCommitId': new OID(commitId),
@@ -186,7 +192,7 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
     ): Promise<void> {
         const result = await this.raw.updateOne(
             {
-                _id: new OID(projectId),
+                ...(await this.currentId(projectId, session)),
                 deletedAt: null,
                 ...(expectedPrimary === undefined
                     ? {}
@@ -238,7 +244,8 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
         expected: Pick<ProjectDocument, 'stages' | 'defaultStageId'>
     ): Promise<PublicDoc<ProjectDocument> | null> {
         // Compare the exact stored snapshot in the write, including publication and head pointers.
-        const raw = await this.raw.findOne({ _id: new OID(projectId), deletedAt: null });
+        const filter = await this.currentId(projectId);
+        const raw = await this.raw.findOne({ ...filter, deletedAt: null });
         if (!raw) return null;
         const current = this.fromDB({ ...raw });
         if (
@@ -248,7 +255,7 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
             throw Error('Stages changed. Refresh before saving.');
         const result = await this.raw.findOneAndUpdate(
             {
-                _id: new OID(projectId),
+                ...filter,
                 deletedAt: null,
                 stages: raw.stages,
                 defaultStageId: raw.defaultStageId
