@@ -20,6 +20,14 @@ export function isOperator(role: string | null | undefined): boolean {
     return role === 'operator';
 }
 
+/**
+ * Removing shared media (decisions 77 and 115): operators and administrators, the people who manage
+ * it in Operations. The file goes to Trash and Activity records who removed it.
+ */
+export function canRemoveSharedMedia(actor: PublisherRoleHolder | null | undefined): boolean {
+    return hasPermission(actor, 'media.public');
+}
+
 export function canViewProjectAudits(actor: RoleHolder | null | undefined): boolean {
     return hasPermission(actor, 'project.audit.view');
 }

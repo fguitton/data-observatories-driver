@@ -10,11 +10,13 @@ import { notFound } from '@tanstack/react-router';
 import { createServerFn } from '@tanstack/react-start';
 import { getRequest } from '@tanstack/react-start/server';
 
+import { canRemoveSharedMedia } from '~/lib/authz';
 import { CreateProjectInput, HttpUrlString } from '~/lib/projectInput';
 import { formatName } from '~/lib/publishRequests';
 import { readImageUploadPolicy } from '~/lib/serverAssetUtils';
 import { createUploadToken, validateUploadToken } from '~/lib/uploadTokens';
 import { z } from '~/lib/zod';
+import { adminDeletePublicAsset } from '~/server/admin';
 import { logAuditDenied, logAuditSuccess } from '~/server/audit';
 import { dbCol } from '~/server/collections';
 import { listWallLayoutTemplates } from '~/server/displayLayouts';
@@ -537,16 +539,21 @@ export const $removeAsset = createServerFn({ method: 'POST' })
             });
             throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
-        if (assetRecord.public && actor.role !== 'admin') {
-            await denyProjectFn({
-                context,
-                operation: '$removeAsset',
-                reasonCode: 'PUBLIC_ASSET_DELETE_ADMIN_REQUIRED',
-                projectId,
-                resourceType: 'asset',
-                resourceId: data.id
-            });
-            throw new Error('Only an administrator can remove shared media.');
+        if (assetRecord.public) {
+            if (!canRemoveSharedMedia(actor)) {
+                await denyProjectFn({
+                    context,
+                    operation: '$removeAsset',
+                    reasonCode: 'PUBLIC_ASSET_DELETE_STAFF_REQUIRED',
+                    projectId,
+                    resourceType: 'asset',
+                    resourceId: data.id
+                });
+                throw new Error('Only an operator or administrator can remove shared media.');
+            }
+            // Shared media belongs to no project: it goes to Trash the way Operations removes it.
+            await adminDeletePublicAsset(data.id, context.user.email);
+            return;
         }
         const allowed = await canEditProject(actor, projectId);
         if (!allowed) {

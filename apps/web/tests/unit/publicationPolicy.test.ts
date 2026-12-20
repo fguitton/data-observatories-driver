@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import {
     canPublishProject,
+    canRemoveSharedMedia,
     canViewProjectAudits,
     evaluateAssetReadAccess
 } from '../../src/lib/authz';
@@ -11,6 +12,14 @@ import { canEditSlideshow } from '../../src/lib/signageAccess';
 describe('independent account grants', () => {
     const creator = { email: 'owner@example.test', role: 'user' };
     const show = { createdBy: creator.email, collaborators: [] };
+    test('operators and administrators remove shared media, users do not (decision 115)', () => {
+        expect(canRemoveSharedMedia({ ...creator, role: 'operator' })).toBe(true);
+        expect(canRemoveSharedMedia({ ...creator, role: 'admin' })).toBe(true);
+        expect(canRemoveSharedMedia(creator)).toBe(false);
+        expect(canRemoveSharedMedia({ ...creator, trustedPublisher: true })).toBe(false);
+        expect(canRemoveSharedMedia({ ...creator, role: 'superuser' })).toBe(false);
+        expect(canRemoveSharedMedia(null)).toBe(false);
+    });
     test('publishing is the one grant an editor can hold', () => {
         for (const trustedPublisher of [true, false]) {
             const account = { ...creator, trustedPublisher };
