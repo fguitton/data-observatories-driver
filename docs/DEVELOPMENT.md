@@ -193,7 +193,7 @@ When adding a collection, update the baseline in
 [the compatibility suite](../packages/db/src/collections/migrationCompatibility.db.test.ts).
 Start with the earliest real schema. Include unversioned rows where applicable. Add a real
 fixture for each structural change and assert the converted values as well as the schema marker.
-The matrix checks every step, dry-run stability, repeated apply, future versions and BSON replay.
+The matrix checks every step, dry-run stability, repeated apply, future versions and BSON replay. Restart fixtures cover missing markers, suspended administrators, broken visual ancestry, unreadable draft files and packs, invalid slide layers and pending background conversions. Keep both healthy and damaged cases when adding new checks.
 Additional tests cover audit expiry, format identity, background conversion, invalid slides,
 configuration refusals, recovery of pending media work, upgrade leases and Git import races.
 The storage rehearsal exercises interrupted and concurrent gateway starts against a loopback object store, including missing variants, conflicting bytes and incomplete Deep Zoom archives.
@@ -213,6 +213,6 @@ podman build --target production -t localhost/vizzy-studio:replacement .
 ENGINE=podman bash tooling/testing/container-upgrade.sh localhost/vizzy-studio:replacement
 ```
 
-For Docker, build with the same arguments using Docker and set `ENGINE=docker`. The harness creates a temporary replica set, starts two gateways against main-shaped records, freezes a published working copy, checks that later startup preserves the release and an empty registration list, and tests refusal of maintenance holds, missing counters and future schemas. Podman uses `--replace`. Docker removes the test container and reuses its name. The test exposes no host ports.
+For Docker, build with the same arguments using Docker and set `ENGINE=docker`. The harness creates a temporary replica set, starts two gateways against main-shaped records, freezes a published working copy, checks that later startup preserves the release and an empty registration list, and tests refusal of maintenance holds, missing counters and future schemas. Podman uses `--replace`. Docker removes the test container and reuses its name. In a separate database it starts SeaweedFS, tests refusal of a missing source volume, mounts a legacy PNG and lets the gateway generate a missing WebP size. It then replaces the container without the volume and reads both objects through the asset API. The test exposes no host ports and removes its disposable containers and volume.
 
 When changing the installation format, review the coordinator, the two OCI version labels, the deployment agent's rollback check and the replacement fixtures together. Add interruption and replay tests to the compatibility suite. Test the image worker and public URL with the actual deployment settings before release.

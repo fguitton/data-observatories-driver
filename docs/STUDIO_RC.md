@@ -104,6 +104,8 @@ Separately, `bash tooling/testing/workspace-acceptance.sh --restore` passed four
 
 ### Migration rehearsal
 
+Rehearse a cold restart against the restored data, including branches without published versions. Confirm access for an active administrator and verify the Git working trees, image variants and tile pyramids. When migrating legacy files to S3, repeat the restart without the original asset volume and verify playback through the gateway. Record cold-start time and keep ingress closed until readiness passes.
+
 Before qualification, compare any `freezePublications` snapshots with the pre-upgrade slides and confirm the editor can still save independently. Account for all `legacyJobs` and confirm queued work completes after hostname replacement. Verify the first-admin claim on a fresh instance and sign-in through each gateway. Rehearse stopping the candidate and a failed fallback without admitting traffic. Keep the merge on hold pending physical qualification.
 
 Run the [container replacement test](DEVELOPMENT.md#container-replacement) on the candidate. Exercise the [normal startup path](OPERATIONS.md#automatic-upgrade-on-replacement) on an isolated backup without passing migration arguments. Verify one ready marker, one registration policy, stable release numbers and no unexplained removal of checkpoints. Rehearse a refused rollback to a legacy image and recovery from the original database, objects and keys. Keep physical qualification as a separate gate.

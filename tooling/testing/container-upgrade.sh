@@ -5,13 +5,18 @@ engine=${ENGINE:-docker}
 image=${1:?supply the local Studio image}
 name="vizzy-replace-$$-$RANDOM"
 db="$name-db"
+database=rehearsal
+storage=()
+mount=()
 cleanup(){
     "$engine" rm -f "$name-a" "$name-b" >/dev/null 2>&1 || true
+    "$engine" rm -fv "$name-s3" >/dev/null 2>&1 || true
+    "$engine" volume rm "$name-library" >/dev/null 2>&1 || true
     "$engine" rm -fv "$db" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 "$engine" run --name "$db" -d docker.io/library/mongo:7.0.50 --replSet upgrade --bind_ip_all --setParameter ttlMonitorEnabled=false >/dev/null
-mongo(){ "$engine" exec "$db" mongosh --quiet rehearsal --eval "const eq=(expected,value)=>{if(expected!==value)throw Error('Expected '+expected+', got '+value)}; $1"; }
+mongo(){ "$engine" exec "$db" mongosh --quiet "$database" --eval "const eq=(expected,value)=>{if(expected!==value)throw Error('Expected '+expected+', got '+value)}; $1"; }
 for i in {1..50}; do
     if mongo 'db.hello()' >/dev/null 2>&1;then break;fi
     sleep 1
@@ -35,8 +40,8 @@ start(){
     local flags=()
     if [[ "$engine" == podman ]];then flags+=(--replace);fi
     "$engine" run "${flags[@]}" --name "$name-$label" --network "container:$db" -d \
-        -e "SERVER_DATABASE_URL=mongodb://127.0.0.1:27017/rehearsal?directConnection=true" \
-        -e SERVER_CONFIG_ENCRYPTION_KEY=ci-test-config-key -e SERVER_AUTH_SECRET=00000000000000000000000000000000 \
+        -e "SERVER_DATABASE_URL=mongodb://127.0.0.1:27017/$database?directConnection=true" \
+        "${storage[@]}" "${mount[@]}" -e SERVER_CONFIG_ENCRYPTION_KEY=ci-test-config-key -e SERVER_AUTH_SECRET=00000000000000000000000000000000 \
         -e VITE_BASE_URL=https://test.imperial.ac.uk -e VIZZY_CLUSTER_HOST=127.0.0.1 \
         -e VIZZY_CLUSTER_BIND=127.0.0.1 -e VIZZY_NODE_ID="$label" -e PORT="$port" "$image" >/dev/null
 }
@@ -84,3 +89,43 @@ mongo 'db.savedCounters.renameCollection("releaseSequences");db.commits.updateOn
 replace startup
 mongo 'eq(4,db.commits.findOne({isMutableHead:true})._version)'
 echo "PASS concurrent first upgrade, frozen publication, replacement, explicit registration, maintenance, counter and future schema gates"
+
+# A separate main-era database has an on-disk library and no destination marker.
+# Share the private network namespace so neither S3 nor Mongo needs a host port.
+database=legacyS3
+"$engine" run -d --name "$name-s3" --network "container:$db" \
+    -e AWS_ACCESS_KEY_ID=fixture -e AWS_SECRET_ACCESS_KEY=fixture-secret \
+    docker.io/chrislusf/seaweedfs:4.58 mini -dir=/data -ip.bind=0.0.0.0 -admin.ui=false -bucket=vizzy-audit >/dev/null
+for i in {1..60}; do
+    if "$engine" exec "$db" bash -c 'echo > /dev/tcp/127.0.0.1/8333' 2>/dev/null; then break;fi
+    sleep 1
+done
+storage=(-e VIZZY_S3_ENDPOINT=http://127.0.0.1:8333 -e VIZZY_S3_BUCKET=vizzy-audit
+         -e VIZZY_S3_ACCESS_KEY=fixture -e VIZZY_S3_SECRET_KEY=fixture-secret)
+mongo 'db.assets.insertOne({_version:1,projectId:new ObjectId(),public:true,url:"photo.png",name:"photo.png",mimeType:"image/png",sizes:[16],createdAt:1})'
+replace startup
+mongo 'eq(0,db.config.countDocuments({key:"storage.destination"}));eq(1,db.vizzyInstallation.countDocuments({phase:"blocked"}))'
+# 32 x 12 PNG. Only the original is mounted, so the gateway must regenerate the WebP.
+original='iVBORw0KGgoAAAANSUhEUgAAACAAAAAMCAIAAACMdijuAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAIElEQVQ4jWP4z8BAU8QwagHDaBAxjKai/6MZjQF/GAAATRV+kGnqNo4AAAAASUVORK5CYII='
+"$engine" volume create "$name-library" >/dev/null
+"$engine" run --rm --entrypoint bun -v "$name-library:/app/data/assets" "$image" \
+    -e 'await Bun.write("/app/data/assets/photo.png",Buffer.from(process.argv.at(-1),"base64"))' "$original"
+mount=(-v "$name-library:/app/data/assets")
+replace ready
+mongo 'eq(1,db.config.countDocuments({key:"storage.destination",value:/^s3:/}))'
+mount=()
+"$engine" rm -f "$name-a" >/dev/null
+start a 3000
+probe a ready
+"$engine" exec "$name-a" bun -e '
+    const original=process.argv.at(-1);
+    if(await Bun.file("/app/data/assets/photo.png").exists())throw Error("Old volume still mounted");
+    const read=async file=>{
+        const response=await fetch("http://127.0.0.1:3000/api/assets/"+file);
+        if(!response.ok)throw Error(file+" HTTP "+response.status);
+        return Buffer.from(await response.arrayBuffer());
+    };
+    if((await read("photo.png")).toString("base64")!==original)throw Error("Different original");
+    if((await read("photo_16.webp")).toString("ascii",8,12)!=="WEBP")throw Error("Missing generated variant");
+' "$original"
+echo "PASS automatic SeaweedFS import, missing volume refusal, variant regeneration and replacement without local files"
