@@ -18,6 +18,7 @@ import {
 import { commitFiles, forkSource } from '../src/server/workspace/git';
 import { executionAvailable } from '../src/server/workspace/isolate';
 import { repository, type WorkspaceDB } from '../src/server/workspace/store';
+import { markBootstrapComplete } from './test-bootstrap';
 
 const origin = 'http://127.0.0.1:29339';
 if (!process.env.VIZZY_TEST_MONGO) throw Error('Set a disposable replica set URI');
@@ -66,6 +67,7 @@ const headers = {
     'content-type': 'application/json',
     cookie: cookies.map((c) => c.name + '=' + c.value).join('; ')
 };
+await markBootstrapComplete(db, Date.now());
 const web = Bun.spawn(
     [
         process.execPath,

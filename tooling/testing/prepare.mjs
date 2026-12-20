@@ -1,8 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const baseUrl =
     process.env.TEST_BASE_URL || `http://localhost:${process.env.WEB_HOST_PORT ?? '3870'}`;
-const healthUrl = `${baseUrl}/`;
+const healthUrl = `${baseUrl}/api/ready`;
 const maxAttempts = Number(process.env.TEST_PREPARE_MAX_ATTEMPTS ?? '30');
 const delayMs = Number(process.env.TEST_PREPARE_DELAY_MS ?? '1000');
 
@@ -22,6 +23,15 @@ async function waitForWeb() {
     throw new Error(`[test-harness] Web did not become ready at ${baseUrl}`);
 }
 
+// Resetting a live database would discard the installation marker and all startup indexes.
+// Seed with no writers, then let the production gateway upgrade and verify those fixtures.
+function compose(action) {
+    execFileSync('docker', ['compose', '-f', 'docker-compose.test.yml', action, 'web'], {
+        stdio: 'inherit'
+    });
+}
+compose('stop');
+execFileSync(process.execPath, ['tooling/testing/seed.mjs'], { stdio: 'inherit' });
+compose('start');
 await waitForWeb();
-await import('./seed.mjs');
 process.exit(0);

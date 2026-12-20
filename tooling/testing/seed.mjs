@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 
 import { ObjectId } from 'mongodb';
 
+import { markBootstrapComplete } from '../../apps/web/tools/test-bootstrap.ts';
 import {
     layerConfig,
     DEFAULT_HARNESS_STAGE_LAYOUT,
@@ -93,51 +94,6 @@ async function createDeviceCryptoMaterial(deviceId) {
 
 async function resetDatabase(db) {
     await db.dropDatabase();
-}
-
-async function markBootstrapComplete(db, now) {
-    const updatedAt = new Date(now).toISOString();
-    await db.collection('config').insertMany([
-        {
-            key: 'bootstrap.phase',
-            value: 'completed',
-            encrypted: false,
-            updatedAt,
-            updatedBy: 'test-harness',
-            version: 1
-        },
-        {
-            key: 'bootstrap.completedAt',
-            value: updatedAt,
-            encrypted: false,
-            updatedAt,
-            updatedBy: 'test-harness',
-            version: 1
-        },
-        ...Object.entries({
-            'smtp.host': '127.0.0.1',
-            'smtp.port': 1025,
-            'smtp.user': 'local',
-            'smtp.pass': 'local',
-            'smtp.from': 'admin@test.local'
-        }).map(([key, value]) => ({
-            key,
-            value,
-            version: 1,
-            updatedAt,
-            updatedBy: 'test-harness',
-            encrypted: false
-        })),
-        // The actors' domain: these addresses get an account when they first sign in (decision 111).
-        {
-            key: 'auth.allowedDomains',
-            value: ['test.local'],
-            encrypted: false,
-            updatedAt,
-            updatedBy: 'test-harness',
-            version: 1
-        }
-    ]);
 }
 
 async function createActor(testHelpers, input) {
@@ -261,7 +217,7 @@ async function seed() {
 
     const now = Date.now();
     await markBootstrapComplete(db, now);
-    // Compose starts the gateway before this reset, so replay startup policy setup.
+    // Make the seeded roles available to tools that read the fixtures before the gateway starts.
     const { RolesCollection } = await import('@repo/db/roles');
     await new RolesCollection(db).migrate();
 

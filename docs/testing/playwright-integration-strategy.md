@@ -141,6 +141,10 @@ bun run test:e2e
 bun run test:harness:down
 ```
 
+The prepare command stops the Compose gateway, resets the disposable MongoDB database and starts
+the gateway again. It waits for `/api/ready` so the browser suite sees the migrated fixtures and
+startup indexes. Use this command only against the test stack.
+
 Baseline updates must be reviewed as images and generated for both the local Windows Chromium target
 and the CI Linux Chromium target.
 
