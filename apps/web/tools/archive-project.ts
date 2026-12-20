@@ -42,7 +42,8 @@ export async function archiveProject(db: Db, store: ObjectStore) {
         .png()
         .toBuffer();
     const tile = await sharp(png).resize(512, 512).webp().toBuffer();
-    const key = tileKey({ sourceId: id, x: 0, y: 0, z: 0 });
+    const sourceId = 'img_' + id + '_v1';
+    const key = tileKey({ sourceId, x: 0, y: 0, z: 0 });
     const upload = {
         id,
         projectId: project,
@@ -56,16 +57,19 @@ export async function archiveProject(db: Db, store: ObjectStore) {
             status: 'ready',
             width: 900,
             height: 450,
-            tiles: { sourceId: id, tileSize: 512, maxZoom: 1, format: 'webp' }
+            tiles: { sourceId, tileSize: 512, maxZoom: 1, format: 'webp' }
         }
     } as const;
     await store.put(assetKey(upload.url), new Blob([new Uint8Array(png)]));
     await store.put(key, new Blob([new Uint8Array(tile)]));
+    for (const x of [0, 1])
+        await store.put(tileKey({ sourceId, z: 1, x, y: 0 }), new Blob([new Uint8Array(tile)]));
     const manifest = await indexUpload(upload, assetReader('', store));
     const index = await main.put(Buffer.from(JSON.stringify(manifest)));
     const mediaIndex = { version: manifest.version, index };
     await projectLibraryCollections(db).assets.insertOne({
         ...upload,
+        deepZoomJobId: id,
         _id: new ObjectId(id),
         projectId: new ObjectId(project),
         mediaIndex

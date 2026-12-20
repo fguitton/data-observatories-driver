@@ -196,7 +196,14 @@ fixture: try {
                 .insertOne({ release, bytes: Buffer.from('checkpoint') });
             await store.put('workspaces/demo/objects/example', new Blob(['release']));
             const verifyProject = await archiveProject(sourceDb, store);
+            await assert.rejects(backup(sourceDb, dest, path), /destination/);
             const hash = await backup(sourceDb, env, path);
+            const missing = await sourceDb.collection('assets').insertOne({ url: 'missing.png' });
+            await assert.rejects(
+                backup(sourceDb, env, path + '-incomplete'),
+                /Archive missing assets\/missing.png/
+            );
+            await sourceDb.collection('assets').deleteOne({ _id: missing.insertedId });
             await sourceDb
                 .collection('releases')
                 .updateOne({ _id: release }, { $set: { revision: 2 } });

@@ -3,16 +3,24 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readFile, writeFile, open } from 'node:fs/promises';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 import { AwsClient } from 'aws4fetch';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { BSON, MongoClient, type Db, type Document } from 'mongodb';
+import sharp from 'sharp';
 
 import { decryptValue, encryptValue } from '../../../packages/db/src/configEnvelope';
-import { destinationKey, destinationId } from '../../../packages/db/src/storageDestination';
+import { installationVersion } from '../../../packages/db/src/installation';
+import {
+    destinationKey,
+    destinationId,
+    verifyDestination
+} from '../../../packages/db/src/storageDestination';
 import { videoKey, assetKey, tileKey, createObjectStore } from '../src/lib/assetStorage';
+import { pyramidPlan } from '../src/server/tileRetention';
+import { releaseObjects } from '../src/server/workspace/releaseObjects';
 
 type Env = Record<string, string | undefined>;
 type Entry = {
@@ -86,6 +94,9 @@ const collections = async (db: Db) =>
         (c) => !c.name.startsWith('system.')
     );
 export async function backup(db: Db, env: Env, dir: string) {
+    const target = createObjectStore(env);
+    if (!target) throw Error('Supply shared S3 settings');
+    await verifyDestination(db, target.namespace, false);
     const { store, keys } = await inventory(env);
     await mkdir(dir, { mode: 0o700 });
     const entries: Entry[] = [];
@@ -137,12 +148,14 @@ export async function backup(db: Db, env: Env, dir: string) {
     const after = (await inventory(env)).keys;
     if (after.size !== keys.size || [...keys].some(([k, v]) => after.get(k) !== v))
         throw Error('Bucket changed during backup');
-    const manifest = JSON.stringify({ format: 1, entries });
+    const destination = destinationId(store.namespace);
+    const installation = await coverage(dir, entries, destination);
+    const manifest = JSON.stringify({ format: 2, destination, installation, entries });
     const hash = createHash('sha256').update(manifest).digest('hex');
     await writeFile(join(dir, 'manifest.json'), manifest, { flag: 'wx', mode: 0o600 });
     return hash;
 }
-async function* documents(path: string) {
+async function* documents(path: string, promoteValues = false) {
     const handle = await open(path, 'r');
     try {
         const size = (await handle.stat()).size;
@@ -161,12 +174,142 @@ async function* documents(path: string) {
                 pos += r.bytesRead;
             }
             offset += n;
-            yield BSON.deserialize(bytes, { promoteValues: false });
+            yield BSON.deserialize(bytes, { promoteValues });
         }
     } finally {
         await handle.close();
     }
 }
+
+// Inspect the BSON snapshot itself. A stable listing and a matching checksum do not
+// establish that the bucket belongs to this database or contains all referenced files.
+async function coverage(dir: string, entries: Entry[], expected?: string, version?: number) {
+    const objects = new Map<string, number>();
+    for (const [i, e] of entries.entries()) if (e.kind === 'object') objects.set(e.name, i);
+    function requireKey(key: string) {
+        const i = objects.get(key);
+        if (i === undefined) throw Error('Archive missing ' + key);
+        return file(dir, i);
+    }
+    function object(project: string, hash: string) {
+        const key = 'workspaces/' + project + '/objects/' + hash;
+        const path = requireKey(key);
+        if (entries[objects.get(key)!]!.hash !== hash)
+            throw Error('Archive workspace hash mismatch ' + key);
+        return path;
+    }
+    let destination: string | undefined,
+        installation = 0;
+    for (const [i, entry] of entries.entries()) {
+        if (
+            entry.kind !== 'collection' ||
+            ![
+                'config',
+                'assets',
+                'workspaceHeads',
+                'workspaceReleases',
+                'vizzyInstallation',
+                'jobs'
+            ].includes(entry.name)
+        )
+            continue;
+        for await (const doc of documents(file(dir, i), true)) {
+            switch (entry.name) {
+                case 'config':
+                    if (doc.key === destinationKey) {
+                        if (
+                            destination ||
+                            doc._id !== destinationKey ||
+                            !/^s3:[0-9a-f]{64}$/.test(doc.value)
+                        )
+                            throw Error('Invalid archive storage destination');
+                        destination = doc.value;
+                    }
+                    break;
+                case 'vizzyInstallation':
+                    if (doc._id === 'studio') {
+                        if (
+                            doc.phase !== 'ready' ||
+                            doc.version !== installationVersion ||
+                            doc.target !== installationVersion
+                        )
+                            throw Error('Archive requires a ready compatible installation');
+                        installation = doc.version;
+                    }
+                    break;
+                case 'jobs':
+                    if (
+                        doc.type === 'process_video_asset' &&
+                        doc.payload?.pooled &&
+                        ['queued', 'running'].includes(doc.status) &&
+                        !doc.payload.reencodeOf
+                    )
+                        requireKey(videoKey(doc.payload.sourceFilename));
+                    break;
+                case 'assets': {
+                    if (doc.videoOriginal) requireKey(videoKey(doc.videoOriginal.file));
+                    if (
+                        (doc.mediaFailure || doc.mediaProcessing) &&
+                        !doc.mediaIndex &&
+                        !objects.has(assetKey(doc.url))
+                    )
+                        break;
+                    const source = requireKey(assetKey(doc.url));
+                    if (doc.previewUrl) requireKey(assetKey(doc.previewUrl));
+                    if (doc.mediaIndex?.index) object(String(doc.projectId), doc.mediaIndex.index);
+                    const ext = extname(doc.url);
+                    for (const width of doc.sizes ?? []) {
+                        const key = assetKey(doc.url.slice(0, -ext.length) + '_' + width + '.webp');
+                        if (
+                            !objects.has(key) &&
+                            ext.toLowerCase() === '.webp' &&
+                            (await sharp(source).metadata()).width === width
+                        )
+                            continue;
+                        requireKey(key);
+                    }
+                    if (doc.deepZoom?.status === 'ready') {
+                        const pyramid = pyramidPlan(
+                            String(doc._id),
+                            doc.deepZoomJobId,
+                            doc.deepZoom,
+                            doc.deepZoom,
+                            null,
+                            dir
+                        )!;
+                        for (const [z, { columns, rows }] of pyramid.levels.entries())
+                            for (let x = 0; x < columns; x++)
+                                for (let y = 0; y < rows; y++)
+                                    requireKey(tileKey({ sourceId: pyramid.sourceId, z, x, y }));
+                    }
+                    break;
+                }
+                case 'workspaceHeads': {
+                    if (doc._id.endsWith('#refs')) break;
+                    const project = doc._id.split(':')[0];
+                    if (doc.pack) object(project, doc.pack);
+                    for (const item of doc.files) object(project, item.hash);
+                    break;
+                }
+                case 'workspaceReleases': {
+                    if (doc.pack) object(doc.project, doc.pack);
+                    const bundle = JSON.parse(
+                        await readFile(object(doc.project, doc.artifact), 'utf8')
+                    );
+                    for (const hash of releaseObjects(bundle)) object(doc.project, hash);
+                    break;
+                }
+            }
+        }
+    }
+    if (
+        (expected !== undefined && destination !== expected) ||
+        (version !== undefined && installation !== version)
+    )
+        throw Error('Archive storage or installation identity mismatch');
+    return installation;
+}
+
 export function checkArchiveCoverage(
     entries: Entry[],
     plan: {
@@ -193,7 +336,8 @@ export async function verifyArchive(dir: string, expected: string) {
     if (createHash('sha256').update(raw).digest('hex') !== expected)
         throw Error('Manifest checksum mismatch');
     const archive = JSON.parse(raw.toString());
-    if (archive.format !== 1 || !Array.isArray(archive.entries)) throw Error('Invalid archive');
+    if (![1, 2].includes(archive.format) || !Array.isArray(archive.entries))
+        throw Error('Invalid archive');
     const entries: Entry[] = archive.entries;
     for (const [i, e] of entries.entries()) {
         if (
@@ -202,6 +346,12 @@ export async function verifyArchive(dir: string, expected: string) {
         )
             throw Error('Invalid archive file ' + i);
     }
+    if (
+        archive.format === 2 &&
+        (typeof archive.destination !== 'string' || !Number.isSafeInteger(archive.installation))
+    )
+        throw Error('Incomplete archive identity');
+    await coverage(dir, entries, archive.destination, archive.installation);
     return entries;
 }
 export async function restore(db: Db, env: Env, dir: string, expected: string) {
@@ -248,6 +398,11 @@ export async function restore(db: Db, env: Env, dir: string, expected: string) {
             throw Error('Collection count mismatch');
         if (indexes.length) await collection.createIndexes(indexes);
     }
+    if (
+        entries.some((e) => e.kind === 'collection' && e.name === 'config') &&
+        (await db.collection('config').findOne({ key: destinationKey }))
+    )
+        await verifyDestination(db, store.namespace, false);
     return entries.length;
 }
 if (import.meta.main) {
