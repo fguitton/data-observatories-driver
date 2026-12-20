@@ -610,8 +610,9 @@ const stopSources: StopSources = {
         (await collections.users.findOne({ email }, { projection: { name: 1 } }))?.name?.trim() ||
         null,
     projectName: async (projectId) => (await dbCol.projects.findById(projectId))?.name ?? null,
-    playsSignage: async (wallId) => (await loopPlayingOn(wallId)) !== null,
+    loopNow: async (wallId) => (await loopPlayingOn(wallId))?.name ?? null,
     release: (wallId, revision) => releaseBinding(wallId, revision),
+    resumeLoop: () => process.__SIGNAGE_CONFIG_CHANGED__?.(),
     record: ({ actorId, wallId, projectId, changes }) =>
         logAuditSuccess({
             action: 'WALL_PRESENTATION_STOPPED',

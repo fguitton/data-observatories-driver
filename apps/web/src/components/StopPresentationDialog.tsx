@@ -16,6 +16,24 @@ export function presenterLine(presenter: Presenter) {
     return `${who} is presenting ${project} on ${presenter.wallName}.`;
 }
 
+/** What the display shows once the presentation ends: the loop scheduled now, or nothing. */
+export function stopConsequence(presenter: Presenter, via: StopPath) {
+    if (presenter.loopResumes)
+        return `The ${presenter.loopResumes} loop is scheduled now and plays on it straight away. The project is not changed.`;
+    return via === 'wall'
+        ? 'The display goes dark until someone shows something on it again. The project is not changed.'
+        : 'You can then show your project on it.';
+}
+
+/** The toast once it has stopped. */
+export function stoppedMessage(stopped: Presenter, via: StopPath) {
+    if (stopped.loopResumes)
+        return `The ${stopped.loopResumes} loop plays on ${stopped.wallName} again`;
+    return via === 'wall'
+        ? `${stopped.wallName} shows nothing now`
+        : `The presentation on ${stopped.wallName} has stopped`;
+}
+
 /**
  * Ending a presentation without the room (decision 102): it names the wall and who is presenting,
  * says the room won't be asked, and ends exactly what it named. From a wall's page operators and
@@ -49,11 +67,7 @@ export function StopPresentationDialog({
         onSuccess: (stopped) => {
             void queryClient.invalidateQueries({ queryKey: ['walls'] });
             void queryClient.invalidateQueries({ queryKey: ['admin'] });
-            toast.success(
-                via === 'wall'
-                    ? `${stopped.wallName} shows nothing now`
-                    : `The presentation on ${stopped.wallName} has stopped`
-            );
+            toast.success(stoppedMessage(stopped, via));
             onOpenChange(false);
             onStopped?.(stopped);
         },
@@ -62,10 +76,6 @@ export function StopPresentationDialog({
             toast.error(e.message || 'Could not stop the presentation');
         }
     });
-    const consequence =
-        via === 'wall'
-            ? 'The display goes dark until someone shows something on it again. The project is not changed.'
-            : 'You can then show your project on it.';
     return (
         <ConfirmDialog
             open={open}
@@ -76,7 +86,7 @@ export function StopPresentationDialog({
                 isPending
                     ? `Checking what ${wallName} shows…`
                     : presenter
-                      ? `${presenterLine(presenter)} The room won’t be asked: it ends now. ${consequence}`
+                      ? `${presenterLine(presenter)} The room won’t be asked: it ends now. ${stopConsequence(presenter, via)}`
                       : `${wallName} is not presenting anything you can stop here.`
             }
             confirmLabel={via === 'wall' ? 'Clear display' : 'Stop the presentation'}
