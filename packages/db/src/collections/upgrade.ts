@@ -3,17 +3,146 @@ import { type Db, type Document, ObjectId } from 'mongodb';
 import { createCollections, numberExistingReleases, moveStoredBackgrounds } from './index';
 import { RolesCollection } from './roles.collection';
 import { migrateProjectV1ToV2 } from './stageMigrations';
+import { matchesSnapshot } from './versions.collection';
+
+/** Inspect both sides of every saved pair, without loading slide payloads or guessing a Git ref. */
+async function checkVersions(db: Db, published: Set<string>, failures: string[]) {
+    const pins = new Map<string, Document>();
+    for await (const pin of db.collection<Document & { _id: string }>('workspaceReleases').find(
+        {},
+        {
+            projection: { project: 1, stage: 1, source: 1, artifact: 1 }
+        }
+    ))
+        pins.set(pin._id, pin);
+    const snapshots = new Map<string, Document>();
+    for await (const row of db.collection('commits').find(
+        {
+            $or: [
+                { versionId: { $exists: true } },
+                { releaseArtifact: { $exists: true } },
+                {
+                    _id: {
+                        $in: [...published, ...pins.keys()]
+                            .filter((id) => ObjectId.isValid(id))
+                            .map((id) => new ObjectId(id))
+                    }
+                }
+            ]
+        },
+        {
+            projection: {
+                projectId: 1,
+                stageId: 1,
+                workspaceBranch: 1,
+                isMutableHead: 1,
+                isAutoSave: 1,
+                versionId: 1,
+                releaseArtifact: 1
+            }
+        }
+    ))
+        snapshots.set(String(row._id), row);
+
+    const legacyPublications: { snapshot: string; source: string | null }[] = [];
+    for (const [id, pin] of pins) {
+        const row = snapshots.get(id);
+        if (
+            !row ||
+            row.isMutableHead ||
+            row.isAutoSave ||
+            String(row.projectId) !== pin.project ||
+            (row.stageId ?? 'main') !== pin.stage ||
+            !pin.artifact ||
+            !pin.source
+        )
+            failures.push('Invalid release pin on ' + id);
+    }
+    const paired = new Set<string>();
+    for await (const row of db.collection('versions').find({})) {
+        const id = String(row._id);
+        if (
+            !Array.isArray(row.snapshots) ||
+            row.snapshots.some((link: Document) => !link?.stageId || !link.commitId) ||
+            typeof row.branch !== 'string' ||
+            (row.sourceCommit !== null && !/^[a-f0-9]{40}$/.test(row.sourceCommit))
+        ) {
+            failures.push('Invalid saved version ' + id);
+            continue;
+        }
+        const version = {
+            id,
+            projectId: row.projectId,
+            branch: row.branch,
+            snapshots: row.snapshots
+        };
+        for (const { commitId } of version.snapshots) {
+            const snapshot = snapshots.get(commitId);
+            if (
+                !snapshot ||
+                !matchesSnapshot(version, {
+                    id: commitId,
+                    projectId: String(snapshot.projectId),
+                    versionId: snapshot.versionId,
+                    workspaceBranch: snapshot.workspaceBranch,
+                    stageId: snapshot.stageId,
+                    isMutableHead: snapshot.isMutableHead,
+                    isAutoSave: snapshot.isAutoSave
+                })
+            ) {
+                failures.push('Invalid snapshot ' + commitId + ' in version ' + id);
+                continue;
+            }
+            paired.add(commitId);
+            const pin = pins.get(commitId);
+            if (
+                (pin && pin.source !== row.sourceCommit) ||
+                ((published.has(commitId) || snapshot.releaseArtifact) && row.sourceCommit && !pin)
+            )
+                failures.push('Release source mismatch on ' + commitId);
+            if ((published.has(commitId) || pin) && row.build?.status !== 'passed')
+                failures.push('Unvalidated release on ' + commitId);
+        }
+    }
+    for (const [id, row] of snapshots) {
+        const pin = pins.get(id);
+        if (
+            row.releaseArtifact !== undefined &&
+            row.releaseArtifact !== (pin?.artifact ?? 'canvas')
+        )
+            failures.push('Release artifact mismatch on ' + id);
+        if (row.versionId != null && !paired.has(id)) failures.push('Broken version link on ' + id);
+        if (row.versionId == null && published.has(id))
+            legacyPublications.push({ snapshot: id, source: pin?.source ?? null });
+    }
+    return legacyPublications.sort((a, b) => a.snapshot.localeCompare(b.snapshot));
+}
 
 async function checkReferences(db: Db) {
+    const published = new Set<string>();
     const failures: string[] = [];
     const commits = db.collection('commits');
-    async function reference(project: unknown, id: unknown, stage?: string, slide?: string) {
+    async function reference(
+        project: unknown,
+        id: unknown,
+        stage?: string,
+        slide?: string,
+        publication = false
+    ) {
         const key = String(id);
         const found =
             ObjectId.isValid(key) &&
             (await commits.findOne(
                 { _id: new ObjectId(key) },
-                { projection: { projectId: 1, stageId: 1, 'content.slides.id': 1 } }
+                {
+                    projection: {
+                        projectId: 1,
+                        stageId: 1,
+                        isMutableHead: 1,
+                        isAutoSave: 1,
+                        'content.slides.id': 1
+                    }
+                }
             ));
         if (
             !found ||
@@ -22,6 +151,11 @@ async function checkReferences(db: Db) {
             (slide && !found.content?.slides?.some((s: Document) => s.id === slide))
         )
             failures.push('Unresolved reference ' + key + ' in ' + String(project));
+        else if (publication) {
+            if (found.isMutableHead || found.isAutoSave)
+                failures.push('Publication must be an immutable saved snapshot ' + key);
+            else published.add(key);
+        }
     }
     for await (const row of db.collection('projects').find({})) {
         if (row.customPort != null) failures.push('Replace customPort on ' + String(row._id));
@@ -29,8 +163,9 @@ async function checkReferences(db: Db) {
         if (!project.stages?.some((stage: Document) => stage.id === project.defaultStageId))
             failures.push('Invalid default stage on ' + String(row._id));
         for (const stage of project.stages ?? []) {
-            for (const id of [stage.headCommitId, stage.publishedCommitId])
-                if (id) await reference(row._id, id, stage.id);
+            if (stage.headCommitId) await reference(row._id, stage.headCommitId, stage.id);
+            if (stage.publishedCommitId)
+                await reference(row._id, stage.publishedCommitId, stage.id, undefined, true);
         }
     }
     let bindings = 0,
@@ -58,9 +193,21 @@ async function checkReferences(db: Db) {
             !['live', 'signage', 'gallery'].includes(wall.boundSource)
         )
             failures.push('Incomplete binding on ' + wall.wallId);
-        else await reference(wall.boundProjectId, wall.boundCommitId, undefined, wall.boundSlideId);
+        else
+            await reference(
+                wall.boundProjectId,
+                wall.boundCommitId,
+                undefined,
+                wall.boundSlideId,
+                wall.boundSource !== 'live'
+            );
     }
-    return { failures, bindings, clearLive };
+    return {
+        failures,
+        bindings,
+        clearLive,
+        legacyPublications: await checkVersions(db, published, failures)
+    };
 }
 
 /** Main to Studio, offline only. The plan is derived from durable data on every retry. */
@@ -69,7 +216,7 @@ export async function planUpgrade(db: Db) {
     const schemas: Record<string, number> = {};
     for (const repo of Object.values(repos))
         schemas[repo.collectionName] = await repo.upgradeSchema();
-    const { failures, bindings, clearLive } = await checkReferences(db);
+    const { failures, bindings, clearLive, legacyPublications } = await checkReferences(db);
     const signage = await repos.signageSlideshows.checkUpgrade();
     failures.push(...signage.failures);
     const unsupported = await db.collection('commits').findOne(
@@ -131,6 +278,7 @@ export async function planUpgrade(db: Db) {
         retireSignageIndex: signage.retire,
         accounts,
         accessReview,
+        legacyPublications,
         bindings,
         clearLive,
         releases: releases.plan.length,

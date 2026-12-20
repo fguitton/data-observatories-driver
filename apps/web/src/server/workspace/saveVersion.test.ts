@@ -68,6 +68,8 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
         },
         announce: async () => {}
     };
+    const versionId = versions.newId();
+    const snapshots: { stageId: string; commitId: string }[] = [];
     const heads: Record<string, string> = {};
     for (const stage of ['wide', 'tall']) {
         const head = await commits.insert({
@@ -81,7 +83,7 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
             isMutableHead: true
         });
         const row = (await commits.findById(head.id))!;
-        await commits.saveHeadSnapshot(head.id, row.contentRevision ?? 0, {
+        const commitId = await commits.saveHeadSnapshot(head.id, row.contentRevision ?? 0, {
             projectId: project,
             stageId: stage,
             parentId: null,
@@ -91,14 +93,28 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
             isAutoSave: false,
             isMutableHead: false,
             // Saved as a version, as Save version leaves it.
-            versionId: String(new ObjectId())
+            versionId
         });
+        snapshots.push({ stageId: stage, commitId });
         heads[stage] = head.id;
     }
     await commitFiles(
         repo,
         { ...(await repo.head()), files: [await repo.entry('src/a.ts', 'one\n')], dirty: true },
         'Start'
+    );
+    await db.client.withSession(async (session) =>
+        versions.stage(session, versionId, {
+            projectId: project,
+            branch: '',
+            kind: 'save',
+            git: true,
+            message: 'Start',
+            authorEmail: 'editor@example.test',
+            snapshots,
+            sourceCommit: (await repo.head()).commit,
+            build: { status: 'passed' }
+        })
     );
     const info = {
         id: project,
@@ -124,7 +140,20 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
     }
     const save = (message: string) =>
         saveVersion(deps, { project: info, branch: '', actor: 'amira@example.test', message });
-    return { commits, versions, repo, deps, info, heads, build, fault, edit, editCode, save };
+    return {
+        commits,
+        versions,
+        versionId,
+        repo,
+        deps,
+        info,
+        heads,
+        build,
+        fault,
+        edit,
+        editCode,
+        save
+    };
 }
 
 test.skipIf(!uri)(
@@ -197,7 +226,7 @@ test.skipIf(!uri)(
         withDb(async (db) => {
             const t = await setUp(db);
             expect(await t.save('Nothing')).toBeNull();
-            expect(await t.versions.count()).toBe(0);
+            expect(await t.versions.count()).toBe(1);
             expect((await noChanges(t.deps, t.info, '', 'wide')).message).toBe(
                 'No changes since version 1.'
             );
@@ -230,7 +259,7 @@ test.skipIf(!uri)(
             );
             const pushed = await t.repo.head();
             expect(pushed.commit).not.toBe(first.sourceCommit);
-            expect(await t.versions.count()).toBe(1);
+            expect(await t.versions.count()).toBe(2);
 
             const saved = (await t.save('After the push'))!;
 
@@ -298,7 +327,7 @@ test.skipIf(!uri)(
                 contentRevision: wide.contentRevision
             });
             expect(await t.commits.count({ isMutableHead: false })).toBe(snapshots);
-            expect(await t.versions.count()).toBe(0);
+            expect(await t.versions.count()).toBe(1);
             expect(t.build.runs).toBe(0);
         })
 );
@@ -407,7 +436,7 @@ test.skipIf(!uri)(
                 return task();
             };
             expect(await t.save('Stale save').catch((e) => e)).toBeInstanceOf(WorkspaceError);
-            expect(await t.versions.count()).toBe(0);
+            expect(await t.versions.count()).toBe(1);
             const saved = await t.save('Retry');
             expect(saved?.sourceCommit).toBe((await t.repo.head()).commit);
             // oxlint-disable-next-line repo/no-direct-db-collection -- seed only the persisted stage pointers in this disposable database
@@ -418,6 +447,14 @@ test.skipIf(!uri)(
                     { $set: { 'stages.0.headCommitId': new ObjectId() } }
                 );
             expect(await t.save('Wrong pointer').catch((e) => e)).toBeInstanceOf(WorkspaceError);
-            expect(await t.versions.count()).toBe(1);
+            expect(await t.versions.count()).toBe(2);
         })
+);
+
+test.skipIf(!uri)('a missing paired record is not a successful unchanged save', async () =>
+    withDb(async (db) => {
+        const t = await setUp(db);
+        await t.versions.delete(t.versionId);
+        await expect(t.save('Save')).rejects.toThrow('broken version link');
+    })
 );

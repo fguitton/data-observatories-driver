@@ -1,4 +1,4 @@
-import type { PublicDoc } from '@repo/db/collections';
+import { matchesSnapshot, type PublicDoc } from '@repo/db/collections';
 import type { CommitDocument, VersionBuild, VersionDocument } from '@repo/db/documents';
 import type { ClientSession } from 'mongodb';
 
@@ -186,7 +186,7 @@ export async function saveVersion(
                 row: NonNullable<Awaited<ReturnType<MergeDeps['commits']['readCanvasHead']>>>;
                 changed: boolean;
             }[] = [];
-            const savedWith = new Set<string>();
+            const parents: Commit[] = [];
             for (const copy of copies) {
                 const head = await deps.commits.readCanvasHead(copy.head);
                 if (!head?.isMutableHead)
@@ -201,15 +201,19 @@ export async function saveVersion(
                     !saved(parent) ||
                     !parent.versionId ||
                     !same(parent.content.slides, head.content.slides);
-                if (parent?.versionId) savedWith.add(parent.versionId);
+                if (parent?.versionId) parents.push(parent);
                 heads.push({ ...copy, row: head, changed });
             }
             const sourceCommit = commit?.commit ?? (code.commit || null);
             // A push is not a version by itself (VER-31), but Save version saves the code as it is
             // now: code pushed since the last version is saved with the current slides.
-            const codeMoved = (await deps.versions.findByIds([...savedWith])).some(
-                (v) => v.sourceCommit !== sourceCommit
-            );
+            const versions = await deps.versions.findByIds(parents.map((p) => p.versionId!));
+            if (parents.some((parent) => !versions.some((v) => matchesSnapshot(v, parent))))
+                throw new WorkspaceError(
+                    'A saved snapshot has a broken version link. Ask an administrator to check the version history.',
+                    409
+                );
+            const codeMoved = versions.some((v) => v.sourceCommit !== sourceCommit);
             const unchanged = !commit && !codeMoved && !heads.some((h) => h.changed);
             const id = deps.versions.newId();
             return deps.workspace.client.withSession((session) =>

@@ -91,7 +91,8 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
     }
     async function save(head: string, message: string) {
         const row = (await commits.findById(head))!;
-        return commits.saveHeadSnapshot(head, row.contentRevision ?? 0, {
+        const versionId = deps.versions.newId();
+        const commitId = await commits.saveHeadSnapshot(head, row.contentRevision ?? 0, {
             projectId: project,
             stageId: 'wide',
             ...(row.workspaceBranch ? { workspaceBranch: row.workspaceBranch } : {}),
@@ -102,8 +103,23 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
             isAutoSave: false,
             isMutableHead: false,
             // Saved as a version, as Save version leaves it.
-            versionId: String(new ObjectId())
+            versionId
         });
+        const branch = row.workspaceBranch ?? '';
+        await db.client.withSession(async (session) =>
+            deps.versions.stage(session, versionId, {
+                projectId: project,
+                branch,
+                kind: 'save',
+                git: true,
+                message,
+                authorEmail: 'editor@example.test',
+                snapshots: [{ stageId: 'wide', commitId }],
+                sourceCommit: (await (branch ? main.at(branch) : main).head()).commit,
+                build: { status: 'passed' }
+            })
+        );
+        return commitId;
     }
     // Main: one saved version of slide "intro" with two shapes, and code with one file.
     const start: Slides = [
@@ -120,8 +136,8 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
         isAutoSave: false,
         isMutableHead: true
     });
-    const v1 = await save(mainHead.id, 'Start');
     await code(main, { 'src/a.ts': lines('a', 'b', 'c', 'd') });
+    const v1 = await save(mainHead.id, 'Start');
     // The branch, as Studio makes one: Git ref from main's code, slides from main's version.
     const created = await createSourceBranch(main, await main.head(), 'lena/rework');
     const key = created._id.slice(25);
@@ -216,8 +232,8 @@ test.skipIf(!uri)(
                 { id: 'added', order: 1, name: 'Added', layers: [] },
                 { id: 'map', order: 2, name: 'Map', layers: [shape(1)] }
             ]);
-            const branchVersion = await t.save(t.branchHead, 'Resize and add');
             await t.code(t.main.at(t.key), { 'src/a.ts': lines('a', 'b', 'c', 'D') });
+            const branchVersion = await t.save(t.branchHead, 'Resize and add');
 
             const [before] = await branchDivergence(t.deps, t.info, 'wide');
             expect(before).toEqual({
@@ -314,14 +330,14 @@ test.skipIf(!uri)(
                 { id: 'intro', order: 0, name: 'Intro', layers: [shape(1, { cx: 5 }), shape(2)] },
                 { id: 'map', order: 1, name: 'Map', layers: [shape(1)] }
             ]);
+            await t.code(t.main, { 'src/a.ts': lines('main', 'b', 'c', 'd') });
+            await t.code(t.main.at(t.key), { 'src/a.ts': lines('branch', 'b', 'c', 'd') });
             await t.save(t.mainHead, 'Main');
             await t.edit(t.branchHead, [
                 { id: 'intro', order: 0, name: 'Intro', layers: [shape(1, { cx: 9 }), shape(2)] },
                 { id: 'map', order: 1, name: 'Map', layers: [shape(1)] }
             ]);
             await t.save(t.branchHead, 'Branch');
-            await t.code(t.main, { 'src/a.ts': lines('main', 'b', 'c', 'd') });
-            await t.code(t.main.at(t.key), { 'src/a.ts': lines('branch', 'b', 'c', 'd') });
             const head = (await t.commits.findById(t.mainHead))!;
             const code = await t.main.head();
             const attempt = async () =>

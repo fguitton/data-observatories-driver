@@ -212,3 +212,93 @@ test.skipIf(!uri)(
     },
     30000
 );
+
+test.skipIf(!uri)(
+    'preflight distinguishes historic slides from broken pairs, unsafe publications and conflicting pins',
+    async () => {
+        const client = await MongoClient.connect(uri!);
+        const db = client.db('pinned_' + new ObjectId());
+        try {
+            const projectId = new ObjectId(),
+                id = new ObjectId(),
+                version = new ObjectId();
+            const commits = db.collection('commits');
+            const versions = db.collection('versions');
+            const snapshot = { commitId: String(id), stageId: 'main' };
+            await db.collection('projects').insertOne({
+                _id: projectId,
+                _version: 3,
+                workspaceVersion: 1,
+                defaultStageId: 'main',
+                stages: [{ id: 'main', publishedCommitId: id }]
+            });
+            await commits.insertOne({
+                _id: id,
+                _version: 3,
+                projectId,
+                stageId: 'main',
+                createdAt: 1,
+                content: { slides: [] },
+                isMutableHead: true
+            });
+            await assert.rejects(applyUpgrade(db), /immutable saved/);
+            await commits.updateOne(
+                { _id: id },
+                { $set: { isMutableHead: false, isAutoSave: true } }
+            );
+            await assert.rejects(applyUpgrade(db), /immutable saved/);
+            await commits.updateOne({ _id: id }, { $set: { isAutoSave: false } });
+            expect(await planUpgrade(db)).toMatchObject({
+                failures: [],
+                legacyPublications: [{ snapshot: String(id), source: null }]
+            });
+            await commits.updateOne({ _id: id }, { $set: { versionId: String(version) } });
+            await assert.rejects(applyUpgrade(db), /Broken version link/);
+            const pair = {
+                _id: version,
+                _version: 1,
+                branch: '',
+                projectId: String(projectId),
+                snapshots: [snapshot],
+                sourceCommit: null,
+                build: { status: 'passed' }
+            };
+            await versions.insertOne({ ...pair });
+            for (const invalid of [
+                { projectId: String(new ObjectId()) },
+                { branch: 'wrong' },
+                { snapshots: [snapshot, snapshot] },
+                { snapshots: [{ ...snapshot, stageId: 'other' }] },
+                { snapshots: [{ ...snapshot, commitId: String(new ObjectId()) }] }
+            ]) {
+                await versions.updateOne({ _id: version }, { $set: invalid });
+                await assert.rejects(applyUpgrade(db), /Invalid snapshot/);
+                await versions.replaceOne({ _id: version }, { ...pair });
+            }
+            await db
+                .collection<{
+                    _id: string;
+                    project: string;
+                    stage: string;
+                    source: string;
+                    artifact: string;
+                }>('workspaceReleases')
+                .insertOne({
+                    _id: String(id),
+                    project: String(projectId),
+                    stage: 'main',
+                    source: 'a'.repeat(40),
+                    artifact: 'bundle'
+                });
+            await assert.rejects(applyUpgrade(db), /source mismatch/);
+            await versions.updateOne({ _id: version }, { $set: { sourceCommit: 'a'.repeat(40) } });
+            await commits.updateOne({ _id: id }, { $set: { releaseArtifact: 'canvas' } });
+            await assert.rejects(applyUpgrade(db), /artifact mismatch/);
+            await commits.updateOne({ _id: id }, { $set: { releaseArtifact: 'bundle' } });
+            expect(await planUpgrade(db)).toMatchObject({ failures: [], legacyPublications: [] });
+        } finally {
+            await db.dropDatabase();
+            await client.close();
+        }
+    }
+);
