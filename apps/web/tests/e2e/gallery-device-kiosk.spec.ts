@@ -258,29 +258,20 @@ test('a room Gallery at 1920 × 1080 shows three large cards across', async ({ b
     }
 });
 
-// Flow review 16 (D03): the card opens large in place, with Preview beside Show on display.
-test('an opened card is large, with Preview and Show on display', async ({ browser }) => {
+// Flow review 16 (D03): the card opens large in place, with Show on display. There is no
+// Preview: the Gallery only shows on the wall (decision 50).
+test('an opened card is large, with Show on display and no Preview', async ({ browser }) => {
     const manifest = readHarnessManifest();
     const { page } = await openDevice(browser, manifest);
     try {
         await page.setViewportSize({ width: 1920, height: 1080 });
         await page.getByRole('button', { name: PROJECT, exact: true }).click();
         const card = page.getByRole('dialog').filter({ hasText: PROJECT });
-        const preview = card.getByRole('button', { name: 'Preview' });
-        await expect(preview).toBeVisible();
         await expect(card.getByRole('button', { name: 'Show on display' })).toBeVisible();
+        await expect(card.getByRole('button', { name: 'Preview' })).toHaveCount(0);
         await expect
             .poll(async () => (await card.boundingBox())?.width ?? 0)
             .toBeGreaterThanOrEqual(880);
-        if (await preview.isEnabled()) {
-            await preview.click();
-            await expect(card.getByRole('figure', { name: `Preview of ${PROJECT}` })).toBeVisible();
-            await expect(preview).toHaveAttribute('aria-pressed', 'true');
-        } else {
-            await expect(preview).toHaveAccessibleDescription(
-                'This presentation has no preview images yet.'
-            );
-        }
         await card.getByRole('button', { name: 'Close' }).click();
     } finally {
         await page.context().close();

@@ -1,6 +1,5 @@
 import {
     CircleNotchIcon,
-    EyeIcon,
     InfoIcon,
     PlayIcon,
     SignInIcon,
@@ -12,7 +11,6 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObjec
 import { cn } from '../lib/utils';
 import { Badge } from './badge';
 import { Button, buttonVariants } from './button';
-import { CardPreview } from './card-preview';
 import {
     ControllerActions,
     GALLERY_CONTROLLER_MESSAGE,
@@ -348,10 +346,6 @@ function ProjectCardDialogBody({
     const [showError, setShowError] = useState<string | null>(null);
     const [activeWallId, setActiveWallId] = useState<string | null>(null);
     const [aboutOpen, setAboutOpen] = useState(false);
-    const [previewing, setPreviewing] = useState(false);
-    const previewImages =
-        project.images ??
-        (project.imageUrl ? [{ src: project.imageUrl, blurhash: project.blurhash }] : []);
 
     const hasController = Boolean(activeWallId);
     const isFullscreen = state === 'fullscreen';
@@ -514,19 +508,15 @@ function ProjectCardDialogBody({
     return (
         <>
             <div className="relative">
-                {previewing && previewImages.length ? (
-                    <CardPreview images={previewImages} name={project.name} />
-                ) : (
-                    <MorphingDialogImage
-                        src={project.imageUrl}
-                        blurhash={project.blurhash}
-                        sizes={project.sizes}
-                        images={project.images}
-                        alt={project.name}
-                        state="opened"
-                        className="aspect-[2.15/1] h-auto w-full object-cover"
-                    />
-                )}
+                <MorphingDialogImage
+                    src={project.imageUrl}
+                    blurhash={project.blurhash}
+                    sizes={project.sizes}
+                    images={project.images}
+                    alt={project.name}
+                    state="opened"
+                    className="aspect-[2.15/1] h-auto w-full object-cover"
+                />
                 {format ? <FormatChip format={format} /> : null}
                 {presenting ? <PresentingChip overImage /> : null}
                 <button
@@ -567,25 +557,6 @@ function ProjectCardDialogBody({
                         </div>
                     ) : null}
                     <div className="mt-2 flex min-h-touch-primary items-center justify-end gap-4">
-                        {/* Flow review 16: Preview beside Show on display, never silently absent. */}
-                        <Button
-                            variant="outline"
-                            size="touch-primary"
-                            aria-pressed={previewing}
-                            disabled={!previewImages.length}
-                            aria-describedby={
-                                previewImages.length ? undefined : reasonId + '-preview'
-                            }
-                            onClick={() => setPreviewing(!previewing)}
-                        >
-                            <EyeIcon />
-                            Preview
-                        </Button>
-                        {previewImages.length ? null : (
-                            <span id={reasonId + '-preview'} className="sr-only">
-                                This presentation has no preview images yet.
-                            </span>
-                        )}
                         {onShowOnWall && wallId ? (
                             isShowing && wait ? (
                                 // In the card, so cancelling never closes it (decision 112).
