@@ -186,6 +186,7 @@ export async function saveVersion(
                 row: NonNullable<Awaited<ReturnType<MergeDeps['commits']['readCanvasHead']>>>;
                 changed: boolean;
             }[] = [];
+            const savedWith = new Set<string>();
             for (const copy of copies) {
                 const head = await deps.commits.readCanvasHead(copy.head);
                 if (!head?.isMutableHead)
@@ -200,11 +201,16 @@ export async function saveVersion(
                     !saved(parent) ||
                     !parent.versionId ||
                     !same(parent.content.slides, head.content.slides);
+                if (parent?.versionId) savedWith.add(parent.versionId);
                 heads.push({ ...copy, row: head, changed });
             }
             const sourceCommit = commit?.commit ?? (code.commit || null);
-            // Pushed commits are not versions yet (VER-31); only unsaved code edits count here.
-            if (!commit && !heads.some((h) => h.changed)) return null;
+            // A push is not a version by itself (VER-31), but Save version saves the code as it is
+            // now: code pushed since the last version is saved with the current slides.
+            const codeMoved = (await deps.versions.findByIds([...savedWith])).some(
+                (v) => v.sourceCommit !== sourceCommit
+            );
+            if (!commit && !codeMoved && !heads.some((h) => h.changed)) return null;
             const id = deps.versions.newId();
             return deps.workspace.client.withSession((session) =>
                 session.withTransaction(

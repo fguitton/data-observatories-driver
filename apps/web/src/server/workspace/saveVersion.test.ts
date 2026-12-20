@@ -51,6 +51,7 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
             ensureIndexes: () => versions.ensureIndexes(),
             newId: () => versions.newId(),
             setBuild: (id, result) => versions.setBuild(id, result),
+            findByIds: (ids) => versions.findByIds(ids),
             stage: (session, id, data) => {
                 if (fault.versionWrite) throw Error('The server stopped.');
                 return versions.stage(session, id, data);
@@ -198,6 +199,38 @@ test.skipIf(!uri)(
             expect((await noChanges(t.deps, t.info, '', 'tall')).message).toBe(
                 'No changes since version 2.'
             );
+            expect(await t.save('Again')).toBeNull();
+        })
+);
+
+test.skipIf(!uri)(
+    'code pushed since the last version is saved with the current slides, though a push is no version',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            await t.edit('wide', [slide('intro', 'Wider')]);
+            const first = (await t.save('First'))!;
+            expect(await t.save('Nothing')).toBeNull();
+            // A push moves the branch's code without making a version (VER-31).
+            await commitFiles(
+                t.repo,
+                {
+                    ...(await t.repo.head()),
+                    files: [await t.repo.entry('src/a.ts', 'pushed\n')],
+                    dirty: true
+                },
+                'Pushed'
+            );
+            const pushed = await t.repo.head();
+            expect(pushed.commit).not.toBe(first.sourceCommit);
+            expect(await t.versions.count()).toBe(1);
+
+            const saved = (await t.save('After the push'))!;
+
+            expect(saved).toMatchObject({ git: false, sourceCommit: pushed.commit, code: null });
+            expect(await t.versions.findById(saved.id)).toMatchObject({
+                sourceCommit: pushed.commit
+            });
             expect(await t.save('Again')).toBeNull();
         })
 );

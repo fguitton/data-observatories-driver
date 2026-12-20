@@ -66,7 +66,10 @@ export type MergeDeps = {
             }
         ): Promise<string>;
     };
-    versions: Pick<VersionsCollection, 'ensureIndexes' | 'newId' | 'stage' | 'setBuild'>;
+    versions: Pick<
+        VersionsCollection,
+        'ensureIndexes' | 'newId' | 'stage' | 'setBuild' | 'findByIds'
+    >;
     /** Confirms every gateway has stored its open editors' slide edits for a working copy. */
     flush(commitId: string): Promise<boolean>;
     /** Runs a task that rewrites a working copy, serialised with editors' saves. */
