@@ -60,3 +60,61 @@ rehearsal(
         expect(await bytes(db, 'audits')).toEqual(restored);
     }
 );
+
+const layout = { columns: 2, rows: 1, screenWidth: 1920, screenHeight: 1080 };
+async function fixture(db: Db, stageId = 'main') {
+    const projectId = new ObjectId(),
+        head = new ObjectId(),
+        published = new ObjectId();
+    const stage = { id: stageId, layout, headCommitId: head, publishedCommitId: published };
+    const projects = db.collection('projects'),
+        commits = db.collection('commits');
+    await projects.insertOne({
+        _id: projectId,
+        _version: 2,
+        defaultStageId: stageId,
+        stages: [stage]
+    });
+    const content = { slides: [{ id: 'a', order: 0, name: 'A', layers: [] }] };
+    const saved = { projectId, stageId, _version: 2, content, createdAt: 123, isAutoSave: false };
+    await commits.insertMany([
+        { ...saved, _id: published, isMutableHead: false },
+        { ...saved, _id: head, parentId: published, isMutableHead: true }
+    ]);
+    return { projects, commits, projectId, head, published, stage };
+}
+
+for (const stage of ['main', 'wide'])
+    rehearsal('legacy stage survives first open and save on ' + stage, async (db) => {
+        const { commits, head, published, projectId } = await fixture(db, stage);
+        if (stage === 'main')
+            await commits.updateOne(
+                { _id: head },
+                { $set: { _version: 3 }, $unset: { stageId: '' } }
+            );
+        else {
+            await commits.updateOne({ _id: head }, { $unset: { stageId: '' } });
+            const before = await bytes(db, 'commits');
+            await assert.rejects(apply(db), /Unknown commit format/);
+            expect(await bytes(db, 'commits')).toEqual(before);
+            await commits.updateOne({ _id: head }, { $set: { stageId: stage } });
+        }
+        const first = await apply(db);
+        expect(first.failures).toEqual([]);
+        expect(await commits.countDocuments({ stageId: stage, _version: 3 })).toBe(2);
+        const repo = createCollections(db).commits;
+        expect(
+            (
+                await repo.ensureMainHead(
+                    String(projectId),
+                    stage,
+                    String(head),
+                    'owner@example.test'
+                )
+            ).id
+        ).toBe(String(head));
+        const draft = await repo.readCanvasHead(String(head));
+        await repo.updateSlides(head, draft!.content.slides, 0);
+        expect((await repo.findById(published))!.stageId).toBe(stage);
+        expect((await apply(db)).schemas.commits).toBe(0);
+    });

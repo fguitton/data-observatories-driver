@@ -49,6 +49,10 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         2: migrateCommitV2ToV3
     };
 
+    protected repair(doc: Document) {
+        return migrateCommitV2ToV3(doc);
+    }
+
     /** One release counter per format, keyed `project:stage` (decisions 41 and 92). */
     private readonly releaseSequences: Collection<ReleaseSequence>;
 

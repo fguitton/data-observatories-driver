@@ -5,7 +5,7 @@ import { type Db, type Document, ObjectId } from 'mongodb';
 import { ALLOWED_DOMAINS_KEY, parseAllowedDomains } from '../signIn';
 import { createCollections, numberExistingReleases, moveStoredBackgrounds } from './index';
 import { RolesCollection } from './roles.collection';
-import { migrateProjectV1ToV2 } from './stageMigrations';
+import { commitStage, migrateProjectV1ToV2 } from './stageMigrations';
 import { inspectConfiguration, type UpgradeRuntime } from './upgradeConfig';
 import { inspectHistory, inspectSignage } from './upgradeReferences';
 import { matchesSnapshot } from './versions.collection';
@@ -57,7 +57,7 @@ async function checkVersions(db: Db, published: Set<string>, failures: string[])
             row.isMutableHead ||
             row.isAutoSave ||
             String(row.projectId) !== pin.project ||
-            (row.stageId ?? 'main') !== pin.stage ||
+            commitStage(row) !== pin.stage ||
             !pin.artifact ||
             !pin.source
         )
@@ -90,7 +90,7 @@ async function checkVersions(db: Db, published: Set<string>, failures: string[])
                     projectId: String(snapshot.projectId),
                     versionId: snapshot.versionId,
                     workspaceBranch: snapshot.workspaceBranch,
-                    stageId: snapshot.stageId,
+                    stageId: commitStage(snapshot),
                     isMutableHead: snapshot.isMutableHead,
                     isAutoSave: snapshot.isAutoSave
                 })
@@ -138,7 +138,7 @@ async function legacyDrafts(db: Db, failures: string[]) {
         )) {
         const head = String(row._id),
             project = String(row.projectId),
-            stage = row.stageId ?? 'main';
+            stage = commitStage(row);
         const raw = ObjectId.isValid(project)
             ? await db.collection('projects').findOne({ _id: new ObjectId(project) })
             : null;
@@ -246,7 +246,7 @@ async function checkReferences(db: Db) {
         if (
             !found ||
             String(found.projectId) !== String(project) ||
-            (stage && (found.stageId ?? 'main') !== stage) ||
+            (stage && commitStage(found) !== stage) ||
             (slide && !found.content?.slides?.some((s: Document) => s.id === slide))
         )
             failures.push('Unresolved reference ' + key + ' in ' + String(project));

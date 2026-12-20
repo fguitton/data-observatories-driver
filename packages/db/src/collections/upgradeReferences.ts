@@ -3,10 +3,20 @@ import { type Db, type Document, ObjectId } from 'mongodb';
 import type { SignageSlideshowDocument } from '../documents';
 import { stageLayoutsEqual } from '../schema';
 import type { PublicDoc } from './_base';
-import { migrateProjectV1ToV2 } from './stageMigrations';
+import { commitStage, migrateProjectV1ToV2 } from './stageMigrations';
 
 /** Only IDs and flags, never canvases. Traverse iteratively for long histories. */
 export async function inspectHistory(db: Db, failures: string[]) {
+    const formats = new Map<string, Set<string>>();
+    for await (const raw of db
+        .collection('projects')
+        .find({}, { projection: { _version: 1, stages: 1 } })) {
+        const project = (raw._version ?? 0) < 2 ? migrateProjectV1ToV2(raw) : raw;
+        formats.set(
+            String(raw._id),
+            new Set((project.stages ?? []).map((item: Document) => item.id))
+        );
+    }
     const graph = new Map<string, Document>();
     const warnings: string[] = [];
     for await (const row of db.collection('commits').find(
@@ -21,8 +31,13 @@ export async function inspectHistory(db: Db, failures: string[]) {
                 mergeParentId: 1
             }
         }
-    ))
+    )) {
+        if (!formats.get(String(row.projectId))?.has(commitStage(row)))
+            failures.push(
+                'Unknown commit format on ' + String(row._id) + ' in ' + String(row.projectId)
+            );
         graph.set(String(row._id), row);
+    }
     const visited = new Set<string>();
     const visiting = new Set<string>();
     for (const root of graph.keys()) {
@@ -53,7 +68,7 @@ export async function inspectHistory(db: Db, failures: string[]) {
                 }
                 if (
                     String(parent.projectId) !== String(row.projectId) ||
-                    (parent.stageId ?? 'main') !== (row.stageId ?? 'main')
+                    commitStage(parent) !== commitStage(row)
                 ) {
                     failures.push('Parent from a different project or format on ' + id);
                     continue;
@@ -123,7 +138,7 @@ export async function inspectSignage(
                 },
                 { projection: { stageId: 1 } }
             );
-            if (found && (found.stageId ?? 'main') === stage.id) playable++;
+            if (found && commitStage(found) === stage.id) playable++;
         }
         if (
             invalid.length ||

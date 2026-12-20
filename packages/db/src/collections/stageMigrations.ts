@@ -39,6 +39,12 @@ export function migrateProjectV1ToV2(doc: Document): Document {
     };
 }
 
+// Before stages, the single format was Main. Partial slide writes on main could
+// stamp v3 without assigning that format. Never move an explicit format to Main.
+export function commitStage(row: Document): string {
+    return row.stageId ?? 'main';
+}
+
 export function migrateCommitV2ToV3(doc: Document): Document {
-    return { ...doc, stageId: 'main' };
+    return doc.stageId == null ? { ...doc, stageId: commitStage(doc) } : doc;
 }

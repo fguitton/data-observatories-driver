@@ -1,5 +1,5 @@
-import '@tanstack/react-start/server-only';
 import type { ClientSession, Db } from 'mongodb';
+import '@tanstack/react-start/server-only';
 import { ObjectId } from 'mongodb';
 
 import {
@@ -8,6 +8,7 @@ import {
     releaseSequenceKey,
     type ReleaseSequence
 } from './commits.collection';
+import { commitStage } from './stageMigrations';
 
 /** A saved version with a publish history, numbered already or not. */
 export type ReleaseCandidate = {
@@ -221,7 +222,7 @@ async function releaseCandidates(db: Db, session?: ClientSession): Promise<Relea
     return rows.map((r) => ({
         id: r._id.toHexString(),
         projectId: String(r.projectId),
-        stageId: r.stageId ?? 'main',
+        stageId: commitStage(r),
         firstPublishedAt: firstPublished.get(r._id.toHexString()),
         createdAt: r.createdAt instanceof Date ? r.createdAt.getTime() : Number(r.createdAt),
         ...(Object.hasOwn(r, 'releaseNumber') ? { releaseNumber: r.releaseNumber ?? NaN } : {})
