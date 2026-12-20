@@ -8,6 +8,7 @@ import { createObjectStore } from '../src/lib/assetStorage';
 
 const { values } = parseArgs({
     options: {
+        'acknowledge-signage': { type: 'boolean' },
         apply: { type: 'boolean' },
         offline: { type: 'boolean' },
         database: { type: 'string' },
@@ -23,6 +24,7 @@ try {
     if (values.apply && (!values.offline || values.database !== db.databaseName))
         throw Error('Stop all writers and confirm --offline --database NAME');
     const runtime = {
+        acknowledgeSignage: values['acknowledge-signage'],
         key: process.env.SERVER_CONFIG_ENCRYPTION_KEY,
         settings: process.env,
         namespace: (settings: Record<string, string | undefined>) =>

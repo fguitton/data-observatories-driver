@@ -5,6 +5,7 @@ import { createCollections, numberExistingReleases, moveStoredBackgrounds } from
 import { RolesCollection } from './roles.collection';
 import { migrateProjectV1ToV2 } from './stageMigrations';
 import { inspectConfiguration, type UpgradeRuntime } from './upgradeConfig';
+import { inspectHistory, inspectSignage } from './upgradeReferences';
 import { matchesSnapshot } from './versions.collection';
 
 /** Inspect both sides of every saved pair, without loading slide payloads or guessing a Git ref. */
@@ -234,6 +235,7 @@ async function checkReferences(db: Db) {
                         projectId: 1,
                         stageId: 1,
                         isMutableHead: 1,
+                        workspaceBranch: 1,
                         isAutoSave: 1,
                         'content.slides.id': 1
                     }
@@ -250,14 +252,19 @@ async function checkReferences(db: Db) {
             if (found.isMutableHead || found.isAutoSave)
                 failures.push('Publication must be an immutable saved snapshot ' + key);
             else published.add(key);
-        }
+        } else if (stage && (found.isAutoSave || found.workspaceBranch))
+            failures.push('Invalid main working copy ' + key);
     }
     for await (const row of db.collection('projects').find({})) {
         if (row.customPort != null) failures.push('Replace customPort on ' + String(row._id));
         const project = (row._version ?? 0) < 2 ? migrateProjectV1ToV2(row) : row;
         if (!project.stages?.some((stage: Document) => stage.id === project.defaultStageId))
             failures.push('Invalid default stage on ' + String(row._id));
+        const ids = new Set<string>();
         for (const stage of project.stages ?? []) {
+            if (typeof stage.id !== 'string' || !stage.id || ids.has(stage.id))
+                failures.push('Missing or duplicate format ID on ' + String(row._id));
+            ids.add(stage.id);
             if (stage.headCommitId) await reference(row._id, stage.headCommitId, stage.id);
             if (stage.publishedCommitId)
                 await reference(row._id, stage.publishedCommitId, stage.id, undefined, true);
@@ -401,6 +408,8 @@ export async function planUpgrade(db: Db, registrationChoice?: string, runtime?:
     const workingCopies = backgrounds.filter((r) => r.action === 'moved').length;
     return {
         database: db.databaseName,
+        historyWarnings: await inspectHistory(db, failures),
+        signage: await inspectSignage(db, repos.signageSlideshows.readForUpgrade()),
         configuration: await inspectConfiguration(db, failures, runtime),
         registration: await registrationPlan(db, failures, registrationChoice),
         schemas,
@@ -426,6 +435,10 @@ export async function applyUpgrade(
 ) {
     const check = async () => {
         const plan = await planUpgrade(db, registrationChoice, runtime);
+        if (runtime && plan.signage.review.length && !runtime.acknowledgeSignage)
+            throw Error(
+                'Review unplayable signage before applying. Repair it or pass --acknowledge-signage.'
+            );
         if (runtime && plan.configuration.unverified.length)
             throw Error(plan.configuration.unverified.join('\n'));
         if (plan.failures.length) throw Error(plan.failures.join('\n'));

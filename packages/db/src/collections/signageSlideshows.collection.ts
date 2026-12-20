@@ -88,6 +88,10 @@ export class SignageSlideshowsCollection extends BaseCollection<SignageSlideshow
     }
 
     /** No writeback here. The offline dry run must see the original index and rows. */
+    async *readForUpgrade() {
+        for await (const row of this.raw.find({ deletedAt: null }))
+            yield this.expose(this.fromDB(row));
+    }
     async checkUpgrade() {
         const failures: string[] = [];
         const indexes = await this.raw

@@ -591,3 +591,80 @@ test.skipIf(!uri)(
         }
     }
 );
+
+test.skipIf(!uri)(
+    'preflight checks ancestry, main pointers and scheduled playback before writes',
+    async () => {
+        const client = await MongoClient.connect(uri!);
+        const db = client.db('upgrade_' + new ObjectId());
+        try {
+            const commits = db.collection('commits'),
+                projects = db.collection('projects');
+            const projectId = new ObjectId(),
+                base = new ObjectId(),
+                head = new ObjectId();
+            const layout = { columns: 2, rows: 1, screenWidth: 1920, screenHeight: 1080 };
+            const stage = { id: 'wide', layout, headCommitId: head, publishedCommitId: base };
+            const row = {
+                _version: 3,
+                projectId,
+                stageId: 'wide',
+                content: { slides: [{ id: 'intro', layers: [] }] },
+                createdAt: 1
+            };
+            await commits.insertMany([
+                { ...row, _id: base },
+                { ...row, _id: head, isAutoSave: true, parentId: new ObjectId() }
+            ]);
+            await projects.insertOne({
+                _id: projectId,
+                _version: 2,
+                defaultStageId: 'wide',
+                stages: [stage, stage]
+            });
+            const errors = async () => (await planUpgrade(db)).failures.join(' ');
+            expect(await errors()).toContain('Missing parent');
+            expect(await errors()).toContain('duplicate format');
+            expect(await errors()).toContain('Invalid main');
+            await projects.updateOne({}, { $set: { stages: [stage] } });
+            await commits.updateOne(
+                { _id: head },
+                { $set: { isAutoSave: false, workspaceBranch: 'other', parentId: base } }
+            );
+            expect(await errors()).toContain('Invalid main');
+            await commits.updateOne({ _id: head }, { $unset: { workspaceBranch: '' } });
+            await commits.updateOne({ _id: base }, { $set: { mergeParentId: head } });
+            expect(await errors()).toContain('Cycle');
+            await commits.updateOne({ _id: base }, { $unset: { mergeParentId: '' } });
+            await db.collection('signageSlideshows').insertOne({
+                _version: 1,
+                layout,
+                enabled: true,
+                targetWallIds: ['wall'],
+                entries: [{ id: 'item', projectId: String(projectId), slideId: 'absent' }]
+            });
+            const runtime = { settings: {}, namespace: () => undefined };
+            const before = await planUpgrade(db);
+            expect(before.failures).toEqual([]);
+            expect(before.signage.review).toHaveLength(1);
+            await assert.rejects(
+                applyUpgrade(db, false, 'invite-only', runtime),
+                /unplayable signage/
+            );
+            expect((await projects.findOne({}))?._version).toBe(2);
+            await db
+                .collection('walls')
+                .insertOne({ _version: 2, wallId: 'wall', layoutTemplate: layout });
+            await db
+                .collection('signageSlideshows')
+                .updateOne({}, { $set: { 'entries.0.slideId': 'intro' } });
+            expect((await applyUpgrade(db, false, 'invite-only', runtime)).signage).toEqual({
+                warnings: [],
+                review: []
+            });
+        } finally {
+            await db.dropDatabase();
+            await client.close();
+        }
+    }
+);

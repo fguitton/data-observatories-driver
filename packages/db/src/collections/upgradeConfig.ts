@@ -4,6 +4,7 @@ import { decryptValue } from '../configEnvelope';
 import { destinationId, destinationKey } from '../storageDestination';
 
 export interface UpgradeRuntime {
+    acknowledgeSignage?: boolean;
     key?: string;
     settings: Record<string, string | undefined>;
     namespace: (settings: Record<string, string | undefined>) => string | undefined;

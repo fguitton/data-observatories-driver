@@ -1,0 +1,150 @@
+import { type Db, type Document, ObjectId } from 'mongodb';
+
+import type { SignageSlideshowDocument } from '../documents';
+import { stageLayoutsEqual } from '../schema';
+import type { PublicDoc } from './_base';
+import { migrateProjectV1ToV2 } from './stageMigrations';
+
+/** Only IDs and flags, never canvases. Traverse iteratively for long histories. */
+export async function inspectHistory(db: Db, failures: string[]) {
+    const graph = new Map<string, Document>();
+    const warnings: string[] = [];
+    for await (const row of db.collection('commits').find(
+        {},
+        {
+            projection: {
+                projectId: 1,
+                stageId: 1,
+                isMutableHead: 1,
+                isAutoSave: 1,
+                parentId: 1,
+                mergeParentId: 1
+            }
+        }
+    ))
+        graph.set(String(row._id), row);
+    const visited = new Set<string>();
+    const visiting = new Set<string>();
+    for (const root of graph.keys()) {
+        if (visited.has(root)) continue;
+        const stack = [{ id: root, exit: false }];
+        while (stack.length) {
+            const { id, exit } = stack.pop()!;
+            if (exit) {
+                visited.add(id);
+                visiting.delete(id);
+                continue;
+            }
+            if (visited.has(id)) continue;
+            if (visiting.has(id)) {
+                failures.push('Cycle in visual history at ' + id);
+                continue;
+            }
+            visiting.add(id);
+            stack.push({ id, exit: true });
+            const row = graph.get(id)!;
+            for (const ref of [row.parentId, row.mergeParentId]) {
+                if (ref == null) continue;
+                const key = String(ref),
+                    parent = graph.get(key);
+                if (!parent) {
+                    failures.push('Missing parent ' + key + ' on ' + id);
+                    continue;
+                }
+                if (
+                    String(parent.projectId) !== String(row.projectId) ||
+                    (parent.stageId ?? 'main') !== (row.stageId ?? 'main')
+                ) {
+                    failures.push('Parent from a different project or format on ' + id);
+                    continue;
+                }
+                if (parent.isMutableHead || parent.isAutoSave)
+                    warnings.push('Review legacy ancestry on ' + id + ' via ' + key);
+                stack.push({ id: key, exit: false });
+            }
+        }
+    }
+    return warnings;
+}
+
+/** Mirror the runner's published-format lookup using projections with no read-time writes. */
+export async function inspectSignage(
+    db: Db,
+    loops: AsyncIterable<PublicDoc<SignageSlideshowDocument>>
+) {
+    const warnings: string[] = [],
+        review: string[] = [];
+    const walls = new Map<string, Document>();
+    for await (const row of db
+        .collection('walls')
+        .find({}, { projection: { wallId: 1, layoutTemplate: 1 } }))
+        walls.set(row.wallId, row);
+    for await (const loop of loops) {
+        const targets = new Set(loop.schedule.flatMap((s) => s.wallIds));
+        const invalid = [...targets].filter((id) => {
+            const wall = walls.get(id);
+            return (
+                !wall ||
+                (wall.layoutTemplate &&
+                    (!loop.layout || !stageLayoutsEqual(wall.layoutTemplate, loop.layout)))
+            );
+        });
+        let playable = 0;
+        for (const entry of loop.entries) {
+            const id = entry?.projectId;
+            const row =
+                id && ObjectId.isValid(id)
+                    ? await db
+                          .collection('projects')
+                          .findOne(
+                              { _id: new ObjectId(id), deletedAt: null },
+                              { projection: { _version: 1, stages: 1, publishedCommitId: 1 } }
+                          )
+                    : null;
+            if (!row || !loop.layout) continue;
+            const project = (row._version ?? 0) < 2 ? migrateProjectV1ToV2(row) : row;
+            const stages =
+                project.stages?.filter(
+                    (stage: Document) =>
+                        !stage.archivedAt &&
+                        stage.layout &&
+                        stageLayoutsEqual(stage.layout, loop.layout)
+                ) ?? [];
+            const stage = stages[0];
+            const published = String(stage?.publishedCommitId);
+            if (stages.length !== 1 || !ObjectId.isValid(published)) continue;
+            const found = await db.collection('commits').findOne(
+                {
+                    _id: new ObjectId(published),
+                    projectId: row._id,
+                    'content.slides.id': entry.slideId,
+                    isMutableHead: { $ne: true },
+                    isAutoSave: { $ne: true }
+                },
+                { projection: { stageId: 1 } }
+            );
+            if (found && (found.stageId ?? 'main') === stage.id) playable++;
+        }
+        if (
+            invalid.length ||
+            playable !== loop.entries.length ||
+            (loop.enabled && targets.size && !playable)
+        ) {
+            const messages =
+                loop.enabled && targets.size && (!playable || invalid.length === targets.size)
+                    ? review
+                    : warnings;
+            messages.push(
+                'Loop ' +
+                    loop.id +
+                    ' has ' +
+                    playable +
+                    '/' +
+                    loop.entries.length +
+                    ' playable entries. Unavailable displays: ' +
+                    (invalid.join(', ') || 'none')
+            );
+        }
+    }
+    return { warnings, review };
+}
