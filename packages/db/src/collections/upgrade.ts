@@ -318,7 +318,7 @@ async function checkReferences(db: Db) {
     };
 }
 
-async function registrationPlan(db: Db, failures: string[], selection?: string) {
+async function registrationPlan(db: Db, failures: string[], selection?: string, baseURL?: string) {
     const rows = await db
         .collection('config')
         .find({ key: ALLOWED_DOMAINS_KEY }, { projection: { value: 1, encrypted: 1 } })
@@ -343,7 +343,14 @@ async function registrationPlan(db: Db, failures: string[], selection?: string) 
         }
         return { action: 'preserve', domains: stored.value as string[] };
     }
-    if (selection === undefined) return { action: 'choose', domains: [] };
+    // Never take the installation identity from a request host, email or proxy header.
+    if (selection === undefined) {
+        const host = baseURL && URL.canParse(baseURL) ? new URL(baseURL).hostname : '';
+        const imperial = host === 'imperial.ac.uk' || host.endsWith('.imperial.ac.uk');
+        const existing =
+            imperial && (await db.collection('user').findOne({}, { projection: { _id: 1 } }));
+        selection = existing ? 'imperial.ac.uk' : 'invite-only';
+    }
     const domains = selection === 'invite-only' ? [] : parseAllowedDomains(selection);
     if (!domains.length && selection !== 'invite-only')
         throw Error('Specify a domain or invite-only');
@@ -433,7 +440,12 @@ export async function planUpgrade(db: Db, registrationChoice?: string, runtime?:
         historyWarnings: await inspectHistory(db, failures),
         signage: await inspectSignage(db, repos.signageSlideshows.readForUpgrade()),
         configuration: await inspectConfiguration(db, failures, runtime),
-        registration: await registrationPlan(db, failures, registrationChoice),
+        registration: await registrationPlan(
+            db,
+            failures,
+            registrationChoice,
+            runtime?.settings.VITE_BASE_URL
+        ),
         schemas,
         retireAuditExpiry: auditExpiry.retire,
         retireSignageIndex: signage.retire,
@@ -467,10 +479,6 @@ export async function applyUpgrade(
             );
         if (plan.configuration.unverified.length && runtime)
             throw Error(plan.configuration.unverified.join('\n'));
-        if (plan.registration.action === 'choose')
-            throw Error(
-                'Choose --registration DOMAIN[,DOMAIN] or --registration invite-only for this installation.'
-            );
         if (!runtime)
             throw Error('Supply the resolved gateway settings before applying the upgrade.');
         return plan;
@@ -492,7 +500,7 @@ export async function applyUpgrade(
                         value: before.registration.domains,
                         encrypted: false,
                         version: 1,
-                        updatedBy: 'offline-upgrade',
+                        updatedBy: 'installation-upgrade',
                         updatedAt: new Date().toISOString()
                     }
                 },

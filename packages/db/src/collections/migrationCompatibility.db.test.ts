@@ -238,10 +238,7 @@ rehearsal(
         await fixture(db);
         const original = await bytes(db, 'projects');
         const config = db.collection('config');
-        await assert.rejects(
-            applyUpgrade(db, true, undefined, fixtureRuntime),
-            /Choose --registration/
-        );
+        expect((await planUpgrade(db, undefined, fixtureRuntime)).registration.domains).toEqual([]);
         await assert.rejects(applyUpgrade(db, true, 'invite-only'), /resolved gateway/);
         for (const [key, value] of Object.entries({
             MAP_TILE_TIMEOUT_MS: 'bad',

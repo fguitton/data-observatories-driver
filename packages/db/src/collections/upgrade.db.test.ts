@@ -540,7 +540,20 @@ test.skipIf(!uri)('admission policy is explicit, validated and preserved on repl
     try {
         const config = db.collection('config'),
             key = 'auth.allowedDomains';
-        expect((await planUpgrade(db)).registration.action).toBe('choose');
+        const site = (hostname: string) =>
+            planUpgrade(db, undefined, {
+                ...fixtureRuntime,
+                settings: { ...fixtureRuntime.settings, VITE_BASE_URL: 'https://' + hostname }
+            });
+        expect((await site('studio.imperial.ac.uk')).registration.domains).toEqual([]);
+        await db.collection('user').insertOne({ email: 'example@example.test', role: 'admin' });
+        expect((await site('studio.imperial.ac.uk')).registration.domains).toEqual([
+            'imperial.ac.uk'
+        ]);
+        expect((await site('imperial.ac.uk')).registration.domains).toEqual(['imperial.ac.uk']);
+        for (const host of ['imperial.ac.uk.example.test', 'notimperial.ac.uk', 'localhost'])
+            expect((await site(host)).registration.domains).toEqual([]);
+        await db.collection('user').deleteMany({});
         expect((await planUpgrade(db, 'imperial.ac.uk')).registration.domains).toEqual([
             'imperial.ac.uk'
         ]);
