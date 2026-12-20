@@ -8,7 +8,7 @@ import { env, bootHealth } from '@repo/env';
 import handler, { createServerEntry } from '@tanstack/react-start/server-entry';
 import { MongoClient } from 'mongodb';
 
-import { objectStore, createObjectStore } from '~/lib/assetStorage';
+import { objectStore } from '~/lib/assetStorage';
 import { startMediaWorker } from '~/lib/jobs/mediaWorker';
 import { UPLOAD_DIR, TMP_DIR, ASSET_DIR } from '~/lib/serverVariables';
 import { getBootstrapStatus } from '~/server/bootstrap';
@@ -17,6 +17,7 @@ import { getCluster, startGatewayCluster } from '~/server/cluster';
 import { startSignageRunner } from '~/server/signageRunner';
 import { flushLastSeen } from '~/server/user-last-seen';
 import { startWorkspaceRuntime } from '~/server/workspace/runtime';
+import { upgradeRuntime } from '~/server/workspace/upgradeRuntime';
 
 import { verifyDestination } from '../../../packages/db/src/storageDestination';
 import { drainGateway } from './server/drain';
@@ -113,21 +114,16 @@ async function verifyMongoReplicaSet(): Promise<void> {
         // 2) mongos router topology (`msg: isdbgrid`) in front of a sharded cluster.
         if (hasReplicaSet || isMongos) {
             try {
-                await coordinateUpgrade(
-                    client.db(),
-                    {
-                        key: env.SERVER_CONFIG_ENCRYPTION_KEY,
-                        settings: process.env,
-                        namespace: (settings) => createObjectStore(settings)?.namespace
-                    },
-                    { stopping: () => shuttingDown }
-                );
-                await verifyDestination(
-                    client.db(),
-                    objectStore()?.namespace,
-                    true,
-                    env.SERVER_CONFIG_ENCRYPTION_KEY
-                );
+                await coordinateUpgrade(client.db(), upgradeRuntime(process.env), {
+                    stopping: () => shuttingDown,
+                    confirmStorage: () =>
+                        verifyDestination(
+                            client.db(),
+                            objectStore()?.namespace,
+                            true,
+                            env.SERVER_CONFIG_ENCRYPTION_KEY
+                        )
+                });
             } catch (error) {
                 console.error('[Boot] Installation check failed', error);
                 bootIssues.push(

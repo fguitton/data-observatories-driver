@@ -2,8 +2,8 @@ import type { Db } from 'mongodb';
 
 import { compatible, installation, installationVersion, type Phase } from '../installation';
 import { createCollections } from './index';
-import { applyUpgrade } from './upgrade';
-import type { UpgradeRuntime } from './upgradeConfig';
+import { applyUpgrade, checkVersions, registrationPlan } from './upgrade';
+import { inspectConfiguration, type UpgradeRuntime } from './upgradeConfig';
 
 const majority = { writeConcern: { w: 'majority' as const } };
 const ttl = 30000;
@@ -64,7 +64,15 @@ async function claim(db: Db, owner: string, force: boolean) {
     );
 }
 
-async function checkCurrent(db: Db) {
+async function checkCurrent(db: Db, runtime: UpgradeRuntime) {
+    const failures: string[] = [];
+    const config = await inspectConfiguration(db, failures, runtime);
+    if ((await registrationPlan(db, failures)).action !== 'preserve')
+        failures.push('Missing registration policy on an upgraded database');
+    if (config.unverified.length || failures.length)
+        throw Error([...failures, ...config.unverified].join('\n'));
+    await checkVersions(db, new Set(), failures, runtime);
+    if (failures.length) throw Error(failures.join('\n'));
     // Reject mixed restores even when their installation marker says current.
     for (const repo of Object.values(createCollections(db))) {
         const bad = await db
@@ -88,7 +96,12 @@ async function checkCurrent(db: Db) {
 export async function coordinateUpgrade(
     db: Db,
     runtime: UpgradeRuntime,
-    options: { force?: boolean; registration?: string; stopping?: () => boolean } = {}
+    options: {
+        confirmStorage?: () => Promise<void>;
+        force?: boolean;
+        registration?: string;
+        stopping?: () => boolean;
+    } = {}
 ) {
     const owner = crypto.randomUUID();
     for (;;) {
@@ -98,7 +111,8 @@ export async function coordinateUpgrade(
             throw err;
         });
         if (status === 'ready') {
-            await checkCurrent(db);
+            await checkCurrent(db, runtime);
+            await options.confirmStorage?.();
             return;
         }
         if (status === 'owned') break;
@@ -158,6 +172,7 @@ export async function coordinateUpgrade(
             if (options.stopping?.()) throw Error('Stopping during upgrade');
             await renew(phase);
         });
+        await options.confirmStorage?.();
         await finish(true);
     } catch (error) {
         await finish(false).catch(() => {});

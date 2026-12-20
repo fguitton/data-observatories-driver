@@ -3,11 +3,18 @@ import type { Db } from 'mongodb';
 
 import { decryptValue } from '../configEnvelope';
 import { validMailSetting } from '../mailSettings';
+import { validateRing } from '../recoveryKeys';
 import { destinationId, destinationKey } from '../storageDestination';
 import { workspaceSettings } from '../workspaceSettings';
 
 export interface UpgradeRuntime {
     acknowledgeSignage?: boolean;
+    verifyWorkspace?: (
+        db: Db,
+        project: string,
+        sources: string[],
+        pins: { source: string; artifact: string; pack?: string; configVersion?: number }[]
+    ) => Promise<void>;
     key?: string;
     settings: Record<string, string | undefined>;
     namespace: (settings: Record<string, string | undefined>) => string | undefined;
@@ -28,6 +35,11 @@ export async function inspectConfiguration(db: Db, failures: string[], runtime?:
             failures.push('Configuration record missing key');
             continue;
         }
+        if (
+            key === 'studio.recovery' &&
+            (row.scope !== 'recovery' || !Number.isSafeInteger(row.version) || row.version < 1)
+        )
+            failures.push('Invalid studio.recovery scope or version');
         if (row.scope === 'workspace' || key.startsWith('workspace.')) {
             if (
                 row.scope !== 'workspace' ||
@@ -71,9 +83,34 @@ export async function inspectConfiguration(db: Db, failures: string[], runtime?:
         unverified.push(
             'Supply the original SERVER_CONFIG_ENCRYPTION_KEY to verify encrypted settings'
         );
+    if (values.has('studio.recovery')) {
+        try {
+            validateRing(values.get('studio.recovery') as Parameters<typeof validateRing>[0]);
+        } catch {
+            failures.push('Invalid studio.recovery key ring');
+        }
+    }
     const smtp = ['smtp.host', 'smtp.port', 'smtp.user', 'smtp.pass', 'smtp.from'];
     if ([...seen].some((k) => k.startsWith('smtp.')) || seen.has('bootstrap.completedAt')) {
         for (const k of smtp) if (!seen.has(k)) failures.push('Missing or invalid ' + k);
+    }
+    if (
+        runtime?.verifyWorkspace &&
+        !seen.has('bootstrap.completedAt') &&
+        !(await db.collection('user').findOne({ role: 'admin' }, { projection: { _id: 1 } })) &&
+        (await db.collection('projects').findOne({}, { projection: { _id: 1 } }))
+    )
+        failures.push(
+            'Existing projects without completed bootstrap or administrator. Restore configuration before startup.'
+        );
+    if (await db.collection('user').findOne({}, { projection: { _id: 1 } })) {
+        const admin = await db
+            .collection('user')
+            .findOne({ role: 'admin' }, { projection: { _id: 1 } });
+        if (!smtp.every((k) => values.has(k)) || (!values.get('bootstrap.completedAt') && !admin))
+            failures.push(
+                'Existing users without complete bootstrap or SMTP settings. Restore configuration before startup.'
+            );
     }
     for (const [key, value] of values) {
         if (!validMailSetting(key, value)) failures.push('Missing or invalid ' + key);

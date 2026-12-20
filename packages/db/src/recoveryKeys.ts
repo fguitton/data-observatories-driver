@@ -9,17 +9,25 @@ type Ring = {
     key: string;
     previous?: string;
 };
+export function validateRing(old: Ring) {
+    if (
+        old.v !== 1 ||
+        typeof old.installation !== 'string' ||
+        !old.installation ||
+        typeof old.key !== 'string' ||
+        (old.previous !== undefined &&
+            (typeof old.previous !== 'string' ||
+                Buffer.from(old.previous, 'base64').length !== 32)) ||
+        !Number.isSafeInteger(old.generation) ||
+        old.generation < 1 ||
+        !Number.isFinite(old.created) ||
+        Buffer.from(old.key, 'base64').length !== 32
+    )
+        throw Error('Invalid recovery key configuration');
+}
 export function nextRing(old: Ring | null, now: number): Ring {
     if (old) {
-        if (
-            old.v !== 1 ||
-            !old.installation ||
-            !Number.isSafeInteger(old.generation) ||
-            old.generation < 1 ||
-            !Number.isFinite(old.created) ||
-            Buffer.from(old.key, 'base64').length !== 32
-        )
-            throw Error('Invalid recovery key configuration');
+        validateRing(old);
         if (now - old.created < 90 * day) {
             if (old.previous && now - old.created >= 8 * day) {
                 const { previous: _, ...current } = old;

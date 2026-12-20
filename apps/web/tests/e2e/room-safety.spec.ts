@@ -668,7 +668,7 @@ test('Switch now asks the room, then relaunches the display on the newer release
 }) => {
     test.setTimeout(120_000);
     const manifest = readHarnessManifest();
-    const { ownershipWallId, publicProjectId, publicCommitId } = manifest.fixtures;
+    const { ownershipWallId, publicProjectId, publicReleaseId: publicCommitId } = manifest.fixtures;
     const wallName = 'Test Ownership Wall';
     // oxlint-disable-next-line repo/no-direct-db-collection -- Playwright has no in-process gateway.
     const commits = harnessDatabase.collection<Document>('commits');

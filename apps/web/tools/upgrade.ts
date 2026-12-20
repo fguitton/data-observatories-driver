@@ -5,7 +5,7 @@ import { coordinateUpgrade } from '@repo/db/installation-upgrade';
 import { planUpgrade } from '@repo/db/upgrade';
 import { MongoClient } from 'mongodb';
 
-import { createObjectStore } from '../src/lib/assetStorage';
+import { upgradeRuntime } from '../src/server/workspace/upgradeRuntime';
 
 const { values } = parseArgs({
     options: {
@@ -27,10 +27,7 @@ try {
         throw Error('Stop all writers and confirm --offline --database NAME');
     const runtime = {
         acknowledgeSignage: values['acknowledge-signage'],
-        key: process.env.SERVER_CONFIG_ENCRYPTION_KEY,
-        settings: process.env,
-        namespace: (settings: Record<string, string | undefined>) =>
-            createObjectStore(settings)?.namespace
+        ...upgradeRuntime(process.env)
     };
     const before = await planUpgrade(db, values.registration, runtime);
     console.log(JSON.stringify(before, null, 2));

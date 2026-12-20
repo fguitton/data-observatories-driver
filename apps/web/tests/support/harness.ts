@@ -32,6 +32,7 @@ export interface HarnessManifest {
         toolbarSlideIds: [string, string];
         publicProjectId: string;
         publicCommitId: string;
+        publicReleaseId: string;
         publicSlideId: string;
         privatePublishedProjectId: string;
         privatePublishedCommitId: string;

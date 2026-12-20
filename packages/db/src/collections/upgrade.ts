@@ -14,12 +14,22 @@ import { inspectHistory, inspectSignage, inspectSlides } from './upgradeReferenc
 import { matchesSnapshot } from './versions.collection';
 
 /** Inspect both sides of every saved pair, without loading slide payloads or guessing a Git ref. */
-async function checkVersions(db: Db, published: Set<string>, failures: string[]) {
+export async function checkVersions(
+    db: Db,
+    published: Set<string>,
+    failures: string[],
+    runtime?: UpgradeRuntime
+) {
+    const sources = new Map<string, Set<string>>();
+    function track(project: string, source: string) {
+        if (!sources.has(project)) sources.set(project, new Set());
+        sources.get(project)!.add(source);
+    }
     const pins = new Map<string, Document>();
     for await (const pin of db.collection<Document & { _id: string }>('workspaceReleases').find(
         {},
         {
-            projection: { project: 1, stage: 1, source: 1, artifact: 1 }
+            projection: { project: 1, stage: 1, source: 1, artifact: 1, pack: 1, configVersion: 1 }
         }
     ))
         pins.set(pin._id, pin);
@@ -65,6 +75,7 @@ async function checkVersions(db: Db, published: Set<string>, failures: string[])
             !pin.source
         )
             failures.push('Invalid release pin on ' + id);
+        else track(pin.project, pin.source);
     }
     const paired = new Set<string>();
     for await (const row of db.collection('versions').find({})) {
@@ -79,6 +90,15 @@ async function checkVersions(db: Db, published: Set<string>, failures: string[])
             failures.push('Invalid saved version ' + id);
             continue;
         }
+        if (
+            typeof row.projectId !== 'string' ||
+            !/^[a-f0-9]{24}$/.test(row.projectId) ||
+            !(await db
+                .collection('projects')
+                .findOne({ _id: new ObjectId(row.projectId) }, { projection: { _id: 1 } }))
+        )
+            failures.push('Unknown project on saved version ' + id);
+        else if (row.sourceCommit) track(row.projectId, row.sourceCommit);
         const version = {
             id,
             projectId: row.projectId,
@@ -123,6 +143,30 @@ async function checkVersions(db: Db, published: Set<string>, failures: string[])
         if (row.versionId != null && !paired.has(id)) failures.push('Broken version link on ' + id);
         if (row.versionId == null && published.has(id))
             legacyPublications.push({ snapshot: id, source: pin?.source ?? null });
+    }
+    for (const [project, ids] of sources) {
+        if (!runtime) continue;
+        if (!runtime.verifyWorkspace) {
+            failures.push('Verify workspace objects for ' + project);
+            continue;
+        }
+        try {
+            await runtime.verifyWorkspace(
+                db,
+                project,
+                [...ids],
+                [...pins.values()]
+                    .filter((p) => p.project === project)
+                    .map((p) => ({
+                        source: p.source,
+                        artifact: p.artifact,
+                        pack: p.pack,
+                        configVersion: p.configVersion
+                    }))
+            );
+        } catch {
+            failures.push('Missing or invalid workspace source or release bundle for ' + project);
+        }
     }
     return legacyPublications.sort((a, b) => a.snapshot.localeCompare(b.snapshot));
 }
@@ -220,7 +264,7 @@ async function recoverDraft(db: Db, draft: LegacyDraft) {
     );
 }
 
-async function checkReferences(db: Db) {
+async function checkReferences(db: Db, runtime?: UpgradeRuntime) {
     const published = new Set<string>();
     const failures: string[] = [];
     const commits = db.collection('commits');
@@ -343,11 +387,16 @@ async function checkReferences(db: Db) {
         failures,
         bindings,
         clearLive,
-        legacyPublications: await checkVersions(db, published, failures)
+        legacyPublications: await checkVersions(db, published, failures, runtime)
     };
 }
 
-async function registrationPlan(db: Db, failures: string[], selection?: string, baseURL?: string) {
+export async function registrationPlan(
+    db: Db,
+    failures: string[],
+    selection?: string,
+    baseURL?: string
+) {
     const rows = await db
         .collection('config')
         .find({ key: ALLOWED_DOMAINS_KEY }, { projection: { value: 1, encrypted: 1 } })
@@ -392,7 +441,10 @@ export async function planUpgrade(db: Db, registrationChoice?: string, runtime?:
     const schemas: Record<string, number> = {};
     for (const repo of Object.values(repos))
         schemas[repo.collectionName] = await repo.upgradeSchema();
-    const { failures, bindings, clearLive, legacyPublications } = await checkReferences(db);
+    const { failures, bindings, clearLive, legacyPublications } = await checkReferences(
+        db,
+        runtime
+    );
     const auditExpiry = await repos.audits.expiryPlan();
     failures.push(...auditExpiry.failures);
     const signage = await repos.signageSlideshows.checkUpgrade();

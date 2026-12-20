@@ -114,6 +114,20 @@ async function markBootstrapComplete(db, now) {
             updatedBy: 'test-harness',
             version: 1
         },
+        ...Object.entries({
+            'smtp.host': '127.0.0.1',
+            'smtp.port': 1025,
+            'smtp.user': 'local',
+            'smtp.pass': 'local',
+            'smtp.from': 'admin@test.local'
+        }).map(([key, value]) => ({
+            key,
+            value,
+            version: 1,
+            updatedAt,
+            updatedBy: 'test-harness',
+            encrypted: false
+        })),
         // The actors' domain: these addresses get an account when they first sign in (decision 111).
         {
             key: 'auth.allowedDomains',
@@ -936,6 +950,25 @@ async function seed() {
 
     // Release tests import an independent source tree. Reusing the editor fixture
     // would make their builds depend on prior mixed-slide and convergence edits.
+    // A published release is immutable, even while an editor has the matching draft open.
+    const publicReleaseId = new ObjectId('000000000000000000000221');
+    for (const [head, release] of [
+        [publicCommitId, publicReleaseId],
+        [galleryAlpha2CommitId, new ObjectId()],
+        [galleryAlpha10CommitId, new ObjectId()],
+        [privatePublishedCommitId, new ObjectId()]
+    ]) {
+        const draft = await db.collection('commits').findOne({ _id: head });
+        if (!draft) throw Error('Missing Gallery fixture');
+        await db.collection('commits').insertOne({ ...draft, _id: release, isMutableHead: false });
+        await db.collection('commits').updateOne({ _id: head }, { $set: { parentId: release } });
+        await db
+            .collection('projects')
+            .updateOne(
+                { _id: draft.projectId, 'stages.publishedCommitId': head },
+                { $set: { 'stages.$.publishedCommitId': release } }
+            );
+    }
     let workspaceRelease, workspaceRoles;
     if (db.databaseName.startsWith('vizzy_ui_disposable_')) {
         const project = await db.collection('projects').findOne({ _id: convergenceProjectId });
@@ -969,7 +1002,7 @@ async function seed() {
             connectedNodes: 0,
             lastSeen: now,
             boundProjectId: publicProjectId.toHexString(),
-            boundCommitId: publicCommitId.toHexString(),
+            boundCommitId: publicReleaseId.toHexString(),
             boundSlideId: 'slide-public-1',
             boundSource: 'gallery',
             site: null,
@@ -1244,6 +1277,7 @@ async function seed() {
             privatePublishedCommitId: privatePublishedCommitId.toHexString(),
             privatePublishedSlideId: 'slide-private-published-1',
             publicCommitId: publicCommitId.toHexString(),
+            publicReleaseId: publicReleaseId.toHexString(),
             publicSlideId: 'slide-public-1',
             renderingProjectId: renderingProjectId.toHexString(),
             renderingCommitId: renderingCommitId.toHexString(),

@@ -698,3 +698,31 @@ export async function codeAt(repo: Repository, commit: string): Promise<Head> {
     const files = await withRepo(repo, { ...head, commit }, (git) => importTree(repo, git, commit));
     return { ...head, commit, files, dirty: false };
 }
+
+// A saved version can outlive its original branch. Check all surviving refs
+// and pinned packs together without changing the repository or checking out code.
+export async function verifySourceHistory(
+    repo: Repository,
+    heads: Head[],
+    sources: string[],
+    pins: { source: string; pack?: string }[]
+) {
+    const blank: Head = { _id: repo.id, commit: '', pack: '', files: [], version: 0, dirty: false };
+    await withRepo(repo, blank, async (git) => {
+        const loaded = new Set<string>();
+        let i = 0;
+        const roots = [
+            ...heads.filter((h) => h.commit),
+            ...pins
+                .filter((p) => p.pack)
+                .map((p) => ({ ...blank, pack: p.pack!, commit: p.source }))
+        ];
+        for (const root of roots) {
+            if (!/^[a-f0-9]{40}$/.test(root.commit) || !/^[a-f0-9]{64}$/.test(root.pack))
+                throw Error('Invalid Git reference');
+            await loadBranch(repo, git, root, 'refs/verify/' + i++, loaded);
+        }
+        const reachable = new Set((await git(['rev-list', '--all'])).toString().trim().split('\n'));
+        if (sources.some((s) => !reachable.has(s))) throw Error('Unreachable source');
+    });
+}
