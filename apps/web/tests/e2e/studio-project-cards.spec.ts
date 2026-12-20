@@ -17,7 +17,7 @@ async function openProjects(page: Page) {
         route.fulfill({ contentType: 'image/png', body: HERO })
     );
     await page.goto('/quarry');
-    const search = page.getByLabel('Search projects');
+    const search = page.getByRole('searchbox', { name: 'Search projects', exact: true });
     // Hydration gate: the search filters only once the list is interactive.
     await expect(async () => {
         await search.fill('Harness Formats');

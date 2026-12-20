@@ -50,7 +50,8 @@ test.describe('Project dashboard', () => {
         );
         await page.setViewportSize({ width: 1024, height: 768 });
         await page.goto('/quarry');
-        const search = page.getByLabel('Search projects');
+        // Streaming can leave a second copy in a hidden container until hydration finishes.
+        const search = page.getByRole('searchbox', { name: 'Search projects', exact: true });
         await fits(search);
         await expect(async () => {
             await search.fill('absent-project-58209');
