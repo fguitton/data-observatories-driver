@@ -38,6 +38,7 @@ import {
 } from './mergeIntoMain';
 import { parameters } from './parameters';
 import { program, pin } from './program';
+import { landPush } from './pushedMerge';
 import { review } from './review';
 import { runsProjectCode, startsTestRuns } from './runAccess';
 import { controlTask } from './runs';
@@ -280,6 +281,23 @@ async function handleRequest(
             const { announce } = await import('./studioBus');
             return await gitHttp(repo, head, request, path, {
                 by: user.email,
+                // A pushed Git merge of another branch brings its slides (VER-60).
+                land: async (landing) => {
+                    const landed = await landPush(await mergeDeps(), project, {
+                        ...landing,
+                        by: user.email,
+                        record: (session, details) => audit.record(session, details)
+                    });
+                    if (landed.archived)
+                        announce(landed.archived._id, {
+                            type: 'change',
+                            path: '',
+                            version: landed.archived.version
+                        });
+                    if (landed.head.lastPush?.slides?.merged)
+                        process.__BROADCAST_PROJECTS_CHANGED__?.(id);
+                    return landed.head;
+                },
                 changed: (next) =>
                     announce(next._id, { type: 'change', path: '', version: next.version })
             });

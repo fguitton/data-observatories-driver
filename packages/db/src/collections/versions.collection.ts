@@ -95,6 +95,15 @@ export class VersionsCollection extends BaseCollection<VersionDocument> {
         );
     }
 
+    /** A branch's most recently saved version ('' is main), or null when it has none. */
+    async latest(projectId: string, branch: string): Promise<PublicDoc<VersionDocument> | null> {
+        const [found] = await this.find(
+            { projectId, branch },
+            { sort: { createdAt: -1, _id: -1 }, limit: 1 }
+        );
+        return found ?? null;
+    }
+
     async findByIds(ids: string[]): Promise<PublicDoc<VersionDocument>[]> {
         const valid = ids.filter((id) => OID.isValid(id));
         return valid.length ? this.find({ _id: { $in: valid.map((id) => new OID(id)) } }) : [];

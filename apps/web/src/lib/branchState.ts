@@ -103,3 +103,28 @@ export function mergedMessage(manage: boolean) {
         ? 'Merged into main and archived. Restore it from Show archived.'
         : 'Merged into main and archived. A publisher can restore it.';
 }
+
+/**
+ * The notice after a push that merged another branch in Git (VER-60): its slides came along, or
+ * they wait in Studio, where that branch stays open.
+ */
+export function pushedSlidesMessage(
+    slides: { from: string; merged: boolean; conflicts: number; archived: boolean },
+    into: string
+) {
+    const { from } = slides;
+    if (slides.merged)
+        return (
+            'Merged ' + from + '’s slides.' + (slides.archived ? ' The branch is archived.' : '')
+        );
+    const open = from === 'main' ? '' : ' ' + from + ' stays open.';
+    if (!slides.conflicts) return 'Couldn’t merge ' + from + '’s slides into ' + into + '.' + open;
+    return (
+        from +
+        '’s slides conflict with ' +
+        into +
+        '’s, so they weren’t merged.' +
+        open +
+        (into === 'main' ? ' Merge it into main from Versions to choose.' : '')
+    );
+}

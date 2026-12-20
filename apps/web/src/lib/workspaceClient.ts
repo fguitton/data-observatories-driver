@@ -9,7 +9,12 @@ export type SourceBranch = {
     archived: boolean;
 };
 export type Tree = {
-    lastPush?: { by: string; commit: string; version: number };
+    lastPush?: {
+        by: string;
+        commit: string;
+        version: number;
+        slides?: { from: string; merged: boolean; conflicts: number; archived: boolean };
+    };
     refName?: string;
     namedRef?: boolean;
     gitHidden?: boolean;

@@ -52,6 +52,7 @@ async function setUp(db: ReturnType<MongoClient['db']>, withCode = true) {
             newId: () => versions.newId(),
             setBuild: (id, result) => versions.setBuild(id, result),
             findByIds: (ids) => versions.findByIds(ids),
+            latest: (project, branch) => versions.latest(project, branch),
             stage: (session, id, data) => {
                 if (fault.versionWrite) throw Error('The server stopped.');
                 return versions.stage(session, id, data);

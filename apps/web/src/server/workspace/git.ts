@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
 
+import type { ClientSession } from 'mongodb';
+
 import {
     editorLimit,
     checkPath,
@@ -12,6 +14,7 @@ import {
     WorkspaceError,
     type Head,
     type InitialCommit,
+    type PushedSlides,
     type Repository
 } from './store';
 
@@ -130,22 +133,10 @@ async function advance(
     git: Git,
     commit: string,
     files: Head['files'],
-    initialize?: InitialCommit,
-    lastPush?: Head['lastPush']
+    initialize?: InitialCommit
 ) {
-    const moves = lastPush && base.commit ? await renames(git, base, commit, files) : [];
     const pack = await repo.put(await git(['pack-objects', '--stdout', '--revs'], commit + '\n'));
-    return repo.save(
-        base,
-        {
-            commit,
-            ...(lastPush ? { lastPush, moves } : {}),
-            pack,
-            dirty: false,
-            files: revised(base, files)
-        },
-        initialize
-    );
+    return repo.save(base, { commit, pack, dirty: false, files: revised(base, files) }, initialize);
 }
 /** A file keeps its revision while its content is unchanged, so open editors keep their copy. */
 function revised(base: Head, files: Head['files']) {
@@ -374,12 +365,42 @@ function commands(input: Buffer) {
     if (!refs.length) throw new WorkspaceError('Missing Git ref');
     return { refs, capabilities };
 }
+/** The open Vizzy branches whose Git tip a merge commit in `old..tip` joins in (VER-60). */
+async function joinedBranches(git: Git, old: string, tip: string, open: JoinedBranch[]) {
+    if (!open.length) return [];
+    // Each commit the push brings, with its parents. A tip already in `old` was joined before.
+    const brought = (await git(['rev-list', '--parents', tip, '^' + old]))
+        .toString()
+        .trim()
+        .split('\n')
+        .map((line) => line.split(' '));
+    const introduced = new Set(brought.map(([commit]) => commit));
+    const joined = new Set(
+        brought.filter((parents) => parents.length > 2).flatMap(([, ...parents]) => parents)
+    );
+    return open.filter((b) => joined.has(b.commit) && introduced.has(b.commit));
+}
+/** An open Vizzy branch at the Git commit a pushed merge joined in: '' is main. */
+export type JoinedBranch = { key: string; name: string; commit: string };
+/**
+ * Lands an accepted push on an existing branch (VER-60): `write` moves the branch's head in the
+ * given transaction, and records what happened to the slides of a branch `joined` names.
+ */
+export type Landing = {
+    branch: string;
+    joined: JoinedBranch[];
+    write: (session: ClientSession, slides?: PushedSlides) => Promise<Head>;
+};
 export function gitHttp(
     repo: Repository,
     base: Head,
     request: Request,
     path: string,
-    push?: { by: string; changed: (head: Head) => void }
+    push?: {
+        by: string;
+        land: (landing: Landing) => Promise<Head>;
+        changed: (head: Head) => void;
+    }
 ) {
     const advertise = request.method === 'GET' && path === 'info/refs';
     const service = advertise ? new URL(request.url).searchParams.get('service') : path;
@@ -492,13 +513,45 @@ export function gitHttp(
                 commit: tip,
                 version: creating ? 1 : current.version + 1
             };
+            const pack = await repo.put(
+                await git(['pack-objects', '--stdout', '--revs'], tip + '\n')
+            );
+            const patch = { commit: tip, pack, dirty: false, files: revised(current, files) };
             let written: Head;
-            if (creating) {
-                const pack = await repo.put(
-                    await git(['pack-objects', '--stdout', '--revs'], tip + '\n')
-                );
+            if (creating)
                 written = await repo.createNamed(name, { commit: tip, pack, files, lastPush });
-            } else written = await advance(target, current, git, tip, files, undefined, lastPush);
+            // Development tools push without a person: no activity, and no slides follow.
+            else if (!push) written = await target.save(current, patch);
+            else {
+                const moves = current.commit ? await renames(git, current, tip, files) : [];
+                // A scoped repository sees no other branch, so it joins none.
+                const open: JoinedBranch[] = repo.branch
+                    ? []
+                    : [
+                          ...(existing && base.commit
+                              ? [{ key: '', name: 'main', commit: base.commit }]
+                              : []),
+                          ...others
+                              .filter((r) => !r.gitHidden && r.commit && r.key !== existing?.key)
+                              .map((r) => ({ key: r.key!, name: r.name, commit: r.commit }))
+                      ];
+                written = await push.land({
+                    branch: existing?.key ?? repo.branch ?? '',
+                    joined:
+                        change.old === zero ? [] : await joinedBranches(git, change.old, tip, open),
+                    write: (session, slides) =>
+                        target.stage(
+                            current,
+                            {
+                                ...patch,
+                                moves,
+                                lastPush: { ...lastPush!, ...(slides ? { slides } : {}) }
+                            },
+                            session,
+                            { by: push.by }
+                        )
+                });
+            }
             push?.changed(written);
             return result(service, false, bytes);
         } catch (error) {

@@ -48,6 +48,7 @@ import { WorkspaceAssets } from '~/components/WorkspaceAssets';
 import { WorkspaceChanges, snapshot, type Change } from '~/components/WorkspaceChanges';
 import { WorkspaceDebug } from '~/components/WorkspaceDebug';
 import { isAdmin } from '~/lib/authz';
+import { pushedSlidesMessage } from '~/lib/branchState';
 import { DraftVault } from '~/lib/draftVault';
 import {
     keepDraft,
@@ -586,6 +587,7 @@ function CodeWorkspace({
                     (tree.refName ?? 'main') +
                     '.'
             );
+            if (push.slides) toast.info(pushedSlidesMessage(push.slides, tree.refName ?? 'main'));
             setArtifact('');
         }
         lastSeen.current = tree.version;

@@ -8,6 +8,7 @@ import {
     experimentActions,
     experimentChip,
     mergedMessage,
+    pushedSlidesMessage,
     shortCommit,
     type BranchDivergence
 } from '../../src/lib/branchState';
@@ -98,4 +99,28 @@ test('Restore and the merge toast match who the server lets restore (VER-16)', (
     });
     // Acting as someone else, the server refuses, so nothing offers it.
     expect(seen(publisher, true).restore).toBe(false);
+});
+
+test('a push that merged another branch in Git says what happened to its slides (VER-60)', () => {
+    const slides = (merged: boolean, conflicts: number, from = 'argo-floats-rework') => ({
+        from,
+        merged,
+        conflicts,
+        archived: merged && from !== 'main'
+    });
+    expect(pushedSlidesMessage(slides(true, 0), 'main')).toBe(
+        'Merged argo-floats-rework’s slides. The branch is archived.'
+    );
+    expect(pushedSlidesMessage(slides(true, 0, 'main'), 'tom/legend-fix')).toBe(
+        'Merged main’s slides.'
+    );
+    expect(pushedSlidesMessage(slides(false, 2), 'main')).toBe(
+        'argo-floats-rework’s slides conflict with main’s, so they weren’t merged. argo-floats-rework stays open. Merge it into main from Versions to choose.'
+    );
+    expect(pushedSlidesMessage(slides(false, 1, 'main'), 'tom/legend-fix')).toBe(
+        'main’s slides conflict with tom/legend-fix’s, so they weren’t merged.'
+    );
+    expect(pushedSlidesMessage(slides(false, 0), 'tom/legend-fix')).toBe(
+        'Couldn’t merge argo-floats-rework’s slides into tom/legend-fix. argo-floats-rework stays open.'
+    );
 });

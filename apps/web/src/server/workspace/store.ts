@@ -27,9 +27,15 @@ export type Activity = {
     /** The experiment merged into main by this change. */
     merged?: string;
 };
+/**
+ * What a push did with the slides of the Vizzy branch it merged in Git (VER-60): merged them,
+ * or left them for Studio because both sides changed the same thing (`conflicts`) or the
+ * branches' slide histories couldn't be joined. `archived` says whether that branch was archived.
+ */
+export type PushedSlides = { from: string; merged: boolean; conflicts: number; archived: boolean };
 export type Head = {
     moves?: { from: string; to: string }[];
-    lastPush?: { by: string; commit: string; version: number };
+    lastPush?: { by: string; commit: string; version: number; slides?: PushedSlides };
     refName?: string;
     gitHidden?: boolean;
     _id: string;

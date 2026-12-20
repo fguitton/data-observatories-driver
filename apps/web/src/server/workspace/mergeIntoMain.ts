@@ -65,7 +65,7 @@ export type MergeDeps = {
     };
     versions: Pick<
         VersionsCollection,
-        'ensureIndexes' | 'newId' | 'stage' | 'setBuild' | 'findByIds'
+        'ensureIndexes' | 'newId' | 'stage' | 'setBuild' | 'findByIds' | 'latest'
     >;
     /** Confirms every gateway has stored its open editors' slide edits for a working copy. */
     flush(commitId: string): Promise<boolean>;
@@ -109,7 +109,7 @@ export class MergeRefused extends WorkspaceError {
     }
 }
 
-function workingCopies(commits: Commit[], mainHead: string) {
+export function workingCopies(commits: Commit[], mainHead: string) {
     const main = commits.find((c) => c.id === mainHead);
     const branches = new Map<string, Commit>();
     for (const c of commits)
@@ -168,7 +168,11 @@ export function saveMainSlides(
     return saveVersion(deps, { project, branch: '', actor, message });
 }
 
-type Plan = {
+/**
+ * One format of a merge: the receiving working copy (`head`, on main or a pushed branch), its
+ * version and slides, the version merged into it, and the result.
+ */
+export type Plan = {
     stage: Project['stages'][number];
     head: string;
     mainTip: string | null;
@@ -178,14 +182,15 @@ type Plan = {
 };
 
 /**
- * Main's working copy with the merged slides, ready to save: canvas records rebuilt for changed
- * slides (and the changes to send to their open editors) and the slide index. A new edit invalidates the checked result.
+ * The receiving working copy with the merged slides, ready to save: canvas records rebuilt for
+ * changed slides (and the changes to send to their open editors) and the slide index. A new
+ * edit invalidates the checked result.
  */
-async function prepareSlides(deps: MergeDeps, plan: Plan, project: string) {
+export async function prepareSlides(deps: MergeDeps, plan: Plan, project: string) {
     const head = await deps.commits.readCanvasHead(plan.head);
-    if (!head?.isMutableHead) throw new WorkspaceError('Main’s working copy no longer exists.');
+    if (!head?.isMutableHead) throw new MergeRefused('The working copy no longer exists. Reload.');
     if (head.parentId !== plan.mainTip || !same(head.content.slides, plan.main))
-        throw new MergeRefused('Main changed while merging. Reload and try again.');
+        throw new MergeRefused('The slides changed while merging. Reload and try again.');
     const merged = plan.merged;
     const deltas: CanvasDelta[] = [];
     const records = new Map(head.checkpoints.map((c) => [c.slideId, c]));
