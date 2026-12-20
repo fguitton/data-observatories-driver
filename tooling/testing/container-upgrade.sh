@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Exercise the unchanged production entrypoint. Nothing is published to a host port.
+set -euo pipefail
+engine=${ENGINE:-docker}
+image=${1:?supply the local Studio image}
+name="vizzy-replace-$$-$RANDOM"
+db="$name-db"
+cleanup(){
+    "$engine" rm -f "$name-a" "$name-b" >/dev/null 2>&1 || true
+    "$engine" rm -fv "$db" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+"$engine" run --name "$db" -d docker.io/library/mongo:7.0.50 --replSet upgrade --bind_ip_all --setParameter ttlMonitorEnabled=false >/dev/null
+mongo(){ "$engine" exec "$db" mongosh --quiet rehearsal --eval "const eq=(expected,value)=>{if(expected!==value)throw Error('Expected '+expected+', got '+value)}; $1"; }
+for i in {1..50}; do
+    if mongo 'db.hello()' >/dev/null 2>&1;then break;fi
+    sleep 1
+done
+mongo 'rs.initiate({_id:"upgrade",members:[{_id:0,host:"localhost:27017"}]})'
+for i in {1..40}; do
+    if mongo 'if(!db.hello().isWritablePrimary)quit(1)';then break;fi
+    sleep 1
+done
+mongo '
+const projectId=new ObjectId(), head=new ObjectId(), saved=new ObjectId();
+const layout={columns:2,rows:1,screenWidth:1920,screenHeight:1080};
+const content={slides:[{id:"a",name:"A",order:0,layers:[{type:"background",backgroundType:"waves",speedFactor:2,config:{visible:true}}]}]};
+db.projects.insertOne({_id:projectId,_version:2,name:"test",createdAt:1,defaultStageId:"main",stages:[{id:"main",name:"Main",order:0,layout,headCommitId:head,publishedCommitId:saved}]});
+for(const id of [head,saved]) db.commits.insertOne({_id:id,_version:3,projectId,createdAt:1,stageId:"main",isMutableHead:id===head,isAutoSave:false,content});
+db.user.insertOne({email:"existing@example.test",role:"admin",name:"test"});
+db.config.insertMany(Object.entries({"bootstrap.completedAt":new Date().toISOString(),"smtp.host":"localhost","smtp.port":1025,"smtp.from":"admin@example.test","smtp.user":"test","smtp.pass":"test"}).map(([key,value])=>({key,value,version:1,encrypted:false})));
+db.audits.createIndex({expireAt:1},{name:"audits_expireAt_ttl",expireAfterSeconds:0});'
+start(){
+    local label=$1 port=$2
+    local flags=()
+    if [[ "$engine" == podman ]];then flags+=(--replace);fi
+    "$engine" run "${flags[@]}" --name "$name-$label" --network "container:$db" -d \
+        -e "SERVER_DATABASE_URL=mongodb://127.0.0.1:27017/rehearsal?directConnection=true" \
+        -e SERVER_CONFIG_ENCRYPTION_KEY=ci-test-config-key -e SERVER_AUTH_SECRET=00000000000000000000000000000000 \
+        -e VITE_BASE_URL=https://test.imperial.ac.uk -e VIZZY_CLUSTER_HOST=127.0.0.1 \
+        -e VIZZY_CLUSTER_BIND=127.0.0.1 -e VIZZY_NODE_ID="$label" -e PORT="$port" "$image" >/dev/null
+}
+probe(){
+    local target=$1 expected=$2
+    "$engine" exec "$name-$target" bun -e '
+    const expected=process.argv.at(-1);
+    for(let i=0;i<75;i++){
+      const r=await fetch("http://127.0.0.1:"+process.env.PORT+"/api/ready").catch(()=>null);
+      const state=await r?.json();
+      if(state?.status===expected && r.status===(expected==="ready"?200:503))process.exit(0);
+      if(state?.status==="startup"||state?.status==="ready")break;
+      await Bun.sleep(500);
+    }
+    process.exit(1)' "$expected" || { "$engine" logs --tail 40 "$name-$target";return 1; }
+}
+start a 3000
+start b 3001
+probe a ready & a=$!
+probe b ready & b=$!
+wait "$a"
+wait "$b"
+mongo '
+eq(1,db.vizzyInstallation.countDocuments({phase:"ready",version:1}));
+eq(0,db.vizzyEditingHolds.countDocuments());
+eq(1,db.config.countDocuments({key:"auth.allowedDomains",value:["imperial.ac.uk"]}));
+eq(1,db.commits.countDocuments({isMutableHead:false,releaseNumber:1,"content.slides.layers.type":"background"}));
+eq(1,db.commits.countDocuments({isMutableHead:true,contentRevision:1,"content.slides.program.style":"waves"}));
+eq(0,db.audits.getIndexes().filter(i=>i.expireAfterSeconds!==undefined).length);
+db.config.updateOne({key:"auth.allowedDomains"},{$set:{value:[]}});'
+"$engine" stop -t 30 "$name-b" "$name-a" >/dev/null
+replace(){
+    if [[ "$engine" != podman ]];then "$engine" rm -f "$name-a" >/dev/null;fi
+    start a 3000
+    probe a "$1"
+    "$engine" stop -t 30 "$name-a" >/dev/null
+}
+replace ready
+mongo 'eq(1,db.config.countDocuments({key:"auth.allowedDomains",value:[]}));eq(1,db.commits.countDocuments({contentRevision:1}));db.vizzyEditingHolds.insertOne({_id:"editing",reason:"offline-upgrade-test"})'
+replace startup
+mongo 'db.vizzyEditingHolds.deleteMany({});db.commits.updateOne({isMutableHead:true},{$set:{_version:4}})'
+replace startup
+mongo 'eq(4,db.commits.findOne({isMutableHead:true})._version)'
+echo "PASS concurrent first upgrade, replacement, explicit registration, maintenance and future schema gates"

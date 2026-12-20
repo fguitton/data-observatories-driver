@@ -35,6 +35,17 @@ jobs:
                   RUNNER_ENVIRONMENT: ${{ runner.environment }}
               run: QUADLET=/usr/libexec/podman/quadlet bash deploy/debian/test.sh --install-on-disposable-runner
 
+    replacement:
+        runs-on: ubuntu-26.04
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@v7
+            - run: sudo apt-get update && sudo apt-get install -y podman
+            - name: Build the release gateway and replace it against a legacy replica set
+              run: |
+                  podman build --target production -t localhost/vizzy-studio:replacement .
+                  ENGINE=podman bash tooling/testing/container-upgrade.sh localhost/vizzy-studio:replacement
+
     quality-and-build:
         runs-on: ubuntu-latest
         env:

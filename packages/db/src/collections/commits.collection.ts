@@ -72,8 +72,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
      */
     async publishRelease(
         id: string,
-        publish: (session: ClientSession) => Promise<void>,
-        installed = false
+        publish: (session: ClientSession) => Promise<void>
     ): Promise<number> {
         const saved = {
             ...this.supportedSchema,
@@ -84,7 +83,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         return this.database.client.withSession((session) =>
             session.withTransaction(
                 async () => {
-                    if (installed) await requireInstallation(this.database, session);
+                    await requireInstallation(this.database, session);
                     const row = await this.raw.findOne<{
                         projectId: ObjectId;
                         stageId: string;

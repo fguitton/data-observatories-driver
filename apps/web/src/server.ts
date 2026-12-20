@@ -114,11 +114,12 @@ async function verifyMongoReplicaSet(): Promise<void> {
         // 2) mongos router topology (`msg: isdbgrid`) in front of a sharded cluster.
         if (hasReplicaSet || isMongos) {
             try {
-                await coordinateUpgrade(client.db(), upgradeRuntime(process.env), {
+                const database = client.db();
+                await coordinateUpgrade(database, upgradeRuntime(process.env), {
                     stopping: () => shuttingDown,
                     confirmStorage: () =>
                         verifyDestination(
-                            client.db(),
+                            database,
                             objectStore()?.namespace,
                             true,
                             env.SERVER_CONFIG_ENCRYPTION_KEY

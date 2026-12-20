@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 
 import { BSON, MongoClient, ObjectId, type Db } from 'mongodb';
 
-import { createCollections } from './index';
+import { encryptValue } from '../configEnvelope';
+import { installation } from '../installation';
+import { createCollections, numberExistingReleases } from './index';
+import { coordinateUpgrade } from './installationUpgrade';
 import { planUpgrade, applyUpgrade } from './upgrade';
 import { fixtureRuntime } from './upgradeFixture';
 
@@ -381,5 +384,168 @@ rehearsal(
             await rollback.insertMany(prior);
             expect(await bytes(db, rollback.collectionName)).toEqual(original);
         }
+    }
+);
+
+rehearsal('simultaneous startup and a stale lease resume only the owned migration', async (db) => {
+    const { head } = await fixture(db);
+    const state = installation(db);
+    const holds = db.collection<{ _id: string; reason: string }>('vizzyEditingHolds');
+    await holds.insertOne({ _id: 'editing', reason: 'offline-upgrade-other' });
+    await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /held/);
+    expect(await state.countDocuments()).toBe(0);
+    await holds.updateOne({}, { $set: { reason: 'installation-upgrade-dead' } });
+    await state.insertOne({
+        _id: 'studio',
+        version: 0,
+        target: 1,
+        phase: 'applying',
+        owner: 'dead',
+        updatedAt: new Date(0),
+        until: new Date(0)
+    });
+    await Promise.all([1, 2, 3].map(() => coordinateUpgrade(db, fixtureRuntime)));
+    expect(await state.countDocuments({ phase: 'ready', version: 1 })).toBe(1);
+    expect(await holds.countDocuments()).toBe(0);
+    expect(
+        await db.collection('config').countDocuments({ key: 'auth.allowedDomains', value: [] })
+    ).toBe(1);
+    const before = await bytes(db, 'commits');
+    await coordinateUpgrade(db, fixtureRuntime);
+    expect(await bytes(db, 'commits')).toEqual(before);
+    await db.collection('commits').updateOne({ _id: head }, { $set: { _version: 4 } });
+    await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Unsupported schema/);
+    await state.updateOne({}, { $set: { version: 2 } });
+    await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Unsupported installation/);
+});
+rehearsal(
+    'interruption before verification leaves an unready installation and resumes without renumbering',
+    async (db) => {
+        const { published, commits } = await fixture(db);
+        const stored = createCollections(db).commits;
+        await assert.rejects(
+            stored.publishRelease(String(published), async () => {}),
+            /upgrade incomplete/
+        );
+        await assert.rejects(
+            coordinateUpgrade(db, fixtureRuntime, {
+                confirmStorage: async () => {
+                    throw Error('disconnected');
+                }
+            }),
+            /disconnected/
+        );
+        expect(await installation(db).findOne({})).toMatchObject({
+            phase: 'blocked',
+            mutated: true
+        });
+        const before = await bytes(db, 'commits');
+        await coordinateUpgrade(db, fixtureRuntime);
+        expect(await bytes(db, 'commits')).toEqual(before);
+        expect((await commits.findOne({ _id: published }))?.releaseNumber).toBe(1);
+        expect(await stored.publishRelease(String(published), async () => {})).toBe(1);
+    }
+);
+rehearsal(
+    'preflight projects live unbinding before reporting checkpoint and history loss',
+    async (db) => {
+        const { projectId, commits, head } = await fixture(db);
+        await commits.updateOne(
+            { _id: head },
+            {
+                $set: {
+                    canvasHistory: [],
+                    canvasIndex: {},
+                    canvasCheckpoints: [{ slideId: 'a' }],
+                    'content.slides.0.layers': [{ type: 'background', backgroundType: 'waves' }]
+                }
+            }
+        );
+        await db.collection('walls').insertOne({
+            _version: 1,
+            wallId: 'a',
+            boundProjectId: projectId,
+            boundCommitId: head,
+            boundSlideId: 'a',
+            boundSource: 'live'
+        });
+        expect((await planUpgrade(db)).backgrounds[0]).toMatchObject({
+            action: 'moved',
+            invalidates: { checkpoints: 1, index: true, history: true }
+        });
+        await apply(db);
+        const moved = await commits.findOne({ _id: head });
+        expect(moved?.canvasHistory).toBeUndefined();
+        expect(moved?.canvasCheckpoints).toEqual([]);
+        expect(moved?.content.slideSchema).toBe(2);
+    }
+);
+rehearsal('partial restore and unusable destinations fail before data writes', async (db) => {
+    const { projectId, published, head, commits, projects } = await fixture(db);
+    await commits.updateOne({ _id: head }, { $set: { contentRevision: null } });
+    await projects.updateOne({}, { $set: { 'stages.0.archivedAt': 1 } });
+    await db.collection('walls').insertOne({
+        _version: 1,
+        wallId: 'a',
+        boundProjectId: projectId,
+        boundCommitId: published,
+        boundSlideId: 'a',
+        boundSource: 'gallery',
+        layoutTemplate: { ...layout, columns: 7 }
+    });
+    await db.collection('versions').insertOne({
+        _version: 1,
+        projectId: new ObjectId().toHexString(),
+        branch: '',
+        snapshots: [],
+        sourceCommit: 'b'.repeat(40)
+    });
+    await db.collection('user').insertOne({ role: 'admin' });
+    await db.collection('config').insertOne({
+        key: 'studio.recovery',
+        scope: 'recovery',
+        version: 1,
+        encrypted: true,
+        secret: encryptValue({ v: 2 }, fixtureRuntime.key)
+    });
+    const problems = (await planUpgrade(db, undefined, fixtureRuntime)).failures.join(' ');
+    for (const issue of [
+        'content revision',
+        'default stage',
+        'bound format',
+        'Unknown project',
+        'SMTP',
+        'key ring'
+    ])
+        expect(problems).toContain(issue);
+    const before = await bytes(db, 'commits');
+    await assert.rejects(apply(db));
+    expect(await bytes(db, 'commits')).toEqual(before);
+});
+rehearsal(
+    'mixed BSON Date and numeric publication timestamps predict the same order as apply',
+    async (db) => {
+        const { published, projectId, commits } = await fixture(db);
+        const second = new ObjectId();
+        await commits.insertOne({ ...(await commits.findOne({ _id: published })), _id: second });
+        for (const [id, createdAt] of [
+            [published, new Date(1000)],
+            [published, 3000],
+            [second, 2000]
+        ]) {
+            await db.collection('audits').insertOne({
+                action: 'STAGE_PUBLISHED',
+                projectId,
+                createdAt,
+                changes: { publishedCommitId: String(id) }
+            });
+        }
+        const predicted = await numberExistingReleases(db, false);
+        expect(predicted.plan.map((r) => r.id)).toEqual([String(published), String(second)]);
+        await apply(db);
+        for (const row of predicted.plan)
+            expect((await commits.findOne({ _id: new ObjectId(row.id) }))?.releaseNumber).toBe(
+                row.releaseNumber
+            );
     }
 );

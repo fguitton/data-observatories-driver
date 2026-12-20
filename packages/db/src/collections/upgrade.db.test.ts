@@ -6,6 +6,7 @@ import { MongoClient, ObjectId } from 'mongodb';
 import { encryptValue } from '../configEnvelope';
 import { destinationId } from '../storageDestination';
 import { ProjectsCollection, createCollections, numberExistingReleases } from './index';
+import { coordinateUpgrade } from './installationUpgrade';
 import { applyUpgrade as applyChecked, planUpgrade } from './upgrade';
 import { fixtureRuntime } from './upgradeFixture';
 const applyUpgrade = (
@@ -490,7 +491,7 @@ test.skipIf(!uri)(
                 defaultStageId: 'wide',
                 stages: [{ id: 'wide', layout, publishedCommitId: pair.insertedIds[0] }]
             });
-            await applyUpgrade(db);
+            await coordinateUpgrade(db, fixtureRuntime);
             await db.collection('releaseSequences').deleteMany({});
             const counters = db.collection<{ _id: string; last: number }>('releaseSequences');
             const key = String(id) + ':wide';

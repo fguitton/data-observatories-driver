@@ -678,7 +678,7 @@ export async function publishCommit(
         );
     // The release number is given in the same transaction as the publish, so a refused publish
     // takes no number (decision 92).
-    if (commitId) releaseNumber = await dbCol.commits.publishRelease(commitId, publish, true);
+    if (commitId) releaseNumber = await dbCol.commits.publishRelease(commitId, publish);
     else await publish();
 
     await logAuditSuccess({

@@ -10,6 +10,7 @@ import type { WorkspaceDocuments } from '../collections';
 import { commitFiles } from './git';
 import { openWorkspace } from './settings';
 import { repository } from './store';
+import { upgradeRuntime } from './upgradeRuntime';
 const uri = process.env.LIBRARY_TEST_MONGO ?? process.env.VIZZY_TEST_MONGO;
 test.skipIf(!uri)(
     'legacy settings and the exact Git head move together or both stay intact',
@@ -107,6 +108,50 @@ test.skipIf(!uri)(
             expect((await planUpgrade(db)).configuration.warnings.join()).toContain('vizzy.json');
             await config.updateOne(filter, { $set: { 'value.sdk': 2 } });
             expect((await planUpgrade(db)).failures.join()).toContain('Invalid workspace settings');
+        } finally {
+            await db.dropDatabase();
+            await client.close();
+        }
+    },
+    30000
+);
+
+test.skipIf(!uri)(
+    'a release needs its verified bundle and reachable source even after restoration',
+    async () => {
+        const client = await MongoClient.connect(uri!);
+        const db = client.db('restore_' + new ObjectId());
+        try {
+            const stored = workspaceCollections<WorkspaceDocuments>(db);
+            const project = String(new ObjectId());
+            const repo = repository(stored, null, project);
+            const head = await repo.save(await repo.head(), {
+                dirty: true,
+                files: [await repo.entry('notes.md', 'test')]
+            });
+            await commitFiles(repo, head, 'Initial');
+            const { commit, pack } = await repo.head();
+            const runtime = upgradeRuntime({});
+            const artifact = await repo.put(
+                Buffer.from(JSON.stringify({ programs: [], commit, configVersion: 1 }))
+            );
+            const pin = { source: commit, pack, artifact, configVersion: 1 };
+            await runtime.verifyWorkspace(db, project, [commit], [pin]);
+            await assert.rejects(
+                runtime.verifyWorkspace(db, project, ['a'.repeat(40)], [pin]),
+                /Unreachable/
+            );
+            await assert.rejects(
+                runtime.verifyWorkspace(db, project, [commit], [{ ...pin, configVersion: 2 }]),
+                /mismatch/
+            );
+            await stored.objects.deleteOne({
+                _id: 'workspaces/' + project + '/objects/' + artifact
+            });
+            await assert.rejects(
+                runtime.verifyWorkspace(db, project, [commit], [pin]),
+                /unavailable/
+            );
         } finally {
             await db.dropDatabase();
             await client.close();

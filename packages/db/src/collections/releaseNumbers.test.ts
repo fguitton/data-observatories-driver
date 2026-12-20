@@ -3,7 +3,9 @@ import { expect, test } from 'bun:test';
 import { MongoClient, ObjectId } from 'mongodb';
 
 import { CommitsCollection } from './commits.collection';
+import { coordinateUpgrade } from './installationUpgrade';
 import { numberExistingReleases, planReleaseNumbers } from './releaseNumbers';
+import { fixtureRuntime } from './upgradeFixture';
 
 test('existing releases are numbered per format in first-publish order, after the counter', () => {
     const { plan, refused } = planReleaseNumbers(
@@ -58,12 +60,13 @@ test('a format whose numbered release came after an unnumbered one is refused, n
     expect(refused.map((r) => r.key)).toEqual(['p:wide']);
 });
 
-const uri = process.env.VIZZY_TEST_MONGO;
+const uri = process.env.VIZZY_TEST_MONGO ?? process.env.LIBRARY_TEST_MONGO;
 
 async function fixture(run: (db: import('mongodb').Db) => Promise<void>) {
     const client = await MongoClient.connect(uri!);
     const db = client.db('release_numbers_' + crypto.randomUUID().replaceAll('-', ''));
     try {
+        await coordinateUpgrade(db, fixtureRuntime);
         await run(db);
     } finally {
         await db.dropDatabase();
