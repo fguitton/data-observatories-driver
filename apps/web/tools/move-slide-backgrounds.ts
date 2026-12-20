@@ -40,11 +40,15 @@ try {
             row.workingCopy ? 'working copy' : 'version',
             row.slides + (row.slides === 1 ? ' slide' : ' slides')
         );
+    for (const row of rows)
+        if (row.review.length) console.warn('Review', row.id, JSON.stringify(row.review));
+    if (rows.some((row) => row.action === 'review')) process.exitCode = 1;
     const count = (action: string) => rows.filter((r) => r.action === action).length;
     console.log({
         database: db.databaseName,
         [values.apply ? 'commitsMoved' : 'commitsToMove']: count('moved'),
-        commitsKept: count('kept')
+        commitsKept: count('kept'),
+        blocked: count('review')
     });
 } finally {
     await client.close();

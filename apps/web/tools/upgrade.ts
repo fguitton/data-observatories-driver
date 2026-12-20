@@ -13,6 +13,7 @@ const { values } = parseArgs({
         offline: { type: 'boolean' },
         database: { type: 'string' },
         registration: { type: 'string' },
+        // Older invocation scripts already pass this. Conversion is now the default.
         'compact-backgrounds': { type: 'boolean' }
     }
 });
@@ -38,10 +39,7 @@ try {
             'Choose --registration DOMAIN[,DOMAIN] or --registration invite-only for this installation.'
         );
     if (values.apply)
-        console.log(
-            'Verified',
-            await applyUpgrade(db, values['compact-backgrounds'], values.registration, runtime)
-        );
+        console.log('Verified', await applyUpgrade(db, true, values.registration, runtime));
 } finally {
     await client.close();
 }

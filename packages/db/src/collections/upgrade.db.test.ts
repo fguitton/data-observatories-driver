@@ -137,7 +137,7 @@ test.skipIf(!uri)(
                 workingCopies: 1
             });
             const first = await applyUpgrade(db);
-            expect(first).toMatchObject({ releases: 0, workingCopies: 1 });
+            expect(first).toMatchObject({ releases: 0, workingCopies: 0 });
             const compacted = await applyUpgrade(db, true);
             expect(compacted.workingCopies).toBe(0);
             expect(await applyUpgrade(db, true)).toEqual(compacted);

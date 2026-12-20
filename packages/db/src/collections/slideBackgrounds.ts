@@ -49,6 +49,25 @@ export function moveSlideBackground(slide: Row): { slide: Row; changed: boolean 
     };
 }
 
+/** The compatibility renderer can display a fallback, but persisting it may discard settings. */
+function backgroundReview(slide: Row): string[] {
+    const styles = (Array.isArray(slide.layers) ? slide.layers : []).filter(
+        (l) => l?.type === 'background'
+    );
+    const reasons = new Set<string>();
+    if (slide.program != null) reasons.add('existing slide program');
+    if (styles.length > 1) reasons.add('multiple backgrounds');
+    for (const layer of styles) {
+        if (layer.config?.visible === false) reasons.add('hidden background');
+        const { kind: _kind, style, ...values } = backgroundFromLayer(layer);
+        for (const [key, value] of Object.entries({ backgroundType: style, ...values })) {
+            if (Object.hasOwn(layer, key) && layer[key] !== value)
+                reasons.add('would change ' + key);
+        }
+    }
+    return [...reasons];
+}
+
 /**
  * The stored update that moves a commit's background-style layers into slide backgrounds, or null
  * when it has none. A rewritten working copy drops the canvas checkpoints of the slides it changed
@@ -58,9 +77,15 @@ export function moveCommitBackgrounds(doc: Document) {
     const slides = doc.content?.slides;
     if (!Array.isArray(slides)) return null;
     const changed = new Set<string>();
+    const review: { slide: string; reasons: string[] }[] = [];
     const next = slides.map((slide: Row) => {
         const result = moveSlideBackground(slide);
-        if (result.changed) changed.add(String(slide.id));
+        if (result.changed) {
+            const id = String(slide.id);
+            changed.add(id);
+            const reasons = backgroundReview(slide);
+            if (reasons.length) review.push({ slide: id, reasons });
+        }
         return result.slide;
     });
     if (!changed.size) return null;
@@ -71,6 +96,8 @@ export function moveCommitBackgrounds(doc: Document) {
         );
     return {
         slides: changed.size,
+        slideIds: [...changed],
+        review,
         update: {
             $set,
             ...(doc.canvasHistory !== undefined ? { $unset: { canvasHistory: '' } } : {})
@@ -83,7 +110,10 @@ export type MovedBackgrounds = {
     projectId: string;
     workingCopy: boolean;
     slides: number;
-    action: 'moved' | 'kept';
+    action: 'moved' | 'kept' | 'review';
+    slideIds: string[];
+    review: { slide: string; reasons: string[] }[];
+    invalidates?: { checkpoints: number; history: boolean; index: boolean };
 };
 
 /** Ids of commits that are or were published, pinned by a workspace release or bound to a wall. */
@@ -135,7 +165,7 @@ export function projectSlides(row: Document): Document {
     };
 }
 
-/** Optional offline compaction. All saved versions, including unaudited history, stay immutable. */
+/** Offline conversion of unambiguous working copies. All saved versions, including unaudited history, stay immutable. */
 export async function moveStoredBackgrounds(db: Db, apply: boolean): Promise<MovedBackgrounds[]> {
     const commits = db.collection('commits');
     const kept = await protectedCommits(db);
@@ -146,7 +176,8 @@ export async function moveStoredBackgrounds(db: Db, apply: boolean): Promise<Mov
         const id = String(row._id);
         const workingCopy = row.isMutableHead === true;
         const writable = workingCopy && !kept.has(id);
-        if (apply && writable) {
+        const blocked = workingCopy && plan.review.length > 0;
+        if (apply && writable && !blocked) {
             const result = await commits.updateOne(
                 {
                     _id: row._id,
@@ -169,7 +200,21 @@ export async function moveStoredBackgrounds(db: Db, apply: boolean): Promise<Mov
             projectId: String(row.projectId),
             workingCopy,
             slides: plan.slides,
-            action: writable ? 'moved' : 'kept'
+            slideIds: plan.slideIds,
+            review: plan.review,
+            ...(writable && !blocked
+                ? {
+                      invalidates: {
+                          checkpoints: Array.isArray(row.canvasCheckpoints)
+                              ? row.canvasCheckpoints.length -
+                                plan.update.$set.canvasCheckpoints.length
+                              : 0,
+                          history: row.canvasHistory !== undefined,
+                          index: row.canvasIndex !== undefined
+                      }
+                  }
+                : {}),
+            action: blocked ? 'review' : writable ? 'moved' : 'kept'
         });
     }
     return moved;

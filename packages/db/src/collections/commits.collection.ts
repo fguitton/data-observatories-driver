@@ -5,7 +5,7 @@ import { ObjectId as OID } from 'mongodb';
 import type { CommitDocument } from '../documents';
 import { type MigrationMap, type PublicDoc, toEpoch, BaseCollection, schemaRange } from './_base';
 import { ProjectsCollection } from './projects.collection';
-import { projectSlides } from './slideBackgrounds';
+import { moveCommitBackgrounds, projectSlides } from './slideBackgrounds';
 import { migrateCommitV2ToV3 } from './stageMigrations';
 
 export type CanvasCheckpoint = { slideId: string; fingerprint: string; update: string };
@@ -644,6 +644,10 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         const legacy = { ...guard, 'content.slides.layers.type': 'background' };
         const row = await this.raw.findOne(legacy, { session });
         if (!row) return written;
+        if (moveCommitBackgrounds(row)?.review.length)
+            throw Error(
+                'Review legacy background settings before editing working copy ' + String(id)
+            );
         const projected = projectSlides(row);
         const $unset: Document = {};
         if (!('canvasIndex' in fields)) $unset.canvasIndex = '';

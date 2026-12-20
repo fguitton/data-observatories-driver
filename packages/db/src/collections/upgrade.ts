@@ -379,6 +379,18 @@ export async function planUpgrade(db: Db, registrationChoice?: string, runtime?:
     const releases = await numberExistingReleases(db, false);
     for (const refusal of releases.refused) failures.push(refusal.key + ' ' + refusal.reason);
     const backgrounds = await moveStoredBackgrounds(db, false);
+    for (const row of backgrounds)
+        if (row.action === 'review') {
+            for (const issue of row.review)
+                failures.push(
+                    'Review background on ' +
+                        row.id +
+                        ' slide ' +
+                        issue.slide +
+                        ': ' +
+                        issue.reasons.join(', ')
+                );
+        }
     const accounts = await db.collection('user').countDocuments({
         $or: [{ permissionsVersion: { $exists: false } }, { role: { $in: ['viewer', 'editor'] } }]
     });
@@ -428,14 +440,15 @@ export async function planUpgrade(db: Db, registrationChoice?: string, runtime?:
         clearLive,
         releases: releases.plan.length,
         workingCopies,
-        protectedBackgrounds: backgrounds.length - workingCopies,
+        backgrounds,
+        protectedBackgrounds: backgrounds.filter((row) => row.action === 'kept').length,
         failures
     };
 }
 
 export async function applyUpgrade(
     db: Db,
-    compact = false,
+    compact = true,
     registrationChoice?: string,
     runtime?: UpgradeRuntime
 ) {

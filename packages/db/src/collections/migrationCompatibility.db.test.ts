@@ -118,3 +118,73 @@ for (const stage of ['main', 'wide'])
         expect((await repo.findById(published))!.stageId).toBe(stage);
         expect((await apply(db)).schemas.commits).toBe(0);
     });
+
+rehearsal(
+    'all historical background styles convert once, with no writes on ambiguous settings',
+    async (db) => {
+        const { commits, head, published } = await fixture(db);
+        const styles = ['waves', 'particle', 'i-pattern', 'solid'];
+        const props = {
+            backgroundColor: '#123456',
+            atmosphereColor: '#204060',
+            motifColor1: '#456789',
+            motifColor2: '#987654',
+            speedFactor: 0.5,
+            noiseSeed: 42
+        };
+        const slides = styles.map((style, i) => ({
+            id: 's' + i,
+            order: i,
+            name: style,
+            layers: [{ ...props, type: 'background', backgroundType: style }]
+        }));
+        await commits.updateMany({}, { $set: { 'content.slides': slides } });
+        await commits.updateOne(
+            { _id: head },
+            {
+                $set: {
+                    canvasCheckpoints: [{ slideId: 's0' }],
+                    canvasHistory: 'history',
+                    canvasIndex: 'index'
+                }
+            }
+        );
+        const path = 'content.slides.0';
+        for (const [field, value] of [
+            ['layers.0.config.visible', false],
+            ['layers.0.noiseSeed', 123456],
+            ['layers.1', slides[0].layers[0]],
+            ['program', { kind: 'slide', name: 'Main' }]
+        ] as const) {
+            await commits.updateOne({ _id: head }, { $set: { [path + '.' + field]: value } });
+            const before = await bytes(db, 'commits');
+            await assert.rejects(apply(db), /Review background/);
+            expect(await bytes(db, 'commits')).toEqual(before);
+            await commits.updateOne({ _id: head }, { $set: { 'content.slides': slides } });
+        }
+        const plan = await planUpgrade(db);
+        expect(plan.backgrounds.find((b) => b.id === String(head))?.invalidates).toEqual({
+            checkpoints: 1,
+            history: true,
+            index: true
+        });
+        await apply(db);
+        const row = await commits.findOne({ _id: head });
+        expect(row!.content.slideSchema).toBe(2);
+        expect(row!.contentRevision).toBe(1);
+        expect(row!.canvasHistory).toBeUndefined();
+        expect(row!.canvasIndex).toBeUndefined();
+        expect(row!.canvasCheckpoints).toEqual([]);
+        const repo = createCollections(db).commits;
+        expect((await commits.findOne({ _id: published }))!.content.slides).toEqual(slides);
+        for (const id of [head, published]) {
+            const content = (await repo.readCanvasHead(String(id)))!.content;
+            expect(content.slides.map((s) => s.program)).toEqual(
+                styles.map((style) => ({ kind: 'builtin', style, ...props }))
+            );
+        }
+        const after = await bytes(db, 'commits');
+        await apply(db);
+        expect(await bytes(db, 'commits')).toEqual(after);
+    }
+);
