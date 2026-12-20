@@ -82,6 +82,7 @@ test('review keeps a background alive, previews on a test wall and restores its 
     const objects = fixtureCollection<Document & { _id: string }>(db, 'workspaceObjects');
     const releases = fixtureCollection<Document & { _id: string }>(db, 'workspaceReleases');
     const marker = 'Preview ' + id;
+    const version = new ObjectId();
     const initial = await fixtureCollection(db, 'walls').findOne({ wallId: wall });
     try {
         const storage = createObjectStore(process.env);
@@ -92,11 +93,28 @@ test('review keeps a background alive, previews on a test wall and restores its 
                 { $setOnInsert: { data: bundle.toString('base64') } },
                 { upsert: true }
             );
+        // A saved version, as Save version records it: its snapshot, and its code already built
+        // (the prebuilt bundle above).
+        await fixtureCollection(db, 'versions').insertOne({
+            _id: version,
+            _version: 1,
+            projectId: project,
+            branch: '',
+            kind: 'save',
+            git: false,
+            message: marker,
+            authorEmail: manifest.actors.user_admin!.email,
+            snapshots: [{ stageId: 'main', commitId: id }],
+            sourceCommit: source,
+            build: { status: 'passed' },
+            createdAt: Date.now()
+        });
         await fixtureCollection(db, 'commits').insertOne({
             _id: commit,
             stageId: 'main',
             projectId: new ObjectId(project),
             message: marker,
+            versionId: version.toHexString(),
             isMutableHead: false,
             isAutoSave: false,
             createdAt: Date.now(),
@@ -155,6 +173,7 @@ test('review keeps a background alive, previews on a test wall and restores its 
         ) {
             await releases.deleteOne({ _id: id });
             await fixtureCollection(db, 'commits').deleteOne({ _id: commit });
+            await fixtureCollection(db, 'versions').deleteOne({ _id: version });
         }
         await connection.close();
     }

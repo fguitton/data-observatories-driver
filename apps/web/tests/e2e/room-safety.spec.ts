@@ -725,10 +725,12 @@ test('Switch now asks the room, then relaunches the display on the newer release
 
         // A newer release of the same format is published; the display keeps its own.
         const { _id: _shown, releaseNumber: _number, ...copy } = shown!;
+        await savedVersion(harnessDatabase, publicProjectId, newer, null);
         await commits.insertOne({
             ...copy,
             _id: newer,
             message: 'Relaunch ' + newer.toHexString(),
+            versionId: newer.toHexString(),
             releaseNumber: to,
             isMutableHead: false,
             isAutoSave: false
@@ -784,11 +786,35 @@ test('Switch now asks the room, then relaunches the display on the newer release
     } finally {
         await publish(new ObjectId(publicCommitId));
         await commits.deleteOne({ _id: newer });
+        // oxlint-disable-next-line repo/no-direct-db-collection -- Playwright has no in-process gateway.
+        await harnessDatabase.collection('versions').deleteOne({ _id: newer });
         await galleryContext.close();
         await wallContext.close();
         await authorContext.close();
     }
 });
+
+/**
+ * The version record Save version writes for a snapshot that holds the version's id. The code it
+ * sits on, if any, is already built.
+ */
+async function savedVersion(db: Db, project: string, snapshot: ObjectId, source: string | null) {
+    // oxlint-disable-next-line repo/no-direct-db-collection -- Playwright has no in-process gateway.
+    await db.collection('versions').insertOne({
+        _id: snapshot,
+        _version: 1,
+        projectId: project,
+        branch: '',
+        kind: 'save',
+        git: false,
+        message: 'Saved ' + snapshot.toHexString(),
+        authorEmail: readHarnessManifest().actors.user_admin!.email,
+        snapshots: [{ stageId: 'main', commitId: snapshot.toHexString() }],
+        sourceCommit: source,
+        build: { status: 'passed' },
+        createdAt: Date.now()
+    });
+}
 
 /**
  * A saved version of a project with its pinned release, as Publish leaves them, so it can be tried
@@ -816,11 +842,13 @@ async function pinnedVersion(db: Db, project: string) {
         { $setOnInsert: { data: bundle.toString('base64') } },
         { upsert: true }
     );
+    await savedVersion(db, project, commit, 'b'.repeat(40));
     await collection('commits').insertOne({
         _id: commit,
         stageId: 'main',
         projectId: new ObjectId(project),
         message: 'Try-out ' + id,
+        versionId: id,
         isMutableHead: false,
         isAutoSave: false,
         createdAt: Date.now(),
@@ -854,6 +882,7 @@ async function pinnedVersion(db: Db, project: string) {
         remove: async () => {
             await collection<{ _id: string }>('workspaceReleases').deleteOne({ _id: id });
             await collection('commits').deleteOne({ _id: commit });
+            await collection('versions').deleteOne({ _id: commit });
         }
     };
 }
