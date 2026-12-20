@@ -40,13 +40,6 @@ import { dbCol } from '~/server/collections';
 import { loopPlayingOn } from '~/server/signageDisplays';
 
 import { checkBindTarget } from './bus.bindChecks';
-import {
-    clearPendingBindOverride,
-    pendingBindOverrides,
-    sendBindOverrideResult,
-    takeoverHolderLive,
-    type TakeoverApprover
-} from './bus.takeover';
 
 const wallBindQueues = new Map<string, Promise<unknown>>();
 
@@ -703,76 +696,6 @@ export function releaseIfVacant(wallId: string, revision: number, attempt = 0) {
 }
 /** The Gallery connection that started each Gallery presentation on this gateway. */
 export const galleryPresenters = new Map<string, string>();
-
-/**
- * An operator answered a signage takeover over HTTP (GAL-66). The answer lands on the gateway
- * holding the request; false when none holds it any more, so the operator is told it has ended.
- */
-export function decideOperatorTakeover(input: {
-    wallId: string;
-    requestId: string;
-    allow: boolean;
-    gateway: string;
-}) {
-    if (!takeoverHolderLive(input.gateway, input.requestId)) return false;
-    const decision = {
-        wallId: input.wallId,
-        requestId: input.requestId,
-        allow: input.allow,
-        approver: 'operator' as const
-    };
-    getCluster()?.relay({ kind: 'decision', ...decision });
-    applyDecision(decision);
-    return true;
-}
-
-/**
- * Grant or refuse a waiting request. Only the approver it was routed to may answer: the room for
- * a Gallery presentation, an operator for a signage wall (decision 5).
- */
-export function applyDecision(data: {
-    wallId: string;
-    requestId: string;
-    allow: boolean;
-    approver: TakeoverApprover;
-}) {
-    const pending = pendingBindOverrides.get(data.requestId);
-    if (!pending || pending.wallId !== data.wallId || pending.approver !== data.approver) return;
-    clearPendingBindOverride(data.requestId);
-    if (!data.allow) {
-        sendBindOverrideResult(
-            pending.requesterPeerId,
-            {
-                type: 'bind_override_result',
-                requestId: pending.requestId,
-                wallId: pending.wallId,
-                allow: false,
-                reason: 'denied'
-            },
-            pending.approver
-        );
-        return;
-    }
-
-    void (async () => {
-        const result = await pending.grant();
-        sendBindOverrideResult(
-            pending.requesterPeerId,
-            {
-                type: 'bind_override_result',
-                requestId: pending.requestId,
-                wallId: pending.wallId,
-                allow: result.ok,
-                reason: result.ok
-                    ? 'approved'
-                    : result.error === 'unknown_wall'
-                      ? 'unknown_wall'
-                      : 'invalid'
-            },
-            pending.approver
-        );
-    })();
-}
 
 // Portal HTTP and the controller socket share the same binding revision fence.
 // Only slide selection inside the currently loaded Gallery presentation is delegated.

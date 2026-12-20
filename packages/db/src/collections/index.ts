@@ -27,7 +27,7 @@ export {
     SignageSlideshowsCollection,
     type Playback as SignagePlayback
 } from './signageSlideshows.collection';
-export { WallsCollection, type TakeoverRequest } from './walls.collection';
+export { WallsCollection, type TakeoverOutcome, type TakeoverRequest } from './walls.collection';
 export { matchesSnapshot, versionSlides, VersionsCollection } from './versions.collection';
 export { YDocsCollection } from './ydocs.collection';
 

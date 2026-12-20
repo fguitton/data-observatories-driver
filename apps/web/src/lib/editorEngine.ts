@@ -129,18 +129,13 @@ export class EditorEngine {
                 commitId: this.currentCommitId,
                 slideId: this.currentSlideId
             });
-            if (this.boundWallId) {
-                const requestId = this.makeBindRequestId();
-                this.lastBindRequestId = requestId;
-                this.sendJSON({
-                    type: 'request_bind_wall',
-                    requestId,
-                    wallId: this.boundWallId,
-                    projectId: this.currentProjectId,
-                    commitId: this.currentCommitId,
-                    slideId: this.currentSlideId
-                });
+            // A request still waiting for its answer outlives the connection (GAL-48): it waits
+            // on, rather than asking the room again.
+            if (this.waitingBind) {
+                this.sendJSON({ type: 'resume_bind_request', ...this.waitingBind });
+                if (this.waitingBind.wallId === this.boundWallId) return;
             }
+            if (this.boundWallId) this.requestBind(this.boundWallId);
         });
     }
 
@@ -273,6 +268,11 @@ export class EditorEngine {
                 data.type === 'bind_override_pending' ||
                 data.type === 'bind_override_result'
             ) {
+                if (
+                    data.type !== 'bind_override_pending' &&
+                    data.requestId === this.waitingBind?.requestId
+                )
+                    this.waitingBind = null;
                 this.bindOverrideCallbacks.forEach((cb) => cb(data));
                 return;
             }
@@ -480,6 +480,8 @@ export class EditorEngine {
     /** Wall currently bound to this editor session (if any) */
     public boundWallId: string | null = null;
     private lastBindRequestId: string | null = null;
+    /** The bind request still waiting for its answer, resumed after a reconnect. */
+    private waitingBind: { requestId: string; wallId: string } | null = null;
 
     /** Join a project/commit/slide scope. Re-sends hello if already connected. */
     public joinScope(projectId: string, commitId: string, slideId: string) {
@@ -510,18 +512,23 @@ export class EditorEngine {
         }
 
         // Auto-rebind the wall to the new slide when navigating
-        if (this.boundWallId && this.bus.ready) {
-            const requestId = this.makeBindRequestId();
-            this.lastBindRequestId = requestId;
-            this.sendJSON({
-                type: 'request_bind_wall',
-                requestId,
-                wallId: this.boundWallId,
-                projectId,
-                commitId,
-                slideId
-            });
-        }
+        if (this.boundWallId && this.bus.ready) this.requestBind(this.boundWallId);
+    }
+
+    /** Ask for the wall to show the current slide; the request waits until it is answered. */
+    private requestBind(wallId: string) {
+        if (!this.currentProjectId || !this.currentCommitId || !this.currentSlideId) return;
+        const requestId = this.makeBindRequestId();
+        this.lastBindRequestId = requestId;
+        this.waitingBind = { requestId, wallId };
+        this.sendJSON({
+            type: 'request_bind_wall',
+            requestId,
+            wallId,
+            projectId: this.currentProjectId,
+            commitId: this.currentCommitId,
+            slideId: this.currentSlideId
+        });
     }
 
     /**
@@ -538,6 +545,7 @@ export class EditorEngine {
         this.boundWallId = wallId;
         const requestId = this.makeBindRequestId();
         this.lastBindRequestId = requestId;
+        this.waitingBind = { requestId, wallId };
         this.sendJSON({
             type: 'request_bind_wall',
             requestId,
@@ -686,6 +694,7 @@ export class EditorEngine {
 
     /** *Cancel* while asking the room: the server withdraws the request (decision 93). */
     public withdrawBindRequest(requestId: string, wallId: string) {
+        if (this.waitingBind?.requestId === requestId) this.waitingBind = null;
         this.sendJSON({ type: 'withdraw_bind_request', requestId, wallId });
     }
 

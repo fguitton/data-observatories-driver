@@ -38,6 +38,8 @@ export class StudioLink {
     readonly bus: BusClient;
     private scope?: Session;
     private requestId: string | null = null;
+    /** The bind request still waiting for its answer, resumed after a reconnect (GAL-48). */
+    private waitingBind: { requestId: string; wallId: string } | null = null;
     private results = new Set<Result>();
     private pending = new Map<string, (value: Tree | undefined, status: number) => void>();
     private pulse: ReturnType<typeof setInterval>;
@@ -83,6 +85,12 @@ export class StudioLink {
                     });
                 if (data.type === 'studio_reply')
                     this.pending.get(data.request)?.(data.result, data.status);
+                if (
+                    (data.type === 'bind_takeover_confirm' ||
+                        data.type === 'bind_override_result') &&
+                    data.requestId === this.waitingBind?.requestId
+                )
+                    this.waitingBind = null;
                 if (data.type === 'bind_takeover_confirm' || data.type === 'bind_override_pending')
                     this.results.forEach((fn) => fn(data));
                 if (data.type === 'bind_override_result') {
@@ -107,6 +115,8 @@ export class StudioLink {
         });
         this.bus.onReady(() => {
             this.join();
+            if (this.waitingBind)
+                this.bus.sendJSON({ type: 'resume_bind_request', ...this.waitingBind });
             this.broadcast();
             this.onSessions?.();
             this.onDocument?.();
@@ -144,6 +154,7 @@ export class StudioLink {
     ) {
         const requestId = crypto.randomUUID();
         this.requestId = requestId;
+        this.waitingBind = { requestId, wallId };
         this.bus.sendJSON({
             type: 'request_bind_wall',
             requestId,
@@ -162,6 +173,7 @@ export class StudioLink {
         return this.requestId;
     }
     withdrawBindRequest(requestId: string, wallId: string) {
+        if (this.waitingBind?.requestId === requestId) this.waitingBind = null;
         this.bus.sendJSON({ type: 'withdraw_bind_request', requestId, wallId });
     }
     onBindOverride(cb: Result) {

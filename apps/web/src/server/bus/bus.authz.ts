@@ -45,6 +45,7 @@ export const WS_MUTATION_MESSAGE_TYPES = new Set([
     'request_bind_wall',
     'bind_override_decision',
     'withdraw_bind_request',
+    'resume_bind_request',
     'unbind_wall',
     'video_play',
     'video_pause',
@@ -188,6 +189,10 @@ export function isWsMessageAuthorized(
             entry.meta.specimen === 'editor' ||
             (entry.meta.specimen === 'gallery' && galleryMayActOnWall(entry.meta, data.wallId))
         );
+    }
+    if (type === 'resume_bind_request') {
+        // Studio's own request: the server checks it was this person who asked.
+        return entry.meta.specimen === 'editor';
     }
     if (type === 'bind_override_decision') {
         return galleryMayActOnWall(entry.meta, data.wallId);

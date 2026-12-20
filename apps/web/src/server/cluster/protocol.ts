@@ -85,14 +85,24 @@ export const relaySchema = z.discriminatedUnion('kind', [
         bytes: z.string()
     }),
     address.extend({ kind: z.literal('overlay'), payload: z.string() }),
-    z.object({ kind: z.literal('approval'), wallId: wall, payload: z.string() }),
+    /** A takeover request was stored: arm its lapse, and prompt the room with `prompt`. */
     z.object({
-        kind: z.literal('decision'),
+        kind: z.literal('takeover'),
         wallId: wall,
         requestId: z.string(),
-        allow: z.boolean(),
-        approver: z.enum(['room', 'operator'])
+        expiresAt: z.number().int().nonnegative(),
+        prompt: z.string().optional()
     }),
+    /** A takeover request ended: tell its requester, if it waits there, and the room. */
+    z.object({
+        kind: z.literal('takeover_result'),
+        wallId: wall,
+        requester: z.string(),
+        approver: z.enum(['room', 'operator']),
+        payload: z.string()
+    }),
+    /** Someone said yes: the gateway where the requester waits binds the wall. */
+    z.object({ kind: z.literal('takeover_grant'), wallId: wall, requestId: z.string() }),
     z.object({ kind: z.literal('slides'), commitId: z.string(), payload: z.string() })
 ]);
 export type Relay = z.infer<typeof relaySchema>;

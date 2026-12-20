@@ -735,27 +735,23 @@ function assertOperator(actor: SignageActor) {
 /** Signage takeovers waiting for an operator (GAL-66, OPS-77): the A09 queue. */
 export async function listSignageTakeovers(actor: SignageActor) {
     assertOperator(actor);
-    return dbCol.walls.listTakeoverRequests(Date.now());
+    return dbCol.walls.listTakeoverRequests(Date.now(), 'operator');
 }
 
 /**
- * An operator approves or declines a signage takeover. The request is taken from the queue once,
- * then whichever gateway holds the requester binds or tells them (decision 5).
+ * An operator approves or declines a signage takeover. The request is answered once, from any
+ * gateway; the gateway where the requester waits binds, and they are told (decision 5).
  */
 export async function decideSignageTakeover(
     actor: SignageActor,
     input: { wallId: string; requestId: string; allow: boolean }
 ) {
     assertOperator(actor);
-    const request = await dbCol.walls.closeTakeoverRequest(
-        input.wallId,
-        input.requestId,
-        Date.now()
-    );
-    if (!request) throw new Error('This request was withdrawn or has expired');
+    const answer = await process.__SIGNAGE_TAKEOVER_DECIDED__?.(input);
+    if (!answer || answer.status === 'gone')
+        throw new Error('This request was withdrawn or has expired');
     // The request is off the queue either way; say so when nobody can act on the answer.
-    if (!process.__SIGNAGE_TAKEOVER_DECIDED__?.({ ...input, gateway: request.gateway }))
-        throw new Error(TAKEOVER_ENDED_MESSAGE);
+    if (answer.status === 'ended') throw new Error(TAKEOVER_ENDED_MESSAGE);
     await logAuditSuccess({
         action: input.allow ? 'SIGNAGE_TAKEOVER_APPROVED' : 'SIGNAGE_TAKEOVER_DECLINED',
         actorId: actor.email,
@@ -764,7 +760,7 @@ export async function decideSignageTakeover(
         executionContext: {
             surface: 'http',
             operation: 'decideSignageTakeover',
-            details: { requestId: input.requestId, requester: request.requesterEmail }
+            details: { requestId: input.requestId, requester: answer.requesterEmail }
         }
     });
     return { ok: true };

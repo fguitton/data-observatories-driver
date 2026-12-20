@@ -48,8 +48,8 @@ export async function startCluster(options: {
     const identity = {
         _id: boot,
         node: options.node,
-        // 7: each reported screen says when it connected, and screens answer Identify.
-        protocol: 7,
+        // 8: takeover requests live in the database; peers relay their lapses, results and yes.
+        protocol: 8,
         build: buildInfo.commitSha,
         draining: false,
         endpoint: 'ws://' + options.advertise + ':' + mesh.port + '/'

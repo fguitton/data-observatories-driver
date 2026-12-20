@@ -477,6 +477,12 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
         wallId: z.string()
     }),
     z.object({
+        /** Studio still waits for this request after reconnecting, perhaps to another gateway. */
+        type: z.literal('resume_bind_request'),
+        requestId: z.string(),
+        wallId: z.string()
+    }),
+    z.object({
         type: z.literal('bind_override_decision'),
         requestId: z.string(),
         wallId: z.string(),

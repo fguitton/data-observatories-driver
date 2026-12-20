@@ -35,15 +35,10 @@ import { dbCol } from '~/server/collections';
 
 import { canvasFor, receiveCanvas, sendCanvas } from '../yjs/canvasBridge';
 import { receiveFlush } from '../yjs/canvasSave';
-import {
-    applyDecision,
-    broadcastWallNodeCountToEditors,
-    clusterWallCount,
-    refreshBinding
-} from './bus.binding';
+import { broadcastWallNodeCountToEditors, clusterWallCount, refreshBinding } from './bus.binding';
 import { receiveControl } from './bus.control';
 import { relayScope } from './bus.relay';
-import { galleryRoomWalls } from './bus.takeover';
+import { armLapse, deliverTakeoverResult, galleryRoomWalls, grantHere } from './bus.takeover';
 import { orderPlayback } from './playbackOrder';
 
 type Routed = Extract<Relay, { targets: unknown }>;
@@ -207,19 +202,24 @@ async function receive(event: Relay, from: string) {
         }
         case 'binding':
             return refreshBinding(event.wallId);
-        case 'decision':
-            return applyDecision(event);
-        case 'approval': {
-            const data = GSMessageSchema.parse(JSON.parse(event.payload));
-            if (
-                (data.type === 'bind_override_requested' || data.type === 'bind_override_result') &&
-                data.wallId === event.wallId
-            ) {
+        case 'takeover': {
+            armLapse(event.wallId, event.requestId, event.expiresAt);
+            if (!event.prompt) return;
+            const data = GSMessageSchema.parse(JSON.parse(event.prompt));
+            if (data.type === 'bind_override_requested' && data.wallId === event.wallId)
                 for (const entry of galleriesByWallId.get(event.wallId) ?? [])
-                    entry.peer.send(event.payload);
-            }
+                    entry.peer.send(event.prompt);
             return;
         }
+        case 'takeover_result': {
+            const data = GSMessageSchema.parse(JSON.parse(event.payload));
+            if (data.type === 'bind_override_result' && data.wallId === event.wallId)
+                deliverTakeoverResult(event.requester, event.approver, data);
+            return;
+        }
+        case 'takeover_grant':
+            await grantHere(event.wallId, event.requestId);
+            return;
         case 'slides': {
             const data = GSMessageSchema.parse(JSON.parse(event.payload));
             if (data.type === 'slides_updated' && data.commitId === event.commitId) {

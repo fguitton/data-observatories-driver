@@ -73,7 +73,6 @@ import { flushLocal, flushPeers } from '../yjs/canvasSave';
 import { requiresRoomApproval } from './bus.approval';
 import { editorProjectPermissions, enforceWsRateLimit } from './bus.authz';
 import {
-    applyDecision,
     type BindOutcome,
     galleryPresenters,
     performLiveBind,
@@ -104,13 +103,14 @@ import {
     askTheRoom,
     bindRequestWithdrawn,
     closeBindRequest,
-    gatewayBoot,
+    decideTakeover,
     openBindRequest,
     OPERATOR_TAKEOVER_TIMEOUT_MS,
-    pendingBindOverrides,
+    resumeTakeover,
     roomPresence,
     sendBindOverrideResult,
     SIGNAGE_RESUME_MS,
+    type TakeoverAsk,
     withdrawBindOverride
 } from './bus.takeover';
 import {
@@ -724,40 +724,33 @@ async function requesterRoomName(email: string | undefined) {
 }
 
 /**
- * Ask the operators for a display a signage loop plays on, whoever asks, Studio or the Gallery
- * (GAL-66, decision 112): the request waits in Operations → Signage for 30 minutes, and in the
- * database so every gateway's operators see it.
+ * What a yes does for a request asked over the bus, Studio's or a Gallery's: bind the wall. The
+ * room's yes binds only over the binding it was asked about; an operator's suspends the loop, and
+ * the loop moves the binding on while the request waits, so the operator's answer is the fence.
  */
-async function askOperatorsForSignageWall(
-    requesterPeerId: string,
-    request: Omit<Parameters<typeof askOperators>[1], 'grant'> & {
-        requesterEmail?: string;
-        loopName: string | null;
-    },
-    requesterName: string | null,
-    grant: Parameters<typeof askOperators>[1]['grant']
+function busGrant(
+    request: Pick<
+        TakeoverAsk,
+        'wallId' | 'projectId' | 'commitId' | 'slideId' | 'source' | 'revision'
+    > & { requesterEmail?: string | null; approver: 'room' | 'operator' },
+    requesterPeerId: string
 ) {
-    const expiresAt = askOperators(requesterPeerId, { ...request, grant }, () => {
-        void dbCol.walls
-            .closeTakeoverRequest(request.wallId, request.requestId)
-            .catch((error) => console.warn('[WS] Could not close a takeover request', error));
-    });
-    if (expiresAt === null) return;
-    await dbCol.walls.openTakeoverRequest(request.wallId, {
-        requestId: request.requestId,
-        requesterEmail: request.requesterEmail ?? null,
-        requesterName,
-        projectId: request.projectId,
-        commitId: request.commitId,
-        slideId: request.slideId,
-        loopName: request.loopName,
-        requestedAt: Date.now(),
-        expiresAt,
-        gateway: gatewayBoot()
-    });
-    // Settled while it was being written: take it out of the queue again.
-    if (!pendingBindOverrides.has(request.requestId))
-        await dbCol.walls.closeTakeoverRequest(request.wallId, request.requestId);
+    return async () => {
+        const operator = request.approver === 'operator';
+        const outcome = await performLiveBind(
+            request.wallId,
+            request.projectId,
+            request.commitId,
+            request.slideId,
+            request.source,
+            operator,
+            operator ? undefined : request.revision,
+            request.source === 'live' ? (request.requesterEmail ?? undefined) : undefined
+        );
+        if (outcome.ok && request.source === 'gallery')
+            galleryPresenters.set(request.wallId, requesterPeerId);
+        return outcome;
+    };
 }
 
 handlers.set('bind_wall', ({ entry, data }) => {
@@ -832,32 +825,25 @@ handlers.set('bind_wall', ({ entry, data }) => {
                 if (!slideId) return reply({ ok: false, error: 'invalid_slide' });
                 const loop = await loopPlayingOn(data.wallId);
                 const userEmail = entry.meta.authContext?.user?.email;
-                await askOperatorsForSignageWall(
+                // Ask the operators, whoever asks, Studio or the Gallery (GAL-66, decision 112).
+                const request = {
+                    requestId: data.requestId,
+                    revision: wallRevisions.get(data.wallId) ?? 0,
+                    requesterEmail: userEmail,
+                    wallId: data.wallId,
+                    projectId: data.projectId,
+                    commitId: data.commitId,
+                    slideId,
+                    source: 'gallery' as const,
+                    loopName: loop?.name ?? null
+                };
+                await askOperators(
                     entry.peer.id,
                     {
-                        requestId: data.requestId,
-                        revision: wallRevisions.get(data.wallId) ?? 0,
-                        requesterEmail: userEmail,
-                        wallId: data.wallId,
-                        projectId: data.projectId,
-                        commitId: data.commitId,
-                        slideId,
-                        source: 'gallery',
-                        loopName: loop?.name ?? null
+                        ...request,
+                        grant: busGrant({ ...request, approver: 'operator' }, entry.peer.id)
                     },
-                    (await requesterRoomName(userEmail)) ?? 'The Gallery',
-                    async () => {
-                        const outcome = await performLiveBind(
-                            data.wallId,
-                            data.projectId,
-                            data.commitId,
-                            slideId,
-                            'gallery',
-                            true
-                        );
-                        if (outcome.ok) galleryPresenters.set(data.wallId, entry.peer.id);
-                        return outcome;
-                    }
+                    (await requesterRoomName(userEmail)) ?? 'The Gallery'
                 );
                 return;
             }
@@ -868,30 +854,20 @@ handlers.set('bind_wall', ({ entry, data }) => {
                     data.slideId
                 );
                 if (!slideId) return reply({ ok: false, error: 'invalid_slide' });
-                const revision = wallRevisions.get(data.wallId) ?? 0;
-                askTheRoom(
+                const request = {
+                    requestId: data.requestId,
+                    revision: wallRevisions.get(data.wallId) ?? 0,
+                    wallId: data.wallId,
+                    projectId: data.projectId,
+                    commitId: data.commitId,
+                    slideId,
+                    source: 'gallery' as const
+                };
+                await askTheRoom(
                     entry.peer.id,
                     {
-                        requestId: data.requestId,
-                        revision,
-                        wallId: data.wallId,
-                        projectId: data.projectId,
-                        commitId: data.commitId,
-                        slideId,
-                        source: 'gallery',
-                        grant: async () => {
-                            const outcome = await performLiveBind(
-                                data.wallId,
-                                data.projectId,
-                                data.commitId,
-                                slideId,
-                                'gallery',
-                                false,
-                                revision
-                            );
-                            if (outcome.ok) galleryPresenters.set(data.wallId, entry.peer.id);
-                            return outcome;
-                        }
+                        ...request,
+                        grant: busGrant({ ...request, approver: 'room' }, entry.peer.id)
                     },
                     'Another Gallery'
                 );
@@ -1068,41 +1044,24 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
         };
 
         if (approval.route === 'approve-in-room') {
-            askTheRoom(
+            await askTheRoom(
                 entry.peer.id,
-                {
-                    ...request,
-                    grant: () =>
-                        performLiveBind(
-                            data.wallId,
-                            data.projectId,
-                            data.commitId,
-                            resolvedSlideId,
-                            'live',
-                            false,
-                            revision,
-                            userEmail
-                        )
-                },
+                { ...request, grant: busGrant({ ...request, approver: 'room' }, entry.peer.id) },
                 roomName
             );
             return;
         }
 
-        // A signage wall: an operator approves within 30 minutes (GAL-66, GAL-88, OPS-77).
-        await askOperatorsForSignageWall(entry.peer.id, { ...request, loopName }, roomName, () =>
-            // An approved signage takeover suspends the loop; the loop advances the wall's
-            // revision while the request waits, so the operator's answer is the fence.
-            performLiveBind(
-                data.wallId,
-                data.projectId,
-                data.commitId,
-                resolvedSlideId,
-                'live',
-                true,
-                undefined,
-                userEmail
-            )
+        // A signage wall: an operator approves within 30 minutes (GAL-66, GAL-88, OPS-77). An
+        // approved signage takeover suspends the loop.
+        await askOperators(
+            entry.peer.id,
+            {
+                ...request,
+                loopName,
+                grant: busGrant({ ...request, approver: 'operator' }, entry.peer.id)
+            },
+            roomName
         );
     })().finally(() => closeBindRequest(data.requestId));
 });
@@ -1111,23 +1070,32 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
 // its request.
 handlers.set('withdraw_bind_request', ({ entry, data }) => {
     if (entry.meta.specimen !== 'editor' && entry.meta.specimen !== 'gallery') return;
-    withdrawBindOverride(entry.peer.id, data.requestId, data.wallId);
+    void withdrawBindOverride(entry.peer.id, data.requestId, data.wallId).catch((error) =>
+        console.warn('[WS] Could not withdraw a takeover request', error)
+    );
+});
+
+// Studio's connection came back while it was waiting for an answer, after its gateway restarted
+// (GAL-48): the request waits here now, or Studio hears how it ended.
+handlers.set('resume_bind_request', ({ entry, data }) => {
+    const email = entry.meta.authContext?.user?.email;
+    if (entry.meta.specimen !== 'editor' || !email) return;
+    void resumeTakeover(entry.peer.id, email, data.wallId, data.requestId, (request) =>
+        busGrant({ ...request, wallId: data.wallId }, entry.peer.id)
+    ).catch((error) => console.warn('[WS] Could not resume a takeover request', error));
 });
 
 handlers.set('bind_override_decision', ({ entry, data }) => {
     if (entry.meta.specimen !== 'gallery') return;
     if (entry.meta.wallId !== data.wallId) return;
-
-    // The Gallery that asked cannot answer its own request (flow review #12).
-    if (pendingBindOverrides.get(data.requestId)?.requesterPeerId === entry.peer.id) return;
-    const decision = {
+    // Any gateway answers; the Gallery that asked cannot answer its own request (flow review #12).
+    void decideTakeover({
         wallId: data.wallId,
         requestId: data.requestId,
         allow: data.allow === true,
-        approver: 'room' as const
-    };
-    getCluster()?.relay({ kind: 'decision', ...decision });
-    applyDecision(decision);
+        approver: 'room',
+        answeredBy: entry.peer.id
+    }).catch((error) => console.warn('[WS] Could not answer a takeover request', error));
 });
 
 handlers.set('unbind_wall', ({ entry, data }) => {

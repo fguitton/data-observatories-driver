@@ -47,7 +47,6 @@ import {
     wsRateLimitStrikes
 } from '~/server/bus/bus.authz';
 import {
-    decideOperatorTakeover,
     broadcastProjectsChanged,
     broadcastWallBindingToEditors,
     broadcastWallBindingToGalleries,
@@ -65,7 +64,7 @@ import {
 } from '~/server/bus/bus.handlers';
 import { handleEditorScopeVacated, recomputePeerAuthContexts } from '~/server/bus/bus.peers';
 import { relayScope } from '~/server/bus/bus.relay';
-import { withdrawRequesterBindOverrides } from '~/server/bus/bus.takeover';
+import { decideTakeover, withdrawRequesterBindOverrides } from '~/server/bus/bus.takeover';
 import { getCluster } from '~/server/cluster/access';
 import { dbCol } from '~/server/collections';
 import { markDeviceDisconnectedById } from '~/server/devices';
@@ -433,12 +432,13 @@ function cleanupPeer(peerId: string) {
     wsRateLimitStrikes.delete(peerId);
     editorProjectPermissions.delete(peerId);
     clearPendingHelloAuth(peerId);
-    // A requester that leaves withdraws its takeover requests; the room's prompt goes at once.
-    withdrawRequesterBindOverrides(peerId);
 
     const meta = unregisterPeer(peerId);
-    // A rolling restart is not a wall unbind or a user leaving the editor.
+    // A rolling restart is not a wall unbind or a user leaving the editor. Nor does it withdraw a
+    // takeover request: it waits in the database, and its requester resumes it elsewhere (GAL-48).
     if (retiring) return;
+    // A requester that leaves withdraws its takeover requests; the room's prompt goes at once.
+    withdrawRequesterBindOverrides(peerId);
     const disconnectedDeviceId = meta?.authContext?.device?.id;
     if (typeof disconnectedDeviceId === 'string') {
         void markDeviceDisconnectedById(disconnectedDeviceId);
@@ -600,7 +600,8 @@ process.__BROADCAST_WALL_BINDING_CHANGED__ = (wallId: string) => {
 };
 
 // An operator answered a signage takeover over HTTP; the requester's gateway binds or tells them.
-process.__SIGNAGE_TAKEOVER_DECIDED__ = decideOperatorTakeover;
+process.__SIGNAGE_TAKEOVER_DECIDED__ = (decision) =>
+    decideTakeover({ ...decision, approver: 'operator' });
 
 process.__BROADCAST_PROJECTS_CHANGED__ = (projectId?: string) => {
     broadcastProjectsChanged(projectId);

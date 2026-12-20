@@ -220,38 +220,46 @@ run(
     15_000
 );
 
-// #18 b: the queue survives a restart, the request held in memory does not.
-run('an operator answering a request its gateway lost is told it has ended', async () => {
-    const { binding, collections } = modules;
+// #18 b: the queue survives a restart; a yes is carried out where the requester waits.
+run('an operator answering a request whose gateway is gone is told it has ended', async () => {
+    const { collections } = modules;
     const { decideSignageTakeover, TAKEOVER_ENDED_MESSAGE } = await import('~/server/signage');
     const takeover = await import('./bus.takeover');
-    process.__SIGNAGE_TAKEOVER_DECIDED__ = binding.decideOperatorTakeover;
+    process.__SIGNAGE_TAKEOVER_DECIDED__ = (decision) =>
+        takeover.decideTakeover({ ...decision, approver: 'operator' });
     const operator = { id: 'op', email: 'operator@example.test', role: 'operator' } as never;
     const wallId = 'takeover-restart';
     await wall(wallId);
-    const request = (requestId: string, gateway: string) =>
-        collections.dbCol.walls.openTakeoverRequest(wallId, {
-            requestId,
-            requesterEmail: 'editor@example.test',
-            requesterName: 'Editor',
-            projectId: projectId.toHexString(),
-            commitId: commitId.toHexString(),
-            slideId: 'one',
-            loopName: null,
-            requestedAt: Date.now(),
-            expiresAt: Date.now() + 60_000,
-            gateway
-        });
     try {
-        // Opened before this gateway restarted: no gateway holds it any more.
-        await request('lost', 'previous-boot');
+        // Opened before this gateway restarted: no gateway can show the requester's slides.
+        await collections.dbCol.walls.openTakeoverRequest(
+            wallId,
+            {
+                requestId: 'lost',
+                approver: 'operator',
+                source: 'live',
+                revision: 0,
+                requesterEmail: 'editor@example.test',
+                requesterName: 'Editor',
+                projectId: projectId.toHexString(),
+                commitId: commitId.toHexString(),
+                slideId: 'one',
+                loopName: null,
+                relaunch: null,
+                requestedAt: Date.now(),
+                expiresAt: Date.now() + 60_000,
+                requester: { gateway: 'previous-boot', peer: 'previous-peer' },
+                outcome: null
+            },
+            null
+        );
         await expect(
             decideSignageTakeover(operator, { wallId, requestId: 'lost', allow: true })
         ).rejects.toThrow(TAKEOVER_ENDED_MESSAGE);
         expect(await collections.dbCol.walls.listTakeoverRequests(Date.now())).toEqual([]);
 
-        // Held here: the answer lands.
-        takeover.askOperators(
+        // Asked here: the answer lands, once.
+        await takeover.askOperators(
             'requester',
             {
                 requestId: 'held',
@@ -263,13 +271,14 @@ run('an operator answering a request its gateway lost is told it has ended', asy
                 source: 'live',
                 grant: async () => ({ ok: false, error: 'bind_failed' })
             },
-            () => undefined
+            'Editor'
         );
-        await request('held', takeover.gatewayBoot());
         expect(
             await decideSignageTakeover(operator, { wallId, requestId: 'held', allow: false })
         ).toEqual({ ok: true });
-        expect(takeover.pendingBindOverrides.has('held')).toBe(false);
+        await expect(
+            decideSignageTakeover(operator, { wallId, requestId: 'held', allow: true })
+        ).rejects.toThrow('This request was withdrawn or has expired');
     } finally {
         delete process.__SIGNAGE_TAKEOVER_DECIDED__;
     }
@@ -491,6 +500,7 @@ run('a live session handed to another person gives back what the room had before
 run('Switch now relaunches a presentation on its newer release, asking the room', async () => {
     const { binding, db, state } = modules;
     const { relaunchWall, earlierReleases } = await import('~/server/workspace/relaunch');
+    const takeover = await import('./bus.takeover');
     const wallId = 'relaunch';
     await wall(wallId);
     const project = new ObjectId();
@@ -575,7 +585,7 @@ run('Switch now relaunches a presentation on its newer release, asking the room'
         const prompt = sent.find((m) => m.type === 'bind_override_requested');
         expect(prompt?.relaunch).toEqual({ from: 7, to: 8 });
         expect((await stored(wallId))?.boundCommitId).toBe(older.toHexString());
-        binding.applyDecision({
+        await takeover.decideTakeover({
             wallId,
             requestId: prompt!.requestId!,
             allow: false,
@@ -588,7 +598,7 @@ run('Switch now relaunches a presentation on its newer release, asking the room'
         const handed = relaunchWall(id, request, requester);
         await Bun.sleep(200);
         const again = sent.filter((m) => m.type === 'bind_override_requested').at(-1);
-        binding.applyDecision({
+        await takeover.decideTakeover({
             wallId,
             requestId: again!.requestId!,
             allow: true,

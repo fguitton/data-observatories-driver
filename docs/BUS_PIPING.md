@@ -155,11 +155,14 @@ Steps:
 
 1. the requester sends `request_bind_wall` (Studio) or `bind_wall` (Gallery) with a `requestId`
 2. a direct route binds at once and answers `bind_override_result` (`not_required`, or `no_gallery` with nobody to ask) or `bind_wall_result`
-3. a room request sends `bind_override_requested` to the wall's Galleries, never to a requesting Gallery, and `bind_override_pending` (`remainingMs`, `approver: 'room'`) to the requester; it lapses after `BIND_OVERRIDE_TIMEOUT_MS` (20 s)
-4. an operator request is stored on the wall document (`takeoverRequest`) and listed under **Operations → Signage → Takeover requests**; the requester gets `bind_override_pending` with `approver: 'operator'` and the loop's name. It lapses after `OPERATOR_TAKEOVER_TIMEOUT_MS` (30 minutes, decision 24); the loop keeps playing and nothing shows in any room
-5. a Gallery answers with `bind_override_decision`; an operator answers through `$decideSignageTakeover`, which takes the request off the wall document once and relays the decision. Each request accepts only its own approver's answer, and the Gallery that asked cannot answer it
-6. the requester may send `withdraw_bind_request` (_Cancel_); leaving withdraws too
-7. the server sends `bind_override_result` and binds on approval. Room results reach the wall's Galleries on every gateway (relayed as `approval`); operator results reach only the requester
+3. every waiting request, the room's or an operator's, is stored on the wall document (`takeoverRequest`, GAL-48) with its expiry, the binding revision it was asked about and where its requester waits (gateway and connection). A newer request replaces it. A room request is stored only while the wall's binding is still the revision the requester checked; otherwise the requester hears `invalid` and nobody is asked
+4. a room request sends `bind_override_requested` to the wall's Galleries on every gateway (relayed as `takeover`), never to a requesting Gallery, and `bind_override_pending` (`remainingMs`, `approver: 'room'`) to the requester; it lapses after `BIND_OVERRIDE_TIMEOUT_MS` (20 s). A Gallery that joins while it waits is prompted from the wall document
+5. an operator request is listed under **Operations → Signage → Takeover requests**; the requester gets `bind_override_pending` with `approver: 'operator'` and the loop's name. It lapses after `OPERATOR_TAKEOVER_TIMEOUT_MS` (30 minutes, decision 24); the loop keeps playing and nothing shows in any room
+6. every gateway arms the lapse of each request it hears of, and at startup of each request still waiting, so a request lapses on time when the gateway that took it has restarted. The first gateway to end a request in the database tells everyone
+7. a Gallery answers with `bind_override_decision`, and an operator through `$decideSignageTakeover`, on any gateway. Each request accepts only its own approver's answer, once, and the Gallery that asked cannot answer it. A no ends it there; a yes is carried out by the gateway where the requester waits (relayed as `takeover_grant`), which binds over the revision the room was asked about. A yes for a requester whose gateway is gone ends the request as `withdrawn`, and the operator is told it has ended
+8. the requester may send `withdraw_bind_request` (_Cancel_); leaving withdraws too, but a gateway's rolling restart does not
+9. Studio still waiting after its connection comes back sends `resume_bind_request`: the request waits on its new connection with the time left, or Studio hears how it ended meanwhile (a request replaced meanwhile ended as `withdrawn`)
+10. how a request ended, `bind_override_result`, reaches the requester and, for a room request, the wall's Galleries on every gateway (relayed as `takeover_result`); operator results reach only the requester
 
 ### 8.3 Unbind paths
 

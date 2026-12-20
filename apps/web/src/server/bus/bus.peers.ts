@@ -513,7 +513,10 @@ export async function completeHelloRegistration(
     });
     // The wall's format is open to every Gallery on it (decisions 12 and 37).
     void sendGalleryStateSnapshot(peer, effectiveWallId);
-    if (effectiveWallId) promptJoiningGallery(peer, effectiveWallId);
+    if (effectiveWallId)
+        void promptJoiningGallery(peer, effectiveWallId).catch((error) =>
+            console.warn('[WS] Could not prompt a joining Gallery', error)
+        );
     console.log(
         `[WS] Gallery joined${effectiveWallId ? ` wallId=${effectiveWallId}` : ` (global)`}`
     );

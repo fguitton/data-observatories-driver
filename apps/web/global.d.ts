@@ -34,13 +34,12 @@ declare global {
             __BROADCAST_WALL_BINDING_CHANGED__?: (wallId: string) => void;
             __BROADCAST_PROJECTS_CHANGED__?: (projectId?: string) => void;
             __SIGNAGE_CONFIG_CHANGED__?: (slideshowId?: string) => void;
-            /** False when no gateway holds the request any more. */
+            /** `ended` when the requester's gateway is gone; `gone` when it was withdrawn or lapsed. */
             __SIGNAGE_TAKEOVER_DECIDED__?: (decision: {
                 wallId: string;
                 requestId: string;
                 allow: boolean;
-                gateway: string;
-            }) => boolean;
+            }) => Promise<{ status: 'answered' | 'ended' | 'gone'; requesterEmail: string | null }>;
             __BUS_RECOMPUTE_AUTH_CONTEXT__?: (payload: { email?: string }) => Promise<unknown>;
             __YJS_RECOMPUTE_AUTH_CONTEXT__?: (payload: { email?: string }) => Promise<unknown>;
             __DISCONNECT_DEVICE__?: (deviceId: string, local?: boolean) => number;

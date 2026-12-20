@@ -4,18 +4,39 @@ import type { ClientSession, Db, Document } from 'mongodb';
 import type { WallDocument } from '../documents';
 import { type MigrationMap, type PublicDoc, toEpoch, BaseCollection } from './_base';
 
+/** How a takeover request ended. */
+export interface TakeoverOutcome {
+    allow: boolean;
+    reason: 'approved' | 'denied' | 'timeout' | 'withdrawn' | 'invalid' | 'unknown_wall';
+}
+
+/**
+ * A takeover request for a busy wall (decisions 5, 24, 25, 38, 93; GAL-48, GAL-66), kept on the
+ * wall so any gateway can answer it, lapse it or tell its requester how it ended. A wall has one:
+ * a newer request replaces it.
+ */
 export interface TakeoverRequest {
     requestId: string;
+    /** Who answers: the room's Galleries, or an operator for a signage wall. */
+    approver: 'room' | 'operator';
+    /** What the wall shows once granted: Studio's live draft, or a Gallery's choice. */
+    source: 'live' | 'gallery';
+    /** The wall's binding revision when the room was asked; the room's yes binds only over it. */
+    revision: number;
     requesterEmail: string | null;
     requesterName: string | null;
     projectId: string;
     commitId: string;
     slideId: string;
     loopName: string | null;
+    /** A relaunch of the presentation on its newer release, from slide 1 (GAL-60). */
+    relaunch: { from: number | null; to: number | null } | null;
     requestedAt: number;
     expiresAt: number;
-    /** The gateway (cluster boot) holding the request; its answer only lands there. */
-    gateway: string;
+    /** Where the requester waits: its gateway (cluster boot) and connection. A yes runs there. */
+    requester: { gateway: string; peer: string };
+    /** How it ended; null while it waits. */
+    outcome: TakeoverOutcome | null;
 }
 
 export class WallsCollection extends BaseCollection<WallDocument> {
@@ -78,10 +99,6 @@ export class WallsCollection extends BaseCollection<WallDocument> {
         };
     }
 
-    /**
-     * A signage takeover waiting for an operator (GAL-66, GAL-88), persisted so any gateway's
-     * Operations view lists it and an operator's answer is taken once. A newer request replaces it.
-     */
     /** Flag a live binding kept only because peer presence stayed unknown (Needs attention). */
     async markPresenceUnknown(wallId: string, revision: number, since: number) {
         await this.raw.updateOne(
@@ -102,33 +119,111 @@ export class WallsCollection extends BaseCollection<WallDocument> {
         );
     }
 
-    async openTakeoverRequest(wallId: string, request: TakeoverRequest) {
-        await this.raw.updateOne(
-            { ...this.supportedSchema, wallId },
-            { $set: { takeoverRequest: request } }
-        );
-    }
-
-    /** Settle a request: it leaves the queue. Returns it if it was still waiting. */
-    async closeTakeoverRequest(wallId: string, requestId: string, unexpiredAt?: number) {
+    /**
+     * Ask for the wall, replacing any earlier request. With a fence, only while the wall's binding
+     * is still that revision. Returns null when refused, else the request it replaced, if any.
+     */
+    async openTakeoverRequest(wallId: string, request: TakeoverRequest, fence: number | null) {
         const row = await this.raw.findOneAndUpdate(
             {
                 ...this.supportedSchema,
                 wallId,
-                'takeoverRequest.requestId': requestId,
-                ...(unexpiredAt === undefined
+                ...(fence === null
                     ? {}
-                    : { 'takeoverRequest.expiresAt': { $gt: unexpiredAt } })
+                    : fence === 0
+                      ? { $or: [{ bindingRevision: { $exists: false } }, { bindingRevision: 0 }] }
+                      : { bindingRevision: fence })
             },
-            { $unset: { takeoverRequest: '' } },
+            { $set: { takeoverRequest: request } },
+            { projection: { takeoverRequest: 1 }, writeConcern: { w: 'majority' } }
+        );
+        if (!row) return null;
+        return { replaced: (row.takeoverRequest as TakeoverRequest | undefined) ?? null };
+    }
+
+    /** The wall's latest request, waiting or ended. */
+    async takeoverRequest(wallId: string) {
+        const row = await this.raw.findOne(
+            { ...this.supportedSchema, wallId },
             { projection: { takeoverRequest: 1 } }
         );
         return (row?.takeoverRequest as TakeoverRequest | undefined) ?? null;
     }
 
-    async listTakeoverRequests(now: number) {
+    /**
+     * Settle a waiting request once, whoever settles it: it leaves the queue and the room. Returns
+     * it as it was, or null when it had already ended, been replaced or did not match.
+     */
+    async settleTakeoverRequest(
+        wallId: string,
+        requestId: string,
+        outcome: TakeoverOutcome,
+        when: {
+            approver?: TakeoverRequest['approver'];
+            requesterPeer?: string;
+            unexpiredAt?: number;
+            expiredAt?: number;
+        } = {}
+    ) {
+        const row = await this.raw.findOneAndUpdate(
+            {
+                ...this.supportedSchema,
+                wallId,
+                'takeoverRequest.requestId': requestId,
+                'takeoverRequest.outcome': null,
+                ...(when.approver ? { 'takeoverRequest.approver': when.approver } : {}),
+                ...(when.requesterPeer
+                    ? { 'takeoverRequest.requester.peer': when.requesterPeer }
+                    : {}),
+                ...(when.unexpiredAt === undefined
+                    ? {}
+                    : { 'takeoverRequest.expiresAt': { $gt: when.unexpiredAt } }),
+                ...(when.expiredAt === undefined
+                    ? {}
+                    : { 'takeoverRequest.expiresAt': { $lte: when.expiredAt } })
+            },
+            { $set: { 'takeoverRequest.outcome': outcome } },
+            { projection: { takeoverRequest: 1 }, writeConcern: { w: 'majority' } }
+        );
+        return (row?.takeoverRequest as TakeoverRequest | undefined) ?? null;
+    }
+
+    /** A granted request whose binding then failed ends as that failure. */
+    async recordTakeoverOutcome(wallId: string, requestId: string, outcome: TakeoverOutcome) {
+        await this.raw.updateOne(
+            { ...this.supportedSchema, wallId, 'takeoverRequest.requestId': requestId },
+            { $set: { 'takeoverRequest.outcome': outcome } }
+        );
+    }
+
+    /** The requester waits on another connection now, after its gateway restarted. */
+    async attachTakeoverRequester(
+        wallId: string,
+        requestId: string,
+        requester: TakeoverRequest['requester']
+    ) {
+        const row = await this.raw.findOneAndUpdate(
+            {
+                ...this.supportedSchema,
+                wallId,
+                'takeoverRequest.requestId': requestId,
+                'takeoverRequest.outcome': null
+            },
+            { $set: { 'takeoverRequest.requester': requester } },
+            { projection: { takeoverRequest: 1 }, returnDocument: 'after' }
+        );
+        return (row?.takeoverRequest as TakeoverRequest | undefined) ?? null;
+    }
+
+    /** Requests still waiting and not yet lapsed at `now`, optionally for one approver. */
+    async listTakeoverRequests(now: number, approver?: TakeoverRequest['approver']) {
         const rows = await this.raw
-            .find({ 'takeoverRequest.expiresAt': { $gt: now } })
+            .find({
+                ...this.supportedSchema,
+                'takeoverRequest.outcome': null,
+                'takeoverRequest.expiresAt': { $gt: now },
+                ...(approver ? { 'takeoverRequest.approver': approver } : {})
+            })
             .project<{ wallId: string; name: string; takeoverRequest: TakeoverRequest }>({
                 wallId: 1,
                 name: 1,

@@ -2,11 +2,18 @@
 // owns the request from start to end. A Gallery presentation is the room's to give away: the
 // wall's Galleries approve within a fixed 20 s. A signage loop is an operator's: the request waits
 // up to 30 minutes for an operator (GAL-66, GAL-88). The requester's countdown is drawn from the
-// server's expiry; *Cancel* withdraws the request here, and every Gallery of that wall, on any
-// gateway, drops its prompt at once.
+// server's expiry; *Cancel* withdraws the request, and every Gallery of that wall, on any gateway,
+// drops its prompt at once.
+//
+// The request is kept on the wall in the database (GAL-48), so it outlives the gateway that took
+// it: any gateway answers, lapses or withdraws it, and every gateway hears how it ended. Only the
+// yes runs on the gateway where the requester waits, which knows what to show.
+import type { TakeoverOutcome, TakeoverRequest } from '@repo/db/collections';
+
 import { galleriesByWallId, galleryLeftAt, markOutgoing, peers } from '~/lib/busState.state';
 import type { GSMessage } from '~/lib/types';
 import { getCluster } from '~/server/cluster/access';
+import { dbCol } from '~/server/collections';
 
 import type { BindOutcome } from './bus.binding';
 
@@ -54,88 +61,158 @@ export function roomPresence(wallId: string, except?: string, now = Date.now()):
 }
 
 /** Who may grant the wall: the room's Galleries, or an operator for a signage wall. */
-export type TakeoverApprover = 'room' | 'operator';
+export type TakeoverApprover = TakeoverRequest['approver'];
 
-export interface PendingBindOverride {
+type BindOverrideResult = Extract<GSMessage, { type: 'bind_override_result' }>;
+
+/** What a request asks for, as its asker states it. */
+export interface TakeoverAsk {
     requestId: string;
-    requesterPeerId: string;
-    requesterEmail?: string;
     wallId: string;
     projectId: string;
     commitId: string;
     slideId: string;
-    expiresAt: number;
-    timer: ReturnType<typeof setTimeout>;
+    /** The wall's binding revision when asked; the room's yes binds only over it. */
     revision: number;
-    approver: TakeoverApprover;
-    /** What the wall shows once granted: Studio's live draft, or another Gallery's choice. */
-    source: 'live' | 'gallery';
+    source: TakeoverRequest['source'];
+    requesterEmail?: string | null;
     /** The signage loop the takeover interrupts, to name it to the requester. */
     loopName?: string | null;
-    /** The requester's name as the room sees it, never an email (GAL-40). */
-    requesterName?: string | null;
     /** A relaunch of the presentation on its newer release, from slide 1 (GAL-60). */
     relaunch?: { from: number | null; to: number | null };
-    /** Runs once when the request settles, however it settles. */
-    onClose?: () => void;
-    /** What the approver's yes does: show the request on the wall. */
+    /** What the approver's yes does: show the request on the wall. Runs on this gateway. */
     grant: () => Promise<BindOutcome>;
 }
 
-export const pendingBindOverrides = new Map<string, PendingBindOverride>();
+/**
+ * Requests whose requester waits on this gateway: how to carry out each one's yes, and whether
+ * it is in the database yet. The database says whether a request still waits; this does not.
+ */
+const held = new Map<
+    string,
+    {
+        wallId: string;
+        requesterPeerId: string;
+        grant: () => Promise<BindOutcome>;
+        stored: boolean;
+        withdrawn: boolean;
+    }
+>();
 
-/** This gateway's identity for requests it holds in memory: its cluster boot. */
+/** Each request this gateway knows of lapses here too, so it lapses if its gateway is gone. */
+const lapses = new Map<string, ReturnType<typeof setTimeout>>();
+
+/** This gateway's identity in a request: its cluster boot. */
 const processBoot = crypto.randomUUID();
 export function gatewayBoot() {
     return getCluster()?.status().boot ?? processBoot;
 }
 
-/**
- * Whether the gateway holding a request can still apply its answer: this gateway while it holds
- * the request, or a connected peer. A gateway that restarted lost the request with its memory.
- */
-export function takeoverHolderLive(gateway: string, requestId: string) {
-    if (gateway === gatewayBoot()) return pendingBindOverrides.has(requestId);
+/** Whether a gateway can carry out a yes: this one, or a connected peer. */
+export function takeoverHolderLive(gateway: string) {
+    if (gateway === gatewayBoot()) return true;
     const status = getCluster()?.status();
     return (
         !!status && !status.stale && status.members.some((m) => m.boot === gateway && m.connected)
     );
 }
-export const pendingBindOverrideByWall = new Map<string, string>();
 
-export function clearPendingBindOverride(requestId: string): PendingBindOverride | null {
-    const pending = pendingBindOverrides.get(requestId);
-    if (!pending) return null;
-    clearTimeout(pending.timer);
-    pendingBindOverrides.delete(requestId);
-    if (pendingBindOverrideByWall.get(pending.wallId) === requestId) {
-        pendingBindOverrideByWall.delete(pending.wallId);
-    }
-    pending.onClose?.();
-    return pending;
+function resultMessage(
+    request: { requestId: string; wallId: string },
+    outcome: TakeoverOutcome
+): BindOverrideResult {
+    return {
+        type: 'bind_override_result',
+        requestId: request.requestId,
+        wallId: request.wallId,
+        allow: outcome.allow,
+        reason: outcome.reason
+    };
 }
 
 /**
- * The outcome goes to the requester and, for a request the room was asked, to every Gallery of
- * the wall, here and on peers. An operator's request never reaches the room (PD-45).
+ * A refusal before anyone was asked, or a reply to one requester: it reaches only that requester
+ * on this gateway, never the room.
  */
-export function sendBindOverrideResult(
-    requesterPeerId: string,
-    payload: Extract<GSMessage, { type: 'bind_override_result' }>,
-    approver: TakeoverApprover = 'room'
-) {
-    const raw = JSON.stringify(payload);
-    if (approver === 'room')
-        getCluster()?.relay({ kind: 'approval', wallId: payload.wallId, payload: raw });
+export function sendBindOverrideResult(requesterPeerId: string, payload: BindOverrideResult) {
     const requester = peers.get(requesterPeerId);
     if (requester) {
         markOutgoing(1, 0);
-        requester.peer.send(raw);
+        requester.peer.send(JSON.stringify(payload));
     }
     waitingRequesters.get(requesterPeerId)?.(payload);
-    if (approver === 'room')
-        for (const gallery of galleriesByWallId.get(payload.wallId) ?? [])
-            if (gallery.peer.id !== requesterPeerId) gallery.peer.send(raw);
+}
+
+/**
+ * This gateway's part of a request that ended: its requester, if it waits here, and, for a
+ * request the room was asked, every Gallery of the wall here. An operator's request never reaches
+ * the room (PD-45).
+ */
+export function deliverTakeoverResult(
+    requesterPeerId: string,
+    approver: TakeoverApprover,
+    payload: BindOverrideResult
+) {
+    held.delete(payload.requestId);
+    clearTimeout(lapses.get(payload.requestId));
+    lapses.delete(payload.requestId);
+    sendBindOverrideResult(requesterPeerId, payload);
+    if (approver !== 'room') return;
+    const raw = JSON.stringify(payload);
+    for (const gallery of galleriesByWallId.get(payload.wallId) ?? [])
+        if (gallery.peer.id !== requesterPeerId) gallery.peer.send(raw);
+}
+
+/** Tell every gateway how a request ended. */
+function announce(request: TakeoverRequest, wallId: string, outcome: TakeoverOutcome) {
+    const payload = resultMessage({ requestId: request.requestId, wallId }, outcome);
+    getCluster()?.relay({
+        kind: 'takeover_result',
+        wallId,
+        requester: request.requester.peer,
+        approver: request.approver,
+        payload: JSON.stringify(payload)
+    });
+    deliverTakeoverResult(request.requester.peer, request.approver, payload);
+}
+
+/** End a waiting request once and tell everyone; null when it had already ended. */
+async function settle(
+    wallId: string,
+    requestId: string,
+    outcome: TakeoverOutcome,
+    when: Parameters<typeof dbCol.walls.settleTakeoverRequest>[3] = {}
+) {
+    const request = await dbCol.walls.settleTakeoverRequest(wallId, requestId, outcome, when);
+    if (request) announce(request, wallId, outcome);
+    return request;
+}
+
+/** Lapse a request at its expiry on this gateway; whichever gateway lapses it first tells all. */
+export function armLapse(wallId: string, requestId: string, expiresAt: number) {
+    if (lapses.has(requestId)) return;
+    const timer = setTimeout(
+        () => {
+            lapses.delete(requestId);
+            void settle(
+                wallId,
+                requestId,
+                { allow: false, reason: 'timeout' },
+                { expiredAt: Date.now() }
+            )
+                .catch((error) => console.warn('[WS] Could not lapse a takeover request', error))
+                .finally(() => held.delete(requestId));
+        },
+        Math.max(0, expiresAt - Date.now())
+    );
+    timer.unref?.();
+    lapses.set(requestId, timer);
+}
+
+/** At startup: arm the lapse of every request still waiting, including those already due. */
+export async function loadTakeoverRequests() {
+    for (const request of await dbCol.walls.listTakeoverRequests(0))
+        armLapse(request.wallId, request.requestId, request.expiresAt);
 }
 
 /**
@@ -143,7 +220,8 @@ export function sendBindOverrideResult(
  * down from the message's arrival without trusting its own clock.
  */
 export function bindOverridePending(
-    pending: Pick<PendingBindOverride, 'requestId' | 'wallId' | 'expiresAt' | 'approver'> & {
+    pending: Pick<TakeoverRequest, 'requestId' | 'expiresAt' | 'approver'> & {
+        wallId: string;
         loopName?: string | null;
     },
     now = Date.now()
@@ -181,99 +259,129 @@ export function bindRequestWithdrawn(requestId: string) {
     return openingBindRequests.get(requestId)?.withdrawn ?? false;
 }
 
-type TakeoverRequest = Omit<
-    PendingBindOverride,
-    'requesterPeerId' | 'expiresAt' | 'timer' | 'approver' | 'onClose'
->;
-
 /**
- * Register a request, start its lapse and tell the requester when it lapses. Returns the expiry,
- * or null, asking nobody, if the requester withdrew it while it was being checked.
+ * Store a request, replacing the wall's earlier one, arm its lapse on every gateway and tell the
+ * requester when it lapses. Returns the stored request, or null, asking nobody, if the requester
+ * withdrew it while it was being checked or the wall's binding moved meanwhile.
  */
-function openRequest(
+async function openRequest(
     requesterPeerId: string,
-    request: TakeoverRequest,
+    ask: TakeoverAsk,
     approver: TakeoverApprover,
-    timeoutMs: number,
-    onClose?: () => void
+    requesterName: string | null,
+    timeoutMs: number
 ) {
-    if (bindRequestWithdrawn(request.requestId)) return null;
-    // A newer request replaces an older one; its requester and the room are told at once.
-    const existingRequestId = pendingBindOverrideByWall.get(request.wallId);
-    const existing = existingRequestId && pendingBindOverrides.get(existingRequestId);
-    if (existing)
-        withdrawBindOverride(existing.requesterPeerId, existing.requestId, existing.wallId);
-
-    const expiresAt = Date.now() + timeoutMs;
-    const timer = setTimeout(() => {
-        const pending = clearPendingBindOverride(request.requestId);
-        if (!pending) return;
-        // A lapsed signage request reaches only its requester; nothing shows in any room (PD-45).
-        sendBindOverrideResult(
-            pending.requesterPeerId,
-            {
-                type: 'bind_override_result',
-                requestId: pending.requestId,
-                wallId: pending.wallId,
-                allow: false,
-                reason: 'timeout'
-            },
-            pending.approver
-        );
-    }, timeoutMs);
-    timer.unref?.();
-    pendingBindOverrides.set(request.requestId, {
-        ...request,
+    if (bindRequestWithdrawn(ask.requestId)) return null;
+    const { wallId, requestId } = ask;
+    const mine = {
+        wallId,
         requesterPeerId,
-        expiresAt,
-        timer,
+        grant: ask.grant,
+        stored: false,
+        withdrawn: false
+    };
+    held.set(requestId, mine);
+    const now = Date.now();
+    const request: TakeoverRequest = {
+        requestId,
         approver,
-        onClose
+        source: ask.source,
+        revision: ask.revision,
+        requesterEmail: ask.requesterEmail ?? null,
+        requesterName,
+        projectId: ask.projectId,
+        commitId: ask.commitId,
+        slideId: ask.slideId,
+        loopName: ask.loopName ?? null,
+        relaunch: ask.relaunch ?? null,
+        requestedAt: now,
+        expiresAt: now + timeoutMs,
+        requester: { gateway: gatewayBoot(), peer: requesterPeerId },
+        outcome: null
+    };
+    // The room's yes is fenced by the binding it was asked about. An operator's answer is its own
+    // fence: the loop moves the binding on while the request waits.
+    const opened = await dbCol.walls
+        .openTakeoverRequest(wallId, request, approver === 'room' ? ask.revision : null)
+        .catch((error) => {
+            held.delete(requestId);
+            throw error;
+        });
+    if (!opened) {
+        held.delete(requestId);
+        sendBindOverrideResult(
+            requesterPeerId,
+            resultMessage({ requestId, wallId }, { allow: false, reason: 'invalid' })
+        );
+        return null;
+    }
+    // A newer request replaces an older one; its requester and the room are told at once.
+    const replaced = opened.replaced;
+    if (replaced && replaced.outcome === null && replaced.requestId !== requestId)
+        announce(replaced, wallId, { allow: false, reason: 'withdrawn' });
+    mine.stored = true;
+    // Withdrawn while it was being written: it ends before anyone is asked.
+    if (mine.withdrawn || bindRequestWithdrawn(requestId)) {
+        held.delete(requestId);
+        await dbCol.walls.settleTakeoverRequest(wallId, requestId, {
+            allow: false,
+            reason: 'withdrawn'
+        });
+        return null;
+    }
+    armLapse(wallId, requestId, request.expiresAt);
+    const prompt = approver === 'room' ? JSON.stringify(roomPrompt(request, wallId)) : undefined;
+    getCluster()?.relay({
+        kind: 'takeover',
+        wallId,
+        requestId,
+        expiresAt: request.expiresAt,
+        ...(prompt ? { prompt } : {})
     });
-    pendingBindOverrideByWall.set(request.wallId, request.requestId);
 
     // The requester draws its countdown from this expiry, not from a local timer.
     const requester = peers.get(requesterPeerId);
     if (requester) {
         markOutgoing(1, 0);
-        requester.peer.send(
-            JSON.stringify(bindOverridePending({ ...request, approver, expiresAt }))
-        );
+        requester.peer.send(JSON.stringify(bindOverridePending({ ...request, wallId })));
     }
-    return expiresAt;
+    // Every Gallery of the wall is asked, here and on peers, but never the Gallery that asked
+    // (flow review #12).
+    if (prompt)
+        for (const gallery of galleriesByWallId.get(wallId) ?? [])
+            if (gallery.peer.id !== requesterPeerId) gallery.peer.send(prompt);
+    return request;
 }
 
 /**
- * Ask the room: register the request, tell the requester when it lapses and prompt every Gallery
- * of the wall, here and on peers, but never the Gallery that asked (flow review #12). Returns
- * false, asking nobody, if the requester withdrew it while it was being checked.
+ * Ask the room: store the request, tell the requester when it lapses and prompt every Gallery of
+ * the wall. Returns false, asking nobody, if the requester withdrew it while it was being checked
+ * or the wall's binding moved meanwhile.
  */
-export function askTheRoom(
+export async function askTheRoom(
     requesterPeerId: string,
-    request: TakeoverRequest,
+    ask: TakeoverAsk,
     requesterName: string | null,
     timeoutMs = BIND_OVERRIDE_TIMEOUT_MS
 ) {
-    const expiresAt = openRequest(
-        requesterPeerId,
-        { ...request, requesterName },
-        'room',
-        timeoutMs
-    );
-    if (expiresAt === null) return false;
-    const pending = pendingBindOverrides.get(request.requestId)!;
-    const prompt = JSON.stringify(roomPrompt(pending));
-    getCluster()?.relay({ kind: 'approval', wallId: request.wallId, payload: prompt });
-    for (const gallery of galleriesByWallId.get(request.wallId) ?? [])
-        if (gallery.peer.id !== requesterPeerId) gallery.peer.send(prompt);
-    return true;
+    return !!(await openRequest(requesterPeerId, ask, 'room', requesterName, timeoutMs));
+}
+
+/**
+ * Ask an operator for a signage wall (GAL-66, decision 5). The request waits 30 minutes
+ * (decision 24) in Operations → Signage, where every gateway's operators see it.
+ */
+export async function askOperators(
+    requesterPeerId: string,
+    ask: TakeoverAsk,
+    requesterName: string | null,
+    timeoutMs = OPERATOR_TAKEOVER_TIMEOUT_MS
+) {
+    return !!(await openRequest(requesterPeerId, ask, 'operator', requesterName, timeoutMs));
 }
 
 /** Requesters with no bus connection, waiting for the room's answer: how each hears it. */
-const waitingRequesters = new Map<
-    string,
-    (answer: Extract<GSMessage, { type: 'bind_override_result' }>) => void
->();
+const waitingRequesters = new Map<string, (answer: BindOverrideResult) => void>();
 
 /**
  * Ask the room for a requester with no bus connection, such as *Try on the display* (GAL-47),
@@ -281,28 +389,34 @@ const waitingRequesters = new Map<
  * replaced. Aborting withdraws the request, and the room's prompt goes at once.
  */
 export function askTheRoomAndWait(
-    request: TakeoverRequest,
+    ask: TakeoverAsk,
     requesterName: string | null,
     signal?: AbortSignal
-): Promise<Extract<GSMessage, { type: 'bind_override_result' }>> {
-    const requester = 'waiting:' + request.requestId;
-    return new Promise((resolve) => {
-        const withdraw = () => withdrawBindOverride(requester, request.requestId, request.wallId);
+): Promise<BindOverrideResult> {
+    const requester = 'waiting:' + ask.requestId;
+    return new Promise((resolve, reject) => {
+        const withdraw = () => void withdrawBindOverride(requester, ask.requestId, ask.wallId);
         waitingRequesters.set(requester, (answer) => {
             waitingRequesters.delete(requester);
             signal?.removeEventListener('abort', withdraw);
             resolve(answer);
         });
         signal?.addEventListener('abort', withdraw, { once: true });
-        askTheRoom(requester, request, requesterName);
-        if (signal?.aborted) withdraw();
+        askTheRoom(requester, ask, requesterName).then(
+            () => {
+                if (signal?.aborted) withdraw();
+            },
+            (error) => {
+                waitingRequesters.delete(requester);
+                signal?.removeEventListener('abort', withdraw);
+                reject(error);
+            }
+        );
     });
 }
 
 /** Why a requester waiting over HTTP did not get the display, as that person reads it. */
-export function roomRefusal(
-    reason: Extract<GSMessage, { type: 'bind_override_result' }>['reason']
-) {
+export function roomRefusal(reason: BindOverrideResult['reason']) {
     if (reason === 'denied') return 'The room kept the display. Nothing changed.';
     if (reason === 'timeout')
         return `Nobody in the room answered within ${BIND_OVERRIDE_TIMEOUT_MS / 1000} seconds. Nothing changed.`;
@@ -312,55 +426,169 @@ export function roomRefusal(
 }
 
 function roomPrompt(
-    pending: PendingBindOverride,
+    request: TakeoverRequest,
+    wallId: string,
     now = Date.now()
 ): Extract<GSMessage, { type: 'bind_override_requested' }> {
     return {
         type: 'bind_override_requested',
-        requestId: pending.requestId,
-        wallId: pending.wallId,
-        projectId: pending.projectId,
-        commitId: pending.commitId,
-        slideId: pending.slideId,
-        remainingMs: Math.max(0, pending.expiresAt - now),
-        source: pending.source,
-        ...(pending.requesterName ? { requesterName: pending.requesterName } : {}),
-        ...(pending.relaunch ? { relaunch: pending.relaunch } : {})
+        requestId: request.requestId,
+        wallId,
+        projectId: request.projectId,
+        commitId: request.commitId,
+        slideId: request.slideId,
+        remainingMs: Math.max(0, request.expiresAt - now),
+        source: request.source,
+        ...(request.requesterName ? { requesterName: request.requesterName } : {}),
+        ...(request.relaunch ? { relaunch: request.relaunch } : {})
     };
 }
 
 /**
  * A Gallery that joins while its room is being asked is asked too, with the time still left: a
- * Gallery briefly away when the request came does not miss it (away Gallery).
+ * Gallery briefly away when the request came does not miss it (away Gallery), whichever gateway
+ * either is on.
  */
-export function promptJoiningGallery(
+export async function promptJoiningGallery(
     peer: { id: string; send: (raw: string) => void },
     wallId: string
 ) {
-    const requestId = pendingBindOverrideByWall.get(wallId);
-    const pending = requestId ? pendingBindOverrides.get(requestId) : undefined;
-    if (!pending || pending.approver !== 'room' || pending.requesterPeerId === peer.id) return;
-    peer.send(JSON.stringify(roomPrompt(pending)));
+    const request = await dbCol.walls.takeoverRequest(wallId);
+    if (
+        !request ||
+        request.outcome !== null ||
+        request.approver !== 'room' ||
+        request.expiresAt <= Date.now() ||
+        request.requester.peer === peer.id
+    )
+        return;
+    peer.send(JSON.stringify(roomPrompt(request, wallId)));
 }
 
 /**
- * Ask an operator for a signage wall (GAL-66, decision 5). The request waits 30 minutes
- * (decision 24); `onClose` runs once it settles, so its persisted copy leaves the queue.
+ * The requester's connection came back after its gateway restarted or it reconnected elsewhere:
+ * it waits here now. It hears the time left, or how the request ended while it was away; a
+ * request replaced meanwhile ended as `withdrawn`. Only the person who asked resumes it.
  */
-export function askOperators(
+export async function resumeTakeover(
     requesterPeerId: string,
-    request: TakeoverRequest,
-    onClose: () => void,
-    timeoutMs = OPERATOR_TAKEOVER_TIMEOUT_MS
+    requesterEmail: string,
+    wallId: string,
+    requestId: string,
+    grantFor: (request: TakeoverRequest) => () => Promise<BindOutcome>
 ) {
-    return openRequest(requesterPeerId, request, 'operator', timeoutMs, onClose);
+    const ended = (outcome: TakeoverOutcome) =>
+        sendBindOverrideResult(requesterPeerId, resultMessage({ requestId, wallId }, outcome));
+    const request = await dbCol.walls.takeoverRequest(wallId);
+    if (!request || request.requestId !== requestId)
+        return ended({ allow: false, reason: 'withdrawn' });
+    if (request.requesterEmail !== requesterEmail || request.requester.peer.startsWith('waiting:'))
+        return;
+    if (request.outcome) return ended(request.outcome);
+    const mine = {
+        wallId,
+        requesterPeerId,
+        grant: grantFor(request),
+        stored: true,
+        withdrawn: false
+    };
+    held.set(requestId, mine);
+    const attached = await dbCol.walls.attachTakeoverRequester(wallId, requestId, {
+        gateway: gatewayBoot(),
+        peer: requesterPeerId
+    });
+    if (!attached) {
+        held.delete(requestId);
+        const now = await dbCol.walls.takeoverRequest(wallId);
+        return ended(
+            now?.requestId === requestId && now.outcome
+                ? now.outcome
+                : { allow: false, reason: 'withdrawn' }
+        );
+    }
+    armLapse(wallId, requestId, attached.expiresAt);
+    const requester = peers.get(requesterPeerId);
+    if (requester) {
+        markOutgoing(1, 0);
+        requester.peer.send(JSON.stringify(bindOverridePending({ ...attached, wallId })));
+    }
+}
+
+/**
+ * Answer a waiting request, from any gateway. Only the approver it was routed to may answer: the
+ * room for a Gallery presentation, an operator for a signage wall (decision 5); the Gallery that
+ * asked cannot answer its own request (flow review #12). A no ends it here; a yes runs where the
+ * requester waits. `ended` when the requester's gateway is gone, so nobody can act on the yes.
+ */
+export async function decideTakeover(input: {
+    wallId: string;
+    requestId: string;
+    allow: boolean;
+    approver: TakeoverApprover;
+    answeredBy?: string;
+}): Promise<{ status: 'answered' | 'ended' | 'gone'; requesterEmail: string | null }> {
+    const { wallId, requestId, approver } = input;
+    const now = Date.now();
+    const request = await dbCol.walls.takeoverRequest(wallId);
+    if (
+        !request ||
+        request.requestId !== requestId ||
+        request.outcome !== null ||
+        request.approver !== approver ||
+        request.expiresAt <= now ||
+        request.requester.peer === input.answeredBy
+    )
+        return { status: 'gone', requesterEmail: null };
+    const answered = (ok: unknown, status: 'answered' | 'ended' = 'answered') => ({
+        status: ok ? status : ('gone' as const),
+        requesterEmail: request.requesterEmail
+    });
+    const when = { approver, unexpiredAt: now, requesterPeer: request.requester.peer };
+    if (!input.allow)
+        return answered(await settle(wallId, requestId, { allow: false, reason: 'denied' }, when));
+    if (request.requester.gateway === gatewayBoot())
+        return answered(await grantHere(wallId, requestId));
+    if (!takeoverHolderLive(request.requester.gateway))
+        return answered(
+            await settle(wallId, requestId, { allow: false, reason: 'withdrawn' }, when),
+            'ended'
+        );
+    getCluster()?.relay({ kind: 'takeover_grant', wallId, requestId });
+    return answered(true);
+}
+
+/**
+ * Carry out a yes for a requester waiting on this gateway: the request ends as granted once,
+ * then the wall is bound, fenced as the request was. False when it waits elsewhere or has ended.
+ */
+export async function grantHere(wallId: string, requestId: string) {
+    const mine = held.get(requestId);
+    if (!mine?.stored || mine.wallId !== wallId) return false;
+    const approved: TakeoverOutcome = { allow: true, reason: 'approved' };
+    const request = await dbCol.walls.settleTakeoverRequest(wallId, requestId, approved, {
+        requesterPeer: mine.requesterPeerId,
+        unexpiredAt: Date.now()
+    });
+    if (!request) return false;
+    const result = await mine.grant().catch((error) => {
+        console.warn('[WS] A granted takeover could not bind', error);
+        return { ok: false as const, error: 'bind_failed' as const };
+    });
+    const outcome: TakeoverOutcome = result.ok
+        ? approved
+        : { allow: false, reason: result.error === 'unknown_wall' ? 'unknown_wall' : 'invalid' };
+    if (!result.ok) await dbCol.walls.recordTakeoverOutcome(wallId, requestId, outcome);
+    announce(request, wallId, outcome);
+    return true;
 }
 
 /** A requester that leaves withdraws every request it has, asked or still being checked. */
 export function withdrawRequesterBindOverrides(requesterPeerId: string) {
-    for (const [requestId, pending] of pendingBindOverrides)
-        if (pending.requesterPeerId === requesterPeerId)
-            withdrawBindOverride(requesterPeerId, requestId, pending.wallId);
+    for (const [requestId, mine] of held)
+        if (mine.requesterPeerId === requesterPeerId)
+            void withdrawBindOverride(requesterPeerId, requestId, mine.wallId).catch((error) =>
+                console.warn('[WS] Could not withdraw a takeover request', error)
+            );
     for (const opening of openingBindRequests.values())
         if (opening.requesterPeerId === requesterPeerId) opening.withdrawn = true;
 }
@@ -370,38 +598,28 @@ export function withdrawRequesterBindOverrides(requesterPeerId: string) {
  * reaches the Gallery as `withdrawn`, which removes its prompt. A request still being checked is
  * marked so the room is never asked; only the requester hears of it.
  */
-export function withdrawBindOverride(requesterPeerId: string, requestId: string, wallId: string) {
-    const opening = openingBindRequests.get(requestId);
-    if (
-        !pendingBindOverrides.has(requestId) &&
-        opening?.requesterPeerId === requesterPeerId &&
-        opening.wallId === wallId
-    ) {
-        if (opening.withdrawn) return false;
-        opening.withdrawn = true;
-        const requester = peers.get(requesterPeerId);
-        if (requester) {
-            markOutgoing(1, 0);
-            requester.peer.send(
-                JSON.stringify({
-                    type: 'bind_override_result',
-                    requestId,
-                    wallId,
-                    allow: false,
-                    reason: 'withdrawn'
-                } satisfies GSMessage)
-            );
-        }
+export async function withdrawBindOverride(
+    requesterPeerId: string,
+    requestId: string,
+    wallId: string
+) {
+    const withdrawn: TakeoverOutcome = { allow: false, reason: 'withdrawn' };
+    const mine = held.get(requestId);
+    if (mine && mine.requesterPeerId === requesterPeerId && mine.wallId === wallId) {
+        if (mine.stored)
+            return !!(await settle(wallId, requestId, withdrawn, {
+                requesterPeer: requesterPeerId
+            }));
+        if (mine.withdrawn) return false;
+        mine.withdrawn = true;
+        sendBindOverrideResult(requesterPeerId, resultMessage({ requestId, wallId }, withdrawn));
         return true;
     }
-    const pending = pendingBindOverrides.get(requestId);
-    if (!pending || pending.requesterPeerId !== requesterPeerId || pending.wallId !== wallId)
+    const opening = openingBindRequests.get(requestId);
+    if (mine || opening?.requesterPeerId !== requesterPeerId || opening.wallId !== wallId)
         return false;
-    clearPendingBindOverride(requestId);
-    sendBindOverrideResult(
-        requesterPeerId,
-        { type: 'bind_override_result', requestId, wallId, allow: false, reason: 'withdrawn' },
-        pending.approver
-    );
+    if (opening.withdrawn) return false;
+    opening.withdrawn = true;
+    sendBindOverrideResult(requesterPeerId, resultMessage({ requestId, wallId }, withdrawn));
     return true;
 }
