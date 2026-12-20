@@ -274,7 +274,7 @@ export function AssetLibrary({
                 {trashOpen ? <ProjectTrash projectId={projectId} compact /> : null}
                 {!trashOpen &&
                     sortedAssets.length === 0 &&
-                    (isPicker ? (
+                    (isPicker && !onPickerUpload ? (
                         <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-line text-xs text-text-2">
                             No media yet. Upload images or video to use them here.
                         </div>
@@ -283,6 +283,7 @@ export function AssetLibrary({
                             projectId={projectId}
                             trigger={emptyTrigger}
                             onUploadComplete={handleUploadComplete}
+                            onUploaded={isPicker ? onPickerUpload : undefined}
                             folders={manager}
                             folder={place ?? ''}
                         />

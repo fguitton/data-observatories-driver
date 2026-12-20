@@ -1,9 +1,11 @@
+import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { openInteractionEditor, placeLayers } from '../support/editorStage';
 import { actorStorageState } from '../support/harness';
+import { VIDEO_FIXTURE_BASE64 } from '../support/mediaFixtures';
 import { expect, test, type Locator, type Page } from '../support/test';
 
 test.use({ storageState: actorStorageState('user_editor') });
@@ -165,4 +167,61 @@ test('Replace… swaps an image for a picked or uploaded file and keeps its plac
     expect(fromUpload.url).not.toBe(swapped.url);
     expect(fromUpload.name).toBe(placed.name);
     expect(fromUpload.config).toEqual(placed.config);
+});
+
+test('Replace… offers Upload when the project has no file of that kind yet (decision 86)', async ({
+    page
+}) => {
+    test.setTimeout(120_000);
+    await openInteractionEditor(page);
+    // A video layer in a project with no videos: the picker has nothing to choose from.
+    const numericId = 640;
+    await placeLayers(page, [
+        {
+            numericId,
+            type: 'video',
+            name: 'missing-clip',
+            url: '/api/assets/missing-clip.mp4',
+            duration: 4,
+            loop: true,
+            rvfcActive: false,
+            playback: { status: 'paused', anchorMediaTime: 0, anchorServerTime: 0 },
+            config: {
+                cx: 600,
+                cy: 500,
+                width: 320,
+                height: 180,
+                rotation: 10,
+                scaleX: 1,
+                scaleY: 1,
+                zIndex: 640,
+                visible: true
+            }
+        }
+    ]);
+    const placed = (await projected(page, numericId))!;
+    await page.getByRole('tab', { name: 'Element' }).click();
+    await page.getByRole('button', { name: 'Replace…' }).click();
+    const picker = page.getByRole('dialog', { name: 'Replace with another video' });
+    await expect(picker.locator('[data-asset-id]')).toHaveCount(0);
+    await picker
+        .getByRole('button', { name: 'Drop files here, or choose files to upload' })
+        .first()
+        .click();
+    const dialog = page.getByRole('dialog', { name: 'Upload media' });
+    await expect(dialog.getByAltText('Code for uploading from a phone')).toBeVisible();
+    await dialog.locator('input[type="file"]').setInputFiles({
+        name: `replace-clip-${randomUUID().slice(0, 8)}.mp4`,
+        mimeType: 'video/mp4',
+        buffer: Buffer.from(VIDEO_FIXTURE_BASE64, 'base64')
+    });
+    await expect
+        .poll(async () => (await projected(page, numericId))?.url, { timeout: 60_000 })
+        .not.toBe(placed.url);
+    const swapped = (await projected(page, numericId))!;
+    expect(swapped.url).toMatch(/^\/api\/assets\/.+\.mp4$/);
+    expect(swapped.name).toBe('missing-clip');
+    expect(swapped.config).toEqual(placed.config);
+    await expect(dialog).toHaveCount(0);
+    await expect(picker).toHaveCount(0);
 });
