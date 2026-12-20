@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type { PublicDoc, VersionsCollection } from '@repo/db/collections';
 import type { CommitDocument } from '@repo/db/documents';
 import type { ClientSession } from 'mongodb';
@@ -100,7 +102,8 @@ export type MergeConflict = { key: string; what: string };
 export class MergeRefused extends WorkspaceError {
     constructor(
         message: string,
-        readonly conflicts: MergeConflict[] = []
+        readonly conflicts: MergeConflict[] = [],
+        readonly review?: string
     ) {
         super(message, 409);
     }
@@ -258,6 +261,7 @@ export async function mergeIntoMain(
         record?: (session: ClientSession) => Promise<void>;
         /** The side a person chose for each conflict of an earlier attempt, by its key. */
         choices?: MergeChoices;
+        review?: string;
     }
 ) {
     const { project, actor } = input;
@@ -373,6 +377,26 @@ export async function mergeIntoMain(
             merged: result.slides
         });
     }
+    // A conflict decision belongs to one review, even across gateway changes.
+    // Slide-only saves need not advance either Git ref.
+    const review = createHash('sha256')
+        .update(
+            JSON.stringify([
+                project.id,
+                input.branch,
+                mainCode.version,
+                mainCode.commit,
+                branchCode.version,
+                branchCode.commit,
+                mainCopies,
+                branchCopies
+            ])
+        )
+        .digest('hex');
+    if (Object.keys(choices).length && review !== input.review)
+        throw new MergeRefused(
+            'The slides or code changed during review. Your choices were cleared. Check the latest changes and merge again.'
+        );
     const source = await mergeSource(
         main,
         mainCode,
@@ -392,7 +416,8 @@ export async function mergeIntoMain(
             conflicts.length === 1
                 ? '1 conflict with main. Nothing changed.'
                 : conflicts.length + ' conflicts with main. Nothing changed.',
-            conflicts
+            conflicts,
+            review
         );
     if (!plans.length && source.kind === 'in-main')
         throw new MergeRefused(name + ' has nothing main doesn’t have. Archive it instead.');

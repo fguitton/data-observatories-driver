@@ -734,10 +734,14 @@ async function handleRequest(
                 );
             }
             if (path === 'merge' && method === 'POST' && branch) {
-                const { choices, ...expected } = z
+                const { review, choices, ...expected } = z
                     .object({
                         main: z.number().int(),
                         branch: z.number().int(),
+                        review: z
+                            .string()
+                            .regex(/^[a-f0-9]{64}$/)
+                            .optional(),
                         choices: z
                             .record(z.string().max(600), z.enum(['main', 'branch']))
                             .refine((c) => Object.keys(c).length <= 500)
@@ -751,6 +755,7 @@ async function handleRequest(
                         branch: branch[1],
                         expected,
                         choices,
+                        review,
                         actor: actor.email,
                         record: (session) =>
                             audit.record(session, { branch: branch[1], merged: true })
@@ -763,7 +768,14 @@ async function handleRequest(
                     });
                 } catch (error) {
                     if (error instanceof MergeRefused)
-                        return json({ error: error.message, conflicts: error.conflicts }, 409);
+                        return json(
+                            {
+                                error: error.message,
+                                conflicts: error.conflicts,
+                                review: error.review
+                            },
+                            409
+                        );
                     throw error;
                 }
             }

@@ -944,7 +944,13 @@ function MergeIntoMain({
         queryFn: () => workspace<Tree>(projectId, 'tree')
     });
     const [choices, setChoices] = useState<Record<string, 'main' | 'branch'>>({});
+    const [review, setReview] = useState<string>();
     const merge = useMutation({
+        onError: (failure) => {
+            const next = (failure as Error & { review?: string }).review;
+            if (!next || next !== review) setChoices({});
+            setReview(next);
+        },
         mutationFn: () =>
             workspace<{
                 name: string;
@@ -952,7 +958,7 @@ function MergeIntoMain({
             }>(projectId + ':' + branch.key, 'merge', 'POST', {
                 main: main.data!.version,
                 branch: branchVersion,
-                ...(Object.keys(choices).length ? { choices } : {})
+                ...(Object.keys(choices).length ? { choices, review } : {})
             }),
         onSuccess: (merged) => {
             const number = merged.versions[0]?.number;

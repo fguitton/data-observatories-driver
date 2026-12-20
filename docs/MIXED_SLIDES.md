@@ -80,6 +80,8 @@ Test forward, backward, direct entry, rapid skipping, repeated hydration, reconn
 
 **Start an experiment from here** copies the selected version’s saved code and all its active formats together. Published versions use their pinned settings. For an unpublished save, the code comes from the save and the settings come from the source branch as they are today. A slide-only save starts without code.
 
+If either side changes while you choose how to resolve conflicts, Studio clears the old choices. Review the updated slides or code before choosing again.
+
 **Merge into main** checks the saved parents and slide revisions on both sides again after compilation. If someone saves, edits a slide or opens another format while the merge is being checked, reload and review the changes before retrying. The automatic saves made before the merge remain in history and the experiment stays open.
 
 Changing code affects every active format, even if the experiment was created in Git and has no slides. Studio checks the resulting slides against the compiled programs before applying the merge. If a slide needs a missing program, restore the program or change the slide and try again. A successful code change saves the active formats together with the merged code.

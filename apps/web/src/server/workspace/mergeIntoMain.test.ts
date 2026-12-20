@@ -579,14 +579,22 @@ test.skipIf(!uri)(
                 'src/a.ts': lines('branch', 'b', 'c', 'd'),
                 'src/x.ts': 'x'
             });
+            let review: string | undefined;
             const merge = async (choices?: Record<string, 'main' | 'branch'>) =>
                 mergeIntoMain(t.deps, {
                     project: t.info,
                     branch: t.key,
                     expected: await t.expected(),
                     actor: 'amira@example.test',
-                    choices
+                    choices,
+                    review
                 });
+            const first = await merge().then(
+                () => null,
+                (e: { review: string }) => e
+            );
+            review = first?.review;
+            expect(review).toHaveLength(64);
             // A choice for only one of them still refuses, listing the other.
             expect(await merge({ 'code:src/a.ts': 'branch' }).catch((e: Error) => e)).toMatchObject(
                 {
@@ -735,3 +743,43 @@ test.skipIf(!uri)(
             expect(version!.snapshots).toHaveLength(2);
         })
 );
+
+for (const side of ['main', 'branch'])
+    test.skipIf(!uri)('conflict choice expires after a slide-only edit on ' + side, async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            const rows = (cx: number) => [
+                { id: 'intro', order: 0, name: 'Intro', layers: [shape(1, { cx }), shape(2)] },
+                { id: 'map', order: 1, name: 'Map', layers: [shape(1)] }
+            ];
+            await t.edit(t.mainHead, rows(5));
+            await t.save(t.mainHead, 'Main');
+            await t.edit(t.branchHead, rows(9));
+            await t.save(t.branchHead, 'Experiment');
+            const request = {
+                project: t.info,
+                branch: t.key,
+                actor: 'editor@example.test',
+                expected: await t.expected()
+            };
+            const declined = await mergeIntoMain(t.deps, request).then(
+                () => null,
+                (e: { review: string }) => e
+            );
+            expect(declined?.review).toHaveLength(64);
+            const target = side === 'main' ? t.mainHead : t.branchHead;
+            await t.edit(target, rows(25));
+            if (side === 'main') await t.save(target, 'New position');
+            expect(await t.expected()).toEqual(request.expected);
+            const retry = await mergeIntoMain(t.deps, {
+                ...request,
+                review: declined!.review,
+                choices: { 'slides:wide:intro/layer/1': 'branch' }
+            }).catch((e: unknown) => e);
+            expect(retry).toMatchObject({ status: 409, conflicts: [] });
+            expect(
+                (await t.commits.findById(target))!.content.slides[0]!.layers[0]!.config
+            ).toMatchObject({ cx: 25 });
+            expect((await t.main.at(t.key).head()).gitHidden).toBeFalsy();
+        })
+    );
