@@ -27,7 +27,8 @@ async function claim(db: Db, owner: string, force: boolean) {
                     throw Error(
                         'Missing storage destination on an upgraded installation. Restore the original configuration.'
                     );
-                if (report.status === 'ready' && !force) return 'ready';
+                if (report.status === 'ready' && report.version === installationVersion && !force)
+                    return 'ready';
                 await state.updateOne(
                     key,
                     [

@@ -494,6 +494,8 @@ export async function installationIntegrity(db: Db, runtime?: UpgradeRuntime, cu
         }
         await inspectHistory(db, failures);
         await inspectSlides(db, failures);
+        if (await inspectMedia(db, failures)) failures.push('Unconverted legacy media failures');
+        if (!failures.length) await runtime?.checkLocalTiles?.(db);
         // Saved versions retain their source bytes and use the compatibility view.
         // A restored working copy needs the same conversion and review as first startup.
         if (!failures.length) {
@@ -630,6 +632,8 @@ export async function planUpgrade(
     }
     const configuration = await inspectConfiguration(db, failures, runtime);
     // A standalone preflight is read-only. The coordinator inventories once under its lease.
+    const legacyMediaFailures = await inspectMedia(db, failures);
+    if (!failures.length && !ownHold) await runtime?.checkLocalTiles?.(db);
     const mediaImport =
         !ownHold && !failures.length && configuration.importMedia
             ? await runtime?.importMedia?.(db, false, async () => {})
@@ -639,7 +643,7 @@ export async function planUpgrade(
         database: db.databaseName,
         installation,
         legacyJobs: await inspectLegacyJobs(db, failures, runtime),
-        legacyMediaFailures: await inspectMedia(db, failures),
+        legacyMediaFailures,
         historyWarnings: await inspectHistory(db, failures),
         signage: await inspectSignage(
             db,
@@ -703,6 +707,7 @@ export async function applyUpgrade(
         const before = await check(coordinatorHold ?? lock.reason);
         if (!isDeepStrictEqual(ordered(initial.backgrounds), ordered(before.backgrounds)))
             throw Error('Background conversion plan changed before apply');
+        await runtime?.checkLocalTiles?.(db);
         await runtime?.checkStorage?.(before.configuration.importMedia);
         await ownership?.('applying');
         if (before.configuration.importMedia) {
@@ -731,6 +736,7 @@ export async function applyUpgrade(
         const repos = createCollections(db);
         await repos.audits.retireExpiry();
         await repos.signageSlideshows.ensureIndexes();
+        await recordMediaFailures(db);
         for (const repo of Object.values(repos)) {
             await ownership?.();
             await repo.upgradeSchema(true);
@@ -740,7 +746,6 @@ export async function applyUpgrade(
                 await ownership?.();
                 await adoptLegacyJob(db, job.id, runtime!);
             }
-        await recordMediaFailures(db);
         const frozen = new Set<string>();
         for (const id of before.freezePublications) {
             await ownership?.();

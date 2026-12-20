@@ -39,7 +39,7 @@ RUN NITRO_PRESET=bun bun run build --filter=@repo/web
 
 # The queue consumer and native slicer run together with their own resource limits.
 FROM image-worker-node AS image-worker
-LABEL io.vizzy.installation-version="1"
+LABEL io.vizzy.installation-version="2"
 ENV NODE_ENV=production \
     APP_DATA_DIR=/app/data \
     ASSET_DIR=/app/data/assets \
@@ -66,7 +66,7 @@ ENTRYPOINT ["tini", "--", "sh", "-ec", \
     exec node /app/image-worker/queue.mjs"]
 
 FROM docker.io/oven/bun:1.4.5 AS runtime
-LABEL io.vizzy.installation-version="1"
+LABEL io.vizzy.installation-version="2"
 ARG KEEP_SOURCE_MAPS=false
 
 ARG OCI_CREATED=unknown

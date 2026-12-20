@@ -31,6 +31,12 @@ export function pyramidPlan(
         JSON.stringify(image) !== JSON.stringify(ImageDeepZoomAsset.parse(pinned))
     )
         throw Error('Unknown or changed tile source');
+    if (!store && !dataDir) throw Error('Provide the worker data directory');
+    return { ...pyramidCoverage(image), directory: store ? null : resolve(dataDir!) };
+}
+// Inventory checks may also encounter seeded tiles without a worker job.
+// Destructive operations still require the job-bound identity above.
+export function pyramidCoverage(image: Ready) {
     const { sourceId, maxZoom, tileSize } = image.tiles;
     if (
         maxZoom > 30 ||
@@ -38,12 +44,11 @@ export function pyramidPlan(
             Math.max(0, Math.ceil(Math.log2(Math.max(image.width, image.height) / tileSize)))
     )
         throw Error('Invalid pyramid');
-    if (!store && !dataDir) throw Error('Provide the worker data directory');
     const levels = grid(image);
     const count = levels.reduce((sum, v) => sum + v.columns * v.rows, 0);
     if (!Number.isSafeInteger(count) || count > 1000000)
         throw Error('Pyramid exceeds maintenance limit');
-    return { sourceId, levels, count, directory: store ? null : resolve(dataDir!) };
+    return { sourceId, levels, count };
 }
 
 function grid({ width, height, tiles: { tileSize, maxZoom } }: Ready) {
@@ -102,7 +107,7 @@ export async function maintainPyramid(
                     .get();
                 if (name?.value !== sourceId) throw Error('Wrong tile archive');
                 const coverage = db.query<{ n: number }, [number, number, number, number]>(
-                    'SELECT count(*) AS n FROM tiles WHERE zoom_level=? AND tile_column>=0 AND tile_column<? AND tile_row>=? AND tile_row<? AND length(tile_data) BETWEEN 12 AND 2097152'
+                    "SELECT count(*) AS n FROM (SELECT DISTINCT tile_column,tile_row FROM tiles WHERE zoom_level=? AND tile_column>=0 AND tile_column<? AND tile_row>=? AND tile_row<? AND length(tile_data) BETWEEN 12 AND 2097152 AND hex(substr(tile_data,9,4))='57454250')"
                 );
                 for (const [z, { columns, rows }] of levels.entries())
                     if (coverage.get(z, columns, 2 ** z - rows, 2 ** z)?.n !== columns * rows)

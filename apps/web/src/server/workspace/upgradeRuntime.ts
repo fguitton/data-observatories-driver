@@ -1,12 +1,13 @@
 import { join } from 'node:path';
 
-import { workspaceCollections } from '@repo/db/project-library';
+import { projectLibraryCollections, workspaceCollections } from '@repo/db/project-library';
 import type { Db } from 'mongodb';
 
 import { createObjectStore } from '../../lib/assetStorage';
 import { localLegacyMedia } from '../../lib/jobs/legacyMedia';
 import type { WorkspaceDocuments } from '../collections';
 import { importLegacyAssets } from '../importLegacyAssets';
+import { pyramidPlan, maintainPyramid } from '../tileRetention';
 import { verifySourceHistory } from './git';
 import type { Release } from './runs';
 import { repository, validateTree } from './store';
@@ -16,6 +17,33 @@ export function upgradeRuntime(settings: Record<string, string | undefined>) {
     const root = settings.APP_DATA_DIR ?? join(process.cwd(), '.data');
     const assets = settings.ASSET_DIR || join(root, 'assets');
     return {
+        checkLocalTiles: store
+            ? undefined
+            : async (db: Db) => {
+                  for await (const row of projectLibraryCollections(db).assets.find(
+                      { 'deepZoom.status': 'ready' },
+                      { projection: { deepZoom: 1, deepZoomJobId: 1 } }
+                  )) {
+                      try {
+                          const plan = pyramidPlan(
+                              String(row._id),
+                              row.deepZoomJobId,
+                              row.deepZoom,
+                              row.deepZoom,
+                              null,
+                              root
+                          )!;
+                          await maintainPyramid(plan, null, 'inspect');
+                      } catch (cause) {
+                          throw Error(
+                              'Missing or invalid Deep Zoom archive for ' +
+                                  String(row._id) +
+                                  '. Mount the original image-tiles directory on the gateway.',
+                              { cause }
+                          );
+                      }
+                  }
+              },
         checkStorage: store ? (adopt: boolean) => store.checkAccess(adopt) : undefined,
         importMedia: store
             ? (db: Db, apply: boolean, check: () => Promise<void>) =>

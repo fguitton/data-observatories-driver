@@ -23,7 +23,7 @@ type AssetInsertData = Omit<AssetDocument, '_id' | 'id' | 'createdAt' | 'updated
 
 export class AssetsCollection extends BaseCollection<AssetDocument> {
     readonly collectionName = 'assets';
-    readonly currentVersion = 1;
+    readonly currentVersion = 2;
 
     protected readonly migrations: MigrationMap = {
         0: (doc) => ({
@@ -31,7 +31,9 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
             createdAt: toEpoch(doc.createdAt ?? Date.now()),
             ...(doc.updatedAt != null ? { updatedAt: toEpoch(doc.updatedAt) } : {}),
             ...(doc.deletedAt != null ? { deletedAt: toEpoch(doc.deletedAt) } : {})
-        })
+        }),
+        // Classify legacy failures with their matching job before advancing this marker.
+        1: (doc) => doc
     };
 
     /** Kept folders, so a folder can exist before anything is in it. */

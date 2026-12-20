@@ -2,7 +2,7 @@ import type { Db, ClientSession } from 'mongodb';
 
 // Bump this when the previous image cannot safely read the new storage shape.
 // Keep the OCI compatibility label in sync (checked by the packaging tests).
-export const installationVersion = 1;
+export const installationVersion = 2;
 export type Phase = 'checking' | 'applying' | 'verifying' | 'ready' | 'blocked';
 export interface Installation {
     _id: 'studio';
@@ -18,6 +18,13 @@ export interface Installation {
 export const installation = (db: Db) => db.collection<Installation>('vizzyInstallation');
 export const readInstallation = (db: Db) =>
     installation(db).findOne({ _id: 'studio' }, { readConcern: { level: 'majority' } });
+export function previousInstallation(row: Installation) {
+    return (
+        row.target === 1 &&
+        (row.version === 0 || row.version === 1) &&
+        (row.phase !== 'ready' || row.version === 1)
+    );
+}
 export function compatible(row: Installation | null) {
     return (
         row?.phase === 'ready' &&

@@ -79,7 +79,7 @@ export async function reencodeVideo(
                     await assets.insertOne(
                         {
                             _id: assetId,
-                            _version: 1,
+                            _version: 2,
                             projectId: asset.projectId,
                             name: asset.name + ' (re-encoded)',
                             url: uploadId + '.mp4',

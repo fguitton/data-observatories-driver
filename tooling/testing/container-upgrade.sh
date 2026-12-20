@@ -65,7 +65,7 @@ probe b ready & b=$!
 wait "$a"
 wait "$b"
 mongo '
-eq(1,db.vizzyInstallation.countDocuments({phase:"ready",version:1}));
+eq(1,db.vizzyInstallation.countDocuments({phase:"ready",version:2}));
 eq(0,db.vizzyEditingHolds.countDocuments());
 eq(1,db.config.countDocuments({key:"auth.allowedDomains",value:["imperial.ac.uk"]}));
 const stage=db.projects.findOne({}).stages[0];

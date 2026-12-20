@@ -527,7 +527,7 @@ export async function seed(
                             createdAt: now,
                             updatedAt: now,
                             createdBy: owner,
-                            _version: 1,
+                            _version: 2,
                             ...marker
                         },
                         { session }

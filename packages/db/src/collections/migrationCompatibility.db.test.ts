@@ -413,7 +413,7 @@ rehearsal('simultaneous startup and a stale lease resume only the owned migratio
     expect((await inspect()).status).toBe('resume');
     expect(await holds.countDocuments({ reason: 'installation-upgrade-dead' })).toBe(1);
     await Promise.all([1, 2, 3].map(() => coordinateUpgrade(db, fixtureRuntime)));
-    expect(await state.countDocuments({ phase: 'ready', version: 1 })).toBe(1);
+    expect(await state.countDocuments({ phase: 'ready', version: 2 })).toBe(1);
     expect(await holds.countDocuments()).toBe(0);
     expect(
         await db.collection('config').countDocuments({ key: 'auth.allowedDomains', value: [] })
@@ -424,7 +424,7 @@ rehearsal('simultaneous startup and a stale lease resume only the owned migratio
     await db.collection('commits').updateOne({ _id: head }, { $set: { _version: 4 } });
     await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Unsupported schema/);
     await db.collection('commits').updateOne({ _id: head }, { $set: { _version: 3 } });
-    await state.updateOne({}, { $set: { version: 2 } });
+    await state.updateOne({}, { $set: { version: 3 } });
     expect((await inspect()).status).toBe('invalid');
     await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Unsupported installation/);
 });
@@ -853,3 +853,33 @@ rehearsal('a partial restore never initializes a missing storage destination aga
     );
     expect(await config.countDocuments({ key: 'storage.destination' })).toBe(0);
 });
+
+rehearsal(
+    'upgrade a pinned version one installation without mutating future nested schemas',
+    async (db) => {
+        await coordinateUpgrade(db, fixtureRuntime);
+        const state = installation(db),
+            assets = db.collection('assets');
+        await state.updateOne({}, { $set: { version: 1, target: 1 } });
+        const id = new ObjectId();
+        await assets.insertOne({
+            _id: id,
+            _version: 1,
+            url: 'zoom.tif',
+            deepZoom: { schemaVersion: 2, width: 32, height: 32, status: 'failed', error: 'legacy' }
+        });
+        const before = await bytes(db, 'assets');
+        await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Unsupported Deep Zoom/);
+        expect(await bytes(db, 'assets')).toEqual(before);
+        await assets.updateOne({ _id: id }, { $set: { 'deepZoom.schemaVersion': 1 } });
+        await coordinateUpgrade(db, fixtureRuntime);
+        expect(await assets.findOne({ _id: id })).toMatchObject({
+            _version: 2,
+            deepZoom: { status: 'queued' },
+            mediaFailure: { code: 'unknown' }
+        });
+        expect(await state.findOne({})).toMatchObject({ phase: 'ready', version: 2, target: 2 });
+        await assets.updateOne({ _id: id }, { $set: { 'deepZoom.schemaVersion': 2 } });
+        await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Unsupported Deep Zoom/);
+    }
+);

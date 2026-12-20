@@ -177,6 +177,14 @@ test.skipIf(!uri)(
             await mkdir(join(root, 'image-tiles'));
             const file = join(root, 'image-tiles', sourceId + '.mbtiles');
             const tile = await sharp(original).webp().toBuffer();
+            const local = upgradeRuntime({
+                APP_DATA_DIR: root,
+                SERVER_DATABASE_URL: uri,
+                SERVER_AUTH_SECRET: 'fixture',
+                SERVER_CONFIG_ENCRYPTION_KEY: 'test',
+                IMAGE_MARTIN_URL: 'http://localhost:3300'
+            });
+            await assert.rejects(local.checkLocalTiles!(db), /Mount the original/);
             const archive = new Database(file);
             try {
                 archive.exec(
@@ -194,6 +202,7 @@ test.skipIf(!uri)(
             } finally {
                 fixed.close();
             }
+            await local.checkLocalTiles!(db);
             await Promise.all([start(), start()]);
             expect((await destination())?.value).toMatch(/^s3:/);
             expect(objects.get('/test/tiles/' + sourceId + '/0/0/0.webp')).toEqual(tile);

@@ -1,12 +1,23 @@
 import { ObjectId, type Db, type Document } from 'mongodb';
 
 import { classifyMediaError } from '../mediaError';
-import { mediaFailureCodes, type MediaFailure } from '../schema';
+import { ImageDeepZoomAsset, mediaFailureCodes, type MediaFailure } from '../schema';
 import { schemaRange } from './_base';
 
 const failed = { status: { $in: ['failed', 'stalled'] } };
 const legacy = { $or: [{ mediaFailed: { $exists: true } }, { 'deepZoom.status': 'failed' }] };
 export async function inspectMedia(db: Db, failures: string[]) {
+    for await (const row of db
+        .collection('assets')
+        .find({ deepZoom: { $ne: null } }, { projection: { deepZoom: 1 } })) {
+        const zoom = row.deepZoom;
+        if (
+            !ImageDeepZoomAsset.safeParse(
+                zoom.status === 'failed' ? { ...zoom, status: 'queued' } : zoom
+            ).success
+        )
+            failures.push('Unsupported Deep Zoom schema on ' + String(row._id));
+    }
     let pending = 0;
     for await (const row of db
         .collection('assets')
@@ -70,7 +81,8 @@ export async function recordMediaFailures(db: Db) {
         const result = await assets.updateOne(
             {
                 _id: asset._id,
-                $and: [schemaRange('_version', 1)],
+                $and: [schemaRange('_version', 2)],
+                ...(tiled ? { 'deepZoom.schemaVersion': 1 } : {}),
                 mediaFailure: asset.mediaFailure ?? null,
                 mediaFailed: Object.hasOwn(asset, 'mediaFailed')
                     ? asset.mediaFailed

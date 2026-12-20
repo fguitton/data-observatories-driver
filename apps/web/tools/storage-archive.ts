@@ -6,6 +6,7 @@ import { mkdir, readFile, writeFile, open } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
+import { ImageDeepZoomAsset } from '@repo/db/schema';
 import { AwsClient } from 'aws4fetch';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { BSON, MongoClient, type Db, type Document } from 'mongodb';
@@ -19,7 +20,7 @@ import {
     verifyDestination
 } from '../../../packages/db/src/storageDestination';
 import { videoKey, assetKey, tileKey, createObjectStore } from '../src/lib/assetStorage';
-import { pyramidPlan } from '../src/server/tileRetention';
+import { pyramidCoverage } from '../src/server/tileRetention';
 import { releaseObjects } from '../src/server/workspace/releaseObjects';
 
 type Env = Record<string, string | undefined>;
@@ -230,8 +231,8 @@ async function coverage(dir: string, entries: Entry[], expected?: string, versio
                     if (doc._id === 'studio') {
                         if (
                             doc.phase !== 'ready' ||
-                            doc.version !== installationVersion ||
-                            doc.target !== installationVersion
+                            ![1, installationVersion].includes(doc.version) ||
+                            doc.target !== doc.version
                         )
                             throw Error('Archive requires a ready compatible installation');
                         installation = doc.version;
@@ -269,14 +270,9 @@ async function coverage(dir: string, entries: Entry[], expected?: string, versio
                         requireKey(key);
                     }
                     if (doc.deepZoom?.status === 'ready') {
-                        const pyramid = pyramidPlan(
-                            String(doc._id),
-                            doc.deepZoomJobId,
-                            doc.deepZoom,
-                            doc.deepZoom,
-                            null,
-                            dir
-                        )!;
+                        const image = ImageDeepZoomAsset.parse(doc.deepZoom);
+                        if (image.status !== 'ready') throw Error('Invalid pyramid');
+                        const pyramid = pyramidCoverage(image);
                         for (const [z, { columns, rows }] of pyramid.levels.entries())
                             for (let x = 0; x < columns; x++)
                                 for (let y = 0; y < rows; y++)

@@ -19,6 +19,7 @@ import { MongoClient } from 'mongodb';
 import {
     readInstallation,
     installationVersion,
+    previousInstallation,
     compatible,
     type Installation
 } from '../../../packages/db/src/installation';
@@ -246,7 +247,11 @@ export function checkTransition(row: Installation | null, labels: string[], roll
         throw Error('Install a compatible Studio and worker image pair before activation.');
     if (rollback && !compatible(row))
         throw Error('Rollback requires a verified compatible installation.');
-    if (row && (row.target !== installationVersion || row.version > installationVersion))
+    if (
+        row &&
+        ((row.target !== installationVersion && !previousInstallation(row)) ||
+            row.version > installationVersion)
+    )
         throw Error('Incompatible database. Restore a matching backup before switching binaries.');
 }
 

@@ -1,6 +1,11 @@
 import type { ClientSession, Db } from 'mongodb';
 
-import { compatible, installation, installationVersion } from '../installation';
+import {
+    compatible,
+    previousInstallation,
+    installation,
+    installationVersion
+} from '../installation';
 
 export const reason = (owner: string) => 'installation-upgrade-' + owner;
 export const holds = (db: Db) =>
@@ -42,9 +47,9 @@ export async function inspectCoordinator(
         (!Number.isSafeInteger(row.version) ||
             row.version < 0 ||
             row.version > installationVersion ||
-            row.target !== installationVersion ||
+            (row.target !== installationVersion && !previousInstallation(row)) ||
             (!moving && !['ready', 'blocked'].includes(row.phase)) ||
-            (row.phase === 'ready' && !compatible(row)) ||
+            (row.phase === 'ready' && !compatible(row) && !previousInstallation(row)) ||
             (moving
                 ? typeof row.owner !== 'string' ||
                   !row.owner ||

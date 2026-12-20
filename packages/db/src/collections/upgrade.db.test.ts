@@ -377,7 +377,7 @@ test.skipIf(!uri)(
                 versions: { _id: id, _version: 2, build: { status: 'pending' } },
                 signageSlideshows: { _id: id, _version: 4, enabled: true, planner: { owner: 'a' } },
                 walls: { _id: id, _version: 3, wallId: 'w', bindingRevision: 1 },
-                assets: { _id: id, _version: 2, url: 'test', mediaIndexOwner: 'test' },
+                assets: { _id: id, _version: 3, url: 'test', mediaIndexOwner: 'test' },
                 ydocs: { _id: id, _version: 2, scope: 'test' }
             };
             for (const [name, doc] of Object.entries(docs))
@@ -732,7 +732,13 @@ test.skipIf(!uri)(
                     _version: 1,
                     url: 'tile',
                     deepZoomJobId: String(job),
-                    deepZoom: { status: 'failed', error: 'old', width: 9000 }
+                    deepZoom: {
+                        schemaVersion: 1,
+                        height: 600,
+                        status: 'failed',
+                        error: 'old',
+                        width: 9000
+                    }
                 }
             ]);
             expect((await planUpgrade(db)).legacyMediaFailures).toBe(4);
@@ -743,7 +749,12 @@ test.skipIf(!uri)(
             expect(before[1]?.mediaFailure).toEqual(existing);
             expect(before[2]?.mediaFailure).toBeUndefined();
             expect(before[3]?.mediaFailure.code).toBe('unsupported');
-            expect(before[3]?.deepZoom).toEqual({ status: 'queued', width: 9000 });
+            expect(before[3]?.deepZoom).toEqual({
+                schemaVersion: 1,
+                height: 600,
+                status: 'queued',
+                width: 9000
+            });
             await applyUpgrade(db);
             expect(await assets.find().sort({ _id: 1 }).toArray()).toEqual(before);
         } finally {
