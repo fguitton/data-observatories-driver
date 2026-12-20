@@ -148,6 +148,7 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
                 public: { $ne: true },
                 deletedAt: null,
                 $and: [
+                    ...this.supportedSchema.$and,
                     { $or: [{ deepZoom: null }, { 'deepZoom.status': 'ready' }] },
                     { $or: [{ mediaRetryAt: null }, { mediaRetryAt: { $lte: Date.now() } }] }
                 ]
@@ -161,7 +162,12 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
         return (
             (
                 await this.raw.updateOne(
-                    { _id: new OID(id), mediaIndexOwner: token, deletedAt: null },
+                    {
+                        ...this.supportedSchema,
+                        _id: new OID(id),
+                        mediaIndexOwner: token,
+                        deletedAt: null
+                    },
                     { $set: { mediaRetryAt: Date.now() + 120000 } }
                 )
             ).matchedCount === 1
@@ -171,7 +177,12 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
         return (
             (
                 await this.raw.updateOne(
-                    { _id: new OID(id), mediaIndexOwner: token, deletedAt: null },
+                    {
+                        ...this.supportedSchema,
+                        _id: new OID(id),
+                        mediaIndexOwner: token,
+                        deletedAt: null
+                    },
                     mediaIndex
                         ? {
                               $set: { mediaIndex },
@@ -212,6 +223,7 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
         const result = await this.raw.updateMany(
             {
                 _id: { $in: ids.map((id) => new OID(id)) },
+                ...this.supportedSchema,
                 ...uploadsOf(library),
                 deletedAt: { $exists: false },
                 hidden: { $ne: true }
@@ -254,7 +266,7 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
                     const next = rewrite(doc.folder as string);
                     return {
                         updateOne: {
-                            filter: { _id: doc._id, folder: doc.folder },
+                            filter: { ...this.supportedSchema, _id: doc._id, folder: doc.folder },
                             update: next
                                 ? { $set: { folder: next, updatedAt: now } }
                                 : { $unset: { folder: '' }, $set: { updatedAt: now } }
@@ -304,6 +316,7 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
         const result = await this.raw.updateOne(
             {
                 _id: new OID(id),
+                ...this.supportedSchema,
                 deepZoomJobId: id,
                 deletedAt: { $exists: false },
                 'deepZoom.status': { $ne: 'ready' }
@@ -397,6 +410,6 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
      * must be fully removed. All other asset deletions must use `softDelete()`.
      */
     async hardDeleteByUrl(url: string): Promise<void> {
-        await this.raw.deleteOne({ url });
+        await this.raw.deleteOne({ ...this.supportedSchema, url });
     }
 }

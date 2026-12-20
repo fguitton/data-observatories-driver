@@ -4,7 +4,7 @@ import { ObjectId as OID } from 'mongodb';
 import type { Document } from 'mongodb';
 
 import type { ProjectDocument, ProjectStage } from '../documents';
-import { type MigrationMap, type PublicDoc, toEpoch, BaseCollection } from './_base';
+import { type MigrationMap, type PublicDoc, toEpoch, BaseCollection, schemaRange } from './_base';
 import { migrateProjectV1ToV2 } from './stageMigrations';
 
 type ProjectInsertData = Omit<
@@ -34,6 +34,9 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
     }
     readonly collectionName = 'projects';
     readonly currentVersion = 3;
+    protected get supportedSchema() {
+        return { $and: [...super.supportedSchema.$and, schemaRange('workspaceVersion', 1, 1)] };
+    }
 
     protected readonly migrations: MigrationMap = {
         0: (doc) => ({
@@ -176,6 +179,7 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
         requireDefault = false
     ) {
         const filter = {
+            ...this.supportedSchema,
             ...(requireDefault ? { defaultStageId: stage } : {}),
             _id: new OID(project),
             deletedAt: null,

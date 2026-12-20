@@ -2,7 +2,12 @@ import '@tanstack/react-start/server-only';
 import type { ClientSession, Db } from 'mongodb';
 import { ObjectId } from 'mongodb';
 
-import { RELEASE_SEQUENCES, releaseSequenceKey, type ReleaseSequence } from './commits.collection';
+import {
+    supportedCommit,
+    RELEASE_SEQUENCES,
+    releaseSequenceKey,
+    type ReleaseSequence
+} from './commits.collection';
 
 /** A saved version with a publish history, numbered already or not. */
 export type ReleaseCandidate = {
@@ -100,14 +105,19 @@ export async function numberExistingReleases(
                         new Map(counter ? [[key, counter.last]] : [])
                     );
                     if (again.refused.length || !again.plan.length) return again;
-                    for (const row of again.plan)
-                        await db
-                            .collection('commits')
-                            .updateOne(
-                                { _id: new ObjectId(row.id), releaseNumber: { $exists: false } },
-                                { $set: { releaseNumber: row.releaseNumber } },
-                                { session }
-                            );
+                    for (const row of again.plan) {
+                        const updated = await db.collection('commits').updateOne(
+                            {
+                                ...supportedCommit(),
+                                _id: new ObjectId(row.id),
+                                releaseNumber: { $exists: false }
+                            },
+                            { $set: { releaseNumber: row.releaseNumber } },
+                            { session }
+                        );
+                        if (!updated.matchedCount)
+                            throw Error('Release changed or unsupported schema on ' + row.id);
+                    }
                     await sequences.updateOne(
                         { _id: key },
                         { $set: { last: again.plan.at(-1)!.releaseNumber } },
@@ -154,6 +164,13 @@ async function releaseCandidates(db: Db, session?: ClientSession): Promise<Relea
     const ids = [...new Set([...published, ...firstPublished.keys()])].filter((id) =>
         ObjectId.isValid(id)
     );
+    const unsupported = await db
+        .collection('commits')
+        .findOne(
+            { _id: { $in: ids.map((id) => new ObjectId(id)) }, $nor: [supportedCommit()] },
+            { projection: { _id: 1 }, session }
+        );
+    if (unsupported) throw Error('Unsupported release schema on ' + String(unsupported._id));
     const rows = await db
         .collection('commits')
         .find<{

@@ -34,6 +34,7 @@ export class WallsCollection extends BaseCollection<WallDocument> {
 
     async taskBinding(project: string, commit: string, session?: import('mongodb').ClientSession) {
         const filter = {
+            ...this.supportedSchema,
             boundSource: { $in: ['gallery', 'signage'] },
             boundProjectId: project,
             boundCommitId: commit
@@ -84,26 +85,35 @@ export class WallsCollection extends BaseCollection<WallDocument> {
     /** Flag a live binding kept only because peer presence stayed unknown (Needs attention). */
     async markPresenceUnknown(wallId: string, revision: number, since: number) {
         await this.raw.updateOne(
-            { wallId, bindingRevision: revision, presenceUnknownSince: null },
+            {
+                ...this.supportedSchema,
+                wallId,
+                bindingRevision: revision,
+                presenceUnknownSince: null
+            },
             { $set: { presenceUnknownSince: since } }
         );
     }
 
     async clearPresenceUnknown(wallId: string, revision: number) {
         await this.raw.updateOne(
-            { wallId, bindingRevision: revision },
+            { ...this.supportedSchema, wallId, bindingRevision: revision },
             { $set: { presenceUnknownSince: null } }
         );
     }
 
     async openTakeoverRequest(wallId: string, request: TakeoverRequest) {
-        await this.raw.updateOne({ wallId }, { $set: { takeoverRequest: request } });
+        await this.raw.updateOne(
+            { ...this.supportedSchema, wallId },
+            { $set: { takeoverRequest: request } }
+        );
     }
 
     /** Settle a request: it leaves the queue. Returns it if it was still waiting. */
     async closeTakeoverRequest(wallId: string, requestId: string, unexpiredAt?: number) {
         const row = await this.raw.findOneAndUpdate(
             {
+                ...this.supportedSchema,
                 wallId,
                 'takeoverRequest.requestId': requestId,
                 ...(unexpiredAt === undefined
@@ -164,6 +174,7 @@ export class WallsCollection extends BaseCollection<WallDocument> {
     async refreshLivePrograms(boundCommitId: string, slides: string[]) {
         if (!slides.length) return [];
         const filter = {
+            ...this.supportedSchema,
             boundCommitId,
             boundSource: 'live',
             boundSlideId: { $in: slides },
@@ -211,6 +222,7 @@ export class WallsCollection extends BaseCollection<WallDocument> {
         >;
         const result = await bindings.updateOne(
             {
+                ...this.supportedSchema,
                 wallId,
                 ...(next?.programPreview ? { allowLivePreview: true } : {}),
                 ...(expected === 0
@@ -269,7 +281,12 @@ export class WallsCollection extends BaseCollection<WallDocument> {
             boundSlideId: current?.slideId ?? null
         };
         const result = await this.raw.updateMany(
-            { wallId: { $in: ids }, boundSource: { $nin: ['live', 'gallery'] }, $nor: [desired] },
+            {
+                ...this.supportedSchema,
+                wallId: { $in: ids },
+                boundSource: { $nin: ['live', 'gallery'] },
+                $nor: [desired]
+            },
             {
                 $set: {
                     ...desired,
@@ -297,7 +314,11 @@ export class WallsCollection extends BaseCollection<WallDocument> {
             ]
         };
         return this.raw.updateMany(
-            { bindingRevision: { $exists: false }, boundProjectId: { $ne: null } },
+            {
+                ...this.supportedSchema,
+                bindingRevision: { $exists: false },
+                boundProjectId: { $ne: null }
+            },
             [
                 {
                     $set: {
@@ -343,7 +364,7 @@ export class WallsCollection extends BaseCollection<WallDocument> {
 
     /**
      * Update fields on a wall identified by its `wallId` string (not `_id`).
-     * Stamps `updatedAt` and `_version` automatically.
+     * Updates the timestamp without advancing the schema.
      * Use for hot-path updates (bind/unbind) where only `wallId` is available.
      */
     async updateByWallId(

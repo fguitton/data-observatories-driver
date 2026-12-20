@@ -11,6 +11,9 @@ import {
 } from '../permissions';
 
 /** Stored roles that decision 107 retired; `migrate` rewrites them as User. */
+const knownPermissions = {
+    $or: [{ permissionsVersion: { $exists: false } }, { permissionsVersion: 1 }]
+};
 const RETIRED_ROLES = ['viewer', 'editor'];
 
 // The role ladder is fixed (decision 33): permissions come from the built-in roles only.
@@ -30,7 +33,7 @@ export class RolesCollection {
         const user = await this.users.findOne({ email });
         if (user)
             await this.users.updateOne(
-                { _id: user._id, roleIds: user.roleIds ?? { $exists: false } },
+                { ...knownPermissions, _id: user._id, roleIds: user.roleIds ?? { $exists: false } },
                 { $set: { roleIds: assigned(user), permissionsVersion: 1 } }
             );
         await this.state.updateOne({ _id: 'global' }, { $inc: { revision: 1 } }, { upsert: true });
@@ -85,7 +88,7 @@ export class RolesCollection {
         )) {
             const next = { ...u, role: NEW_ACCOUNT_ROLE };
             const result = await this.users.updateOne(
-                { _id: u._id, role: u.role },
+                { ...knownPermissions, _id: u._id, role: u.role },
                 {
                     $set: {
                         role: NEW_ACCOUNT_ROLE,

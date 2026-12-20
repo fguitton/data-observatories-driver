@@ -78,6 +78,10 @@ Test forward, backward, direct entry, rapid skipping, repeated hydration, reconn
 
 **A release pairs one immutable stage revision with at most one workspace build.** A stage can reuse a build across many slides. A release never follows the latest draft or Git branch. Keep the existing separate revision histories and workspace release collection.
 
+**Save version** checks the Git head and the working copies together. If they changed while waiting for another editor, reload the latest state and retry. The first save can open an older format for editing without moving its publication. An immutable snapshot stays in the history as the parent.
+
+**Review** and **Publish** use the Git commit recorded with the selected snapshot, even after another push. A slide-only save checks every format against an empty program list. A slide that needs a missing program fails validation. Publishing retries interrupted slide-only checks and requires a passed result. Save a new version to include newer code.
+
 Studio presents one action with step-by-step progress and retry feedback. Offer an isolated unpublished preview on a selected wall before publishing.
 
 1. **Review.** Capture the expected stage content revision, immutable source commit, configuration version and preview artifact digest. List referenced slides and elements, controllers, project overlay, backend, tasks and approved feeds. Flag uncommitted source edits. For an ordinary canvas with no selected project code, publish a saved version without requiring a workspace build; working copies are never published (decision 91).

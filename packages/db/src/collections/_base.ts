@@ -183,28 +183,15 @@ export abstract class BaseCollection<TDoc extends BaseDoc> {
     }
 
     /** High-frequency partial updates must never advance a schema marker. */
-    protected get supportedSchema() {
-        return {
-            $and: [
-                {
-                    $or: [
-                        { _version: { $exists: false } },
-                        {
-                            _version: {
-                                $in: Array.from({ length: this.currentVersion + 1 }, (_, n) => n)
-                            }
-                        }
-                    ]
-                }
-            ]
-        };
+    protected get supportedSchema(): { $and: Document[] } {
+        return { $and: [schemaRange('_version', this.currentVersion)] };
     }
 
     protected async currentId(id: string | ObjectId, session?: ClientSession) {
         const _id = new OID(id);
         const row = await this.raw.findOne({ _id }, { session });
         if (row) await this.upgrade(row, session);
-        return { _id, _version: this.currentVersion };
+        return { _id, _version: this.currentVersion, ...this.supportedSchema };
     }
 
     protected fromDB(doc: Document): TDoc {
@@ -328,4 +315,15 @@ export abstract class BaseCollection<TDoc extends BaseDoc> {
     get collection(): Collection<Document> {
         return this.raw;
     }
+}
+
+/** Missing markers predate versioning. An array containing a supported value is not a version. */
+export function schemaRange(field: string, maximum: number, minimum = 0): Document {
+    const versions = Array.from({ length: maximum - minimum + 1 }, (_, i) => i + minimum);
+    return {
+        $or: [
+            { [field]: { $exists: false } },
+            { [field]: { $in: versions, $not: { $type: 'array' } } }
+        ]
+    };
 }

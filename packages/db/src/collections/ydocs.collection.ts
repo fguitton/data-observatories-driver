@@ -102,6 +102,6 @@ export class YDocsCollection extends BaseCollection<YDocDocument> {
 
     /** Delete a ydoc by scope string (used when the associated layer is removed). */
     async deleteByScope(scope: string): Promise<void> {
-        await this.raw.deleteOne({ scope });
+        await this.raw.deleteOne({ ...this.supportedSchema, scope });
     }
 }

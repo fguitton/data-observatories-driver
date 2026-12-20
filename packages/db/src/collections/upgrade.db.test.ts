@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { MongoClient, ObjectId } from 'mongodb';
 
-import { ProjectsCollection, createCollections } from './index';
+import { ProjectsCollection, createCollections, numberExistingReleases } from './index';
 import { applyUpgrade, planUpgrade } from './upgrade';
 
 const uri = process.env.VIZZY_TEST_MONGO ?? process.env.LIBRARY_TEST_MONGO;
@@ -296,6 +296,71 @@ test.skipIf(!uri)(
             await assert.rejects(applyUpgrade(db), /artifact mismatch/);
             await commits.updateOne({ _id: id }, { $set: { releaseArtifact: 'bundle' } });
             expect(await planUpgrade(db)).toMatchObject({ failures: [], legacyPublications: [] });
+        } finally {
+            await db.dropDatabase();
+            await client.close();
+        }
+    }
+);
+
+test.skipIf(!uri)(
+    'specialized writes refuse future schemas even after a successful read',
+    async () => {
+        const client = await MongoClient.connect(uri!);
+        const db = client.db('future_' + new ObjectId());
+        try {
+            const { commits, versions, signageSlideshows, walls, assets, ydocs } =
+                createCollections(db);
+            const id = new ObjectId(),
+                key = String(id);
+            const rows = db.collection('commits');
+            const snapshot = {
+                _id: id,
+                _version: 3,
+                projectId: new ObjectId(),
+                stageId: 'main',
+                content: { slides: [] },
+                createdAt: 1
+            };
+            await rows.insertOne({ ...snapshot });
+            await db.collection('projects').insertOne({
+                _id: snapshot.projectId,
+                stages: [{ id: 'main', publishedCommitId: id }]
+            });
+            expect(await commits.findById(key)).toBeTruthy();
+            for (const future of [
+                { ...snapshot, _version: 4 },
+                { ...snapshot, content: { slides: [], slideSchema: 3 } }
+            ]) {
+                await rows.replaceOne({ _id: id }, future);
+                await assert.rejects(commits.sealRelease(key, null));
+                await assert.rejects(
+                    numberExistingReleases(db, true),
+                    /Unsupported release schema/
+                );
+                expect(await rows.findOne({ _id: id })).toEqual(future);
+            }
+            const docs = {
+                versions: { _id: id, _version: 2, build: { status: 'pending' } },
+                signageSlideshows: { _id: id, _version: 4, enabled: true, planner: { owner: 'a' } },
+                walls: { _id: id, _version: 3, wallId: 'w', bindingRevision: 1 },
+                assets: { _id: id, _version: 2, url: 'test', mediaIndexOwner: 'test' },
+                ydocs: { _id: id, _version: 2, scope: 'test' }
+            };
+            for (const [name, doc] of Object.entries(docs))
+                await db.collection(name).insertOne({ ...doc });
+            await assert.rejects(
+                versions.setBuild(key, { status: 'passed' }),
+                /unsupported schema/
+            );
+            await signageSlideshows.claimPlanner(key, 'a', 100);
+            await signageSlideshows.releasePlanner(key, 'a');
+            await walls.markPresenceUnknown('w', 1, 1);
+            await assets.claimMediaIndex('other', key);
+            await assets.renewMediaIndex(key, 'test');
+            await ydocs.deleteByScope('test');
+            for (const [name, doc] of Object.entries(docs))
+                expect(await db.collection(name).findOne({ _id: id })).toEqual(doc);
         } finally {
             await db.dropDatabase();
             await client.close();

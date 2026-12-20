@@ -102,7 +102,7 @@ export class VersionsCollection extends BaseCollection<VersionDocument> {
 
     /** Records how the version built. A build result is written once, after a pending start. */
     async setBuild(id: string, build: VersionBuild) {
-        const filter = { _id: new OID(id), _version: this.currentVersion };
+        const filter = { ...this.supportedSchema, _id: new OID(id), _version: this.currentVersion };
         if (build.status !== 'pending') {
             const written = await this.raw.updateOne(
                 { ...filter, 'build.status': 'pending' },

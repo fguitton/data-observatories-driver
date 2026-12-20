@@ -184,6 +184,7 @@ export class SignageSlideshowsCollection extends BaseCollection<SignageSlideshow
         const expired = { $lte: [{ $ifNull: ['$planner.until', new Date(0)] }, '$$NOW'] };
         const row = await this.raw.findOneAndUpdate(
             {
+                ...this.supportedSchema,
                 _id: new ObjectId(id),
                 enabled: true,
                 deletedAt: null,
@@ -209,7 +210,7 @@ export class SignageSlideshowsCollection extends BaseCollection<SignageSlideshow
     /** Hand back this owner's planner lease so that the next planner claims it at once. */
     async releasePlanner(id: string, owner: string) {
         await this.raw.updateOne(
-            { _id: new ObjectId(id), 'planner.owner': owner },
+            { ...this.supportedSchema, _id: new ObjectId(id), 'planner.owner': owner },
             [{ $set: { 'planner.until': '$$NOW' } }],
             { writeConcern: { w: 'majority' } }
         );
@@ -217,7 +218,11 @@ export class SignageSlideshowsCollection extends BaseCollection<SignageSlideshow
 
     async readPlanner(id: string) {
         const row = await this.raw.findOne(
-            { _id: new ObjectId(id), $expr: { $gt: ['$planner.until', '$$NOW'] } },
+            {
+                ...this.supportedSchema,
+                _id: new ObjectId(id),
+                $expr: { $gt: ['$planner.until', '$$NOW'] }
+            },
             { projection: { planner: 1 } }
         );
         return (row?.planner as Planner | undefined) ?? null;
@@ -226,6 +231,7 @@ export class SignageSlideshowsCollection extends BaseCollection<SignageSlideshow
     async publishPlanner(id: string, lease: Planner, playback: Playback, session: ClientSession) {
         const result = await this.raw.updateOne(
             {
+                ...this.supportedSchema,
                 _id: new ObjectId(id),
                 enabled: true,
                 deletedAt: null,

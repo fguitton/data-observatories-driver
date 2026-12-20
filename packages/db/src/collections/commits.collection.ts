@@ -3,7 +3,7 @@ import type { ClientSession, Collection, Db, Document, FindOptions, ObjectId } f
 import { ObjectId as OID } from 'mongodb';
 
 import type { CommitDocument } from '../documents';
-import { type MigrationMap, type PublicDoc, toEpoch, BaseCollection } from './_base';
+import { type MigrationMap, type PublicDoc, toEpoch, BaseCollection, schemaRange } from './_base';
 import { ProjectsCollection } from './projects.collection';
 import { projectSlides } from './slideBackgrounds';
 import { migrateCommitV2ToV3 } from './stageMigrations';
@@ -22,9 +22,22 @@ export class SlideRevisionConflict extends Error {
     }
 }
 
+export const commitSchema = 3;
+export function supportedCommit() {
+    return {
+        $and: [
+            schemaRange('_version', commitSchema),
+            schemaRange('content.slideSchema', 2, 1),
+            { $nor: [{ 'content.slideSchema': 2, 'content.slides.layers.type': 'background' }] }
+        ]
+    };
+}
 export class CommitsCollection extends BaseCollection<CommitDocument> {
     readonly collectionName = 'commits';
-    readonly currentVersion = 3;
+    readonly currentVersion = commitSchema;
+    protected get supportedSchema() {
+        return supportedCommit();
+    }
 
     protected readonly migrations: MigrationMap = {
         0: (doc) => ({
@@ -241,7 +254,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
             for (const id of group.ids) {
                 if (id.equals(kept)) continue;
                 await this.raw.updateOne(
-                    { _id: id, isMutableHead: true },
+                    { _id: id, isMutableHead: true, ...this.supportedSchema },
                     {
                         $set: {
                             isMutableHead: false,
@@ -324,7 +337,6 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         return {
             _id: new OID(id),
             isMutableHead: true,
-            'content.slideSchema': { $in: [null, 1, 2] },
             ...this.supportedSchema,
             ...(expected
                 ? { contentRevision: expected }
@@ -341,6 +353,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         const key = artifact ?? 'canvas';
         const result = await this.raw.updateOne(
             {
+                ...this.supportedSchema,
                 _id: new OID(id),
                 isMutableHead: { $ne: true },
                 isAutoSave: { $ne: true },
@@ -476,6 +489,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         const rows = await this.raw
             .find(
                 {
+                    ...this.supportedSchema,
                     projectId: new OID(projectId),
                     isMutableHead: true,
                     ...(branch
