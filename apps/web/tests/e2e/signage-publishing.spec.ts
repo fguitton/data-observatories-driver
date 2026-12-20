@@ -151,7 +151,7 @@ test('an owner publishes a loop and the displays play it once an operator approv
     }
 });
 
-test('the owner sees an overlap and an empty loop where it is scheduled (GAL-65, AUT-97)', async ({
+test('the owner sees an overlap and an empty loop where it is scheduled, and cannot publish the overlap (GAL-65, AUT-97)', async ({
     browser
 }) => {
     test.setTimeout(120_000);
@@ -201,10 +201,10 @@ test('the owner sees an overlap and an empty loop where it is scheduled (GAL-65,
             `${wall}: Thursday, 17:00–21:30`
         );
         await expect(notices.getByRole('listitem')).toHaveText([
-            `Overlap${wall}, Thursday, 17:00–21:30, with ${welcome}. Operations chooses which plays.`,
+            `Overlap${wall}, Thursday, 17:00–21:30, with ${welcome}. Choose other times: overlapping times cannot play.`,
             `Empty loop${wall} would go dark.`
         ]);
-        // The week shows it: the Welcome loop, there first, keeps playing.
+        // The week shows where the two would meet.
         await expect(
             editor
                 .getByRole('list', { name: 'Scheduled blocks' })
@@ -212,7 +212,7 @@ test('the owner sees an overlap and an empty loop where it is scheduled (GAL-65,
                 .filter({ hasText: /^Thursday/ })
         ).toContainText([
             `${welcome}00:00–17:00`,
-            `${welcome}, overlaps ${evening}17:00–21:30`,
+            `${evening} and ${welcome} overlap17:00–21:30`,
             `${welcome}21:30–24:00`
         ]);
 
@@ -223,8 +223,18 @@ test('the owner sees an overlap and an empty loop where it is scheduled (GAL-65,
             .getByRole('button', { name: 'Add all' })
             .click();
         await expect(notices.getByRole('listitem')).toHaveText([
-            `Overlap${wall}, Thursday, 17:00–21:30, with ${welcome}. Operations chooses which plays.`
+            `Overlap${wall}, Thursday, 17:00–21:30, with ${welcome}. Choose other times: overlapping times cannot play.`
         ]);
+        // Publishing them is refused, naming the loop, the display and the times.
+        await saved(editor);
+        await editor.getByRole('button', { name: 'Publish loop' }).click();
+        await expect(
+            editor.getByText(
+                `${welcome} plays on ${wall} at the same time: Thursday, 17:00–21:30. Choose other times.`
+            )
+        ).toBeVisible();
+        await editor.reload();
+        await expect(editor.getByRole('button', { name: 'Publish loop' })).toBeEnabled();
     } finally {
         if (welcomeId) {
             await operator.goto(`/admin/signage/${welcomeId}`);

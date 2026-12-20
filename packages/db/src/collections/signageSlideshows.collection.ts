@@ -47,7 +47,8 @@ export class SignageSlideshowsCollection extends BaseCollection<SignageSlideshow
             liveRevision: doc.updatedAt
         }),
         // Displays gain schedules (GAL-64): a loop set on displays plays there all day, every
-        // day, as it did, in its draft and any request too. The place it holds stays valid.
+        // day, as it did, in its draft and any request too. The place it holds stays valid, and a
+        // waiting request was made against what plays now.
         2: ({ targetWallIds, ...doc }) => {
             const walls: string[] = Array.isArray(targetWallIds) ? targetWallIds : [];
             const schedule = walls.length
@@ -60,8 +61,7 @@ export class SignageSlideshowsCollection extends BaseCollection<SignageSlideshow
                           toMinute: 1440,
                           firstDate: null,
                           lastDate: null,
-                          timeZone: 'Europe/London',
-                          addedAt: toEpoch(doc.createdAt ?? 0)
+                          timeZone: 'Europe/London'
                       }
                   ]
                 : [];
@@ -70,7 +70,11 @@ export class SignageSlideshowsCollection extends BaseCollection<SignageSlideshow
                 schedule,
                 draft: { ...doc.draft, schedule },
                 review: doc.review
-                    ? { ...doc.review, content: { ...doc.review.content, schedule } }
+                    ? {
+                          ...doc.review,
+                          content: { ...doc.review.content, schedule },
+                          liveRevision: doc.liveRevision
+                      }
                     : null
             };
         }

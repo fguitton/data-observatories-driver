@@ -137,8 +137,7 @@ try {
             toMinute: 1440,
             firstDate: null,
             lastDate: null,
-            timeZone: 'Europe/London',
-            addedAt: date.getTime()
+            timeZone: 'Europe/London'
         }
     ];
     assert.deepEqual(show?.schedule, always);

@@ -9,7 +9,6 @@ import {
     playingAt,
     SCHEDULE_TIME_ZONE,
     scheduleOverlaps,
-    stampSchedule,
     zonedInstant,
     type ScheduledLoop
 } from './signageSchedule';
@@ -36,7 +35,6 @@ const entry = (
     firstDate: null,
     lastDate: null,
     timeZone: SCHEDULE_TIME_ZONE,
-    addedAt: 1,
     ...more
 });
 const loop = (
@@ -142,27 +140,14 @@ describe('what plays when', () => {
 });
 
 describe('overlaps', () => {
-    const welcome = loop('welcome', [entry('w', weekdays, '07:00', '19:00', { addedAt: 1 })]);
-    // Open evening on Thursday 21 January 2027, added later.
+    const welcome = loop('welcome', [entry('w', weekdays, '07:00', '19:00')]);
+    // Open evening on Thursday 21 January 2027.
     const evening = loop('evening', [
         entry('e', [0, 1, 2, 3, 4, 5, 6], '17:00', '21:30', {
             firstDate: '2027-01-21',
-            lastDate: '2027-01-21',
-            addedAt: 2
+            lastDate: '2027-01-21'
         })
     ]);
-
-    test('the time that joined the schedule first keeps playing until an operator resolves it', () => {
-        expect(playing([welcome, evening], '2027-01-21T16:59:00Z')).toBe('welcome');
-        expect(playing([evening, welcome], '2027-01-21T17:00:00Z')).toBe('welcome');
-        expect(playing([welcome, evening], '2027-01-21T18:59:00Z')).toBe('welcome');
-        expect(playing([welcome, evening], '2027-01-21T19:00:00Z')).toBe('evening');
-        expect(playing([welcome, evening], '2027-01-21T21:29:00Z')).toBe('evening');
-        expect(playing([welcome, evening], '2027-01-21T21:30:00Z')).toBeNull();
-        // Joined first: Open evening keeps the display from 17:00.
-        const earlier = loop('evening', [{ ...evening.schedule[0], addedAt: 0 }]);
-        expect(playing([welcome, earlier], '2027-01-21T17:00:00Z')).toBe('evening');
-    });
 
     test('a one-off overlap names its date and the hours the two meet', () => {
         const found = scheduleOverlaps(evening, [welcome], at('2027-01-18T12:00:00Z'));
@@ -228,15 +213,5 @@ describe('schedule entries', () => {
                 })
             )
         ).toBe('Thursday 21 January 2027, 17:00–21:30');
-    });
-
-    test('keep when they joined what plays; new ones join now', () => {
-        const old = entry('w', weekdays, '07:00', '19:00', { addedAt: 5 });
-        const stamped = stampSchedule(
-            [{ ...old, addedAt: 0, toMinute: time('18:00') }, entry('new', [6], '10:00', '11:00')],
-            [old],
-            99
-        );
-        expect(stamped.map((e) => e.addedAt)).toEqual([5, 99]);
     });
 });

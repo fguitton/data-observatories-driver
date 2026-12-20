@@ -34,7 +34,7 @@ import { dbCol, collections } from '~/server/collections';
 import { adminEnrollDeviceBySignature, adminListDevices } from '~/server/devices';
 import { getStageLayoutLimits } from '~/server/projects';
 import { reportScreen, screenReports } from '~/server/screenReports';
-import { hasSignageSchedule } from '~/server/signageDisplays';
+import { hasSignageSchedule, loopPlayingOn } from '~/server/signageDisplays';
 
 import { presenterOf, stopPresentation, type StopPath, type StopSources } from './presentationStop';
 
@@ -604,7 +604,7 @@ const stopSources: StopSources = {
         (await collections.users.findOne({ email }, { projection: { name: 1 } }))?.name?.trim() ||
         null,
     projectName: async (projectId) => (await dbCol.projects.findById(projectId))?.name ?? null,
-    playsSignage: hasSignageSchedule,
+    playsSignage: async (wallId) => (await loopPlayingOn(wallId)) !== null,
     release: (wallId, revision) => releaseBinding(wallId, revision),
     record: ({ actorId, wallId, projectId, changes }) =>
         logAuditSuccess({

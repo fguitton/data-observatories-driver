@@ -31,16 +31,20 @@ export const sameContent = (left: Content, right: Content) =>
 
 /**
  * Where the owner's draft stands (GAL-63): the displays play the published loop; Publish loop
- * sends the draft to Operations, who approve it.
+ * sends the draft to Operations, who approve it. A request made before what plays last changed is
+ * out of date: Operations cannot approve it, and the owner asks again on top of the change.
  */
 export function publication(loop: {
-    /** What plays. */
-    live: Content;
+    /** What plays, and its version. */
+    live: Content & { liveRevision: number };
     draft: Content;
-    review: { content: Content } | null;
-}): 'draft' | 'waiting' | 'published' {
+    review: { content: Content; liveRevision: number } | null;
+}): 'draft' | 'waiting' | 'outOfDate' | 'published' {
     // Nothing to publish yet: an empty loop is never sent to Operations.
     if (!loop.draft.entries.length) return 'draft';
-    if (loop.review) return sameContent(loop.draft, loop.review.content) ? 'waiting' : 'draft';
+    if (loop.review) {
+        if (!sameContent(loop.draft, loop.review.content)) return 'draft';
+        return loop.review.liveRevision === loop.live.liveRevision ? 'waiting' : 'outOfDate';
+    }
     return sameContent(loop.draft, loop.live) ? 'published' : 'draft';
 }

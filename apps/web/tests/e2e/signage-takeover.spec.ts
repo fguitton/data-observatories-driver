@@ -293,7 +293,9 @@ test('an operator declines, then approves, the Gallery on a signage wall, which 
         // The Gallery goes away: past the reconnect grace the loop takes the display back.
         await operator.goto(loop);
         // The loop plays on this one display, so its status is the only one on the page.
-        await expect(operator.getByText('Someone is presenting', { exact: true })).toBeVisible({
+        await expect(
+            operator.getByText('Waiting for a presentation to end', { exact: true })
+        ).toBeVisible({
             timeout: 15_000
         });
         await gallery.close();

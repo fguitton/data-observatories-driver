@@ -137,7 +137,7 @@ test('an operator’s schedule plays on the display at once (GAL-64)', async ({ 
     }
 });
 
-test('an owner’s times wait for an operator to approve them (GAL-64, decision 114)', async ({
+test('an owner’s times wait for an operator to approve them, asked again if out of date (GAL-64, decision 114)', async ({
     browser
 }) => {
     test.setTimeout(120_000);
@@ -156,10 +156,21 @@ test('an owner’s times wait for an operator to approve them (GAL-64, decision 
         await editor.getByRole('button', { name: 'Publish loop' }).click();
         await expect(editor.getByText('Waiting for Operations')).toBeVisible();
 
+        // Operations start the loop after the owner asked: the request is out of date, so
+        // approving it cannot undo that, and the owner asks again on top of it.
         await operator.goto(`/admin/signage/${id}`);
         await turnOn(operator);
-        // The request names the times; until an operator approves, the loop plays nowhere.
         const review = operator.getByRole('region', { name: 'Waiting for you' });
+        await expect(review.getByText('Changed since this was asked. Ask again.')).toBeVisible();
+        await expect(review.getByRole('button', { name: 'Approve' })).toBeDisabled();
+        await editor.reload();
+        await expect(editor.getByText('Changed since this was asked. Ask again.')).toBeVisible();
+        await editor.getByRole('button', { name: 'Publish loop' }).click();
+        await expect(editor.getByText('Waiting for Operations')).toBeVisible();
+
+        // The request names the times; until an operator approves, the loop plays nowhere.
+        await operator.reload();
+        await expect(review.getByText('Changed since this was asked. Ask again.')).toBeHidden();
         await expect(review.getByRole('list', { name: 'Requested times' })).toHaveText(
             `${WALL}: Every day, all day`
         );

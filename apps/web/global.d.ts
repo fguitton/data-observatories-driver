@@ -34,7 +34,6 @@ declare global {
             __BROADCAST_WALL_BINDING_CHANGED__?: (wallId: string) => void;
             __BROADCAST_PROJECTS_CHANGED__?: (projectId?: string) => void;
             __SIGNAGE_CONFIG_CHANGED__?: (slideshowId?: string) => void;
-            __SIGNAGE_IS_TARGET_WALL__?: (wallId: string) => boolean;
             /** False when no gateway holds the request any more. */
             __SIGNAGE_TAKEOVER_DECIDED__?: (decision: {
                 wallId: string;

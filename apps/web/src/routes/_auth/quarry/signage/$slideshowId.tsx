@@ -421,6 +421,11 @@ function LoopEditor({ saved }: { saved: Loop }) {
                     <Status>Published</Status>
                 ) : canEdit ? (
                     <>
+                        {state === 'outOfDate' ? (
+                            <span className="text-ui text-warn">
+                                Changed since this was asked. Ask again.
+                            </span>
+                        ) : null}
                         {entries.length ? null : (
                             <span id="publish-why" className="text-ui text-text-2">
                                 Add a slide to publish
@@ -719,7 +724,6 @@ function LoopEditor({ saved }: { saved: Loop }) {
                                 entries: loop.draft.entries,
                                 schedule: loop.draft.schedule
                             }}
-                            playing={saved.schedule}
                             displays={scheduling.data?.walls ?? []}
                             others={scheduling.data?.loops ?? []}
                             canEdit={canEdit && saving.kind !== 'stale'}

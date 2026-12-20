@@ -37,7 +37,7 @@ import {
 import { getCluster } from '~/server/cluster/access';
 import { clusterWallPresence, distinctScreens } from '~/server/cluster/presence';
 import { dbCol } from '~/server/collections';
-import { hasSignageSchedule } from '~/server/signageDisplays';
+import { loopPlayingOn } from '~/server/signageDisplays';
 
 import { checkBindTarget } from './bus.bindChecks';
 import {
@@ -280,9 +280,9 @@ export async function findWallForBind(wallId: string) {
     }
 }
 
+/** Whether a signage loop runs a display now: its schedule covers now there (GAL-64). */
 export async function isWallTargetedBySignage(wallId: string): Promise<boolean> {
-    if (process.__SIGNAGE_IS_TARGET_WALL__?.(wallId)) return true;
-    return hasSignageSchedule(wallId);
+    return (await loopPlayingOn(wallId)) !== null;
 }
 
 export type BindOutcome =

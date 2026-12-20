@@ -242,6 +242,8 @@ export interface SignageReview {
     content: SignageLoopContent;
     requestedBy: string;
     requestedAt: number;
+    /** The version of what played when it was asked: approving it later than that is refused. */
+    liveRevision: number;
 }
 
 /** Operations declined the owner's published draft, perhaps saying why. */

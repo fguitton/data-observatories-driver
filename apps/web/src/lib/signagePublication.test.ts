@@ -18,7 +18,9 @@ const content = (
     defaultDisplayDurationMs: 10_000,
     defaultGapDurationMs,
     gapMode,
-    schedule: [] as Array<typeof weekdays>
+    schedule: [] as Array<typeof weekdays>,
+    /** As what plays, its version. */
+    liveRevision: 1
 });
 /** Monday to Friday, 07:00–19:00 on the Lobby. */
 const weekdays = {
@@ -29,8 +31,7 @@ const weekdays = {
     toMinute: 1140,
     firstDate: null as string | null,
     lastDate: null as string | null,
-    timeZone: SCHEDULE_TIME_ZONE,
-    addedAt: 1
+    timeZone: SCHEDULE_TIME_ZONE
 };
 
 describe('where a loop’s draft stands (GAL-63)', () => {
@@ -57,25 +58,23 @@ describe('where a loop’s draft stands (GAL-63)', () => {
             expect(publication({ live, draft, review: null })).toBe('draft');
     });
     test('the draft Operations has waits for them; a later edit is a draft again', () => {
-        const review = { content: content([one, two]) };
+        const review = { content: content([one, two]), liveRevision: 1 };
         expect(publication({ live: content([one]), draft: content([one, two]), review })).toBe(
             'waiting'
         );
         expect(publication({ live: content([one]), draft: content([one]), review })).toBe('draft');
+    });
+    test('a request made before what plays changed is out of date, to ask again', () => {
+        const review = { content: content([one, two]), liveRevision: 1 };
+        const live = { ...content([one]), liveRevision: 2 };
+        expect(publication({ live, draft: content([one, two]), review })).toBe('outOfDate');
+        expect(publication({ live, draft: content([one]), review })).toBe('draft');
     });
     test('a draft the displays already play is published', () => {
         expect(
             publication({
                 live: content([one, two], 1_000),
                 draft: content([one, two], 1_000),
-                review: null
-            })
-        ).toBe('published');
-        // When a time joined what plays is the server's to keep, not a change to publish.
-        expect(
-            publication({
-                live: { ...content([one]), schedule: [{ ...weekdays, addedAt: 9 }] },
-                draft: { ...content([one]), schedule: [weekdays] },
                 review: null
             })
         ).toBe('published');

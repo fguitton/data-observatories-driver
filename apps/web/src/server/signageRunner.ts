@@ -265,7 +265,6 @@ export function startSignageRunner() {
 function runSignageRunner() {
     started = true;
     process.__SIGNAGE_CONFIG_CHANGED__ = () => void reconcileSignageRuntimes();
-    process.__SIGNAGE_IS_TARGET_WALL__ = (id) => targets.has(id);
     void dbCol.signageSlideshows
         .ensureIndexes()
         .catch((error) => console.error('[Signage] Index setup failed', error));

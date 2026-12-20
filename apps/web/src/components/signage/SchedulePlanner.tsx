@@ -26,7 +26,6 @@ import {
     parseMinute,
     SCHEDULE_TIME_ZONE,
     scheduledWalls,
-    stampSchedule,
     type ScheduledLoop
 } from '~/lib/signageSchedule';
 
@@ -43,7 +42,6 @@ export interface ScheduleDisplay {
  */
 export function SchedulePlanner({
     loop,
-    playing,
     displays,
     others,
     canEdit,
@@ -58,8 +56,6 @@ export function SchedulePlanner({
         entries: readonly unknown[];
         schedule: readonly SignageScheduleEntry[];
     };
-    /** The loop's schedule as it plays now: times not in it would join it last. */
-    playing: readonly SignageScheduleEntry[];
     displays: readonly ScheduleDisplay[];
     others: readonly ScheduledLoop[];
     canEdit: boolean;
@@ -74,15 +70,9 @@ export function SchedulePlanner({
     // Overlaps from when the planner opened on; past ones need no one's attention.
     const [openedAt] = useState(() => Date.now());
     const notices = loopNotices(loop, displays, others, openedAt);
-    // The week shows this loop as planned, playing as if it were on, beside the others. A time
-    // it does not play yet would join the schedule after every other (GAL-65).
+    // The week shows this loop as planned, playing as if it were on, beside the others.
     const everyone: ScheduledLoop[] = [
-        {
-            id: loop.id,
-            name: loop.name,
-            enabled: true,
-            schedule: stampSchedule(loop.schedule, playing, Number.MAX_SAFE_INTEGER)
-        },
+        { id: loop.id, name: loop.name, enabled: true, schedule: loop.schedule },
         ...others.filter((other) => other.id !== loop.id)
     ];
     return (
@@ -262,8 +252,7 @@ function TimeDialog({
                             toMinute,
                             firstDate: firstDate || null,
                             lastDate: lastDate || null,
-                            timeZone: SCHEDULE_TIME_ZONE,
-                            addedAt: entry?.addedAt ?? 0
+                            timeZone: SCHEDULE_TIME_ZONE
                         });
                     }}
                 >

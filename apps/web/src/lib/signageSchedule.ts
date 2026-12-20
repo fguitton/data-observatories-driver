@@ -42,7 +42,6 @@ export interface Occurrence {
     date: string;
     start: number;
     end: number;
-    addedAt: number;
 }
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
@@ -131,14 +130,7 @@ export function occurrences(
                 entry.timeZone
             );
             if (start < to && end > from && end > start)
-                found.push({
-                    loopId,
-                    entryId: entry.id,
-                    date,
-                    start,
-                    end,
-                    addedAt: entry.addedAt
-                });
+                found.push({ loopId, entryId: entry.id, date, start, end });
         }
         date = addDays(date, 1);
     }
@@ -159,19 +151,17 @@ export function wallOccurrences(
                 .filter((entry) => entry.wallIds.includes(wallId))
                 .flatMap((entry) => occurrences(loop.id, entry, from, to))
         )
-        .sort((left, right) => left.start - right.start || winsOver(left, right));
+        .sort((left, right) => left.start - right.start || inOrder(left, right));
 }
 
-/** In an overlap the entry that joined the schedule first keeps playing (GAL-65). */
-const winsOver = (left: Occurrence, right: Occurrence) =>
-    left.addedAt - right.addedAt ||
-    left.loopId.localeCompare(right.loopId) ||
-    left.entryId.localeCompare(right.entryId);
+/** A fixed order for times that start together, so every gateway reads a schedule alike. */
+const inOrder = (left: Occurrence, right: Occurrence) =>
+    left.loopId.localeCompare(right.loopId) || left.entryId.localeCompare(right.entryId);
 
 /**
  * What plays on a display at an instant: the scheduled time that covers it, or null for nothing
- * scheduled. When times overlap, the one that joined the schedule first plays until an operator
- * resolves the overlap (GAL-65): the later one never takes over by being later.
+ * scheduled. Publish, approval, schedule saves and starting a loop refuse an overlap (GAL-65), so
+ * one time at most covers an instant.
  */
 export function playingAt(
     loops: readonly ScheduledLoop[],
@@ -181,7 +171,7 @@ export function playingAt(
     const covering = wallOccurrences(loops, wallId, at, at + 1).filter(
         (occurrence) => occurrence.start <= at && at < occurrence.end
     );
-    return covering.sort(winsOver)[0] ?? null;
+    return covering.sort(inOrder)[0] ?? null;
 }
 
 /** The displays any of these loops' schedules name. */
@@ -220,8 +210,8 @@ export interface ScheduleOverlap {
 
 /**
  * Where a loop's schedule meets other loops' on the same displays, from `at` on. Only loops that
- * are on can meet: a loop that is off keeps its schedule but never plays. Operations chooses
- * which plays (decision 4); until then the time that joined the schedule first plays.
+ * are on can meet: a loop that is off keeps its schedule but never plays. The planner warns of
+ * these before saving, and the server refuses to play them (GAL-65).
  */
 export function scheduleOverlaps(
     subject: Pick<ScheduledLoop, 'id' | 'schedule'>,
@@ -354,19 +344,6 @@ export function describeOverlap(overlap: ScheduleOverlap) {
     return `${dayList(overlap.days)}, ${from}–${to}`;
 }
 
-/**
- * The schedule as it joins what plays: entries already playing keep when they joined, new ones
- * join now. That order decides overlaps (GAL-65), so nobody can claim an earlier place.
- */
-export function stampSchedule(
-    next: readonly SignageScheduleEntry[],
-    playing: readonly SignageScheduleEntry[],
-    now: number
-): SignageScheduleEntry[] {
-    const joined = new Map(playing.map((entry) => [entry.id, entry.addedAt]));
-    return next.map((entry) => ({ ...entry, addedAt: joined.get(entry.id) ?? now }));
-}
-
 const entryKey = (entry: SignageScheduleEntry) =>
     [
         entry.id,
@@ -379,7 +356,7 @@ const entryKey = (entry: SignageScheduleEntry) =>
         entry.timeZone
     ].join('\0');
 
-/** Whether two schedules play the same times on the same displays; when each joined aside. */
+/** Whether two schedules play the same times on the same displays. */
 export const sameSchedule = (
     left: readonly SignageScheduleEntry[],
     right: readonly SignageScheduleEntry[]

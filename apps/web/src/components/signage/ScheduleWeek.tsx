@@ -18,7 +18,10 @@ import {
     type ScheduledLoop
 } from '~/lib/signageSchedule';
 
-/** One stretch of a day on a display: what plays, and the loops it overlaps, or nothing. */
+/**
+ * One stretch of a day on a display: what plays, or nothing. Overlaps are refused before they
+ * play (GAL-65), so `overlaps` holds the loops a planned time would meet.
+ */
 interface Stretch {
     start: number;
     end: number;
@@ -27,7 +30,13 @@ interface Stretch {
 }
 
 /** A day on a display cut where anything starts or ends, then joined where nothing changes. */
-function stretches(loops: readonly ScheduledLoop[], wallId: string, from: number, to: number) {
+function stretches(
+    loops: readonly ScheduledLoop[],
+    wallId: string,
+    from: number,
+    to: number,
+    highlight?: string
+) {
     const found = wallOccurrences(loops, wallId, from, to);
     const edges = [
         ...new Set([
@@ -40,7 +49,9 @@ function stretches(loops: readonly ScheduledLoop[], wallId: string, from: number
     for (let i = 0; i + 1 < edges.length; i++) {
         const [start, end] = [edges[i], edges[i + 1]];
         const covering = found.filter((o) => o.start <= start && start < o.end);
-        const loopId = playingAt(loops, wallId, start)?.loopId ?? null;
+        const loopId = covering.some((o) => o.loopId === highlight)
+            ? highlight!
+            : (playingAt(loops, wallId, start)?.loopId ?? null);
         const overlaps = [
             ...new Set(covering.map((o) => o.loopId).filter((id) => id !== loopId))
         ].sort();
@@ -56,7 +67,7 @@ const pct = (part: number, whole: number) => `${((part / whole) * 100).toFixed(3
 
 /**
  * A display's week (GAL-64, A09): one 24-hour track a day with what plays, "Nothing scheduled:
- * blank" between, overlaps marked (GAL-65) and a line at now. The same blocks are listed below
+ * blank" between, a planned time's overlaps marked (GAL-65) and a line at now. The same blocks are listed below
  * for a screen reader or a finger (AUT-116). `highlight` is the loop being planned.
  */
 export function ScheduleWeek({
@@ -83,13 +94,13 @@ export function ScheduleWeek({
         const date = addDays(monday, i);
         const from = zonedInstant(date, 0, zone);
         const to = zonedInstant(addDays(date, 1), 0, zone);
-        return { date, from, to, parts: stretches(loops, wallId, from, to) };
+        return { date, from, to, parts: stretches(loops, wallId, from, to, highlight) };
     });
     const label = (part: Stretch) => {
         if (!part.loopId) return 'Nothing scheduled: blank';
         const name = names.get(part.loopId) ?? 'A loop';
         return part.overlaps.length
-            ? `${name}, overlaps ${part.overlaps.map((id) => names.get(id) ?? 'a loop').join(' and ')}`
+            ? `${[name, ...part.overlaps.map((id) => names.get(id) ?? 'a loop')].join(' and ')} overlap`
             : name;
     };
     const times = (part: Stretch) =>

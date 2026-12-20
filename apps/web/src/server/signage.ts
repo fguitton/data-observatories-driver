@@ -16,9 +16,11 @@ import { STALE_LOOP_MESSAGE } from '~/lib/signageAutosave';
 import { sameContent } from '~/lib/signagePublication';
 import {
     describeEntry,
+    describeOverlap,
     SCHEDULE_TIME_ZONE,
     sameSchedule,
-    stampSchedule
+    scheduleOverlaps,
+    scheduledWalls
 } from '~/lib/signageSchedule';
 import { logAuditSuccess } from '~/server/audit';
 import { collections, dbCol } from '~/server/collections';
@@ -119,6 +121,26 @@ async function assertSchedule(schedule: readonly SignageScheduleEntry[]) {
         throw new Error('One of the chosen displays no longer exists.');
 }
 
+/**
+ * Times that would play on a display at once with another loop's are refused (GAL-65), so what
+ * plays never holds an overlap. Only loops that are on play; starting a loop is checked too.
+ */
+async function assertNoOverlap(id: string, schedule: readonly SignageScheduleEntry[]) {
+    const wallIds = scheduledWalls([{ schedule }]);
+    if (!wallIds.length) return;
+    const others = await dbCol.signageSlideshows.find({
+        enabled: true,
+        deletedAt: null,
+        'schedule.wallIds': { $in: wallIds }
+    });
+    const [overlap] = scheduleOverlaps({ id, schedule }, others, Date.now());
+    if (!overlap) return;
+    const wall = await dbCol.walls.findOne({ wallId: overlap.wallId });
+    throw new Error(
+        `${overlap.loopName} plays on ${wall?.name || overlap.wallId} at the same time: ${describeOverlap(overlap)}. Choose other times.`
+    );
+}
+
 /** A schedule in words, display by display, for Activity. */
 async function scheduleWords(schedule: readonly SignageScheduleEntry[]) {
     const wallIds = [...new Set(schedule.flatMap((entry) => entry.wallIds))];
@@ -214,6 +236,8 @@ export const LIVE_CHANGED_MESSAGE =
     'Operations changed this loop. Reload to see it, then try again.';
 /** The request an operator answers was replaced, withdrawn or answered already. */
 export const REQUEST_GONE_MESSAGE = 'The owner changed or withdrew this request. Reload to see it.';
+/** What plays changed after the owner asked: approving would undo that change (GAL-65). */
+export const OUT_OF_DATE_MESSAGE = 'Changed since this was asked. Ask again.';
 
 async function writeIf(
     id: string,
@@ -227,17 +251,14 @@ async function writeIf(
     return updated;
 }
 
-/**
- * What a draft or request puts on the displays, where and when, with a new version of what plays.
- * Its new times join the schedule now (GAL-65).
- */
+/** What a draft or request puts on the displays, where and when, with a new version of what plays. */
 const playing = (content: SignageLoopContent, current: Slideshow) => ({
     layout: content.layout,
     entries: content.entries,
     defaultDisplayDurationMs: content.defaultDisplayDurationMs,
     defaultGapDurationMs: content.defaultGapDurationMs,
     gapMode: content.gapMode,
-    schedule: stampSchedule(content.schedule, current.schedule, Date.now()),
+    schedule: content.schedule,
     liveRevision: after(current.liveRevision)
 });
 
@@ -300,6 +321,7 @@ export async function publishSignageLoop(
     if (!draft.entries.length) throw new Error('Add a slide to publish.');
     const approver = managesAllSignage(actor);
     const unchanged = sameContent(draft, current);
+    if (!unchanged) await assertNoOverlap(id, draft.schedule);
     const review =
         approver || unchanged
             ? null
@@ -307,7 +329,8 @@ export async function publishSignageLoop(
                   id: randomUUID(),
                   content: draft,
                   requestedBy: actor.email,
-                  requestedAt: Date.now()
+                  requestedAt: Date.now(),
+                  liveRevision: current.liveRevision
               };
     const updated = await writeIf(
         id,
@@ -338,7 +361,11 @@ function assertApprover(actor: SignageActor, verb: string) {
     if (!managesAllSignage(actor)) throw new Error(`Only Operations can ${verb} a loop.`);
 }
 
-/** An operator approves a published draft: the displays play it from each slide's next turn. */
+/**
+ * An operator approves a published draft: the displays play it from each slide's next turn. A
+ * request made before what plays last changed is out of date, so approving it cannot undo that
+ * change; the owner asks again on top of it.
+ */
 export async function approveSignageLoop(
     actor: SignageActor,
     input: { id: string; reviewId: string; expectedLiveRevision: number }
@@ -346,10 +373,12 @@ export async function approveSignageLoop(
     assertApprover(actor, 'approve');
     const current = await getSignageSlideshow(actor, input.id);
     if (current.review?.id !== input.reviewId) throw new Error(REQUEST_GONE_MESSAGE);
+    if (current.review.liveRevision !== current.liveRevision) throw new Error(OUT_OF_DATE_MESSAGE);
     if (current.liveRevision !== input.expectedLiveRevision) throw new Error(LIVE_CHANGED_MESSAGE);
+    await assertNoOverlap(input.id, current.review.content.schedule);
     const updated = await writeIf(
         input.id,
-        { reviewId: input.reviewId, liveRevision: input.expectedLiveRevision },
+        { reviewId: input.reviewId, liveRevision: current.review.liveRevision },
         { ...playing(current.review.content, current), review: null },
         REQUEST_GONE_MESSAGE
     );
@@ -427,6 +456,7 @@ export async function updateSignageSlideshow(
     if (current.enabled !== input.enabled && !managesAllSignage(actor)) {
         throw new Error('Only Operations can start and stop a loop.');
     }
+    if (input.enabled && !current.enabled) await assertNoOverlap(id, current.schedule);
     const collaborators = assertSharing(actor, current, input.collaborators);
     const name = input.name.trim();
     const editorFields =
@@ -462,8 +492,8 @@ export async function updateSignageSlideshow(
 /**
  * An operator's schedule for a loop (GAL-64, decision 4): it plays from now. A loop's owner and
  * editors change its schedule in their draft instead, which waits for approval like the rest of
- * it. Where the owner's draft or request asked for nothing else, they follow the new schedule, so
- * publishing later does not undo it.
+ * it. Where the owner's draft asked for no other times, it follows the new schedule, so publishing
+ * later does not undo it. A waiting request is out of date from now on (GAL-65).
  */
 export async function saveSignageSchedule(
     actor: SignageActor,
@@ -475,26 +505,21 @@ export async function saveSignageSchedule(
     const current = await getSignageSlideshow(actor, id);
     if (current.liveRevision !== input.expectedLiveRevision) throw new Error(LIVE_CHANGED_MESSAGE);
     await assertSchedule(input.schedule);
-    const schedule = stampSchedule(input.schedule, current.schedule, Date.now());
+    await assertNoOverlap(id, input.schedule);
+    const schedule = input.schedule;
     const draft = sameSchedule(current.draft.schedule, current.schedule);
-    const review =
-        current.review && sameSchedule(current.review.content.schedule, current.schedule)
-            ? current.review
-            : null;
     const updated = await writeIf(
         id,
         {
             liveRevision: input.expectedLiveRevision,
-            ...(draft ? { updatedAt: current.updatedAt } : {}),
-            ...(review ? { reviewId: review.id } : {})
+            ...(draft ? { updatedAt: current.updatedAt } : {})
         },
         {
             schedule,
             liveRevision: after(input.expectedLiveRevision),
             ...(draft
                 ? { draft: { ...current.draft, schedule }, updatedAt: after(current.updatedAt) }
-                : {}),
-            ...(review ? { review: { ...review, content: { ...review.content, schedule } } } : {})
+                : {})
         },
         STALE_LOOP_MESSAGE
     );
@@ -530,9 +555,11 @@ export async function deleteSignageSlideshow(actor: SignageActor, id: string): P
 }
 
 /**
- * What a loop's schedule is planned against (GAL-64, GAL-65): the facility's displays, and the
- * other loops that are on with their schedules, for the week view and the overlap notices.
- * Operations resolves an overlap, not the owner.
+ * What a loop's schedule is planned against (GAL-64, GAL-65): the facility's displays to choose
+ * from, and the other loops that are on with their times, for the week view and the overlap
+ * notices. Operations see every display's loops. Owners and editors see only the loops and
+ * times on the displays their own loops are scheduled on (what plays, as Operations approved);
+ * other displays' loops stay hidden.
  */
 export interface SignageScheduling {
     walls: Array<{ wallId: string; name: string; layout: StageLayout | null }>;
@@ -549,10 +576,28 @@ export async function listSignageScheduling(
     id: string
 ): Promise<SignageScheduling> {
     const loop = await getSignageSlideshow(actor, id);
+    const visible = managesAllSignage(actor)
+        ? null
+        : new Set(
+              scheduledWalls(
+                  (await dbCol.signageSlideshows.findAccessible(actor.email, false)).filter(
+                      (mine) => canEditSlideshow(actor, mine)
+                  )
+              )
+          );
     const [walls, others] = await Promise.all([
         dbCol.walls.find({}, { sort: { name: 1 } }),
         dbCol.signageSlideshows.find({ enabled: true, deletedAt: null }, { sort: { name: 1 } })
     ]);
+    const shown = (schedule: SignageScheduleEntry[]) =>
+        visible
+            ? schedule
+                  .map((entry) => ({
+                      ...entry,
+                      wallIds: entry.wallIds.filter((wallId) => visible.has(wallId))
+                  }))
+                  .filter((entry) => entry.wallIds.length)
+            : schedule;
     return {
         walls: walls.map((wall) => ({
             wallId: wall.wallId,
@@ -572,8 +617,9 @@ export async function listSignageScheduling(
                 id: loopId,
                 name,
                 enabled,
-                schedule
+                schedule: shown(schedule)
             }))
+            .filter((other) => other.schedule.length)
     };
 }
 

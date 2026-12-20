@@ -158,6 +158,8 @@ function SignageEditor({
     });
 
     const review = initial.review;
+    // Asked before what plays last changed: approving it would undo that change (GAL-65).
+    const outOfDate = review !== null && review.liveRevision !== initial.liveRevision;
     const approveMutation = useMutation({
         mutationFn: (reviewId: string) =>
             $approveSignageLoop({
@@ -346,7 +348,7 @@ function SignageEditor({
                                         : !wall.scheduled
                                           ? 'Not its time'
                                           : wall.suppressed
-                                            ? 'Someone is presenting'
+                                            ? 'Waiting for a presentation to end'
                                             : 'Playing the loop'}
                                 </Status>
                             </div>
@@ -375,6 +377,11 @@ function SignageEditor({
                                 })}
                                 . The displays play the playlist below until you approve.
                             </p>
+                            {outOfDate ? (
+                                <p className="text-ui text-warn">
+                                    Changed since this was asked. Ask again.
+                                </p>
+                            ) : null}
                         </div>
                         <div className="flex gap-2">
                             <Button
@@ -385,7 +392,7 @@ function SignageEditor({
                                 Decline…
                             </Button>
                             <Button
-                                disabled={!globalManager || approveMutation.isPending}
+                                disabled={!globalManager || outOfDate || approveMutation.isPending}
                                 onClick={() => approveMutation.mutate(review.id)}
                             >
                                 <CheckIcon /> {approveMutation.isPending ? 'Approving…' : 'Approve'}
@@ -596,7 +603,6 @@ function SignageEditor({
                     </div>
                     <SchedulePlanner
                         loop={initial}
-                        playing={initial.schedule}
                         displays={scheduling.walls}
                         others={scheduling.loops}
                         canEdit

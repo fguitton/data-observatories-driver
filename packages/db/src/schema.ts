@@ -88,9 +88,7 @@ export const SignageScheduleEntry = z
         toMinute: z.int().min(1).max(1440),
         firstDate: LocalDate.nullable(),
         lastDate: LocalDate.nullable(),
-        timeZone: z.string().min(1).max(100),
-        /** When it joined what plays: in an overlap, the earlier entry keeps playing (GAL-65). */
-        addedAt: z.int().nonnegative()
+        timeZone: z.string().min(1).max(100)
     })
     .refine((entry) => entry.fromMinute !== entry.toMinute, {
         message: 'A time must end after it starts.'

@@ -20,8 +20,7 @@ const time = (
     toMinute,
     firstDate: null,
     lastDate: null,
-    timeZone: SCHEDULE_TIME_ZONE,
-    addedAt: 1
+    timeZone: SCHEDULE_TIME_ZONE
 });
 const welcome = {
     id: 'welcome',
@@ -32,7 +31,7 @@ const welcome = {
 const monday = Date.parse('2027-01-18T00:00:00Z');
 
 describe('overlap and empty-loop notices (GAL-65, AUT-97)', () => {
-    test('a time that meets another loop’s on a display is an overlap Operations resolves', () => {
+    test('a time that meets another loop’s on a display is an overlap to move', () => {
         const evening = {
             id: 'evening',
             entries: ['slide'],
@@ -42,7 +41,7 @@ describe('overlap and empty-loop notices (GAL-65, AUT-97)', () => {
             {
                 kind: 'overlap',
                 title: 'Overlap',
-                text: 'Lobby Portrait, Thursday, 17:00–19:00, with Welcome. Operations chooses which plays.'
+                text: 'Lobby Portrait, Thursday, 17:00–19:00, with Welcome. Choose other times: overlapping times cannot play.'
             }
         ]);
     });

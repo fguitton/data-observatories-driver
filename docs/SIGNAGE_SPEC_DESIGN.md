@@ -662,7 +662,8 @@ After server restart, each enabled slideshow begins at its first valid entry.
 Where and when a slideshow plays is its `schedule` (GAL-64): entries of displays, days of the
 week, a local start and end time, optional first and last dates, and the time zone
 (`apps/web/src/lib/signageSchedule.ts`). Each entry repeats every week; an end before the start
-runs past midnight. A display with nothing scheduled shows nothing.
+runs past midnight. A display with nothing scheduled shows nothing. Times are in Europe/London
+time.
 
 Invariants:
 
@@ -671,8 +672,18 @@ Invariants:
 - An operator or administrator changes the schedule at once and turns a slideshow on or off. The
   owner and editors change the schedule in the draft, which waits for an operator's approval with
   the rest of the slideshow.
-- Overlapping times are allowed and flagged (GAL-65). Until an operator resolves one, the time
-  that joined the schedule first keeps playing.
+- Overlapping times never play (GAL-65). The planner and week view warn of an overlap before
+  saving; the server refuses Publish, approval, an operator's schedule save and turning a
+  slideshow on while its times would overlap another enabled slideshow's on the same wall, naming
+  that slideshow, the wall and the times.
+- A request records the slideshow's `liveRevision` when asked. Approving it after that changed is
+  refused as out of date ("Changed since this was asked. Ask again."); the owner asks again.
+- With nothing scheduled now, a wall runs no signage slideshow: Studio and the Gallery take it as
+  an ordinary wall with no operator approval. A presentation started then keeps the wall past the
+  next scheduled start; that slideshow starts when the presentation ends, and Operations shows it
+  as waiting for the presentation to end.
+- Owners and editors planning a schedule see other slideshows' times only on the walls their own
+  slideshows are scheduled on. Operators and administrators see every wall's.
 - Every scheduled wall exists, and each entry names it once.
 
 Persistent targeting and current runtime binding are separate:
