@@ -984,11 +984,12 @@ export async function adminDeletePublicAsset(assetId: string, userEmail: string)
 
     await dbCol.assets.softDelete(assetId, userEmail);
     await logAuditSuccess({
-        action: 'PUBLIC_ASSET_DELETED',
+        action: 'ASSET_TRASHED',
         actorId: userEmail,
         projectId: asset.projectId,
         resourceType: 'asset',
-        resourceId: assetId
+        resourceId: assetId,
+        changes: { shared: true }
     });
 }
 

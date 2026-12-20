@@ -143,7 +143,7 @@ function SharedMedia() {
         mutationFn: (id: string) => $adminDeletePublicAsset({ data: { id } }),
         onSuccess: () => {
             void client.invalidateQueries({ queryKey: adminPublicAssetsQueryOptions().queryKey });
-            toast.success('Deleted ' + (remove?.name ?? 'the file'));
+            toast.success('Moved ' + (remove?.name ?? 'the file') + ' to Trash');
             setRemove(null);
         },
         onError: (e: Error) => toast.error(e.message)
@@ -606,10 +606,10 @@ function SharedMedia() {
                     if (!v) setRemove(null);
                 }}
                 danger
-                title={'Delete “' + (remove?.name ?? '') + '”?'}
-                description="It is removed for every project. Slides that use it can no longer show it."
-                confirmLabel="Delete file"
-                pendingLabel="Deleting…"
+                title={'Move “' + (remove?.name ?? '') + '” to Trash?'}
+                description="It is removed for every project, and slides that use it can’t show it. You can restore it from Trash until Trash is emptied."
+                confirmLabel="Move to Trash"
+                pendingLabel="Moving…"
                 pending={del.isPending}
                 onConfirm={() => remove && del.mutate(remove.id)}
             />

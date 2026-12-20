@@ -100,10 +100,7 @@ test.skipIf(!uri)(
                 mediaFailure: { code: 'truncated', jobId: null, at: 1 },
                 deletedAt: 1000
             });
-            await rows.assets.insertMany([
-                { projectId, name: 'live.png', url: 'live.png' },
-                { projectId, name: 'shared.png', url: 'shared.png', public: true, deletedAt: 9 }
-            ]);
+            await rows.assets.insertOne({ projectId, name: 'live.png', url: 'live.png' });
 
             const listed = await trashList(db);
             expect(listed.count).toBe(3);
@@ -115,6 +112,7 @@ test.skipIf(!uri)(
             expect(listed.items[0]).toMatchObject({
                 projectId: project,
                 projectName: 'Argo floats',
+                shared: false,
                 deletedBy: 'editor@example.test'
             });
             // Another project's removed file is not in this project's Trash.
@@ -193,6 +191,32 @@ test.skipIf(!uri)(
             expect(
                 (await rows.assets.findOne({ _id: new ObjectId(released.id) }))?.deletedAt
             ).toBeUndefined();
+
+            // Removed shared media is in Trash too, but in no project's Trash, and only operators
+            // and administrators restore it (decision 115).
+            const shared = new ObjectId();
+            await rows.assets.insertOne({
+                _id: shared,
+                projectId,
+                name: 'shared.png',
+                url: 'shared.png',
+                public: true,
+                deletedAt: 9000,
+                deletedBy: 'operator@example.test'
+            });
+            expect((await trashList(db)).items[0]).toMatchObject({
+                name: 'shared.png',
+                shared: true
+            });
+            expect(
+                (await projectTrash(db, editor, project)).items.map((item) => item.name)
+            ).not.toContain('shared.png');
+            expect(await failure(restoreFromTrash(db, String(shared), editor))).toContain(
+                'operator or administrator'
+            );
+            expect((await rows.assets.findOne({ _id: shared }))?.deletedAt).toBe(9000);
+            await restoreFromTrash(db, String(shared), operator);
+            expect((await rows.assets.findOne({ _id: shared }))?.deletedAt).toBeUndefined();
 
             // A file whose deletion has started cannot come back half deleted.
             await rows.receipts.insertOne({ _id: failed, status: 'pending' });
