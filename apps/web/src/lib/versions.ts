@@ -92,7 +92,7 @@ export function releaseName(
 /** Why a snapshot saved before versions held the slides and the code can't be published. */
 export const unversioned = (name: string) =>
     name +
-    ' was saved before Studio kept the slides and the code together, so it can’t be published. Save a new version, then publish it.';
+    ' was saved before Studio kept the slides and the code together, so it can’t be published. Save version saves the current slides and code as a version you can publish.';
 
 /**
  * Why a version can't be published: it was saved before versions existed, or its code or slides

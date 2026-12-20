@@ -15,7 +15,7 @@ import {
 } from '../../../../../packages/runtime-protocol';
 import { guest } from '../../../../../packages/runtime-protocol/guest';
 import { limits, projectPool, previewCapacity } from './budget';
-import { WorkspaceError } from './store';
+import { CodeUnavailable, WorkspaceError } from './store';
 import type { Observer } from './trace';
 
 // Only fixed host code is passed on argv. No workspace bytes are sent until
@@ -32,7 +32,7 @@ test "$quota" -le "$period"
 cd /
 exec "$@"
 `;
-const unavailable = () => new WorkspaceError('Server code can’t run on this Vizzy server.', 503);
+const unavailable = () => new CodeUnavailable();
 function command() {
     if (
         process.platform !== 'linux' ||

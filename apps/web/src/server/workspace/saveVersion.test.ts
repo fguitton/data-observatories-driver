@@ -7,8 +7,8 @@ import { MongoClient, ObjectId } from 'mongodb';
 import type { WorkspaceDocuments } from '../collections';
 import { commitFiles, history } from './git';
 import type { MergeDeps } from './mergeIntoMain';
-import { ensureBuilt, noChanges, saveVersion } from './saveVersion';
-import { repository, WorkspaceError } from './store';
+import { ensureBuilt, noChanges, saveVersion, unbuilt } from './saveVersion';
+import { CodeUnavailable, repository, WorkspaceError } from './store';
 
 const uri = process.env.LIBRARY_TEST_MONGO;
 // CI provides a replica set. A missing URI there must fail instead of skipping.
@@ -88,7 +88,9 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
             message: 'Start',
             content: row.content,
             isAutoSave: false,
-            isMutableHead: false
+            isMutableHead: false,
+            // Saved as a version, as Save version leaves it.
+            versionId: String(new ObjectId())
         });
         heads[stage] = head.id;
     }
@@ -245,6 +247,7 @@ test.skipIf(!uri)(
             await t.editCode('two\n');
             const code = await t.repo.head();
             const wide = (await t.commits.findById(t.heads.wide))!;
+            const snapshots = await t.commits.count({ isMutableHead: false });
             t.fault.versionWrite = true;
 
             expect(await t.save('Lost').catch((e: Error) => e.message)).toBe('The server stopped.');
@@ -254,7 +257,7 @@ test.skipIf(!uri)(
                 parentId: wide.parentId,
                 contentRevision: wide.contentRevision
             });
-            expect(await t.commits.count({ versionId: { $exists: true } })).toBe(0);
+            expect(await t.commits.count({ isMutableHead: false })).toBe(snapshots);
             expect(await t.versions.count()).toBe(0);
             expect(t.build.runs).toBe(0);
         })
@@ -303,3 +306,40 @@ test.skipIf(!uri)(
             expect((await stored(second.id)).build).toEqual(failed);
         })
 );
+
+test.skipIf(!uri)(
+    'slides saved before version records are saved as a version without any change, so they can be published',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            // Each format's last saved snapshot predates version records.
+            // oxlint-disable-next-line repo/no-direct-db-collection -- the stored shape before versions existed.
+            await db
+                .collection('commits')
+                .updateMany({ isMutableHead: false }, { $unset: { versionId: '' } });
+            const code = await t.repo.head();
+
+            const saved = (await t.save('Saved in Studio'))!;
+
+            expect(saved).not.toBeNull();
+            expect(saved.git).toBe(false);
+            expect(saved.sourceCommit).toBe(code.commit);
+            expect(saved.snapshots.map((s) => s.stageId).sort()).toEqual(['tall', 'wide']);
+            for (const s of saved.snapshots)
+                expect((await t.commits.findById(s.commitId))!.content.slides).toEqual([
+                    slide('intro', 'Intro')
+                ]);
+            // Now on a version: saving again finds nothing new.
+            expect(await t.save('Again')).toBeNull();
+        })
+);
+
+test('Publish says plainly why a version with code can’t be built now', () => {
+    expect(unbuilt('Version 2', new CodeUnavailable())).toBe(
+        'This Vizzy server can’t run code, so it can’t build Version 2. A version with code is published only after its code builds. Nothing was published.'
+    );
+    // Code runs here, but not at the moment: it says why, and to try again.
+    expect(unbuilt('Version 2', new WorkspaceError('Git is busy', 503))).toBe(
+        'Couldn’t build Version 2 right now: Git is busy. Nothing was published. Try again.'
+    );
+});

@@ -8,9 +8,9 @@ import { compareRevision, describePrograms } from './comparison';
 import { publicationImpact } from './impact';
 import type { MergeDeps } from './mergeIntoMain';
 import { readBundle, type Release } from './runs';
-import { ensureBuilt } from './saveVersion';
+import { ensureBuilt, unbuilt } from './saveVersion';
 import { settings } from './settings';
-import { repository, WorkspaceError, type Repository, type Head } from './store';
+import { CodeUnavailable, repository, WorkspaceError, type Repository, type Head } from './store';
 
 export async function validatePinned(id: string, content: StageContent, release: Release) {
     const bundle = await readBundle(
@@ -38,12 +38,6 @@ async function load(repo: Repository, id: string) {
         throw new WorkspaceError('Choose a saved version of the presentation.');
     return commit;
 }
-/** Why this server can't publish a version with code: it can't run code to build it. */
-export const cannotRunCode = (name: string) =>
-    'This Vizzy server can’t run code, so it can’t build ' +
-    name +
-    '. A version with code is published only after its code builds. Nothing was published.';
-
 /**
  * The version a saved snapshot belongs to, built if its build is still pending (VER-12). Refuses
  * a snapshot with no version, a version whose build failed, and one with code that can't be
@@ -61,15 +55,17 @@ async function builtVersion(
     const snapshots = await Promise.all(
         version.snapshots.map(async (s) => (await dbCol.commits.findById(s.commitId))?.content)
     );
+    let reason: WorkspaceError | undefined;
     const build = await ensureBuilt(
         deps,
         repo,
         version,
-        snapshots.filter((c) => c !== undefined)
+        snapshots.filter((c) => c !== undefined),
+        (error) => (reason = error)
     );
     if (build.status === 'failed')
         throw new WorkspaceError(name + ' didn’t build: ' + build.error, 422);
-    if (build.status === 'pending') throw new WorkspaceError(cannotRunCode(name), 503);
+    if (build.status === 'pending') throw new WorkspaceError(unbuilt(name, reason), 503);
     return { version, name };
 }
 
@@ -89,8 +85,8 @@ export async function review(deps: MergeDeps, repo: Repository, base: Head, id: 
     const build = release
         ? await validatePinned(repo.id, commit.content, release)
         : await buildRevision(repo, base, await settings(repo)).catch((error: unknown) => {
-              if (error instanceof WorkspaceError && error.status === 503)
-                  throw new WorkspaceError(cannotRunCode(name), 503);
+              if (error instanceof CodeUnavailable)
+                  throw new WorkspaceError(unbuilt(name, error), 503);
               throw error;
           });
     try {

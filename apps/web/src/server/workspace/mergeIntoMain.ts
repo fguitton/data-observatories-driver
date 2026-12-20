@@ -20,7 +20,7 @@ import {
     saveVersion,
     type SavedVersion
 } from './saveVersion';
-import { repository, WorkspaceError, type Head, type WorkspaceDB } from './store';
+import { CodeUnavailable, repository, WorkspaceError, type Head, type WorkspaceDB } from './store';
 
 type Slides = CommitDocument['content']['slides'];
 type Checkpoint = { slideId: string; fingerprint: string; update: string };
@@ -395,6 +395,16 @@ export async function mergeIntoMain(
         try {
             programs = await deps.build(main, code);
         } catch (error) {
+            if (error instanceof CodeUnavailable)
+                throw new MergeRefused(
+                    'This Vizzy server can’t run code, so it can’t check that the merged code builds. Nothing changed.'
+                );
+            if (error instanceof WorkspaceError && error.status === 503)
+                throw new MergeRefused(
+                    'Couldn’t check that the merged code builds: ' +
+                        error.message.replace(/\.?$/, '.') +
+                        ' Nothing changed. Try again.'
+                );
             throw new MergeRefused(
                 'The merged code doesn’t build, so nothing changed: ' +
                     (error as Error).message +

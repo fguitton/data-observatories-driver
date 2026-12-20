@@ -7,7 +7,7 @@ import type { GraphNode } from '~/lib/versionGraph';
 
 import { codeAt, prepareCommit } from './git';
 import type { MergeDeps, Project } from './mergeIntoMain';
-import { repository, WorkspaceError, type Head } from './store';
+import { CodeUnavailable, repository, WorkspaceError, type Head } from './store';
 
 type Commit = PublicDoc<CommitDocument>;
 
@@ -63,7 +63,9 @@ export async function buildVersion(
     deps: MergeDeps,
     repo: ReturnType<typeof repository>,
     code: Head,
-    slides: StageContent[]
+    slides: StageContent[],
+    /** Told why the build couldn't run, when it stays pending. */
+    pending?: (error: WorkspaceError) => void
 ): Promise<VersionBuild> {
     try {
         const programs: ProgramInfo[] = code.commit ? await deps.build(repo, code) : [];
@@ -71,6 +73,7 @@ export async function buildVersion(
         return { status: 'passed' };
     } catch (error) {
         if (error instanceof WorkspaceError && error.status === 503) {
+            pending?.(error);
             console.warn('[Versions] Could not build a saved version', error.message);
             return { status: 'pending' };
         }
@@ -87,12 +90,39 @@ export async function ensureBuilt(
     deps: MergeDeps,
     repo: ReturnType<typeof repository>,
     version: Pick<VersionDocument, 'id' | 'sourceCommit' | 'build'>,
-    slides: StageContent[]
+    slides: StageContent[],
+    pending?: (error: WorkspaceError) => void
 ): Promise<VersionBuild> {
     if (version.build.status !== 'pending' || !version.sourceCommit) return version.build;
-    const build = await buildVersion(deps, repo, await codeAt(repo, version.sourceCommit), slides);
+    const build = await buildVersion(
+        deps,
+        repo,
+        await codeAt(repo, version.sourceCommit),
+        slides,
+        pending
+    );
     if (build.status !== 'pending') await deps.versions.setBuild(version.id, build);
     return build;
+}
+
+/**
+ * Why Publish can't build a version with code now: this server can't run code at all, or the
+ * build couldn't run at the moment. Either way nothing is published.
+ */
+export function unbuilt(name: string, reason?: WorkspaceError) {
+    if (reason instanceof CodeUnavailable)
+        return (
+            'This Vizzy server can’t run code, so it can’t build ' +
+            name +
+            '. A version with code is published only after its code builds. Nothing was published.'
+        );
+    return (
+        'Couldn’t build ' +
+        name +
+        ' right now' +
+        (reason ? ': ' + reason.message.replace(/\.?$/, '.') : '.') +
+        ' Nothing was published. Try again.'
+    );
 }
 
 export type SavedVersion = {
@@ -163,8 +193,13 @@ export async function saveVersion(
                 const parent = (
                     await deps.commits.findByProjectStage(project.id, copy.stageId)
                 ).find((c) => c.id === head.parentId);
+                // A working copy whose saved snapshot predates version records is saved as a
+                // version, so it can be published.
                 const changed =
-                    !parent || !saved(parent) || !same(parent.content.slides, head.content.slides);
+                    !parent ||
+                    !saved(parent) ||
+                    !parent.versionId ||
+                    !same(parent.content.slides, head.content.slides);
                 heads.push({ ...copy, row: head, changed });
             }
             const sourceCommit = commit?.commit ?? (code.commit || null);

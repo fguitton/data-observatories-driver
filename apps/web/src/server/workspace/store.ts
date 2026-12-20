@@ -54,6 +54,12 @@ export class WorkspaceError extends Error {
         super(message);
     }
 }
+/** This server can't run code at all, so nothing that needs code (a build) can run here. */
+export class CodeUnavailable extends WorkspaceError {
+    constructor() {
+        super('Server code can’t run on this Vizzy server.', 503);
+    }
+}
 export const conflict = () =>
     new WorkspaceError('Someone else changed the code. Reload, then save again.', 409);
 export const digest = (bytes: Uint8Array | string) =>

@@ -18,7 +18,7 @@ import {
     type MergeChange,
     type MergeDeps
 } from './mergeIntoMain';
-import { repository, type Head } from './store';
+import { CodeUnavailable, repository, WorkspaceError, type Head } from './store';
 
 const uri = process.env.LIBRARY_TEST_MONGO;
 // CI provides a replica set. A missing URI there must fail instead of skipping.
@@ -56,7 +56,12 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
     const main = repository(ws, null, project);
     const relayed: CanvasDelta[] = [];
     const announced: MergeChange[] = [];
-    const build = { fails: '', programs: [] as { kind: string; name: string }[] };
+    const build = {
+        fails: '',
+        unavailable: false,
+        busy: false,
+        programs: [] as { kind: string; name: string }[]
+    };
     const deps: MergeDeps = {
         workspace: ws,
         storage: null,
@@ -66,6 +71,8 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
         serialize: (_id, task) => task(),
         relay: (delta) => void relayed.push(delta),
         build: async () => {
+            if (build.unavailable) throw new CodeUnavailable();
+            if (build.busy) throw new WorkspaceError('Git is busy', 503);
             if (build.fails) throw Error(build.fails);
             return build.programs;
         },
@@ -93,7 +100,9 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
             message,
             content: row.content,
             isAutoSave: false,
-            isMutableHead: false
+            isMutableHead: false,
+            // Saved as a version, as Save version leaves it.
+            versionId: String(new ObjectId())
         });
     }
     // Main: one saved version of slide "intro" with two shapes, and code with one file.
@@ -342,6 +351,21 @@ test.skipIf(!uri)(
             t.build.fails = 'src/a.ts:1 Unexpected token.';
             expect((await attempt()).message).toBe(
                 'The merged code doesn’t build, so nothing changed: src/a.ts:1 Unexpected token. Fix it on lena/rework, then merge.'
+            );
+            expect((await t.main.head()).version).toBe(code.version);
+            expect((await t.commits.findById(t.mainHead))!.parentId).toBe(head.parentId);
+
+            // A server that can't run code can't check the build: it says so, and still refuses.
+            t.build.fails = '';
+            t.build.unavailable = true;
+            expect((await attempt()).message).toBe(
+                'This Vizzy server can’t run code, so it can’t check that the merged code builds. Nothing changed.'
+            );
+            // A build that could run but not now says why, and refuses too.
+            t.build.unavailable = false;
+            t.build.busy = true;
+            expect((await attempt()).message).toBe(
+                'Couldn’t check that the merged code builds: Git is busy. Nothing changed. Try again.'
             );
             expect((await t.main.head()).version).toBe(code.version);
             expect((await t.commits.findById(t.mainHead))!.parentId).toBe(head.parentId);
