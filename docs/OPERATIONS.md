@@ -93,6 +93,8 @@ bun --no-env-file --conditions=production apps/web/tools/upgrade.ts --registrati
 bun --no-env-file --conditions=production apps/web/tools/upgrade.ts --registration imperial.ac.uk --apply --offline --database NAME
 ```
 
+Run with the intended gateway environment, including the original `SERVER_CONFIG_ENCRYPTION_KEY` and resolved storage variables. Preflight reads the encrypted settings, checks mail configuration, validates platform limits and compares storage identities without creating or rotating anything. Review `configuration.unverified` and `configuration.warnings`. Apply refuses unverified encrypted settings. A missing destination marker on a legacy installation requires confirming the backup inventory and original media paths. Test a known object, range request, tile, worker pool and SMTP delivery separately. The configuration check does not contact external services.
+
 The offline flag confirms you stopped gateways, schedulers, Git, workers and external writers. Membership expiry alone cannot prove this. Resolve every refusal, including incomplete wall references, unsupported versions, remaining port routes and release ordering. Review any live bindings that will clear. Compare release counts against site records because expired publication audits cannot be reconstructed. Check disabled and archived projects too.
 
 Check the following before applying the upgrade.

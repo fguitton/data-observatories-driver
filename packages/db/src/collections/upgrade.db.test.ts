@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 
 import { MongoClient, ObjectId } from 'mongodb';
 
+import { encryptValue } from '../configEnvelope';
+import { destinationId } from '../storageDestination';
 import { ProjectsCollection, createCollections, numberExistingReleases } from './index';
 import { applyUpgrade, planUpgrade } from './upgrade';
 
@@ -534,3 +536,58 @@ test.skipIf(!uri)('admission policy is explicit, validated and preserved on repl
         await client.close();
     }
 });
+
+test.skipIf(!uri)(
+    'offline configuration check verifies secrets and destination without initializing storage',
+    async () => {
+        const client = await MongoClient.connect(uri!);
+        const db = client.db('upgrade_' + new ObjectId());
+        try {
+            const config = db.collection<{
+                _id: string;
+                key: string;
+                secret?: ReturnType<typeof encryptValue>;
+                encrypted?: boolean;
+                value?: unknown;
+            }>('config');
+            const runtime = {
+                key: 'test',
+                settings: { target: 'test/bucket' },
+                namespace: (s: Record<string, string | undefined>) => s.target
+            };
+            const key = 'storage.s3';
+            await config.insertOne({
+                _id: key,
+                key,
+                secret: encryptValue(runtime.settings, runtime.key),
+                encrypted: true
+            });
+            const check = async () => planUpgrade(db, undefined, runtime);
+            const first = await check();
+            expect(first.failures).toEqual([]);
+            expect(first.configuration.checked).toBe(1);
+            expect(await config.countDocuments()).toBe(1);
+            expect(JSON.stringify(first)).not.toContain('test/bucket');
+            await assert.rejects(
+                applyUpgrade(db, false, undefined, { ...runtime, key: undefined }),
+                /original SERVER_CONFIG/
+            );
+            await assert.rejects(
+                applyUpgrade(db, false, undefined, { ...runtime, key: 'other' }),
+                /Cannot decrypt/
+            );
+            await config.insertOne({
+                _id: 'storage.destination',
+                key: 'storage.destination',
+                value: destinationId('different')
+            });
+            expect((await check()).failures.join()).toContain('differs');
+            await config.updateOne({ _id: key }, { $unset: { secret: '' } });
+            expect((await check()).failures.join()).toContain('Invalid encrypted');
+            expect(await db.collection('vizzyEditingHolds').countDocuments()).toBe(0);
+        } finally {
+            await db.dropDatabase();
+            await client.close();
+        }
+    }
+);

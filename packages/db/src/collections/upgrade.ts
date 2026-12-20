@@ -4,6 +4,7 @@ import { ALLOWED_DOMAINS_KEY, parseAllowedDomains } from '../signIn';
 import { createCollections, numberExistingReleases, moveStoredBackgrounds } from './index';
 import { RolesCollection } from './roles.collection';
 import { migrateProjectV1ToV2 } from './stageMigrations';
+import { inspectConfiguration, type UpgradeRuntime } from './upgradeConfig';
 import { matchesSnapshot } from './versions.collection';
 
 /** Inspect both sides of every saved pair, without loading slide payloads or guessing a Git ref. */
@@ -337,7 +338,7 @@ async function registrationPlan(db: Db, failures: string[], selection?: string) 
 }
 
 /** Main to Studio, offline only. The plan is derived from durable data on every retry. */
-export async function planUpgrade(db: Db, registrationChoice?: string) {
+export async function planUpgrade(db: Db, registrationChoice?: string, runtime?: UpgradeRuntime) {
     const repos = createCollections(db);
     const schemas: Record<string, number> = {};
     for (const repo of Object.values(repos))
@@ -400,6 +401,7 @@ export async function planUpgrade(db: Db, registrationChoice?: string) {
     const workingCopies = backgrounds.filter((r) => r.action === 'moved').length;
     return {
         database: db.databaseName,
+        configuration: await inspectConfiguration(db, failures, runtime),
         registration: await registrationPlan(db, failures, registrationChoice),
         schemas,
         retireSignageIndex: signage.retire,
@@ -416,9 +418,16 @@ export async function planUpgrade(db: Db, registrationChoice?: string) {
     };
 }
 
-export async function applyUpgrade(db: Db, compact = false, registrationChoice?: string) {
+export async function applyUpgrade(
+    db: Db,
+    compact = false,
+    registrationChoice?: string,
+    runtime?: UpgradeRuntime
+) {
     const check = async () => {
-        const plan = await planUpgrade(db, registrationChoice);
+        const plan = await planUpgrade(db, registrationChoice, runtime);
+        if (runtime && plan.configuration.unverified.length)
+            throw Error(plan.configuration.unverified.join('\n'));
         if (plan.failures.length) throw Error(plan.failures.join('\n'));
         return plan;
     };

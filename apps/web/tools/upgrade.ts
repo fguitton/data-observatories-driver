@@ -1,7 +1,10 @@
+/// <reference types="bun" />
 import { parseArgs } from 'node:util';
 
 import { applyUpgrade, planUpgrade } from '@repo/db/upgrade';
 import { MongoClient } from 'mongodb';
+
+import { createObjectStore } from '../src/lib/assetStorage';
 
 const { values } = parseArgs({
     options: {
@@ -19,7 +22,13 @@ try {
     const db = client.db();
     if (values.apply && (!values.offline || values.database !== db.databaseName))
         throw Error('Stop all writers and confirm --offline --database NAME');
-    const before = await planUpgrade(db, values.registration);
+    const runtime = {
+        key: process.env.SERVER_CONFIG_ENCRYPTION_KEY,
+        settings: process.env,
+        namespace: (settings: Record<string, string | undefined>) =>
+            createObjectStore(settings)?.namespace
+    };
+    const before = await planUpgrade(db, values.registration, runtime);
     console.log(JSON.stringify(before, null, 2));
     if (before.failures.length) throw Error('Resolve preflight failures before upgrading');
     if (values.apply && before.registration.action === 'choose')
@@ -29,7 +38,7 @@ try {
     if (values.apply)
         console.log(
             'Verified',
-            await applyUpgrade(db, values['compact-backgrounds'], values.registration)
+            await applyUpgrade(db, values['compact-backgrounds'], values.registration, runtime)
         );
 } finally {
     await client.close();
