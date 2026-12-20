@@ -686,3 +686,15 @@ export async function mergeSource(
         return { kind, commit, pack, files: revised(mainHead, files), moves };
     });
 }
+
+/**
+ * The branch's code as it was at an earlier commit of its history, to build a saved version's
+ * own code. The branch's current code when that is the commit.
+ */
+export async function codeAt(repo: Repository, commit: string): Promise<Head> {
+    const head = await repo.head();
+    if (head.commit === commit && !head.dirty) return head;
+    if (!/^[a-f0-9]{40}$/.test(commit)) throw new WorkspaceError('Invalid source revision');
+    const files = await withRepo(repo, { ...head, commit }, (git) => importTree(repo, git, commit));
+    return { ...head, commit, files, dirty: false };
+}

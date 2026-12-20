@@ -304,7 +304,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         const stages = '/quarry/projects/' + project + '/versions?branch=' + key;
         // Lose the first acknowledgements after Mongo has committed. Retry the actual browser requests.
         const replayed = new Set<string>();
-        await page.route(/\/workspace\/branches\/[^/]+\/(freeze|releases)$/, async (route) => {
+        await page.route(/\/workspace\/branches\/[^/]+\/releases$/, async (route) => {
             const path = new URL(route.request().url()).pathname.split('/').pop()!;
             if (replayed.has(path)) return route.continue();
             const initial = await route.fetch();
@@ -359,7 +359,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         }
         await saveBranchVersion();
         await publish();
-        // A saved version is already immutable, so the review pins it without a freeze.
+        // A saved version is already immutable, so the review pins it.
         expect([...replayed]).toEqual(['releases']);
         const live = await review(first.version);
         expect(live.comparison.changes).toEqual([]);

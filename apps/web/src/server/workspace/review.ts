@@ -1,14 +1,16 @@
 import { objectStore } from '~/lib/assetStorage';
 import { checkPrograms, type StageContent } from '~/lib/releaseChecks';
+import { unversioned } from '~/lib/versions';
 import { collections, dbCol } from '~/server/collections';
 
-import { flushLocal, flushPeers } from '../yjs/canvasSave';
 import { buildRevision } from './build';
 import { compareRevision, describePrograms } from './comparison';
 import { publicationImpact } from './impact';
+import type { MergeDeps } from './mergeIntoMain';
 import { readBundle, type Release } from './runs';
+import { ensureBuilt } from './saveVersion';
 import { settings } from './settings';
-import { digest, repository, WorkspaceError, type Repository, type Head } from './store';
+import { repository, WorkspaceError, type Repository, type Head } from './store';
 
 export async function validatePinned(id: string, content: StageContent, release: Release) {
     const bundle = await readBundle(
@@ -30,21 +32,50 @@ async function load(repo: Repository, id: string) {
         !commit ||
         commit.projectId !== repo.id ||
         commit.workspaceBranch !== repo.branch ||
-        (!commit.isMutableHead && commit.isAutoSave)
+        commit.isMutableHead ||
+        commit.isAutoSave
     )
         throw new WorkspaceError('Choose a saved version of the presentation.');
     return commit;
 }
-async function flush(id: string) {
-    if (!(await flushPeers(id)) || !(await flushLocal(id)))
-        throw new WorkspaceError('Couldn’t confirm everyone’s latest edits. Try again.', 409);
+/** Why this server can't publish a version with code: it can't run code to build it. */
+export const cannotRunCode = (name: string) =>
+    'This Vizzy server can’t run code, so it can’t build ' +
+    name +
+    '. A version with code is published only after its code builds. Nothing was published.';
+
+/**
+ * The version a saved snapshot belongs to, built if its build is still pending (VER-12). Refuses
+ * a snapshot with no version, a version whose build failed, and one with code that can't be
+ * built here.
+ */
+async function builtVersion(
+    deps: MergeDeps,
+    repo: Repository,
+    commit: { versionId?: string; id: string; stageId: string }
+) {
+    const { publishVersionName } = await import('../projects');
+    const name = (await publishVersionName(repo.id, commit.stageId, commit.id)) ?? 'This version';
+    const version = commit.versionId ? await dbCol.versions.findById(commit.versionId) : null;
+    if (!version) throw new WorkspaceError(unversioned(name), 409);
+    const snapshots = await Promise.all(
+        version.snapshots.map(async (s) => (await dbCol.commits.findById(s.commitId))?.content)
+    );
+    const build = await ensureBuilt(
+        deps,
+        repo,
+        version,
+        snapshots.filter((c) => c !== undefined)
+    );
+    if (build.status === 'failed')
+        throw new WorkspaceError(name + ' didn’t build: ' + build.error, 422);
+    if (build.status === 'pending') throw new WorkspaceError(cannotRunCode(name), 503);
+    return { version, name };
 }
-export async function review(repo: Repository, base: Head, id: string) {
-    let commit = await load(repo, id);
-    if (commit.isMutableHead) {
-        await flush(id);
-        commit = await load(repo, id);
-    }
+
+export async function review(deps: MergeDeps, repo: Repository, base: Head, id: string) {
+    const commit = await load(repo, id);
+    const { name } = await builtVersion(deps, repo, commit);
     const release = await collections.workspace.releases.findOne({
         _id: id,
         project: repo.id,
@@ -57,7 +88,11 @@ export async function review(repo: Repository, base: Head, id: string) {
         );
     const build = release
         ? await validatePinned(repo.id, commit.content, release)
-        : await buildRevision(repo, base, await settings(repo));
+        : await buildRevision(repo, base, await settings(repo)).catch((error: unknown) => {
+              if (error instanceof WorkspaceError && error.status === 503)
+                  throw new WorkspaceError(cannotRunCode(name), 503);
+              throw error;
+          });
     try {
         checkPrograms(commit.content, build.programs);
     } catch (e) {
@@ -97,10 +132,8 @@ export async function review(repo: Repository, base: Head, id: string) {
         comparison,
         version: base.version,
         commit: id,
-        contentRevision: commit.contentRevision ?? 0,
         content: commit.content,
         pinned: !!release,
-        mutable: !!commit.isMutableHead,
         source: release?.source ?? base.commit,
         artifact,
         media: Object.entries(bundle.media ?? {}).map(([path, { name, id, version }]) => ({
@@ -114,68 +147,4 @@ export async function review(repo: Repository, base: Head, id: string) {
         services: bundle.services,
         boundTasks: bundle.boundTasks
     };
-}
-export async function freeze(
-    repo: Repository,
-    id: string,
-    expected: number,
-    actor: string,
-    requestId?: string
-) {
-    const target = await load(repo, id);
-    if (!target.isMutableHead) return { id };
-    // Give retries of this exact freeze the same Mongo identity, including across gateways.
-    const snapshotId = requestId
-        ? digest(JSON.stringify([repo.id, repo.branch, id, expected, actor, requestId])).slice(
-              0,
-              24
-          )
-        : undefined;
-    async function replay() {
-        if (!snapshotId) return;
-        const prior = await dbCol.commits.findById(snapshotId);
-        if (
-            prior &&
-            prior.projectId === repo.id &&
-            prior.stageId === target.stageId &&
-            !prior.isMutableHead &&
-            prior.workspaceBranch === repo.branch &&
-            prior.authorEmail === actor
-        )
-            return { id: snapshotId };
-    }
-    const saved = await replay();
-    if (saved) return saved;
-    try {
-        await flush(id);
-        const head = await load(repo, id);
-        if (!head.isMutableHead || expected !== (head.contentRevision ?? 0))
-            throw new WorkspaceError(
-                'Slide edits arrived during review. Review the new version.',
-                409
-            );
-        return {
-            id: await dbCol.commits.saveHeadSnapshot(
-                id,
-                expected,
-                {
-                    projectId: repo.id,
-                    workspaceBranch: head.workspaceBranch,
-                    stageId: head.stageId,
-                    content: head.content,
-                    message: 'Program release',
-                    parentId: head.parentId ?? null,
-                    authorEmail: actor,
-                    isMutableHead: false,
-                    isAutoSave: false
-                },
-                undefined,
-                snapshotId
-            )
-        };
-    } catch (error) {
-        const previous = await replay();
-        if (previous) return previous;
-        throw error;
-    }
 }

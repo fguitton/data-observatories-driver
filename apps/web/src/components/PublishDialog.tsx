@@ -22,7 +22,7 @@ import { toast } from 'sonner';
 import { canPublishProject } from '~/lib/authz';
 import { formatLabel } from '~/lib/projectRole';
 import { consequences, loadPublicationImpact, publishChecks } from '~/lib/publicationImpact';
-import { publishStep, requiresPrograms } from '~/lib/releaseChecks';
+import { publishStep } from '~/lib/releaseChecks';
 import { useActingAs } from '~/lib/signOut';
 import {
     buildRefusal,
@@ -32,7 +32,6 @@ import {
     versionsOf,
     type Version
 } from '~/lib/versions';
-import { workspace } from '~/lib/workspaceClient';
 import {
     $publishCommit,
     $publishCustomRenderProject,
@@ -54,8 +53,8 @@ export function useMayPublish() {
 /**
  * Publish… from the Studio bar: choose the version the Gallery shows for one format (decisions 2,
  * 23, 41). Any saved version on any branch may be published; a working copy never is (decision
- * 91), so current edits are saved as a version first. Versions with programs, or whose branch has
- * pushed code, open the release review, which pins their code.
+ * 91), so current edits are saved as a version first. Versions with code open the release
+ * review, which pins their code.
  */
 export function PublishDialog({
     projectId,
@@ -100,13 +99,7 @@ export function PublishDialog({
     const publish = usePublish(projectId, stageId);
     const versions = commits && stage ? versionsOf(commits, stage) : [];
     const published = versions.find((v) => v.id === stage?.publishedCommitId);
-    const mainCode = useQuery({
-        queryKey: ['workspace-tree', projectId],
-        queryFn: () => workspace<{ commit?: string | null }>(projectId, 'tree'),
-        enabled: !project.customRenderUrl,
-        retry: false
-    });
-    const candidates = stage ? publishChoices(versions, stage, !!mainCode.data?.commit) : [];
+    const candidates = stage ? publishChoices(versions, stage) : [];
     const shown = showAll ? candidates : candidates.slice(0, 6);
     // A version that didn't build is listed but never chosen for you (VER-12).
     const selected =
@@ -115,21 +108,8 @@ export function PublishDialog({
         candidates[0];
     const custom = !!project.customRenderUrl;
     const refusal = selected && !custom ? buildRefusal(selected) : null;
-    // A version whose branch has pushed code is reviewed so the release pins that code: an
-    // application project's screens and controller run from it even when no slide names a program.
-    const branch = selected?.workspaceBranch
-        ? projectId + ':' + selected.workspaceBranch
-        : projectId;
-    const code = useQuery({
-        queryKey: ['workspace-tree', branch],
-        queryFn: () => workspace<{ commit?: string | null }>(branch, 'tree'),
-        enabled: !!selected && !selected.pinnedBuild && !requiresPrograms(selected.content),
-        retry: false
-    });
     if (!stage) return null;
-    const step = selected
-        ? publishStep(selected, { status: code.status, commit: code.data?.commit })
-        : undefined;
+    const step = selected ? publishStep(selected) : undefined;
     const reviewed = step === 'review';
 
     const current = stage.publishedCommitId
@@ -137,7 +117,6 @@ export function PublishDialog({
             ? 'the published version'
             : releaseName(published)
         : null;
-    const previewName = (v: Version) => (v.working ? 'the current slides' : versionName(v));
 
     return (
         <>
@@ -154,7 +133,7 @@ export function PublishDialog({
                             </span>
                             {previewing && (
                                 <span className="font-normal text-text-2">
-                                    {' · Preview of ' + previewName(previewing)}
+                                    {' · Preview of ' + versionName(previewing)}
                                 </span>
                             )}
                         </DialogTitle>
@@ -165,7 +144,7 @@ export function PublishDialog({
                             stage={stage}
                             branch={previewing.workspaceBranch}
                             commit={previewing.id}
-                            versionName={previewName(previewing)}
+                            versionName={versionName(previewing)}
                             current={current}
                             onBack={() => setPreviewing(undefined)}
                             onBusy={setBusy}
@@ -261,9 +240,7 @@ export function PublishDialog({
                                                         htmlFor={'publish-version-' + v.id}
                                                         className="min-w-0 flex-1 cursor-pointer font-medium"
                                                     >
-                                                        {v.working
-                                                            ? 'Current slides with the latest code'
-                                                            : versionName(v)}
+                                                        {versionName(v)}
                                                         {buildRefusal(v) && (
                                                             <span className="font-normal text-err">
                                                                 {' · didn’t build'}
@@ -278,9 +255,7 @@ export function PublishDialog({
                                                             </span>
                                                         )}
                                                         <span className="block truncate font-normal text-text-2">
-                                                            {v.working
-                                                                ? 'Saved as a new version when you publish'
-                                                                : v.message}
+                                                            {v.message}
                                                             {' · '}
                                                             <DateDisplay
                                                                 value={v.updatedAt ?? v.createdAt}
@@ -303,13 +278,6 @@ export function PublishDialog({
                                     ))}
                                 {refusal && (
                                     <ErrorNotice title={refusal.title} body={refusal.body} />
-                                )}
-                                {!custom && step === 'unchecked' && (
-                                    <ErrorNotice
-                                        title="Couldn’t check this version’s code. Nothing was published. Try again."
-                                        onRetry={() => void code.refetch()}
-                                        retrying={code.isFetching}
-                                    />
                                 )}
                             </DialogBody>
                             <DialogFooter>
@@ -336,9 +304,7 @@ export function PublishDialog({
                                             !mayPublish ||
                                             publish.isPending ||
                                             !!refusal ||
-                                            (custom
-                                                ? !!stage.publishedCommitId
-                                                : step !== 'review' && step !== 'publish')
+                                            (custom ? !!stage.publishedCommitId : !step)
                                         }
                                         onClick={() => {
                                             if (custom)
@@ -349,11 +315,7 @@ export function PublishDialog({
                                                     },
                                                     { onSuccess: onClose }
                                                 );
-                                            if (
-                                                !selected ||
-                                                (step !== 'review' && step !== 'publish')
-                                            )
-                                                return;
+                                            if (!selected) return;
                                             setPreviewing(selected);
                                         }}
                                     >

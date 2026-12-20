@@ -38,7 +38,7 @@ import {
 } from './mergeIntoMain';
 import { parameters } from './parameters';
 import { program, pin } from './program';
-import { freeze, review } from './review';
+import { review } from './review';
 import { runsProjectCode, startsTestRuns } from './runAccess';
 import { controlTask } from './runs';
 import { noChanges, numbers, saveVersion } from './saveVersion';
@@ -807,8 +807,6 @@ async function handleRequest(
                         .string()
                         .regex(/^[a-f0-9]{24}$/)
                         .optional(),
-                    contentRevision: z.number().int().nonnegative().optional(),
-                    requestId: z.uuid().optional(),
                     artifact: z.string().optional(),
                     resolve: z.boolean().optional(),
                     revision: z.string().min(1).max(64).optional(),
@@ -889,23 +887,7 @@ async function handleRequest(
             }
 
             if (path === 'review' && method === 'POST' && body.stageCommit)
-                return json(await review(repo, base, body.stageCommit));
-            if (
-                path === 'freeze' &&
-                method === 'POST' &&
-                body.stageCommit &&
-                body.contentRevision !== undefined &&
-                canPublishProject(actor)
-            )
-                return json(
-                    await freeze(
-                        repo,
-                        body.stageCommit,
-                        body.contentRevision,
-                        actor.email,
-                        body.requestId
-                    )
-                );
+                return json(await review(await mergeDeps(), repo, base, body.stageCommit));
             if (path === 'draft-build' && method === 'POST') {
                 audit.readOnly = true;
                 return json(await (await import('./live')).compileDraft(repo, base));

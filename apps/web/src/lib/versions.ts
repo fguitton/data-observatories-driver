@@ -6,8 +6,13 @@ export type Commit = PublicDoc<CommitDocument> & {
     /** The author's display name, when they have one. */
     authorName?: string;
     pinnedBuild?: string;
-    /** How the paired version built (VER-12); versions saved before builds were recorded have none. */
+    /** How the paired version built (VER-12); snapshots saved before versions existed have none. */
     build?: VersionBuild;
+    /**
+     * Whether the paired version has code: its branch had a code commit when it was saved
+     * (VER-01). Undefined for a snapshot saved before versions existed.
+     */
+    code?: boolean;
 };
 
 export type Version = Commit & {
@@ -84,10 +89,23 @@ export function releaseName(
     return v.releaseNumber ? versionName(v) + ' (release ' + v.releaseNumber + ')' : versionName(v);
 }
 
+/** Why a snapshot saved before versions held the slides and the code can't be published. */
+export const unversioned = (name: string) =>
+    name +
+    ' was saved before Studio kept the slides and the code together, so it can’t be published. Save a new version, then publish it.';
+
 /**
- * Why a version can't be published: its code or slides didn't build (VER-12). Null when it can.
+ * Why a version can't be published: it was saved before versions existed, or its code or slides
+ * didn't build (VER-12). Null when it can.
  */
-export function buildRefusal(v: Pick<Version, 'build' | 'number' | 'working' | 'branchName'>) {
+export function buildRefusal(
+    v: Pick<Version, 'build' | 'code' | 'number' | 'working' | 'branchName'>
+) {
+    if (v.code === undefined)
+        return {
+            title: versionName(v) + ' can’t be published',
+            body: unversioned(versionName(v))
+        };
     if (v.build?.status !== 'failed') return null;
     return {
         title: versionName(v) + ' didn’t build',
@@ -104,18 +122,15 @@ export function versionName(v: Pick<Version, 'number' | 'working' | 'branchName'
 }
 
 /**
- * What Publish… offers for a format: its saved versions not published now, newest first, and,
- * once main has code, main's current slides with its latest code, which publishing saves as a
- * new version first (row 2). So a code version saved in Source can always be published.
+ * What Publish… offers for a format: its saved versions not published now, newest first. A
+ * version holds the slides and the code together (VER-01), so the current slides are published
+ * by saving them as a version first.
  */
 export function publishChoices(
     versions: Version[],
-    stage: Pick<ProjectStage, 'headCommitId' | 'publishedCommitId'>,
-    mainHasCode: boolean
+    stage: Pick<ProjectStage, 'publishedCommitId'>
 ) {
-    const saved = versions.filter((v) => !v.working && v.id !== stage.publishedCommitId);
-    const current = versions.find((v) => v.id === stage.headCommitId && v.working);
-    return mainHasCode && current ? [current, ...saved] : saved;
+    return versions.filter((v) => !v.working && v.id !== stage.publishedCommitId);
 }
 
 /**

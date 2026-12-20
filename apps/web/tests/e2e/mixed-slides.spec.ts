@@ -160,7 +160,7 @@ test('review keeps a background alive, previews on a test wall and restores its 
     }
 });
 
-test('author a background, review a Linux build and publish a frozen stage', async ({ page }) => {
+test('author a background, review a Linux build and publish a saved version', async ({ page }) => {
     test.setTimeout(90000);
     const uri = new URL(process.env.SERVER_DATABASE_URL ?? 'mongodb://localhost/test');
     test.skip(
@@ -238,7 +238,7 @@ test('author a background, review a Linux build and publish a frozen stage', asy
         await checkStill();
         await expect(page.locator('iframe[title="slide/' + name + '"]')).toHaveCount(0);
         // Only saved versions are published (decision 91): save the background as the newest
-        // version, which Publish… lists first; its review pins it without a freeze.
+        // version, which Publish… lists first; its review pins it.
         await saveVersion(page);
         await expect(page.getByRole('dialog', { name: 'Save version' })).toBeHidden();
         await reviewVersion(page, project, /^Version \d+/);
@@ -267,9 +267,9 @@ test('author a background, review a Linux build and publish a frozen stage', asy
             data: { version, text: 'export const next = 1;' }
         });
         expect(edit.ok()).toBe(true);
-        const stale = await page.request.post(api + 'freeze', {
+        const stale = await page.request.post(api + 'releases', {
             headers,
-            data: { version, stageCommit: commit, contentRevision: 0 }
+            data: { version, stageCommit: String(published), artifact: (await built.json()).hash }
         });
         expect(stale.status()).toBe(409);
         const advance = await page.request.post(api + 'versions', {

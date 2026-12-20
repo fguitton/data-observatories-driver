@@ -55,13 +55,13 @@ try {
         contentRevision: 0,
         _version: 3
     });
-    const freeze = (version: number, id: ObjectId) =>
+    const snapshot = (version: number, id: ObjectId) =>
         commits.saveHeadSnapshot(String(head), version, draft, undefined, String(id));
     // A stale browser can insert the candidate inside the transaction, but must
     // leave no orphan when advancing the editor head fails.
-    await assert.rejects(freeze(1, snapshots[0]), /Working copy changed/);
+    await assert.rejects(snapshot(1, snapshots[0]), /Working copy changed/);
     assert.equal(await raw.countDocuments(), 1);
-    assert.equal(await freeze(0, snapshots[0]), String(snapshots[0]));
+    assert.equal(await snapshot(0, snapshots[0]), String(snapshots[0]));
     // Simulate an interrupted response and rediscover the durable snapshot on another connection.
     const observer = await MongoClient.connect(uri!);
     try {
@@ -74,7 +74,7 @@ try {
     } finally {
         await observer.close();
     }
-    await assert.rejects(freeze(0, new ObjectId()), /Working copy changed/);
+    await assert.rejects(snapshot(0, new ObjectId()), /Working copy changed/);
     assert.equal(await raw.countDocuments(), 2);
     assert.equal(
         await commits.saveHeadSnapshot(
@@ -165,7 +165,7 @@ try {
     assert.equal((await projects.findById(project))?.stages[0].publishedCommitId, winner);
     assert.equal(await releases.countDocuments(), 2);
     console.log(
-        'PASS interrupted freeze and pin, immutable retry, competing publishers, stale request and rollback'
+        'PASS interrupted snapshot and pin, immutable retry, competing publishers, stale request and rollback'
     );
 } finally {
     await fixtureDb.dropDatabase();

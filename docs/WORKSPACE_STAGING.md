@@ -81,7 +81,7 @@ The disposable HTTP harness checks guest and signed-in requests against a runnin
 1. Install the updated Bun lockfile and Git on each gateway. The runtime Docker image includes Git. Use the Bun production server for builds. Give gateways the same replica set, S3 endpoint and bucket. Keep S3 private. Serve Studio and Git through HTTPS.
 2. As a project editor open **Project → Code**. Choose **Element**, enter `Clock` and create the file. A single source file is sufficient. Studio discovers the entry from its path. Enter a commit message, choose **Commit all**, then **Build**. The selected element appears in the preview. To preview another client entry open it and build again.
 3. In the designer, choose **Insert element** and select Clock. Move, rotate or resize it like a web layer. For a full-stage experience, create a slide entry in Code and choose **Background** on an existing slide or **Add from Code** for a new slide. Place ordinary layers above it. Commit source edits before review.
-4. In **Stages**, choose **Review and publish**. Review the combined slide and controller, check global programs and schedules, then publish. Use **Review code** to include code on an otherwise ordinary stage. The gateway builds committed source or loads the existing pin. For a mutable stage it flushes collaboration and freezes a snapshot before pinning. A stale review requires a refresh. A failed attempt can leave a saved revision or pin, while the current publication remains in place.
+4. In **Stages**, choose **Review and publish**. Review the combined slide and controller, check global programs and schedules, then publish. Use **Review code** to include code on an otherwise ordinary stage. The gateway builds committed source or loads the existing pin. Only saved versions are reviewed. A version has code when its branch had a code commit when it was saved. A version with code is published only after that code builds: the review builds one still waiting to build, and a server that can’t run code refuses it. A version without code needs no build. A stale review requires a refresh. A failed attempt can leave a saved revision or pin, while the current publication remains in place.
 5. Launch from the gallery. A running wall keeps its revision until relaunched. Recurring tasks follow publication by default. See [task lifecycle](#task-lifecycle) for opt-in behaviour. Republish a previous pin to roll back. To edit independently, choose **Edit from here** on a version in Versions: it opens a new branch from that version's pinned code. Source and Edit follow the branch chosen in the Studio bar; they default to main.
 
 ## Backgrounds and navigation
@@ -176,7 +176,7 @@ A scheduled invocation gets one `job.operation` across continuation, retry, work
 - **Published only** is the default. Use it for shared jobs. Republishing resumes that release's own checkpoint and due time. Different releases have independent cursors. For a shared cursor use a versioned project record.
 - **Keep running while this release is on a wall** allows overlapping releases. Each opted-in release has one schedule regardless of wall count. Gallery and signage bindings count, including a disconnected screen whose binding persists. Clearing the last binding retires an unpublished schedule. An archived stage or deleted project cannot authorize a new result. Use compatible record schemas or separate collections across versions.
 - **Cancel schedule** in Code's runtime panel discards the task cursor and stops recurrence for that pinned release. The current bounded step may finish computing, but loses write authority. Committed project records remain. **Restart** creates a fresh invocation at the next eligible tick. Only non-impersonating publishers with project edit access can change schedules at runtime. Cancellation survives republishing the same pin. Removing a task in a newer release does not revoke opt-in work on an older bound release.
-- **Recovery during publication.** The client sends a stable request UUID for a freeze retry. The snapshot and Mongo parent update are transactional. Sealing the saved snapshot and inserting its immutable pin share a second transaction. Publication compares the expected stage pointer. Repeating the same target is harmless. A competing change to another target requires a fresh review. Interrupted steps can leave a valid saved snapshot or unpublished pin. They do not redirect existing walls. Restoring a pin changes future launches, without restoring database records.
+- **Recovery during publication.** Sealing the saved snapshot and inserting its immutable pin share a second transaction. Publication compares the expected stage pointer. Repeating the same target is harmless. A competing change to another target requires a fresh review. Interrupted steps can leave an unpublished pin. They do not redirect existing walls. Restoring a pin changes future launches, without restoring database records.
 
 ## Working in the Code tab
 
@@ -255,26 +255,26 @@ Clean working copies follow pushes. If the shared draft has edits, commit them i
 
 The API base is `/api/projects/<projectId>/workspace/`. Studio uses its normal authenticated session. Send `X-Vizzy-Workspace: 1` on writes and JSON bodies with the version returned by tree. A stale version returns 409.
 
-| Method        | Path            | Purpose                                                                               |
-| ------------- | --------------- | ------------------------------------------------------------------------------------- |
-| GET / POST    | branches        | List source IDs, names and draft state or create from a clean version with name       |
-| GET / PUT     | inputs          | List operator-defined names and project grants or change a grant as an administrator  |
-| POST          | runtime/tasks   | Cancel or restart with run, controlVersion from runtime, and action cancel or restart |
-| GET           | tree            | Current version, files, entries, commit and dirty state                               |
-| GET           | files/<path>    | Source and Yjs snapshot                                                               |
-| PUT           | files/<path>    | Replace or create using text and version                                              |
-| POST          | files/<path>    | Merge base64 Yjs update and version                                                   |
-| DELETE        | files/<path>    | Delete using version                                                                  |
-| POST          | commits         | Commit the shared draft with message and version                                      |
-| GET / PUT     | settings        | Read or replace branch SDK and schedules with their own version check                 |
-| GET           | history         | Latest 50 commits                                                                     |
-| POST          | builds          | Compile a clean source revision                                                       |
-| POST          | review / freeze | Validate a stage and save a reviewed snapshot                                         |
-| GET           | preview-walls   | List preview targets                                                                  |
-| POST          | wall-preview    | Start or end a temporary wall preview                                                 |
-| POST          | releases        | Pin stageCommit, artifact and version                                                 |
-| POST / DELETE | token           | Issue or revoke Git access                                                            |
-| GET / POST    | program / call  | Load client code or invoke a function for an authorized preview or bound wall         |
+| Method        | Path           | Purpose                                                                               |
+| ------------- | -------------- | ------------------------------------------------------------------------------------- |
+| GET / POST    | branches       | List source IDs, names and draft state or create from a clean version with name       |
+| GET / PUT     | inputs         | List operator-defined names and project grants or change a grant as an administrator  |
+| POST          | runtime/tasks  | Cancel or restart with run, controlVersion from runtime, and action cancel or restart |
+| GET           | tree           | Current version, files, entries, commit and dirty state                               |
+| GET           | files/<path>   | Source and Yjs snapshot                                                               |
+| PUT           | files/<path>   | Replace or create using text and version                                              |
+| POST          | files/<path>   | Merge base64 Yjs update and version                                                   |
+| DELETE        | files/<path>   | Delete using version                                                                  |
+| POST          | versions       | Save every format’s slides and the code as one version                                |
+| GET / PUT     | settings       | Read or replace branch SDK and schedules with their own version check                 |
+| GET           | history        | Latest 50 commits                                                                     |
+| POST          | builds         | Compile a clean source revision                                                       |
+| POST          | review         | Validate a saved version for publishing                                               |
+| GET           | preview-walls  | List preview targets                                                                  |
+| POST          | wall-preview   | Start or end a temporary wall preview                                                 |
+| POST          | releases       | Pin stageCommit, artifact and version                                                 |
+| POST / DELETE | token          | Issue or revoke Git access                                                            |
+| GET / POST    | program / call | Load client code or invoke a function for an authorized preview or bound wall         |
 
 ## Backend storage and recovery
 

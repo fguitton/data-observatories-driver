@@ -1,11 +1,11 @@
 import type { PublicDoc } from '@repo/db/collections';
-import type { CommitDocument, VersionBuild } from '@repo/db/documents';
+import type { CommitDocument, VersionBuild, VersionDocument } from '@repo/db/documents';
 import type { ClientSession } from 'mongodb';
 
 import { checkPrograms, type ProgramInfo, type StageContent } from '~/lib/releaseChecks';
 import type { GraphNode } from '~/lib/versionGraph';
 
-import { prepareCommit } from './git';
+import { codeAt, prepareCommit } from './git';
 import type { MergeDeps, Project } from './mergeIntoMain';
 import { repository, WorkspaceError, type Head } from './store';
 
@@ -76,6 +76,23 @@ export async function buildVersion(
         }
         return { status: 'failed', error: (error as Error).message.slice(0, 600) };
     }
+}
+
+/**
+ * A version's build, building it now when it is still pending (VER-12): Publish builds a version
+ * with code that couldn't be built when it was saved, and waits for it. A version without code
+ * has nothing to build. Stays pending when the code still can't run here.
+ */
+export async function ensureBuilt(
+    deps: MergeDeps,
+    repo: ReturnType<typeof repository>,
+    version: Pick<VersionDocument, 'id' | 'sourceCommit' | 'build'>,
+    slides: StageContent[]
+): Promise<VersionBuild> {
+    if (version.build.status !== 'pending' || !version.sourceCommit) return version.build;
+    const build = await buildVersion(deps, repo, await codeAt(repo, version.sourceCommit), slides);
+    if (build.status !== 'pending') await deps.versions.setBuild(version.id, build);
+    return build;
 }
 
 export type SavedVersion = {

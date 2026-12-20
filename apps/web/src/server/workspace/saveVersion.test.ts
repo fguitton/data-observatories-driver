@@ -7,7 +7,7 @@ import { MongoClient, ObjectId } from 'mongodb';
 import type { WorkspaceDocuments } from '../collections';
 import { commitFiles, history } from './git';
 import type { MergeDeps } from './mergeIntoMain';
-import { noChanges, saveVersion } from './saveVersion';
+import { ensureBuilt, noChanges, saveVersion } from './saveVersion';
 import { repository, WorkspaceError } from './store';
 
 const uri = process.env.LIBRARY_TEST_MONGO;
@@ -40,7 +40,7 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
     const stored = workspaceCollections<WorkspaceDocuments>(db);
     const project = String(new ObjectId());
     const repo = repository(stored, null, project);
-    const build = { fails: null as WorkspaceError | null, runs: 0 };
+    const build = { fails: null as WorkspaceError | null, runs: 0, built: [] as string[] };
     // A fault to inject: the version write fails after the commit and snapshots were written.
     const fault = { versionWrite: false };
     const deps: MergeDeps = {
@@ -59,8 +59,9 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
         flush: async () => true,
         serialize: (_id, task) => task(),
         relay: () => {},
-        build: async () => {
+        build: async (_repo, code) => {
             build.runs++;
+            build.built.push(code.commit);
             if (build.fails) throw build.fails;
             return [{ kind: 'slide', name: 'Globe' }];
         },
@@ -256,5 +257,49 @@ test.skipIf(!uri)(
             expect(await t.commits.count({ versionId: { $exists: true } })).toBe(0);
             expect(await t.versions.count()).toBe(0);
             expect(t.build.runs).toBe(0);
+        })
+);
+
+test.skipIf(!uri)(
+    'Publish builds a version still waiting to build, at the code it was saved with (VER-12)',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            // Saved while code couldn't run here: both versions wait to build.
+            t.build.fails = new WorkspaceError('Server code can’t run on this Vizzy server.', 503);
+            await t.editCode('two\n');
+            const first = (await t.save('First'))!;
+            await t.editCode('three\n');
+            const second = (await t.save('Second'))!;
+            expect(first.build).toEqual({ status: 'pending' });
+            const slides = [{ slides: [slide('intro', 'Intro')] }];
+            const stored = async (id: string) => (await t.versions.findById(id))!;
+
+            // Still unable to run code: it stays pending, and nothing is recorded.
+            expect(await ensureBuilt(t.deps, t.repo, await stored(first.id), slides)).toEqual({
+                status: 'pending'
+            });
+            expect((await stored(first.id)).build).toEqual({ status: 'pending' });
+
+            // Once code runs, the first version builds at its own commit, not the branch's latest.
+            t.build.fails = null;
+            t.build.built = [];
+            expect(await ensureBuilt(t.deps, t.repo, await stored(first.id), slides)).toEqual({
+                status: 'passed'
+            });
+            expect(t.build.built).toEqual([first.sourceCommit!]);
+            expect(first.sourceCommit).not.toBe(second.sourceCommit);
+            expect((await stored(first.id)).build).toEqual({ status: 'passed' });
+            // A built version is not built again.
+            await ensureBuilt(t.deps, t.repo, await stored(first.id), slides);
+            expect(t.build.built).toHaveLength(1);
+
+            // A failure is recorded with its reason.
+            t.build.fails = new WorkspaceError('src/a.ts:1:1: Unexpected "three"', 422);
+            const failed = { status: 'failed', error: 'src/a.ts:1:1: Unexpected "three"' };
+            expect(await ensureBuilt(t.deps, t.repo, await stored(second.id), slides)).toEqual(
+                failed
+            );
+            expect((await stored(second.id)).build).toEqual(failed);
         })
 );

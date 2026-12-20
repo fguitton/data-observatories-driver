@@ -28,10 +28,8 @@ import { WorkspaceFrame } from './WorkspaceFrame';
 type Plan = {
     version: number;
     commit: string;
-    contentRevision: number;
     content: StageContent;
     pinned: boolean;
-    mutable: boolean;
     source: string;
     artifact: string;
     programs: (ProgramInfo & { path?: string; dependencies?: string[]; uses: string[] })[];
@@ -316,9 +314,7 @@ export function ReleaseReview({
     const [plan, setPlan] = useState<Plan>(),
         [step, setStep] = useState('Opening the project’s code'),
         [error, setError] = useState('');
-    const [requestId] = useState(() => crypto.randomUUID());
-    const [saved, setSaved] = useState(''),
-        [pinned, setPinned] = useState(false);
+    const [pinned, setPinned] = useState(false);
 
     async function load() {
         setError('');
@@ -333,7 +329,6 @@ export function ReleaseReview({
             });
             setTargets(await workspace<Target[]>(source, 'preview-walls').catch(() => []));
             setPlan(next);
-            setSaved(next.mutable ? '' : commit);
             setPinned(next.pinned);
         } catch (e) {
             setError((e as Error).message);
@@ -345,18 +340,6 @@ export function ReleaseReview({
         void load();
     }, []);
     useEffect(() => onBusy(!!step), [step, onBusy]);
-    async function snapshot(plan: Plan) {
-        if (saved) return saved;
-        setStep('Saving this version');
-        const { id } = await workspace<{ id: string }>(source, 'freeze', 'POST', {
-            stageCommit: commit,
-            contentRevision: plan.contentRevision,
-            requestId,
-            version: plan.version
-        });
-        setSaved(id);
-        return id;
-    }
     async function preview() {
         const target = targets.find((t) => t.wall === wall);
         if (!plan || !target || !active) return;
@@ -374,7 +357,6 @@ export function ReleaseReview({
             return;
         setError('');
         try {
-            const id = await snapshot(plan);
             setStep(
                 token
                     ? 'Stopping the try-out'
@@ -383,7 +365,7 @@ export function ReleaseReview({
                       : 'Preparing the try-out'
             );
             const result = await workspace<{ token?: string }>(source, 'wall-preview', 'POST', {
-                commit: id,
+                commit,
                 wall,
                 artifact: plan.artifact,
                 revision: target.revision,
@@ -412,11 +394,10 @@ export function ReleaseReview({
             return;
         setError('');
         try {
-            const id = await snapshot(plan);
             if (!pinned) {
                 setStep('Locking in this code for the release');
                 await workspace(source, 'releases', 'POST', {
-                    stageCommit: id,
+                    stageCommit: commit,
                     version: plan.version,
                     artifact: plan.artifact
                 });
@@ -427,7 +408,7 @@ export function ReleaseReview({
                 data: {
                     projectId: project,
                     stageId: stage.id,
-                    commitId: id,
+                    commitId: commit,
                     expectedPublished: plan.published,
                     expectedPrimary: plan.impact?.primary
                 }
@@ -436,7 +417,7 @@ export function ReleaseReview({
             showPublished(queryClient, {
                 projectId: project,
                 stageId: stage.id,
-                now: id,
+                now: commit,
                 before: plan.published ?? null
             });
             onClose();

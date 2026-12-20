@@ -18,7 +18,7 @@ import type { ClientSession } from 'mongodb';
 
 import { requireDisplayLayout } from '~/lib/displayLayout';
 import { formatNameFor } from '~/lib/projectRole';
-import { requiresPrograms } from '~/lib/releaseChecks';
+import { unversioned } from '~/lib/versions';
 import type { AuditExecutionContextInput } from '~/server/audit';
 
 import { getCluster } from './cluster/access';
@@ -608,6 +608,7 @@ export async function publishCommit(
     if (expectedPublished !== undefined && (stage.publishedCommitId ?? null) === commitId)
         return commitId !== null;
 
+    let hasCode = false;
     if (commitId) {
         const commit = await dbCol.commits.findById(commitId);
         if (!commit) throw new Error('This version no longer exists.');
@@ -618,15 +619,24 @@ export async function publishCommit(
         if (commit.isMutableHead)
             throw Error('Save a version first (⌘S), then publish that version.');
         if (commit.isAutoSave) throw Error('Save a version first (⌘S), then publish it.');
-        // A version whose code or slides didn't build is never published (VER-12).
+        // A version holds the slides and the code (VER-01). One whose code or slides didn't
+        // build is never published, nor one with code that hasn't built yet (VER-12).
+        const name = (await publishVersionName(projectId, stageId, commitId)) ?? 'This version';
         const version = commit.versionId ? await dbCol.versions.findById(commit.versionId) : null;
-        if (version?.build.status === 'failed')
+        if (!version) throw Error(unversioned(name));
+        if (version.build.status === 'failed')
             throw Error(
-                ((await publishVersionName(projectId, stageId, commitId)) ?? 'This version') +
+                name +
                     ' didn’t build, so it can’t be published: ' +
                     version.build.error +
                     ' Publish an earlier version, or fix the code and save a new version.'
             );
+        if (version.sourceCommit && version.build.status !== 'passed')
+            throw Error(
+                name +
+                    ' hasn’t built yet, so it can’t be published. Preview it in Publish… to build it.'
+            );
+        hasCode = version.sourceCommit !== null;
     }
 
     const isPublishing = commitId !== null;
@@ -641,8 +651,7 @@ export async function publishCommit(
             project: projectId,
             stage: stageId
         });
-        if (!release && requiresPrograms(saved.content))
-            throw Error('Review the release before publishing it.');
+        if (!release && hasCode) throw Error('Review the release before publishing it.');
         if (release)
             await (
                 await import('./workspace/review')
@@ -698,16 +707,15 @@ export async function publishCommit(
 }
 
 /**
- * "Version 3", as Versions numbers a format's saved versions; a working copy is published as
- * the current slides with the latest code, which publishing saves as a version first.
+ * "Version 3", as Versions numbers a format's saved versions. A working copy is never published,
+ * so it has no name here.
  */
 export async function publishVersionName(projectId: string, stageId: string, commitId: string) {
     const rows = await dbCol.commits.findByProjectStage(projectId, stageId, {
         projection: { _id: 1, createdAt: 1, isMutableHead: 1, isAutoSave: 1, projectId: 1 }
     });
     const target = rows.find((c) => c.id === commitId);
-    if (!target) return null;
-    if (target.isMutableHead) return 'the current slides with the latest code';
+    if (!target || target.isMutableHead) return null;
     const number = rows.filter(
         (c) => !c.isMutableHead && !c.isAutoSave && c.createdAt <= target.createdAt
     ).length;
@@ -1029,7 +1037,12 @@ export async function getProjectCommits(projectId: string, stageId: string) {
         sourceName: commit.workspaceBranch ? names.get(commit.workspaceBranch) : undefined,
         authorName: commit.authorEmail ? authors.get(commit.authorEmail) : undefined,
         pinnedBuild: builds.get(commit.id),
-        build: commit.versionId ? versions.get(commit.versionId)?.build : undefined
+        build: commit.versionId ? versions.get(commit.versionId)?.build : undefined,
+        code: commit.versionId
+            ? versions.has(commit.versionId)
+                ? versions.get(commit.versionId)!.sourceCommit !== null
+                : undefined
+            : undefined
     }));
 }
 

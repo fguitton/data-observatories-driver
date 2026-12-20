@@ -216,3 +216,84 @@ test('Publish refuses a version that didn’t build, and says why (VER-12)', asy
     );
     expect(await unpublished()).toBeNull();
 });
+
+test('Publish of a version with code, on a server that can’t run code, is refused and says why (VER-12)', async ({
+    page,
+    harnessDatabase: db
+}) => {
+    test.skip(runner, 'This stack builds code with the isolated Linux runner');
+    test.setTimeout(120_000);
+    const p = await newProject(page, 'Code on this server ' + Date.now());
+    await renameSlide(page, p.slide, 'With code');
+    await saveVersion(page);
+    await expect(page.getByText(/^Saved as version 1/)).toBeVisible();
+    const version = await stored(db, 'versions').findOne({ projectId: p.project });
+    expect(version).toMatchObject({ sourceCommit: (await p.tree()).commit });
+    expect(version!.build).toEqual({ status: 'pending' });
+
+    // Publish offers saved versions only: the current slides are published by saving them.
+    await page.goto('/quarry/projects/' + p.project + '/versions');
+    await page
+        .getByRole('region', { name: 'Releases' })
+        .getByRole('button', { name: 'Publish…', exact: true })
+        .click();
+    const chooser = page.getByRole('dialog', { name: /^Publish / });
+    await expect(chooser.getByRole('radio')).toHaveCount(1);
+    await expect(chooser.getByRole('radio', { name: /^Version 1/ })).toBeChecked();
+    await expect(chooser).not.toContainText('Current slides with the latest code');
+
+    // Preview tries to build it, and says plainly why it can't be published here.
+    await chooser.getByRole('button', { name: 'Preview…' }).click();
+    const reviewing = page.getByRole('dialog', { name: /· Preview of Version 1/ });
+    await expect(reviewing.getByRole('alert')).toHaveText(
+        'This Vizzy server can’t run code, so it can’t build Version 1. A version with code is published only after its code builds. Nothing was published.',
+        { timeout: 30_000 }
+    );
+    await expect(reviewing.getByRole('button', { name: 'Publish', exact: true })).toHaveCount(0);
+    const unpublished = async () =>
+        (await stored(db, 'projects').findOne({ _id: new ObjectId(p.project) }))!.stages[0]
+            .publishedCommitId ?? null;
+    expect(await unpublished()).toBeNull();
+
+    // The server refuses it too: a slides-only project's publish request, held back, then sent
+    // naming this project's version.
+    const plain = await newProject(page, 'Slides only ' + Date.now(), false);
+    await renameSlide(page, plain.slide, 'Plain');
+    await saveVersion(page);
+    await expect(page.getByText(/^Saved as version 1/)).toBeVisible();
+    const isPublish = (request: Request) =>
+        request.method() === 'POST' &&
+        request.url().includes('/_serverFn/') &&
+        (request.postData() ?? '').includes('expectedPublished');
+    await page.route('**/_serverFn/**', (route) =>
+        isPublish(route.request()) ? route.abort() : route.fallback()
+    );
+    await page.goto('/quarry/projects/' + plain.project + '/versions');
+    await page
+        .getByRole('region', { name: 'Releases' })
+        .getByRole('button', { name: 'Publish…', exact: true })
+        .click();
+    await chooser.getByRole('button', { name: 'Preview…' }).click();
+    const publishing = page.waitForRequest(isPublish);
+    await page
+        .getByRole('dialog', { name: /· Preview of Version 1/ })
+        .getByRole('button', { name: 'Publish', exact: true })
+        .click({ timeout: 30_000 });
+    const request = await publishing;
+    const plainVersion = await stored(db, 'versions').findOne({ projectId: plain.project });
+    const good = request.postData()!;
+    expect(good).toContain(plain.project);
+    const replay = await page.request.post(request.url(), {
+        headers: request.headers(),
+        data: good
+            .replaceAll(
+                plainVersion!.snapshots[0].commitId as string,
+                version!.snapshots[0].commitId
+            )
+            .replaceAll(plain.project, p.project)
+    });
+    expect(await replay.text()).toMatch(
+        /Version 1 hasn(’|\\u2019)t built yet, so it can(’|\\u2019)t be published/
+    );
+    expect(await unpublished()).toBeNull();
+});
