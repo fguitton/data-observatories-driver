@@ -7,6 +7,7 @@ import { type Db, type Document, ObjectId } from 'mongodb';
 import { StageLayout, stageLayoutsEqual } from '../schema';
 import { ALLOWED_DOMAINS_KEY, parseAllowedDomains } from '../signIn';
 import { createCollections, numberExistingReleases, moveStoredBackgrounds } from './index';
+import { freezePublication } from './legacyPublication';
 import { RolesCollection } from './roles.collection';
 import { commitStage, migrateProjectV1ToV2 } from './stageMigrations';
 import { inspectConfiguration, type UpgradeRuntime } from './upgradeConfig';
@@ -266,6 +267,7 @@ async function recoverDraft(db: Db, draft: LegacyDraft) {
 
 async function checkReferences(db: Db, runtime?: UpgradeRuntime) {
     const published = new Set<string>();
+    const freeze = new Set<string>();
     const failures: string[] = [];
     const commits = db.collection('commits');
     async function reference(
@@ -287,6 +289,9 @@ async function checkReferences(db: Db, runtime?: UpgradeRuntime) {
                         stageId: 1,
                         isMutableHead: 1,
                         workspaceBranch: 1,
+                        versionId: 1,
+                        releaseArtifact: 1,
+                        releaseNumber: 1,
                         isAutoSave: 1,
                         'content.slides.id': 1
                     }
@@ -320,7 +325,18 @@ async function checkReferences(db: Db, runtime?: UpgradeRuntime) {
                     );
             }
             if (publication) {
-                if (found.isMutableHead || found.isAutoSave)
+                if (
+                    found.isMutableHead === true &&
+                    !found.isAutoSave &&
+                    found.versionId == null &&
+                    found.workspaceBranch == null &&
+                    found.releaseNumber === undefined &&
+                    found.releaseArtifact === undefined &&
+                    found.content?.slides?.length &&
+                    found.projectId instanceof ObjectId
+                )
+                    freeze.add(key);
+                else if (found.isMutableHead || found.isAutoSave)
                     failures.push('Publication must be an immutable saved snapshot ' + key);
                 else published.add(key);
             } else if (stage && (found.isAutoSave || found.workspaceBranch))
@@ -387,6 +403,7 @@ async function checkReferences(db: Db, runtime?: UpgradeRuntime) {
         failures,
         bindings,
         clearLive,
+        freezePublications: [...freeze].sort(),
         legacyPublications: await checkVersions(db, published, failures, runtime)
     };
 }
@@ -441,10 +458,8 @@ export async function planUpgrade(db: Db, registrationChoice?: string, runtime?:
     const schemas: Record<string, number> = {};
     for (const repo of Object.values(repos))
         schemas[repo.collectionName] = await repo.upgradeSchema();
-    const { failures, bindings, clearLive, legacyPublications } = await checkReferences(
-        db,
-        runtime
-    );
+    const { failures, bindings, clearLive, legacyPublications, freezePublications } =
+        await checkReferences(db, runtime);
     const auditExpiry = await repos.audits.expiryPlan();
     failures.push(...auditExpiry.failures);
     const signage = await repos.signageSlideshows.checkUpgrade();
@@ -468,10 +483,10 @@ export async function planUpgrade(db: Db, registrationChoice?: string, runtime?:
             .findOne({ $expr: { $gt: ['$expires', '$$NOW'] } })
     )
         failures.push('Stop gateways and wait for membership expiry');
-    const releases = await numberExistingReleases(db, false);
+    const releases = await numberExistingReleases(db, false, freezePublications);
     for (const refusal of releases.refused) failures.push(refusal.key + ' ' + refusal.reason);
     await inspectSlides(db, failures);
-    const backgrounds = await moveStoredBackgrounds(db, false, true);
+    const backgrounds = await moveStoredBackgrounds(db, false, true, freezePublications);
     for (const row of backgrounds)
         if (row.action === 'review') {
             for (const issue of row.review)
@@ -519,7 +534,11 @@ export async function planUpgrade(db: Db, registrationChoice?: string, runtime?:
         database: db.databaseName,
         legacyMediaFailures: await inspectMedia(db, failures),
         historyWarnings: await inspectHistory(db, failures),
-        signage: await inspectSignage(db, repos.signageSlideshows.readForUpgrade()),
+        signage: await inspectSignage(
+            db,
+            repos.signageSlideshows.readForUpgrade(),
+            freezePublications
+        ),
         configuration: await inspectConfiguration(db, failures, runtime),
         registration: await registrationPlan(
             db,
@@ -532,6 +551,7 @@ export async function planUpgrade(db: Db, registrationChoice?: string, runtime?:
         retireSignageIndex: signage.retire,
         accounts,
         accessReview,
+        freezePublications,
         legacyPublications,
         recoverDrafts: await legacyDrafts(db, failures),
         bindings,
@@ -600,6 +620,11 @@ export async function applyUpgrade(
             await repo.upgradeSchema(true);
         }
         await recordMediaFailures(db);
+        const frozen = new Set<string>();
+        for (const id of before.freezePublications) {
+            await ownership?.();
+            frozen.add(await freezePublication(db, id));
+        }
         for (const draft of before.recoverDrafts) {
             await ownership?.();
             await recoverDraft(db, draft);
@@ -611,11 +636,13 @@ export async function applyUpgrade(
         await repos.walls.upgradeLegacyBindings();
         await ownership?.();
         if (compact) {
-            const actual = await moveStoredBackgrounds(db, false);
+            const actual = (
+                await moveStoredBackgrounds(db, false, false, before.freezePublications)
+            ).filter((row) => !frozen.has(row.id));
             if (!isDeepStrictEqual(ordered(actual), ordered(before.backgrounds)))
                 throw Error('Background invalidations changed during upgrade');
             await ownership?.();
-            await moveStoredBackgrounds(db, true);
+            await moveStoredBackgrounds(db, true, false, before.freezePublications);
         }
         await ownership?.('verifying');
         const after = await check();
@@ -624,6 +651,7 @@ export async function applyUpgrade(
             after.legacyMediaFailures ||
             after.retireAuditExpiry ||
             after.retireSignageIndex ||
+            after.freezePublications.length ||
             after.recoverDrafts.length ||
             after.releases ||
             after.accounts ||

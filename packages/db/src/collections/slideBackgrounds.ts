@@ -155,10 +155,21 @@ async function protectedCommits(db: Db, clearLegacyLive: boolean) {
         { projection: { boundCommitId: 1 } }
     ))
         add(wall.boundCommitId);
+    // An interrupted upgrade may already have redirected a historical publication.
+    // Its audit refers to the editable source, whose frozen copy is now protected.
+    const frozenSources = new Set<string>();
+    for await (const row of db
+        .collection('commits')
+        .find(
+            { legacyPublishedFrom: { $type: 'string' } },
+            { projection: { legacyPublishedFrom: 1 } }
+        ))
+        frozenSources.add(row.legacyPublishedFrom);
     for await (const audit of db
         .collection('audits')
         .find({ action: 'STAGE_PUBLISHED' }, { projection: { 'changes.publishedCommitId': 1 } }))
-        add(audit.changes?.publishedCommitId);
+        if (!frozenSources.has(String(audit.changes?.publishedCommitId)))
+            add(audit.changes?.publishedCommitId);
     return ids;
 }
 
@@ -183,10 +194,12 @@ export function projectSlides(row: Document): Document {
 export async function moveStoredBackgrounds(
     db: Db,
     apply: boolean,
-    clearLegacyLive = false
+    clearLegacyLive = false,
+    freezePublications: string[] = []
 ): Promise<MovedBackgrounds[]> {
     const commits = db.collection('commits');
     const kept = await protectedCommits(db, clearLegacyLive);
+    for (const id of freezePublications) kept.delete(id);
     const moved: MovedBackgrounds[] = [];
     for await (const row of commits.find({ 'content.slides.layers.type': 'background' })) {
         const plan = moveCommitBackgrounds(row);

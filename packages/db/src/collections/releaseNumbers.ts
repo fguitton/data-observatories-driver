@@ -104,9 +104,10 @@ export function planReleaseNumbers(
  */
 export async function numberExistingReleases(
     db: Db,
-    apply: boolean
+    apply: boolean,
+    freezePublications: string[] = []
 ): Promise<{ plan: PlannedRelease[]; refused: RefusedFormat[] }> {
-    const candidates = await releaseCandidates(db);
+    const candidates = await releaseCandidates(db, undefined, apply ? [] : freezePublications);
 
     const sequences = db.collection<ReleaseSequence>(RELEASE_SEQUENCES);
     const counters = new Map((await sequences.find({}).toArray()).map((s) => [s._id, s.last]));
@@ -161,7 +162,11 @@ export async function numberExistingReleases(
     return { plan, refused };
 }
 
-async function releaseCandidates(db: Db, session?: ClientSession): Promise<ReleaseCandidate[]> {
+async function releaseCandidates(
+    db: Db,
+    session?: ClientSession,
+    freezePublications: string[] = []
+): Promise<ReleaseCandidate[]> {
     const projects = await db
         .collection('projects')
         .find({}, { projection: { stages: 1, publishedCommitId: 1 }, session })
@@ -223,25 +228,41 @@ async function releaseCandidates(db: Db, session?: ClientSession): Promise<Relea
             projectId: unknown;
             stageId: string;
             createdAt: number | Date;
+            legacyPublishedFrom?: string;
             releaseNumber?: number;
         }>(
             {
                 // Withdrawn publications can outlive their audit history.
                 $or: [
-                    { _id: { $in: ids.map((id) => new ObjectId(id)) } },
-                    { releaseNumber: { $exists: true } }
+                    { _id: { $in: freezePublications.map((id) => new ObjectId(id)) } },
+                    {
+                        isMutableHead: { $ne: true },
+                        $or: [
+                            { _id: { $in: ids.map((id) => new ObjectId(id)) } },
+                            { legacyPublishedFrom: { $exists: true } },
+                            { releaseNumber: { $exists: true } }
+                        ]
+                    }
                 ],
-                isMutableHead: { $ne: true },
                 isAutoSave: { $ne: true }
             },
-            { projection: { projectId: 1, stageId: 1, createdAt: 1, releaseNumber: 1 }, session }
+            {
+                projection: {
+                    projectId: 1,
+                    stageId: 1,
+                    createdAt: 1,
+                    legacyPublishedFrom: 1,
+                    releaseNumber: 1
+                },
+                session
+            }
         )
         .toArray();
     return rows.map((r) => ({
         id: r._id.toHexString(),
         projectId: String(r.projectId),
         stageId: commitStage(r),
-        firstPublishedAt: firstPublished.get(r._id.toHexString()),
+        firstPublishedAt: firstPublished.get(r.legacyPublishedFrom ?? r._id.toHexString()),
         createdAt: r.createdAt instanceof Date ? r.createdAt.getTime() : Number(r.createdAt),
         ...(Object.hasOwn(r, 'releaseNumber') ? { releaseNumber: r.releaseNumber ?? NaN } : {})
     }));

@@ -549,3 +549,87 @@ rehearsal(
             );
     }
 );
+
+rehearsal(
+    'main mutable publication freezes once for the stage, Gallery and signage while the editor retains its head',
+    async (db) => {
+        const projectId = new ObjectId(),
+            head = new ObjectId(),
+            earlier = new ObjectId();
+        const layout = { columns: 2, rows: 1, screenWidth: 1920, screenHeight: 1080 };
+        const content = {
+            slides: [
+                {
+                    id: 'a',
+                    name: 'A',
+                    order: 0,
+                    layers: [{ type: 'background', backgroundType: 'waves' }]
+                }
+            ]
+        };
+        await db.collection('projects').insertOne({
+            _id: projectId,
+            _version: 2,
+            defaultStageId: 'main',
+            stages: [{ id: 'main', layout, headCommitId: head, publishedCommitId: head }]
+        });
+        const commits = db.collection('commits');
+        await commits.insertMany(
+            [head, earlier].map((_id, i) => ({
+                _id,
+                projectId,
+                stageId: 'main',
+                createdAt: i + 1,
+                _version: 3,
+                content,
+                isMutableHead: i === 0,
+                isAutoSave: false
+            }))
+        );
+        await db.collection('audits').insertMany(
+            [earlier, head].map((id, i) => ({
+                _version: 2,
+                action: 'STAGE_PUBLISHED',
+                changes: { publishedCommitId: String(id) },
+                createdAt: i + 10
+            }))
+        );
+        await db.collection('walls').insertMany(
+            ['gallery', 'signage', 'live'].map((boundSource) => ({
+                _version: 2,
+                wallId: boundSource,
+                boundSource,
+                boundProjectId: String(projectId),
+                boundCommitId: String(head),
+                boundSlideId: 'a'
+            }))
+        );
+        expect(await planUpgrade(db)).toMatchObject({
+            failures: [],
+            releases: 2,
+            freezePublications: [String(head)]
+        });
+        expect(await commits.countDocuments()).toBe(2);
+        await apply(db);
+        const stage = (await db.collection('projects').findOne({}))!.stages[0];
+        expect(String(stage.headCommitId)).toBe(String(head));
+        const snapshot = stage.publishedCommitId;
+        expect(String(snapshot)).not.toBe(String(head));
+        expect(await commits.findOne({ _id: snapshot })).toMatchObject({
+            content,
+            legacyPublishedFrom: String(head),
+            releaseNumber: 2,
+            isMutableHead: false
+        });
+        const editor = await commits.findOne({ _id: head });
+        expect(String(editor!.parentId)).toBe(String(snapshot));
+        expect(editor!.content.slideSchema).toBe(2);
+        expect(
+            await db.collection('walls').countDocuments({ boundCommitId: String(snapshot) })
+        ).toBe(2);
+        expect(await db.collection('walls').countDocuments({ boundCommitId: null })).toBe(1);
+        const saved = await bytes(db, 'commits');
+        await apply(db);
+        expect(await bytes(db, 'commits')).toEqual(saved);
+    }
+);

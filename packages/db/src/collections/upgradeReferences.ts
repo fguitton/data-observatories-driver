@@ -87,7 +87,8 @@ export async function inspectHistory(db: Db, failures: string[]) {
 /** Mirror the runner's published-format lookup using projections with no read-time writes. */
 export async function inspectSignage(
     db: Db,
-    loops: AsyncIterable<PublicDoc<SignageSlideshowDocument>>
+    loops: AsyncIterable<PublicDoc<SignageSlideshowDocument>>,
+    freezePublications: string[] = []
 ) {
     const warnings: string[] = [],
         review: string[] = [];
@@ -135,7 +136,9 @@ export async function inspectSignage(
                     _id: new ObjectId(published),
                     projectId: row._id,
                     'content.slides.id': entry.slideId,
-                    isMutableHead: { $ne: true },
+                    ...(freezePublications.includes(published)
+                        ? {}
+                        : { isMutableHead: { $ne: true } }),
                     isAutoSave: { $ne: true }
                 },
                 { projection: { stageId: 1 } }
