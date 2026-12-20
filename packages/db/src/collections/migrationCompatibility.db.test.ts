@@ -699,8 +699,18 @@ rehearsal(
         await start();
         await db.collection('user').insertOne({ email: 'another@outside.test', role: 'user' });
         await assert.rejects(start(), /first-admin claim/);
-        await db.collection('user').updateOne({ email }, { $set: { role: 'admin' } });
+        const users = db.collection('user');
+        await users.updateOne({ email }, { $set: { role: 'admin', banned: true } });
+        await assert.rejects(start(), /No usable administrator/);
+        await users.updateOne({ email }, { $set: { banExpires: new Date(Date.now() + 60000) } });
+        await assert.rejects(start(), /No usable administrator/);
+        await users.updateOne({ email }, { $set: { banExpires: new Date(0) } });
         await start();
+        await users.updateOne({ email }, { $unset: { banExpires: '' } });
+        await assert.rejects(start(), /No usable administrator/);
+        await users.updateOne({ email: 'another@outside.test' }, { $set: { role: 'admin' } });
+        await start();
+        expect((await users.findOne({ email }))?.banned).toBe(true);
         expect((await config.findOne({ key: 'auth.allowedDomains' }))!.value).toEqual([]);
     }
 );

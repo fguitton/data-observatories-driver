@@ -103,28 +103,47 @@ export async function inspectConfiguration(db: Db, failures: string[], runtime?:
     }
     // A verified bootstrap can finish before Better Auth creates the first account.
     // Keep the claimed address eligible across restarts, never reopen setup on a restore.
-    const admin = await db
+    // Match Better Auth's expiry check without clearing bans or changing accounts.
+    const available = (user: Record<string, unknown>) =>
+        !user.banned ||
+        (!!user.banExpires && new Date(user.banExpires as string | number).getTime() < Date.now());
+    let hasAdmin = false,
+        admin = false;
+    for await (const account of db
         .collection('user')
-        .findOne({ role: 'admin' }, { projection: { _id: 1 } });
+        .find({ role: 'admin' }, { projection: { email: 1, banned: 1, banExpires: 1 } })) {
+        hasAdmin = true;
+        if (available(account) && z.email().safeParse(account.email).success) {
+            admin = true;
+            break;
+        }
+    }
+    if (hasAdmin && !admin)
+        failures.push(
+            'No usable administrator. Restore a sign-in address and check account suspensions before startup.'
+        );
     const completed = values.get('bootstrap.completedAt');
     if (seen.has('bootstrap.completedAt') && !completed)
         failures.push(
             'Invalid bootstrap.completedAt. Restore the original bootstrap configuration.'
         );
-    if (completed && !admin) {
+    if (completed && !hasAdmin) {
         const claim = values.get(FIRST_ADMIN_EMAIL_KEY);
         const verified = values.get('bootstrap.smtpVerifiedAt');
+        const account = await db
+            .collection('user')
+            .findOne({}, { projection: { email: 1, banned: 1, banExpires: 1 } });
         const pending =
             typeof claim === 'string' &&
             z.email().safeParse(claim).success &&
             typeof verified === 'string' &&
             Number.isFinite(Date.parse(verified)) &&
-            !(await db
-                .collection('user')
-                .findOne(
-                    { $or: [{ email: { $ne: claim.toLowerCase() } }, { banned: true }] },
-                    { projection: { _id: 1 } }
-                ));
+            (!account ||
+                (account.email === claim.toLowerCase() &&
+                    available(account) &&
+                    !(await db
+                        .collection('user')
+                        .findOne({ _id: { $ne: account._id } }, { projection: { _id: 1 } }))));
         if (!pending)
             failures.push(
                 'Completed bootstrap without an administrator or verified first-admin claim. Restore the original administrator and configuration before startup.'
