@@ -1,0 +1,260 @@
+import { expect, test } from 'bun:test';
+
+import { CommitsCollection, VersionsCollection } from '@repo/db/collections';
+import { workspaceCollections } from '@repo/db/project-library';
+import { MongoClient, ObjectId } from 'mongodb';
+
+import type { WorkspaceDocuments } from '../collections';
+import { commitFiles, history } from './git';
+import type { MergeDeps } from './mergeIntoMain';
+import { noChanges, saveVersion } from './saveVersion';
+import { repository, WorkspaceError } from './store';
+
+const uri = process.env.LIBRARY_TEST_MONGO;
+// CI provides a replica set. A missing URI there must fail instead of skipping.
+if (process.env.CI && !uri) throw Error('Set LIBRARY_TEST_MONGO to a disposable replica set');
+
+type Slides = Parameters<CommitsCollection['updateSlides']>[1];
+const slide = (id: string, name: string, layers: Slides[number]['layers'] = []) => ({
+    id,
+    order: 0,
+    name,
+    layers
+});
+
+async function withDb(work: (db: ReturnType<MongoClient['db']>) => Promise<void>) {
+    const client = new MongoClient(uri!);
+    const db = client.db('save_version_' + new ObjectId());
+    try {
+        await work(db);
+    } finally {
+        await db.dropDatabase();
+        await client.close();
+    }
+}
+
+/** A project with two formats on main, each with a saved first version, and code. */
+async function setUp(db: ReturnType<MongoClient['db']>) {
+    const commits = new CommitsCollection(db);
+    const versions = new VersionsCollection(db);
+    const stored = workspaceCollections<WorkspaceDocuments>(db);
+    const project = String(new ObjectId());
+    const repo = repository(stored, null, project);
+    const build = { fails: null as WorkspaceError | null, runs: 0 };
+    // A fault to inject: the version write fails after the commit and snapshots were written.
+    const fault = { versionWrite: false };
+    const deps: MergeDeps = {
+        workspace: stored,
+        storage: null,
+        commits,
+        versions: {
+            ensureIndexes: () => versions.ensureIndexes(),
+            newId: () => versions.newId(),
+            setBuild: (id, result) => versions.setBuild(id, result),
+            stage: (session, id, data) => {
+                if (fault.versionWrite) throw Error('The server stopped.');
+                return versions.stage(session, id, data);
+            }
+        },
+        flush: async () => true,
+        serialize: (_id, task) => task(),
+        relay: () => {},
+        build: async () => {
+            build.runs++;
+            if (build.fails) throw build.fails;
+            return [{ kind: 'slide', name: 'Globe' }];
+        },
+        announce: async () => {}
+    };
+    const heads: Record<string, string> = {};
+    for (const stage of ['wide', 'tall']) {
+        const head = await commits.insert({
+            projectId: project,
+            stageId: stage,
+            parentId: null,
+            authorEmail: 'editor@example.test',
+            message: 'HEAD',
+            content: { slides: [slide('intro', 'Intro')] },
+            isAutoSave: false,
+            isMutableHead: true
+        });
+        const row = (await commits.findById(head.id))!;
+        await commits.saveHeadSnapshot(head.id, row.contentRevision ?? 0, {
+            projectId: project,
+            stageId: stage,
+            parentId: null,
+            authorEmail: 'editor@example.test',
+            message: 'Start',
+            content: row.content,
+            isAutoSave: false,
+            isMutableHead: false
+        });
+        heads[stage] = head.id;
+    }
+    await commitFiles(
+        repo,
+        { ...(await repo.head()), files: [await repo.entry('src/a.ts', 'one\n')], dirty: true },
+        'Start'
+    );
+    const info = {
+        id: project,
+        stages: [
+            { id: 'wide', name: 'Wide', headCommitId: heads.wide },
+            { id: 'tall', name: 'Tall', headCommitId: heads.tall }
+        ]
+    };
+    async function edit(stage: string, slides: Slides) {
+        const row = (await commits.findById(heads[stage]))!;
+        await commits.updateSlides(heads[stage], slides, row.contentRevision ?? 0);
+    }
+    async function editCode(text: string) {
+        const head = await repo.head();
+        await repo.save(head, { files: [await repo.entry('src/a.ts', text)], dirty: true });
+    }
+    const save = (message: string) =>
+        saveVersion(deps, { project: info, branch: '', actor: 'amira@example.test', message });
+    return { commits, versions, repo, deps, info, heads, build, fault, edit, editCode, save };
+}
+
+test.skipIf(!uri)(
+    'Save version saves the slides of every format and the code as one version (VER-01, VER-07)',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            const before = await t.repo.head();
+            await t.edit('wide', [slide('intro', 'New title')]);
+            await t.editCode('two\n');
+
+            const saved = (await t.save('New title and code'))!;
+
+            // The code became the next Git commit on main, with the note as its message.
+            const code = await t.repo.head();
+            expect(code.dirty).toBe(false);
+            expect(code.commit).not.toBe(before.commit);
+            expect((await history(t.repo, code))[0]).toBe(code.commit + ' New title and code');
+            // Each format's slides are a snapshot naming the version, and the version names both.
+            const version = (await t.versions.findById(saved.id))!;
+            expect(version).toMatchObject({
+                projectId: t.info.id,
+                branch: '',
+                kind: 'save',
+                git: true,
+                message: 'New title and code',
+                authorEmail: 'amira@example.test',
+                sourceCommit: code.commit,
+                build: { status: 'passed' }
+            });
+            expect(version.snapshots.map((s) => s.stageId)).toEqual(['wide', 'tall']);
+            for (const { stageId, commitId } of version.snapshots) {
+                const snapshot = (await t.commits.findById(commitId))!;
+                expect(snapshot).toMatchObject({
+                    stageId,
+                    versionId: saved.id,
+                    isMutableHead: false,
+                    message: 'New title and code'
+                });
+                expect((await t.commits.findById(t.heads[stageId]))!.parentId).toBe(commitId);
+            }
+            const wide = (await t.commits.findById(version.snapshots[0].commitId))!;
+            expect(wide.content.slides[0].name).toBe('New title');
+        })
+);
+
+test.skipIf(!uri)(
+    'slides alone are a version on the commit main is on, so the Git ref does not move (decision 2)',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            const before = await t.repo.head();
+            await t.edit('tall', [slide('intro', 'Taller title')]);
+
+            const saved = (await t.save(''))!;
+
+            expect(await t.repo.head()).toEqual(before);
+            expect(saved).toMatchObject({ git: false, sourceCommit: before.commit, code: null });
+            expect(await t.versions.findById(saved.id)).toMatchObject({
+                git: false,
+                message: 'Saved in Studio',
+                sourceCommit: before.commit
+            });
+        })
+);
+
+test.skipIf(!uri)(
+    'with nothing new since the last version, nothing is saved and the refusal names it',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            expect(await t.save('Nothing')).toBeNull();
+            expect(await t.versions.count()).toBe(0);
+            expect((await noChanges(t.deps, t.info, '', 'wide')).message).toBe(
+                'No changes since version 1.'
+            );
+            await t.editCode('two\n');
+            await t.save('Code only');
+            expect((await noChanges(t.deps, t.info, '', 'tall')).message).toBe(
+                'No changes since version 2.'
+            );
+            expect(await t.save('Again')).toBeNull();
+        })
+);
+
+test.skipIf(!uri)(
+    'a version whose code does not build is saved with its build failed (VER-12)',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            await t.editCode('broken(\n');
+            t.build.fails = new WorkspaceError(
+                'src/a.ts:1:7: Expected ")" but found end of file',
+                422
+            );
+
+            const saved = (await t.save('Broken'))!;
+
+            const failed = {
+                status: 'failed' as const,
+                error: 'src/a.ts:1:7: Expected ")" but found end of file'
+            };
+            expect(saved.build).toEqual(failed);
+            expect((await t.versions.findById(saved.id))!.build).toEqual(failed);
+            // A slide naming a program the code lacks fails the build too.
+            t.build.fails = null;
+            await t.edit('wide', [
+                { ...slide('intro', 'Intro'), program: { kind: 'slide', name: 'Missing' } }
+            ]);
+            expect((await t.save('Program'))!.build).toEqual({
+                status: 'failed',
+                error: 'Intro needs slide/Missing'
+            });
+            // Git being busy is not a failed build: the version stays pending.
+            t.build.fails = new WorkspaceError('Git is busy', 503);
+            await t.edit('wide', [slide('intro', 'Later')]);
+            const busy = (await t.save('Busy'))!;
+            expect((await t.versions.findById(busy.id))!.build).toEqual({ status: 'pending' });
+        })
+);
+
+test.skipIf(!uri)(
+    'the commit, the snapshots and the version land together or not at all (VER-01)',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            await t.edit('wide', [slide('intro', 'New title')]);
+            await t.editCode('two\n');
+            const code = await t.repo.head();
+            const wide = (await t.commits.findById(t.heads.wide))!;
+            t.fault.versionWrite = true;
+
+            expect(await t.save('Lost').catch((e: Error) => e.message)).toBe('The server stopped.');
+
+            expect(await t.repo.head()).toEqual(code);
+            expect((await t.commits.findById(t.heads.wide))!).toMatchObject({
+                parentId: wide.parentId,
+                contentRevision: wide.contentRevision
+            });
+            expect(await t.commits.count({ versionId: { $exists: true } })).toBe(0);
+            expect(await t.versions.count()).toBe(0);
+            expect(t.build.runs).toBe(0);
+        })
+);

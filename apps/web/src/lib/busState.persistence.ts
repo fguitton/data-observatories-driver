@@ -99,7 +99,7 @@ export async function executeScopeCleanup(scopeId: ScopeId) {
 
     // Auto-save if dirty
     if (scope.dirty && !scope.retired) {
-        const result = await saveScope(scopeId, 'Auto-save before scope cleanup', true);
+        const result = await saveScope(scopeId, 'Auto-save before scope cleanup');
         if (
             scopedState.get(scopeId) !== scope ||
             editorsByScope.get(scopeId)?.size ||
@@ -272,7 +272,6 @@ export async function seedScopeFromDb(scopeId: ScopeId): Promise<boolean> {
 export async function buildSlidesSnapshot(
     scope: ScopeState,
     headCommitId: string | null,
-    checkpoint?: Map<ScopeState, number>,
     loadedHead?: Pick<CommitDocument, 'content'>,
     records?: Map<string, Checkpoint>
 ): Promise<Array<{ id: string; order: number; name: string; layers: Layer[] }>> {
@@ -290,17 +289,9 @@ export async function buildSlidesSnapshot(
 
     if (!existingSlides.some((s) => s.id === scope.slideId))
         throw new Error('Slide no longer exists');
-    const live = new Map([[scope.slideId, scope]]);
-    if (checkpoint) {
-        for (const other of scopedState.values()) {
-            if (other.commitId === headCommitId && other.dirty && other !== scope)
-                live.set(other.slideId, other);
-        }
-    }
     return existingSlides.map((slide) => {
-        const source = live.get(slide.id);
+        const source = slide.id === scope.slideId ? scope : undefined;
         if (!source) return slide;
-        checkpoint?.set(source, captureScopeRevision(source));
         const canvas = canvasFor(source);
         const record = records?.get(slide.id);
         if (
@@ -357,31 +348,29 @@ export function runCommitPersistenceTask<Result>(
     return commitWriteQueue.run(commitId, task);
 }
 
+/**
+ * Stores a slide's live edits in its working copy. *Save version* makes versions from working
+ * copies once every gateway has stored its edits (`server/workspace/saveVersion.ts`).
+ */
 export async function saveScope(
     scopeId: ScopeId,
-    message: string,
-    isAutoSave: boolean,
-    authorEmail?: string | null
-): Promise<{ success: boolean; commitId?: string; error?: string }> {
+    message: string
+): Promise<{ success: boolean; error?: string }> {
     const scope = scopedState.get(scopeId);
     if (!scope) return { success: false, error: 'Scope not found' };
 
     // The head commit is resolved inside the write. When the scope has none yet,
     // fall back to the project so we still serialize, just more coarsely.
     const key = scope.commitId || `project:${scope.projectId}`;
-    return commitWriteQueue.run(key, () =>
-        writeScope(scopeId, scope, message, isAutoSave, authorEmail)
-    );
+    return commitWriteQueue.run(key, () => writeScope(scopeId, scope, message));
 }
 
 async function writeScope(
     scopeId: ScopeId,
     scope: ScopeState,
     message: string,
-    isAutoSave: boolean,
-    authorEmail?: string | null,
     retries = 3
-): Promise<{ success: boolean; commitId?: string; error?: string }> {
+): Promise<{ success: boolean; error?: string }> {
     // Captured before the snapshot is read, so a mutation arriving afterwards is
     // never mistaken for one this write included.
     if (scope.retired) return { success: false, error: 'Slide deleted' };
@@ -399,7 +388,6 @@ async function writeScope(
             headId = stage.headCommitId;
         }
 
-        const checkpoint = isAutoSave ? undefined : new Map<ScopeState, number>();
         const currentHead = await dbCol.commits.readCanvasHead(headId);
         if (!currentHead) return { success: false, error: 'HEAD commit not found' };
         syncList(scope, currentHead);
@@ -407,64 +395,23 @@ async function writeScope(
         if (!currentHead.isMutableHead || currentHead.projectId !== scope.projectId)
             throw Error('Expected an editable working copy');
         const records = new Map(currentHead.checkpoints.map((c) => [c.slideId, c]));
-        const updatedSlides = await buildSlidesSnapshot(
-            scope,
-            headId,
-            checkpoint,
-            currentHead,
-            records
-        );
+        const updatedSlides = await buildSlidesSnapshot(scope, headId, currentHead, records);
         const checkpoints = updatedSlides.flatMap((s) => records.get(s.id) ?? []);
 
-        if (isAutoSave) {
-            // Update the mutable HEAD in place
-            await dbCol.commits.updateSlides(
-                headId,
-                updatedSlides as CommitDocument['content']['slides'],
-                expected,
-                message,
-                checkpoints
-            );
-            baselines.set(
-                scope,
-                fingerprint(updatedSlides.find((s) => s.id === scope.slideId)!.layers)
-            );
-            revisions.set(scope, expected + 1);
-            markScopePersisted(scope, persistedRevision);
-            return { success: true };
-        }
-
-        // Manual save: create an immutable snapshot and persist the same working copy.
-        // Preserve HEAD's current parentId chain on the snapshot
-        const snapshotId = await dbCol.commits.saveHeadSnapshot(
+        await dbCol.commits.updateSlides(
             headId,
+            updatedSlides as CommitDocument['content']['slides'],
             expected,
-            {
-                projectId: scope.projectId,
-                stageId: currentHead.stageId,
-                workspaceBranch: currentHead.workspaceBranch,
-                parentId: currentHead.parentId ?? null,
-                authorEmail:
-                    typeof authorEmail === 'string' && authorEmail.trim().length > 0
-                        ? authorEmail.trim()
-                        : null,
-                message,
-                content: { slides: updatedSlides },
-                isAutoSave: false,
-                isMutableHead: false
-            },
+            message,
             checkpoints
         );
-
-        for (const [saved, revision] of checkpoint ?? []) {
-            baselines.set(
-                saved,
-                fingerprint(updatedSlides.find((s) => s.id === saved.slideId)!.layers)
-            );
-            revisions.set(saved, expected + 1);
-            markScopePersisted(saved, revision);
-        }
-        return { success: true, commitId: snapshotId };
+        baselines.set(
+            scope,
+            fingerprint(updatedSlides.find((s) => s.id === scope.slideId)!.layers)
+        );
+        revisions.set(scope, expected + 1);
+        markScopePersisted(scope, persistedRevision);
+        return { success: true };
     } catch (err) {
         if (
             retries > 0 &&
@@ -472,7 +419,7 @@ async function writeScope(
             err instanceof Error &&
             err.message.startsWith('Working copy changed during save')
         )
-            return writeScope(scopeId, scope, message, isAutoSave, authorEmail, retries - 1);
+            return writeScope(scopeId, scope, message, retries - 1);
         console.error(`[Bus] saveScope failed for ${scopeLabel(scopeId)}:`, err);
         return { success: false, error: String(err) };
     }
@@ -493,7 +440,7 @@ export function persistScopeNow(
     reason: string,
     onSettled?: (result: { success: boolean; error?: string }) => void
 ): void {
-    void saveScope(scopeId, reason, true)
+    void saveScope(scopeId, reason)
         .then((result) => {
             if (!result.success) {
                 console.error(
@@ -596,7 +543,7 @@ export async function reconcileCanvases() {
     for (const [id, scope] of active) {
         if (scopedState.get(id) !== scope || scope.retired) continue;
         if (scope.dirty) {
-            const outcome = await saveScope(id, 'Canvas checkpoint', true);
+            const outcome = await saveScope(id, 'Canvas checkpoint');
             if (!outcome.success) console.warn('[Canvas] Checkpoint deferred', outcome.error);
             continue;
         }

@@ -159,33 +159,61 @@ function revised(base: Head, files: Head['files']) {
         ...(identity ? { identity } : {})
     }));
 }
+/** Writes the shared draft as a Git tree and commit on top of the head's commit. */
+async function writeCommit(repo: Repository, base: Head, git: Git, message: string) {
+    const index = [];
+    for (const f of base.files) {
+        const oid = (await git(['hash-object', '-w', '--stdin'], await repo.read(f.hash)))
+            .toString()
+            .trim();
+        index.push('100644 ' + oid + '\t' + checkPath(f.path) + '\0');
+    }
+    await git(['update-index', '-z', '--index-info'], index.join(''));
+    const tree = (await git(['write-tree'])).toString().trim();
+    return (
+        await git(
+            ['commit-tree', tree, ...(base.commit ? ['-p', base.commit] : [])],
+            message + '\n'
+        )
+    )
+        .toString()
+        .trim();
+}
+function checkMessage(base: Head, message: string) {
+    if (!base.dirty || !message.trim() || message.length > 500)
+        throw new WorkspaceError('Provide changes and a commit message');
+}
 export function commitFiles(
     repo: Repository,
     base: Head,
     message: string,
     initialize?: InitialCommit
 ) {
-    if (!base.dirty || !message.trim() || message.length > 500)
-        throw new WorkspaceError('Provide changes and a commit message');
-    return withRepo(repo, base, async (git) => {
-        const index = [];
-        for (const f of base.files) {
-            const oid = (await git(['hash-object', '-w', '--stdin'], await repo.read(f.hash)))
-                .toString()
-                .trim();
-            index.push('100644 ' + oid + '\t' + checkPath(f.path) + '\0');
-        }
-        await git(['update-index', '-z', '--index-info'], index.join(''));
-        const tree = (await git(['write-tree'])).toString().trim();
-        const commit = (
-            await git(
-                ['commit-tree', tree, ...(base.commit ? ['-p', base.commit] : [])],
-                message + '\n'
-            )
+    checkMessage(base, message);
+    return withRepo(repo, base, async (git) =>
+        advance(
+            repo,
+            base,
+            git,
+            await writeCommit(repo, base, git, message),
+            base.files,
+            initialize
         )
-            .toString()
-            .trim();
-        return advance(repo, base, git, commit, base.files, initialize);
+    );
+}
+/**
+ * The shared draft as a Git commit, written to storage but not yet on the branch (VER-08): the
+ * caller moves the head with `repo.stage` in its own transaction, so a version and its commit
+ * land together. Objects written for a transaction that then fails are unreferenced and harmless.
+ */
+export function prepareCommit(repo: Repository, base: Head, message: string) {
+    checkMessage(base, message);
+    return withRepo(repo, base, async (git) => {
+        const commit = await writeCommit(repo, base, git, message);
+        const pack = await repo.put(
+            await git(['pack-objects', '--stdout', '--revs'], commit + '\n')
+        );
+        return { commit, pack, dirty: false, files: revised(base, base.files) };
     });
 }
 export function history(repo: Repository, base: Head) {

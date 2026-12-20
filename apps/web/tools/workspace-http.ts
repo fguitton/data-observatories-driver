@@ -438,10 +438,8 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
         version: v.version,
         text: 'export const n=1;'
     });
-    const saved = await request(prefix + 'commits', 'POST', {
-        version: draft.version,
-        message: 'Studio change'
-    });
+    assert.equal(draft.dirty, true);
+    const saved = (await request(prefix + 'versions', 'POST', { message: 'Studio change' })).tree;
     await command('pull', '--ff-only');
     assert.equal(await command('rev-parse', 'HEAD'), saved.commit);
     assert.equal((await request('settings')).value.schedules.refresh, 60);
@@ -462,10 +460,10 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
         version: restored.version,
         text: scaffold('slide', 'Globe').text
     });
-    const committed = await request(forkPath + 'commits', 'POST', {
-        version: files.version,
-        message: 'Add branch slide'
-    });
+    assert.equal(files.dirty, true);
+    const committed = (
+        await request(forkPath + 'versions', 'POST', { message: 'Add branch slide' })
+    ).tree;
     assert.notEqual(committed.commit, original.commit);
     assert.equal((await repo.head()).commit, original.commit);
     assert.equal((await request(forkPath + 'backgrounds')).entries[0].name, 'Globe');

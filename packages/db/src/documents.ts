@@ -93,6 +93,8 @@ export interface CommitDocument {
     parentId: string | null;
     /** A merge version's second parent: the branch version merged into this one (VER-20). */
     mergeParentId?: string;
+    /** The paired version a saved snapshot belongs to (VER-01): its code and build. */
+    versionId?: string;
     authorEmail: string | null;
     message: string;
     content: {
@@ -133,6 +135,35 @@ export interface CommitDocument {
     releaseNumber?: number;
     createdAt: number;
     updatedAt?: number;
+}
+
+/** How a version's code and slides built (VER-12). Only a version that built can be published. */
+export type VersionBuild =
+    | { status: 'pending' }
+    | { status: 'passed' }
+    | { status: 'failed'; error: string };
+
+/**
+ * One version of a project on one branch (VER-01): the slides of every format and the code, saved
+ * together, so one version means both. Each format's slides are a saved snapshot commit, which
+ * names this version back in `versionId`. `sourceCommit` is the Git commit the version sits on;
+ * `git` says whether this version made that commit (code saved in Studio, a merge) or sits on the
+ * commit it found (slides and settings only). Projects with no code have no commit.
+ */
+export interface VersionDocument {
+    _id: ObjectId;
+    id: string;
+    projectId: string;
+    /** The workspace branch key; '' is main. */
+    branch: string;
+    kind: 'save' | 'merge';
+    git: boolean;
+    message: string;
+    authorEmail: string;
+    snapshots: Array<{ stageId: string; commitId: string }>;
+    sourceCommit: string | null;
+    build: VersionBuild;
+    createdAt: number;
 }
 
 export interface AssetDocument {

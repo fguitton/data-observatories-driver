@@ -147,16 +147,16 @@ export async function selectLayer(page: Page, name: string) {
 }
 
 /**
- * ⌘S opens *Save version* (STU-P-46); saving with its default note makes the version. Like the
- * bar's Save version button, the shortcut does nothing while an earlier save is still running.
+ * ⌘S opens *Save version* (STU-P-46); saving with its default note makes one version of the
+ * slides and the code (VER-07), and the dialog closes once it is saved. Like the bar's Save
+ * version button, the shortcut does nothing while an earlier save is still running.
  */
 export async function saveVersion(page: Page): Promise<void> {
     await expect(page.getByRole('button', { name: 'Save version', exact: true })).toBeEnabled();
     await page.keyboard.press('ControlOrMeta+s');
-    await page
-        .getByRole('dialog', { name: 'Save version' })
-        .getByRole('button', { name: 'Save version' })
-        .click();
+    const dialog = page.getByRole('dialog', { name: 'Save version' });
+    await dialog.getByRole('button', { name: 'Save version' }).click();
+    await expect(dialog).toBeHidden({ timeout: 20000 });
 }
 
 /**

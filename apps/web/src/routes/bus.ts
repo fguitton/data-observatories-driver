@@ -786,14 +786,8 @@ if (process.__AUTO_SAVE_INTERVAL__) clearInterval(process.__AUTO_SAVE_INTERVAL__
 process.__AUTO_SAVE_INTERVAL__ = setInterval(() => {
     for (const [scopeId, scope] of scopedState) {
         if (scope.dirty && !scope.retired) {
-            saveScope(scopeId, 'Auto-save', true).then((result) => {
-                if (result.success) {
-                    broadcastToEditors(scopeId, {
-                        type: 'stage_save_response',
-                        success: true,
-                        commitId: result.commitId
-                    });
-                } else {
+            saveScope(scopeId, 'Auto-save').then((result) => {
+                if (!result.success) {
                     console.error(
                         `[Bus] Auto-save failed for scope ${scopeLabel(scopeId)}:`,
                         result.error
@@ -839,7 +833,7 @@ lifecycle.__stopVizzyBus = async () => {
     const saves = [...scopedState]
         .filter(([, s]) => s.dirty && !s.retired)
         .map(async ([id]) => {
-            const result = await saveScope(id, 'Auto-save', true);
+            const result = await saveScope(id, 'Auto-save');
             if (!result.success) throw Error('Final scope save failed');
         });
     const results = await Promise.allSettled([

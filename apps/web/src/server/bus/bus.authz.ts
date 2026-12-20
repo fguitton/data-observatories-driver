@@ -38,7 +38,7 @@ export const WS_MUTATION_MESSAGE_TYPES = new Set([
     'update_slides',
     'reboot',
     'stage_dirty',
-    'stage_save',
+    'confirm_edits',
     'record_colour',
     'switch_scope',
     'bind_wall',
@@ -66,7 +66,7 @@ export const EDIT_PROJECT_MESSAGE_TYPES = new Set([
     'seed_scope',
     'update_slides',
     'stage_dirty',
-    'stage_save',
+    'confirm_edits',
     'record_colour',
     'request_bind_wall'
 ]);

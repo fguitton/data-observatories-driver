@@ -20,7 +20,6 @@ import {
     validateBranch,
     pinnedFiles,
     createSourceBranch,
-    commitFiles,
     gitHttp,
     history,
     limitedBody
@@ -42,6 +41,7 @@ import { program, pin } from './program';
 import { freeze, review } from './review';
 import { runsProjectCode, startsTestRuns } from './runAccess';
 import { controlTask } from './runs';
+import { noChanges, numbers, saveVersion } from './saveVersion';
 import { openWorkspace, settings, updateSettings } from './settings';
 import { repository, WorkspaceError, conflict, digest, editorLimit, type Head } from './store';
 import { workspaceWriteRefusal } from './writeAccess';
@@ -65,6 +65,7 @@ async function mergeDeps(): Promise<MergeDeps> {
             stageHeadSnapshot: (session, id, expected, snapshot, extra) =>
                 dbCol.commits.stageHeadSnapshot(session, id, expected, snapshot, extra)
         },
+        versions: dbCol.versions,
         flush: async (id) => (await flushPeers(id)) && (await flushLocal(id)),
         serialize: runCommitPersistenceTask,
         relay: (delta) => {
@@ -761,6 +762,44 @@ async function handleRequest(
                     throw error;
                 }
             }
+            if (path === 'versions' && method === 'POST') {
+                const input = z
+                    .object({
+                        message: z.string().max(500),
+                        /** The format on screen, which names the version's number. */
+                        format: z.string().max(100).optional()
+                    })
+                    .strict()
+                    .parse(JSON.parse(raw));
+                const deps = await mergeDeps();
+                const key = branch?.[1] ?? '';
+                const saved = await saveVersion(deps, {
+                    project,
+                    branch: key,
+                    actor: actor.email,
+                    message: input.message,
+                    record: (session) => audit.record(session, { branch: key })
+                });
+                if (!saved) throw await noChanges(deps, project, key, input.format);
+                if (saved.code)
+                    (await import('./studioBus')).announce(saved.code._id, {
+                        type: 'change',
+                        path: '',
+                        version: saved.code.version
+                    });
+                process.__BROADCAST_PROJECTS_CHANGED__?.(id);
+                const snapshot = saved.snapshots.find((s) => s.stageId === input.format);
+                const commits = snapshot
+                    ? await dbCol.commits.findByProjectStage(id, snapshot.stageId)
+                    : [];
+                return json({
+                    id: saved.id,
+                    number: snapshot ? (numbers(commits).get(snapshot.commitId) ?? null) : null,
+                    git: saved.git,
+                    build: saved.build,
+                    tree: saved.code ? summary(saved.code) : null
+                });
+            }
             const body = z
                 .object({
                     version: z.number().int(),
@@ -837,8 +876,8 @@ async function handleRequest(
                     );
                 // The experiment starts from main's saved versions, so its unsaved slides are
                 // saved first rather than left behind.
-                const savedSlides = branch
-                    ? 0
+                const savedFirst = branch
+                    ? null
                     : await saveMainSlides(
                           await mergeDeps(),
                           project,
@@ -846,7 +885,7 @@ async function handleRequest(
                           actor.email
                       );
                 const created = await createSourceBranch(repo, base, name);
-                return json({ key: created._id.slice(25), name, savedSlides });
+                return json({ key: created._id.slice(25), name, savedFirst: !!savedFirst });
             }
 
             if (path === 'review' && method === 'POST' && body.stageCommit)
@@ -906,15 +945,6 @@ async function handleRequest(
                 (await import('./studioBus')).announce(next._id, {
                     type: 'change',
                     path: file,
-                    version: next.version
-                });
-                return json(summary(next));
-            }
-            if (path === 'commits' && method === 'POST') {
-                const next = await commitFiles(repo, base, body.message ?? '');
-                (await import('./studioBus')).announce(next._id, {
-                    type: 'change',
-                    path: '',
                     version: next.version
                 });
                 return json(summary(next));

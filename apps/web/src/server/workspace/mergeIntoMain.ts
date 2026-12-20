@@ -1,4 +1,4 @@
-import type { PublicDoc } from '@repo/db/collections';
+import type { PublicDoc, VersionsCollection } from '@repo/db/collections';
 import type { CommitDocument } from '@repo/db/documents';
 import type { ClientSession } from 'mongodb';
 
@@ -6,12 +6,20 @@ import type { ObjectStore } from '~/lib/assetStorage';
 import { checkPrograms, requiresPrograms, type ProgramInfo } from '~/lib/releaseChecks';
 import { mergeSlides, type MergeChoices } from '~/lib/slideMerge';
 import { makeScopeLabel, type Layer } from '~/lib/types';
-import { divergence, tipOf, type Divergence, type GraphNode } from '~/lib/versionGraph';
+import { divergence, tipOf, type Divergence } from '~/lib/versionGraph';
 
 import { Canvas } from '../yjs/canvas';
 import { fingerprint } from '../yjs/canvasFingerprint';
 import { editIndex } from '../yjs/slideIndex';
 import { divergence as codeDivergence, mergeSource } from './git';
+import {
+    buildVersion,
+    holding,
+    numbers,
+    same,
+    saveVersion,
+    type SavedVersion
+} from './saveVersion';
 import { repository, WorkspaceError, type Head, type WorkspaceDB } from './store';
 
 type Slides = CommitDocument['content']['slides'];
@@ -26,7 +34,7 @@ export type CanvasDelta = {
     snapshot: false;
     bytes: string;
 };
-type Project = {
+export type Project = {
     id: string;
     stages: { id: string; name: string; headCommitId?: string | null; archivedAt?: unknown }[];
 };
@@ -58,6 +66,7 @@ export type MergeDeps = {
             }
         ): Promise<string>;
     };
+    versions: Pick<VersionsCollection, 'ensureIndexes' | 'newId' | 'stage' | 'setBuild'>;
     /** Confirms every gateway has stored its open editors' slide edits for a working copy. */
     flush(commitId: string): Promise<boolean>;
     /** Runs a task that rewrites a working copy, serialised with editors' saves. */
@@ -97,19 +106,6 @@ export class MergeRefused extends WorkspaceError {
     ) {
         super(message, 409);
     }
-}
-
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const saved = (c: GraphNode) => !c.isMutableHead && !c.isAutoSave;
-
-/** Saved versions are numbered per format, oldest first (as the Versions page numbers them). */
-function numbers(commits: Commit[]) {
-    return new Map(
-        commits
-            .filter(saved)
-            .sort((a, b) => Number(a.createdAt) - Number(b.createdAt))
-            .map((c, i) => [c.id, i + 1])
-    );
 }
 
 function workingCopies(commits: Commit[], mainHead: string) {
@@ -159,51 +155,16 @@ export async function branchDivergence(deps: MergeDeps, project: Project, stageI
 }
 
 /**
- * Saves main's unsaved slide edits in every format as versions, after every gateway has stored
- * its open editors' edits, so a new experiment starts with them (row 5). Returns how many formats
- * had edits to save.
+ * Saves main as a version before an experiment starts from it, so the experiment starts with
+ * main's latest slides (row 5). Returns the version, or null when main had nothing new.
  */
-export async function saveMainSlides(
+export function saveMainSlides(
     deps: MergeDeps,
     project: Project,
     message: string,
     actor: string
-) {
-    let saved = 0;
-    for (const stage of project.stages) {
-        if (stage.archivedAt || !stage.headCommitId) continue;
-        if (!(await deps.flush(stage.headCommitId)))
-            throw new WorkspaceError(
-                'Couldn’t confirm everyone’s latest slide edits. Try again.',
-                409
-            );
-        if (await saveUnsaved(deps, stage.headCommitId, message, actor)) saved++;
-    }
-    return saved;
-}
-
-/** Saves a working copy's unsaved edits as a version, so merging never loses them (Q9). */
-async function saveUnsaved(deps: MergeDeps, id: string, message: string, actor: string) {
-    return deps.serialize(id, async () => {
-        const head = await deps.commits.readCanvasHead(id);
-        if (!head?.isMutableHead) throw new WorkspaceError('This working copy no longer exists.');
-        const commits = await deps.commits.findByProjectStage(head.projectId, head.stageId);
-        const parent = commits.find((c) => c.id === head.parentId);
-        if (parent && saved(parent) && same(parent.content.slides, head.content.slides))
-            return false;
-        await deps.commits.saveHeadSnapshot(id, head.contentRevision ?? 0, {
-            projectId: head.projectId,
-            stageId: head.stageId,
-            ...(head.workspaceBranch ? { workspaceBranch: head.workspaceBranch } : {}),
-            parentId: head.parentId ?? null,
-            authorEmail: actor,
-            message,
-            content: head.content,
-            isAutoSave: false,
-            isMutableHead: false
-        });
-        return true;
-    });
+): Promise<SavedVersion | null> {
+    return saveVersion(deps, { project, branch: '', actor, message });
 }
 
 type Plan = {
@@ -214,12 +175,6 @@ type Plan = {
     main: Slides;
     merged: Slides;
 };
-
-/** Runs `task` while holding every working copy's save queue, in one order to avoid deadlock. */
-function holding<T>(deps: MergeDeps, ids: string[], task: () => Promise<T>): Promise<T> {
-    const [first, ...rest] = [...new Set(ids)].sort();
-    return first ? deps.serialize(first, () => holding(deps, rest, task)) : task();
-}
 
 /**
  * Main's working copy with the merged slides, ready to save: canvas records rebuilt for changed
@@ -328,14 +283,27 @@ export async function mergeIntoMain(
         );
     if (mainCode.dirty)
         throw new MergeRefused(
-            'Main has code changes that aren’t a version yet. Save them in Code, then merge.'
+            'Main has code changes that aren’t a version yet. Save a version on main, then merge.'
         );
     if (branchCode.dirty)
         throw new MergeRefused(
-            name + ' has code changes that aren’t a version yet. Save them in Code, then merge.'
+            name + ' has code changes that aren’t a version yet. Save a version there, then merge.'
         );
 
-    // Every format the branch has slides in, with both working copies' edits saved as versions.
+    // Both sides' unsaved edits are saved as versions first, so merging never loses them (Q9).
+    await saveVersion(deps, {
+        project,
+        branch: '',
+        actor,
+        message: 'Saved before merging ' + name
+    });
+    await saveVersion(deps, {
+        project,
+        branch: input.branch,
+        actor,
+        message: 'Saved before merging into main'
+    });
+    // Every format the branch has slides in.
     const formats = [];
     for (const stage of project.stages) {
         if (stage.archivedAt || !stage.headCommitId) continue;
@@ -344,15 +312,7 @@ export async function mergeIntoMain(
             stage.headCommitId
         );
         const own = branches.get(input.branch);
-        if (!own) continue;
-        for (const id of [stage.headCommitId, own.id])
-            if (!(await deps.flush(id)))
-                throw new MergeRefused(
-                    'Couldn’t confirm everyone’s latest slide edits. Try again.'
-                );
-        await saveUnsaved(deps, stage.headCommitId, 'Saved before merging ' + name, actor);
-        await saveUnsaved(deps, own.id, 'Saved before merging into main', actor);
-        formats.push({ stage, head: stage.headCommitId, own: own.id });
+        if (own) formats.push({ stage, head: stage.headCommitId, own: own.id });
     }
 
     const conflicts: MergeConflict[] = [];
@@ -456,6 +416,7 @@ export async function mergeIntoMain(
     // Everything main gets lands in one transaction: the merged slides in every format, the
     // merged code, the record of who merged, and the experiment archived. A failure anywhere
     // leaves main and the experiment as they were.
+    const versionId = deps.versions.newId();
     const { ids, moved, prepared } = await holding(
         deps,
         plans.map((p) => p.head),
@@ -465,7 +426,7 @@ export async function mergeIntoMain(
             return deps.workspace.client.withSession((session) =>
                 session.withTransaction(
                     async () => {
-                        const ids = [];
+                        const ids: string[] = [];
                         for (const p of prepared)
                             ids.push(
                                 await deps.commits.stageHeadSnapshot(
@@ -481,7 +442,8 @@ export async function mergeIntoMain(
                                         authorEmail: actor,
                                         message: 'Merged ' + name,
                                         isAutoSave: false,
-                                        isMutableHead: false
+                                        isMutableHead: false,
+                                        versionId
                                     },
                                     {
                                         canvasCheckpoints: p.checkpoints,
@@ -507,6 +469,21 @@ export async function mergeIntoMain(
                         // Merged experiments are archived, not deleted (decision 15), whoever
                         // merged; Show archived brings them back.
                         await branch.changeRef(branchCode, { hidden: true }, session);
+                        // The merge is the next version on main, slides and code together.
+                        await deps.versions.stage(session, versionId, {
+                            projectId: project.id,
+                            branch: '',
+                            kind: 'merge',
+                            git: !!moved,
+                            message: 'Merged ' + name,
+                            authorEmail: actor,
+                            snapshots: prepared.map((p, i) => ({
+                                stageId: p.plan.stage.id,
+                                commitId: ids[i]!
+                            })),
+                            sourceCommit: (moved ?? mainCode).commit || null,
+                            build: { status: 'pending' }
+                        });
                         await input.record?.(session);
                         return { ids, moved, prepared };
                     },
@@ -516,6 +493,13 @@ export async function mergeIntoMain(
         }
     );
     for (const p of prepared) for (const delta of p.deltas) deps.relay(delta);
+    const build = await buildVersion(
+        deps,
+        main,
+        moved ?? mainCode,
+        prepared.map((p) => ({ slides: p.slides }))
+    );
+    if (build.status !== 'pending') await deps.versions.setBuild(versionId, build);
     await deps
         .announce({
             project: project.id,

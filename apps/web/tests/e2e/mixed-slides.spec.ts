@@ -187,14 +187,15 @@ test('author a background, review a Linux build and publish a frozen stage', asy
         }
     });
     expect(made.ok()).toBe(true);
-    const committed = await page.request.post(api + 'commits', {
+    const committed = await page.request.post(api + 'versions', {
         headers,
-        data: { version: (await made.json()).version, message: 'Test slide release' }
+        data: { message: 'Test slide release' }
     });
-    expect(committed.ok()).toBe(true);
+    expect(committed.ok(), await committed.text()).toBe(true);
+    const code = (await committed.json()).tree;
     const built = await page.request.post(api + 'builds', {
         headers,
-        data: { version: (await committed.json()).version }
+        data: { version: code.version }
     });
     test.skip(built.status() === 503, 'Requires an isolated Linux build gateway');
     expect(built.ok(), await built.text()).toBe(true);
@@ -260,7 +261,7 @@ test('author a background, review a Linux build and publish a frozen stage', asy
             )?.artifact
         ).toEqual((await built.json()).hash);
         // A stale review must not publish a newer source tree or silently change a running release.
-        const version = (await committed.json()).version;
+        const version = code.version;
         const edit = await page.request.put(api + 'files/shared/next.ts', {
             headers,
             data: { version, text: 'export const next = 1;' }
@@ -271,17 +272,17 @@ test('author a background, review a Linux build and publish a frozen stage', asy
             data: { version, stageCommit: commit, contentRevision: 0 }
         });
         expect(stale.status()).toBe(409);
-        const advance = await page.request.post(api + 'commits', {
+        const advance = await page.request.post(api + 'versions', {
             headers,
-            data: { version: (await edit.json()).version, message: 'Later code' }
+            data: { message: 'Later code' }
         });
-        expect(advance.ok()).toBe(true);
-        const later = await advance.json();
+        expect(advance.ok(), await advance.text()).toBe(true);
+        const later = (await advance.json()).tree;
         const pinned = await page.request.post(api + 'review', {
             headers,
             data: { version: later.version, stageCommit: String(published) }
         });
-        expect((await pinned.json()).source).toBe((await committed.json()).commit);
+        expect((await pinned.json()).source).toBe(code.commit);
         // Withdraw from Gallery… on the format's release row asks for confirmation before the release leaves.
         const release = page
             .getByRole('region', { name: 'Releases' })
@@ -316,7 +317,7 @@ test('author a background, review a Linux build and publish a frozen stage', asy
         const forkTree = await page.request.get(
             api + 'branches/' + fork?.workspaceBranch + '/tree'
         );
-        expect((await forkTree.json()).commit).toBe((await committed.json()).commit);
+        expect((await forkTree.json()).commit).toBe(code.commit);
         expect((await (await page.request.get(api + 'tree')).json()).commit).toBe(later.commit);
     } finally {
         await client.close();

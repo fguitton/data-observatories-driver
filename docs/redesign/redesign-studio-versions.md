@@ -5,8 +5,9 @@ the project list and creation, Overview and Settings, Source and Split, Versions
 Media, Run and the controller page.
 
 Data model as built: a format is a project stage (its own release pointer, decisions 23 and 68);
-a paired branch is a workspace branch with one slide working copy per format; _Save version_ in
-Source is a code commit; version numbers are counted per format, oldest first, in the client.
+a paired branch is a workspace branch with one slide working copy per format; one _Save version_
+saves every format's slides and the code as one paired version (`versions`, VER-01, VER-07), and
+unsaved code becomes a Git commit; version numbers are counted per format, oldest first, in the client.
 Release numbers are stored on the server (decision 92): a saved version gets its format's next
 number the first time it is published, from the `releaseSequences` counter, and keeps it.
 

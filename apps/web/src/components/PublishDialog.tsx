@@ -24,7 +24,14 @@ import { formatLabel } from '~/lib/projectRole';
 import { consequences, loadPublicationImpact, publishChecks } from '~/lib/publicationImpact';
 import { publishStep, requiresPrograms } from '~/lib/releaseChecks';
 import { useActingAs } from '~/lib/signOut';
-import { publishChoices, releaseName, versionName, versionsOf, type Version } from '~/lib/versions';
+import {
+    buildRefusal,
+    publishChoices,
+    releaseName,
+    versionName,
+    versionsOf,
+    type Version
+} from '~/lib/versions';
 import { workspace } from '~/lib/workspaceClient';
 import {
     $publishCommit,
@@ -101,8 +108,13 @@ export function PublishDialog({
     });
     const candidates = stage ? publishChoices(versions, stage, !!mainCode.data?.commit) : [];
     const shown = showAll ? candidates : candidates.slice(0, 6);
-    const selected = candidates.find((v) => v.id === chosen) ?? candidates[0];
+    // A version that didn't build is listed but never chosen for you (VER-12).
+    const selected =
+        candidates.find((v) => v.id === chosen) ??
+        candidates.find((v) => !buildRefusal(v)) ??
+        candidates[0];
     const custom = !!project.customRenderUrl;
+    const refusal = selected && !custom ? buildRefusal(selected) : null;
     // A version whose branch has pushed code is reviewed so the release pins that code: an
     // application project's screens and controller run from it even when no slide names a program.
     const branch = selected?.workspaceBranch
@@ -252,6 +264,11 @@ export function PublishDialog({
                                                         {v.working
                                                             ? 'Current slides with the latest code'
                                                             : versionName(v)}
+                                                        {buildRefusal(v) && (
+                                                            <span className="font-normal text-err">
+                                                                {' · didn’t build'}
+                                                            </span>
+                                                        )}
                                                         {v.number && v.branchName !== 'main' && (
                                                             <span className="font-normal text-text-2">
                                                                 {' · made on experiment '}
@@ -284,6 +301,9 @@ export function PublishDialog({
                                             )}
                                         </fieldset>
                                     ))}
+                                {refusal && (
+                                    <ErrorNotice title={refusal.title} body={refusal.body} />
+                                )}
                                 {!custom && step === 'unchecked' && (
                                     <ErrorNotice
                                         title="Couldn’t check this version’s code. Nothing was published. Try again."
@@ -298,7 +318,9 @@ export function PublishDialog({
                                 </Button>
                                 {!mayPublish && !acting ? (
                                     <Button
-                                        disabled={ask.isPending || (!custom && !selected)}
+                                        disabled={
+                                            ask.isPending || (!custom && !selected) || !!refusal
+                                        }
                                         onClick={() =>
                                             ask.mutate(custom || !selected ? null : selected.id)
                                         }
@@ -313,6 +335,7 @@ export function PublishDialog({
                                         disabled={
                                             !mayPublish ||
                                             publish.isPending ||
+                                            !!refusal ||
                                             (custom
                                                 ? !!stage.publishedCommitId
                                                 : step !== 'review' && step !== 'publish')

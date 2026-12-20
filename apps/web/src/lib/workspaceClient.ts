@@ -1,3 +1,5 @@
+import type { VersionBuild } from '@repo/db/documents';
+
 import type { discover } from './workspace';
 export type SourceBranch = {
     key: string;
@@ -16,6 +18,16 @@ export type Tree = {
     dirty: boolean;
     files: { path: string; hash: string; size: number; revision?: string }[];
     entries: ReturnType<typeof discover>;
+};
+/** What *Save version* answers (VER-07): the version, its number in the format on screen. */
+export type SavedVersion = {
+    id: string;
+    number: number | null;
+    /** Whether the version made a Git commit of the code. */
+    git: boolean;
+    build: VersionBuild;
+    /** The code after the save, when it made a commit. */
+    tree: Tree | null;
 };
 export function workspaceUrl(id: string) {
     const [project, branch] = id.split(':');

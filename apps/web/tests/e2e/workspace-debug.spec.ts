@@ -28,9 +28,9 @@ test('server dry run maps an exception and keeps test logs out of live history',
         }
     });
     expect(write.ok(), await write.text()).toBe(true);
-    const commit = await page.request.post(base + 'commits', {
+    const commit = await page.request.post(base + 'versions', {
         headers,
-        data: { version: (await write.json()).version, message: 'Add diagnostic fixture' }
+        data: { message: 'Add diagnostic fixture' }
     });
     expect(commit.ok(), await commit.text()).toBe(true);
     const url = '/quarry/projects/' + id + '/source?file=' + path;
@@ -58,7 +58,7 @@ test('server dry run maps an exception and keeps test logs out of live history',
         await expect(author.getByText(/^Saved · \d{2}:\d{2}(\s?[AP]M)?$/)).toBeVisible();
         await author.reload();
         await expect(editor).toContainText('reviewed by project owner');
-        // Save version replaced Commit changes; a function file has its own Test button.
+        // Save version saves the code with the slides; a function file has its own Test button.
         await author.getByRole('button', { name: 'Save version' }).first().click();
         const save = author.getByRole('dialog', { name: 'Save version' });
         await save.getByLabel('What changed').fill('Document the diagnostic fixture');

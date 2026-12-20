@@ -618,6 +618,15 @@ export async function publishCommit(
         if (commit.isMutableHead)
             throw Error('Save a version first (⌘S), then publish that version.');
         if (commit.isAutoSave) throw Error('Save a version first (⌘S), then publish it.');
+        // A version whose code or slides didn't build is never published (VER-12).
+        const version = commit.versionId ? await dbCol.versions.findById(commit.versionId) : null;
+        if (version?.build.status === 'failed')
+            throw Error(
+                ((await publishVersionName(projectId, stageId, commitId)) ?? 'This version') +
+                    ' didn’t build, so it can’t be published: ' +
+                    version.build.error +
+                    ' Publish an earlier version, or fix the code and save a new version.'
+            );
     }
 
     const isPublishing = commitId !== null;
@@ -999,6 +1008,13 @@ export async function getProjectCommits(projectId: string, stageId: string) {
             .toArray()
     ]);
     const builds = new Map(releases.map((r) => [r._id, r.artifact.slice(0, 12)]));
+    const versions = new Map(
+        (
+            await dbCol.versions.findByIds([
+                ...new Set(commits.flatMap((c) => (c.versionId ? [c.versionId] : [])))
+            ])
+        ).map((v) => [v.id, v])
+    );
     const names = new Map(sources.map((row) => [row._id.slice(projectId.length + 1), row.refName]));
     // Flow review 17: people by their display name, never by the start of their address.
     const emails = [...new Set(commits.flatMap((c) => (c.authorEmail ? [c.authorEmail] : [])))];
@@ -1012,7 +1028,8 @@ export async function getProjectCommits(projectId: string, stageId: string) {
         ...commit,
         sourceName: commit.workspaceBranch ? names.get(commit.workspaceBranch) : undefined,
         authorName: commit.authorEmail ? authors.get(commit.authorEmail) : undefined,
-        pinnedBuild: builds.get(commit.id)
+        pinnedBuild: builds.get(commit.id),
+        build: commit.versionId ? versions.get(commit.versionId)?.build : undefined
     }));
 }
 

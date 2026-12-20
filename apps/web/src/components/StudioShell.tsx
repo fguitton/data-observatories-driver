@@ -15,6 +15,15 @@ import {
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import { Button } from '@repo/ui/components/button';
 import {
+    Dialog,
+    DialogBody,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle
+} from '@repo/ui/components/dialog';
+import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuGroup,
@@ -23,6 +32,8 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger
 } from '@repo/ui/components/dropdown-menu';
+import { Field } from '@repo/ui/components/field';
+import { Input } from '@repo/ui/components/input';
 import { PickOrCreate } from '@repo/ui/components/pick-or-create';
 import { Popover, PopoverContent, PopoverTrigger } from '@repo/ui/components/popover';
 import { SegmentedControl, SegmentedControlItem } from '@repo/ui/components/segmented-control';
@@ -43,6 +54,7 @@ import {
     useSyncExternalStore,
     type ReactNode
 } from 'react';
+import type { RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 
@@ -50,7 +62,7 @@ import { isAdmin } from '~/lib/authz';
 import { experimentChip } from '~/lib/branchState';
 import { canEditIn, formatLabel } from '~/lib/projectRole';
 import { editLink, type EditPlace, type StudioMode } from '~/lib/studioLinks';
-import { workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
+import { workspace, type SavedVersion, type SourceBranch, type Tree } from '~/lib/workspaceClient';
 import { projectQueryOptions } from '~/server/projects.queries';
 
 import { PublishDialog } from './PublishDialog';
@@ -123,8 +135,22 @@ export function lastEditMode(projectId: string): StudioMode {
 export const STUDIO_PAGE = 'w-full px-gutter py-8 max-lg:px-6 max-md:px-4';
 
 /** *Save version* as the overflow menu offers it. */
-type MenuSave = { disabled: boolean; onSave: () => void };
-type Bar = { slot: HTMLElement | null; save: (item: MenuSave | null) => void };
+type MenuSave = { disabled: boolean };
+/**
+ * What a page does around *Save version* (VER-07): `before` sends its own edits the server does
+ * not have yet, or throws to say why it can't save now; `after` shows the outcome on the page.
+ */
+export type VersionSaveStep = {
+    before?: () => Promise<void> | void;
+    after?: (outcome: { saved: SavedVersion } | { failed: string }) => void;
+};
+type Steps = Set<RefObject<VersionSaveStep>>;
+type Bar = {
+    slot: HTMLElement | null;
+    save: (item: MenuSave | null) => void;
+    open: () => void;
+    steps: Steps;
+};
 const BarSlot = createContext<Bar | null>(null);
 
 /**
@@ -153,29 +179,41 @@ export function StudioBarNote({ children, title }: { children: ReactNode; title?
 }
 
 /**
- * *Save version* in the bar. Below 1024 px it moves into the bar's overflow menu with *Publish…*,
- * so the bar keeps one line.
+ * Joins a page to *Save version*: Slides, Source and both in Split each add their step, and one
+ * save holds the slides and the code together.
+ */
+export function useVersionSaveStep(step: VersionSaveStep) {
+    const bar = use(BarSlot);
+    const latest = useRef(step);
+    useEffect(() => {
+        latest.current = step;
+    });
+    useEffect(() => {
+        if (!bar) return;
+        bar.steps.add(latest);
+        return () => void bar.steps.delete(latest);
+    }, [bar]);
+}
+
+/**
+ * *Save version* in the bar: one button saves the slides and the code as one version (VER-07),
+ * and ⌘S opens it too. Below 1024 px it moves into the bar's overflow menu with *Publish…*, so
+ * the bar keeps one line.
  */
 export function StudioBarSave({
     primary,
     disabled,
-    title,
-    onSave
+    title
 }: {
     primary: boolean;
     disabled: boolean;
     title: string;
-    onSave: () => void;
 }) {
     const bar = use(BarSlot);
-    const latest = useRef(onSave);
-    useEffect(() => {
-        latest.current = onSave;
-    });
     const save = bar?.save;
     useEffect(() => {
         if (!save) return;
-        save({ disabled, onSave: () => latest.current() });
+        save({ disabled });
         return () => save(null);
     }, [save, disabled]);
     return (
@@ -185,10 +223,110 @@ export function StudioBarSave({
             disabled={disabled}
             aria-keyshortcuts="Meta+S"
             title={title}
-            onClick={onSave}
+            onClick={() => bar?.open()}
         >
             Save version
         </Button>
+    );
+}
+
+/**
+ * *Save version* (S05/save-version, S05/save-failed): a short note on what changed, then the
+ * slides of every format and the code on this branch become one version, with everyone's edits.
+ * Code edits become a Git commit; slides alone sit on the current commit (decision 2). A refused
+ * save keeps every draft and says why.
+ */
+function SaveVersionDialog({
+    projectId,
+    branch,
+    format,
+    steps,
+    onClose
+}: {
+    projectId: string;
+    branch: string;
+    format: string;
+    steps: Steps;
+    onClose: () => void;
+}) {
+    const queryClient = useQueryClient();
+    const [note, setNote] = useState('');
+    const save = useMutation({
+        mutationFn: async () => {
+            for (const step of steps) await step.current.before?.();
+            return workspace<SavedVersion>(
+                branch ? projectId + ':' + branch : projectId,
+                'versions',
+                'POST',
+                { message: note.trim(), format }
+            );
+        },
+        onSuccess: (saved) => {
+            for (const step of steps) step.current.after?.({ saved });
+            void queryClient.invalidateQueries({ queryKey: ['projects', projectId] });
+            void queryClient.invalidateQueries({ queryKey: ['workspace-tree'] });
+            void queryClient.invalidateQueries({ queryKey: ['workspace-history'] });
+            const name = saved.number ? 'version ' + saved.number : 'a version';
+            if (saved.build.status === 'failed')
+                toast.warning(
+                    'Saved as ' +
+                        name +
+                        ', but it didn’t build, so it can’t be published: ' +
+                        saved.build.error
+                );
+            else toast.success('Saved as ' + name);
+            onClose();
+        },
+        onError: (e) => {
+            for (const step of steps) step.current.after?.({ failed: e.message });
+        }
+    });
+    const saving = save.isPending;
+    return (
+        <Dialog open onOpenChange={(next) => !next && !saving && onClose()}>
+            <DialogContent size="sm">
+                <form
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        save.mutate();
+                    }}
+                >
+                    <DialogHeader>
+                        <DialogTitle>Save version</DialogTitle>
+                    </DialogHeader>
+                    <DialogBody>
+                        <DialogDescription>
+                            Saves the slides and the code as they are now, together as one version
+                            of this experiment. It includes everyone’s edits.
+                        </DialogDescription>
+                        <Field
+                            id="version-note"
+                            label="What changed"
+                            optional
+                            error={save.error?.message}
+                        >
+                            <Input
+                                id="version-note"
+                                autoFocus
+                                maxLength={200}
+                                value={note}
+                                disabled={saving}
+                                placeholder="New title slide, shorter captions"
+                                onChange={(e) => setNote(e.target.value)}
+                            />
+                        </Field>
+                    </DialogBody>
+                    <DialogFooter>
+                        <Button type="button" variant="outline" disabled={saving} onClick={onClose}>
+                            Cancel
+                        </Button>
+                        <Button type="submit" disabled={saving}>
+                            {saving ? 'Saving…' : save.isError ? 'Try again' : 'Save version'}
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
     );
 }
 
@@ -263,7 +401,12 @@ export function StudioShell({
     const navigate = useNavigate();
     const [slot, setSlot] = useState<HTMLElement | null>(null);
     const [save, setSave] = useState<MenuSave | null>(null);
-    const bar = useMemo<Bar>(() => ({ slot, save: setSave }), [slot]);
+    const [saving, setSaving] = useState(false);
+    const steps = useRef<Steps>(new Set()).current;
+    const bar = useMemo<Bar>(
+        () => ({ slot, save: setSave, open: () => setSaving(true), steps }),
+        [slot, steps]
+    );
     const [publishing, setPublishing] = useState(false);
     const admin = isAdmin(user?.role);
     const editor = canEditIn(project, user);
@@ -278,6 +421,18 @@ export function StudioShell({
     useEffect(() => {
         if (mode) tabState.setItem(editKey(projectId), mode);
     }, [mode, projectId]);
+
+    // ⌘S opens Save version wherever a page offers it: Slides, Source and Split save the same way.
+    useEffect(() => {
+        if (!save) return;
+        const onKey = (event: KeyboardEvent) => {
+            if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 's') return;
+            event.preventDefault();
+            if (!save.disabled) setSaving(true);
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [save]);
 
     useEffect(() => {
         if (!mode) return;
@@ -481,7 +636,7 @@ export function StudioShell({
                                     {save && (
                                         <DropdownMenuItem
                                             disabled={save.disabled}
-                                            onClick={save.onSave}
+                                            onClick={() => setSaving(true)}
                                         >
                                             Save version
                                         </DropdownMenuItem>
@@ -501,6 +656,15 @@ export function StudioShell({
                     <div className="relative min-h-0 min-w-0 flex-1">{children}</div>
                 </div>
             </div>
+            {saving && (
+                <SaveVersionDialog
+                    projectId={projectId}
+                    branch={branch}
+                    format={stageId}
+                    steps={steps}
+                    onClose={() => setSaving(false)}
+                />
+            )}
             {publishing && (
                 <PublishDialog
                     projectId={projectId}
@@ -609,7 +773,7 @@ export function useCreateBranch(projectId: string, onCreated: (key: string) => v
                 throw new Error(
                     'Save a version of main first. Your code changes are kept, but an experiment can only start from a saved version.'
                 );
-            return workspace<SourceBranch & { savedSlides: number }>(
+            return workspace<SourceBranch & { savedFirst: boolean }>(
                 projectId,
                 'branches',
                 'POST',
@@ -621,8 +785,8 @@ export function useCreateBranch(projectId: string, onCreated: (key: string) => v
                 'Experiment ' +
                     branch.name +
                     ' created from main.' +
-                    (branch.savedSlides
-                        ? ' Main’s unsaved slide edits were saved as a version first, so it starts with them.'
+                    (branch.savedFirst
+                        ? ' Main’s unsaved edits were saved as a version first, so it starts with them.'
                         : ' Main is unchanged.')
             );
             void queryClient.invalidateQueries({ queryKey: ['workspace-branches', projectId] });

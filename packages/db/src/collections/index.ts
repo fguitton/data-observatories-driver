@@ -7,6 +7,7 @@ import { CommitsCollection } from './commits.collection';
 import { DevicesCollection } from './devices.collection';
 import { ProjectsCollection } from './projects.collection';
 import { SignageSlideshowsCollection } from './signageSlideshows.collection';
+import { VersionsCollection } from './versions.collection';
 import { WallsCollection } from './walls.collection';
 import { YDocsCollection } from './ydocs.collection';
 
@@ -26,6 +27,7 @@ export {
     type Playback as SignagePlayback
 } from './signageSlideshows.collection';
 export { WallsCollection, type TakeoverRequest } from './walls.collection';
+export { VersionsCollection } from './versions.collection';
 export { YDocsCollection } from './ydocs.collection';
 
 /** Create all collection instances bound to a single Db connection. */
@@ -34,6 +36,7 @@ export function createCollections(db: Db) {
         projects: new ProjectsCollection(db),
         signageSlideshows: new SignageSlideshowsCollection(db),
         commits: new CommitsCollection(db),
+        versions: new VersionsCollection(db),
         assets: new AssetsCollection(db),
         walls: new WallsCollection(db),
         devices: new DevicesCollection(db),

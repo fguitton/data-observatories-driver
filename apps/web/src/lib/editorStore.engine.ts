@@ -100,29 +100,8 @@ export function wireEngineSubscriptions(store: StoreApi<EditorState>): () => voi
             });
     });
 
-    const unsubSave = engine.subscribeToSaveResponse((data) => {
-        if (store.getState().saveStatus !== 'saving') return;
-        if (data.success) {
-            store.setState({ saveStatus: 'saved' });
-            setTimeout(() => {
-                if (store.getState().saveStatus === 'saved') {
-                    store.setState({ saveStatus: 'idle' });
-                }
-            }, 2000);
-        } else {
-            console.error('Save failed:', data.error);
-            store.setState({ saveStatus: 'error' });
-            setTimeout(() => {
-                if (store.getState().saveStatus === 'error') {
-                    store.setState({ saveStatus: 'dirty' });
-                }
-            }, 3000);
-        }
-    });
-
     return () => {
         unsubJson();
         unsubStatus();
-        unsubSave();
     };
 }

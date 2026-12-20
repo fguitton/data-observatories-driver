@@ -53,7 +53,7 @@ export async function flushLocal(commitId: string) {
     try {
         for (const [id, s] of scopedState) {
             if (s.commitId !== commitId || !s.dirty || s.retired) continue;
-            if (!(await saveScope(id, 'Checkpoint for remote save', true)).success) {
+            if (!(await saveScope(id, 'Checkpoint for remote save')).success) {
                 ok = false;
                 break;
             }

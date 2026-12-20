@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { CommitsCollection } from '@repo/db/collections';
+import { CommitsCollection, VersionsCollection } from '@repo/db/collections';
 import { workspaceCollections } from '@repo/db/project-library';
 import { MongoClient, ObjectId } from 'mongodb';
 
@@ -61,6 +61,7 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
         workspace: ws,
         storage: null,
         commits,
+        versions: new VersionsCollection(db),
         flush: async () => true,
         serialize: (_id, task) => task(),
         relay: (delta) => void relayed.push(delta),
@@ -363,7 +364,7 @@ test.skipIf(!uri)(
                     'Saved before starting x',
                     'amira@example.test'
                 )
-            ).toBe(1);
+            ).not.toBeNull();
             const head = (await t.commits.findById(t.mainHead))!;
             const version = (await t.commits.findById(head.parentId!))!;
             expect(version).toMatchObject({
@@ -373,7 +374,7 @@ test.skipIf(!uri)(
             });
             expect(version.content.slides).toEqual(edited);
             // Nothing unsaved: nothing more is saved.
-            expect(await saveMainSlides(t.deps, t.info, 'Again', 'amira@example.test')).toBe(0);
+            expect(await saveMainSlides(t.deps, t.info, 'Again', 'amira@example.test')).toBeNull();
         })
 );
 

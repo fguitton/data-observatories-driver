@@ -517,10 +517,8 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             }
         });
         expect(edit.ok(), await edit.text()).toBe(true);
-        const second = await post('commits', {
-            version: (await edit.json()).version,
-            message: 'Change chart label'
-        });
+        // Save version saves the changed code with the branch's slides as one version (VER-07).
+        const second = (await post('versions', { message: 'Change chart label' })).tree;
         await git('pull', '--ff-only');
         expect(await git('rev-parse', 'HEAD')).toBe(second.commit);
         expect(
@@ -530,7 +528,6 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         expect(comparison.comparison.changes).toContainEqual(
             expect.objectContaining({ action: 'Changed', label: 'element/Chart' })
         );
-        await saveBranchVersion();
         await publish();
         const next = (await review(second.version)).published;
         expect(next).not.toBe(live.published);

@@ -49,6 +49,27 @@ mock.module('~/server/collections', () => collectionsStub({ dbCol: { commits } }
 const { saveScope, seedScopeFromDb } = await import('./busState.persistence');
 const { scopedState } = await import('./busState.state');
 
+/**
+ * *Save version*'s slide half, as `saveVersion` runs it: every gateway's dirty slides stored in the
+ * working copy, then the working copy saved as a snapshot.
+ */
+async function saveAsVersion(message: string, authorEmail = 'editor@example.test') {
+    const { flushLocal } = await import('../server/yjs/canvasSave');
+    if (!(await flushLocal(headId))) return { success: false, commitId: undefined };
+    const head = (await commits.readCanvasHead(headId))!;
+    const commitId = await commits.saveHeadSnapshot(headId, head.contentRevision ?? 0, {
+        projectId: head.projectId,
+        stageId: head.stageId,
+        parentId: head.parentId,
+        authorEmail,
+        message,
+        content: head.content,
+        isAutoSave: false,
+        isMutableHead: false
+    });
+    return { success: true, commitId };
+}
+
 const SCOPE_ID = 9001;
 const PROJECT_ID = new ObjectId().toHexString();
 const MAP: Extract<Layer, { type: 'map' }> = {
@@ -115,8 +136,8 @@ afterEach(() => {
 });
 
 describe('map save and reload', () => {
-    test('manual save persists the camera, position and style to the snapshot and working copy', async () => {
-        const result = await saveScope(SCOPE_ID, 'Map view', false, 'editor@example.test');
+    test('Save version persists the camera, position and style to the snapshot and working copy', async () => {
+        const result = await saveAsVersion('Map view', 'editor@example.test');
         expect(result.success).toBe(true);
         expect(result.commitId).toBeDefined();
         const snapshot = await commits.findById(result.commitId!);
@@ -142,7 +163,7 @@ describe('map save and reload', () => {
     });
 
     test('autosave also preserves the edited map after live state is discarded', async () => {
-        expect((await saveScope(SCOPE_ID, 'Auto-save', true)).success).toBe(true);
+        expect((await saveScope(SCOPE_ID, 'Auto-save')).success).toBe(true);
         scope.layers.clear();
         await seedScopeFromDb(SCOPE_ID);
         expect(scope.layers.get(MAP.numericId)).toEqual(EDITED_MAP);
@@ -150,11 +171,11 @@ describe('map save and reload', () => {
     });
 
     test('successive saves keep earlier snapshots immutable and reload the newest map', async () => {
-        const first = await saveScope(SCOPE_ID, 'First map view', false);
+        const first = await saveAsVersion('First map view');
         const nextMap = { ...EDITED_MAP, view: { ...EDITED_MAP.view, zoom: 18 } };
         scope.layers.set(MAP.numericId, nextMap);
         markScopeDirty(scope);
-        const second = await saveScope(SCOPE_ID, 'Second map view', false);
+        const second = await saveAsVersion('Second map view');
 
         const firstSnapshot = await commits.findById(first.commitId!);
         const secondSnapshot = await commits.findById(second.commitId!);
@@ -169,7 +190,7 @@ describe('map save and reload', () => {
         spyOn(raw, 'updateOne').mockRejectedValueOnce(new Error('Write failed'));
         spyOn(console, 'error').mockImplementation(() => {});
 
-        const result = await saveScope(SCOPE_ID, 'Map view', false);
+        const result = await saveAsVersion('Map view');
 
         expect(result.success).toBe(false);
         expect(scope.dirty).toBe(true);
@@ -187,7 +208,7 @@ describe('map save and reload', () => {
             return insert(document);
         });
 
-        expect((await saveScope(SCOPE_ID, 'Map view', false)).success).toBe(true);
+        expect((await saveAsVersion('Map view')).success).toBe(true);
         expect(scope.dirty).toBe(true);
         const head = await commits.findById(headId);
         expect(head?.content.slides[0].layers).toEqual([EDITED_MAP]);
@@ -215,7 +236,7 @@ describe('slide persistence regressions', () => {
         scope.layers.set(EDITED_MAP.numericId, EDITED_MAP);
         markScopeDirty(scope);
         spyOn(console, 'error').mockImplementation(() => {});
-        const result = await saveScope(SCOPE_ID, 'Stale auto-save', true);
+        const result = await saveScope(SCOPE_ID, 'Stale auto-save');
         expect(result.success).toBe(false);
         expect(scope.dirty).toBe(true);
         expect((await commits.findById(headId))?.content.slides[0].layers).toEqual([]);
@@ -227,7 +248,7 @@ describe('slide persistence regressions', () => {
             [{ id: 'other-slide', order: 0, name: 'Other', layers: [] }],
             0
         );
-        await saveScope(SCOPE_ID, 'Auto-save', true);
+        await saveScope(SCOPE_ID, 'Auto-save');
         expect((await commits.findById(headId))?.content.slides.map((s) => s.id)).toEqual([
             'other-slide'
         ]);
@@ -235,7 +256,7 @@ describe('slide persistence regressions', () => {
 
     test('a missing head cannot be acknowledged as saved', async () => {
         documents.clear();
-        const result = await saveScope(SCOPE_ID, 'Auto-save', true);
+        const result = await saveScope(SCOPE_ID, 'Auto-save');
         expect([result.success, scope.dirty]).toEqual([false, true]);
     });
 
@@ -243,7 +264,7 @@ describe('slide persistence regressions', () => {
         const update = commits.updateSlides.bind(commits);
         let saving: ReturnType<typeof saveScope> | undefined;
         spyOn(commits, 'updateSlides').mockImplementationOnce(async (...args) => {
-            saving = saveScope(SCOPE_ID, 'Auto-save', true);
+            saving = saveScope(SCOPE_ID, 'Auto-save');
             // Let a competing writer run without waiting for a queued task inside its own queue.
             await Bun.sleep(0);
             await update(...args);
@@ -266,14 +287,14 @@ describe('slide persistence regressions', () => {
         expect(scope.dirty).toBe(true);
     });
 
-    test('a manual project snapshot includes another dirty slide', async () => {
+    test('a version includes another dirty slide', async () => {
         scopedState.set(SCOPE_ID + 1, {
             ...scope,
             slideId: 'other-slide',
             layers: new Map([[MAP.numericId, MAP]])
         });
         try {
-            const result = await saveScope(SCOPE_ID, 'Project checkpoint', false);
+            const result = await saveAsVersion('Project checkpoint');
             expect(result.success).toBe(true);
             const snapshot = await commits.findById(result.commitId!);
             expect(snapshot?.content.slides[1].layers).toEqual([MAP]);
@@ -306,7 +327,7 @@ test('HEAD checkpoints stay private and immutable releases hydrate without histo
     const editor = {};
     storeLayer(scope, EDITED_MAP, editor);
     scope.dirty = true;
-    const result = await saveScope(SCOPE_ID, 'Release', false);
+    const result = await saveAsVersion('Release');
     expect(result.success).toBe(true);
     const head = await commits.readCanvasHead(headId);
     expect(head?.checkpoints).toHaveLength(1);
@@ -332,7 +353,7 @@ test('a disconnected gateway retries a stale checkpoint and merges both edits be
     }
     storeLayer(b, { ...MAP, style: EDITED_MAP.style }, {});
     markScopeDirty(b);
-    expect((await saveScope(SCOPE_ID, 'Gateway B', true)).success).toBe(true);
+    expect((await saveScope(SCOPE_ID, 'Gateway B')).success).toBe(true);
     scopedState.set(SCOPE_ID, a);
     const editor = {};
     storeLayer(a, { ...MAP, config: EDITED_MAP.config }, editor);
@@ -341,12 +362,12 @@ test('a disconnected gateway retries a stale checkpoint and merges both edits be
         Error('Working copy changed during save. Retry the save.')
     );
     try {
-        expect((await saveScope(SCOPE_ID, 'Gateway A', true)).success).toBe(true);
+        expect((await saveScope(SCOPE_ID, 'Gateway A')).success).toBe(true);
         expect(save).toHaveBeenCalledTimes(2);
     } finally {
         save.mockRestore();
     }
-    const result = await saveScope(SCOPE_ID, 'Branch point', false);
+    const result = await saveAsVersion('Branch point');
     const snapshot = await commits.findById(result.commitId!);
     expect(snapshot?.content.slides[0].layers[0]).toMatchObject({
         style: EDITED_MAP.style,
@@ -369,7 +390,7 @@ test('a disconnected gateway retries a stale checkpoint and merges both edits be
     expect(canvasFor(fork)?.identity(3)).not.toBe(canvasFor(a)?.identity(3));
     storeLayer(fork, MAP, editor);
     markScopeDirty(fork);
-    expect((await saveScope(SCOPE_ID, 'Fork only', true)).success).toBe(true);
+    expect((await saveScope(SCOPE_ID, 'Fork only')).success).toBe(true);
     expect((await commits.findById(headId))?.content.slides).toEqual(snapshot?.content.slides);
     expect((await commits.findById(snapshot!.id))?.content.slides).toEqual(
         snapshot?.content.slides
@@ -401,7 +422,7 @@ test('slide programs round trip through metadata, canvas snapshots and cold hydr
             'a@test'
         );
     expect(await update(null, program)).toBe(true);
-    const release = await saveScope(SCOPE_ID, 'With program', false);
+    const release = await saveAsVersion('With program');
     expect(await update(program, null)).toBe(true);
     expect(changes).toEqual([['map-slide'], ['map-slide']]);
     for (const direction of ['undo', 'redo'] as const)
@@ -455,7 +476,7 @@ test('slide history survives cold reads, keeps peer names and stays off publishe
     expect(await replaySlideHistory(headId, 'a@test', 'undo')).toMatchObject({
         slides: [{ name: 'Peer' }, { name: 'Other' }, added]
     });
-    const saved = await saveScope(SCOPE_ID, 'Snapshot', false);
+    const saved = await saveAsVersion('Snapshot');
     expect(saved.success).toBe(true);
     expect((await commits.readCanvasHead(saved.commitId!))?.history).toBeUndefined();
 });
@@ -475,12 +496,12 @@ test('a cold text-only writer cannot replace a checkpointed multi-layer slide', 
     } as Layer;
     storeLayer(a, text, {});
     markScopeDirty(a);
-    expect((await saveScope(SCOPE_ID, 'initial', true)).success).toBe(true);
+    expect((await saveScope(SCOPE_ID, 'initial')).success).toBe(true);
     const b = empty();
     scopedState.set(SCOPE_ID, b);
     storeLayer(b, text);
     markScopeDirty(b);
-    expect((await saveScope(SCOPE_ID, 'cold writer', true)).success).toBe(false);
+    expect((await saveScope(SCOPE_ID, 'cold writer')).success).toBe(false);
     const reopened = empty();
     scopedState.set(SCOPE_ID, reopened);
     await seedScopeFromDb(SCOPE_ID);

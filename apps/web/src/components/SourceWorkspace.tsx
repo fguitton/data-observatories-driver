@@ -17,12 +17,10 @@ import {
     Dialog,
     DialogBody,
     DialogContent,
-    DialogFooter,
     DialogHeader,
     DialogTitle
 } from '@repo/ui/components/dialog';
 import { EmptyState, ErrorNotice } from '@repo/ui/components/feedback';
-import { Input } from '@repo/ui/components/input';
 import {
     ResizablePanel,
     ResizablePanelGroup,
@@ -50,7 +48,6 @@ import { WorkspaceAssets } from '~/components/WorkspaceAssets';
 import { WorkspaceChanges, snapshot, type Change } from '~/components/WorkspaceChanges';
 import { WorkspaceDebug } from '~/components/WorkspaceDebug';
 import { isAdmin } from '~/lib/authz';
-import { focusInCodePane } from '~/lib/codePane';
 import { DraftVault } from '~/lib/draftVault';
 import {
     keepDraft,
@@ -78,7 +75,13 @@ import type { StudioLink } from '~/lib/studioLink';
 import { workspace, type Tree } from '~/lib/workspaceClient';
 
 import { OpenFileTabs } from './OpenFileTabs';
-import { StudioBarActions, StudioBarNote, StudioBarSave, useBranches } from './StudioShell';
+import {
+    StudioBarActions,
+    StudioBarNote,
+    StudioBarSave,
+    useBranches,
+    useVersionSaveStep
+} from './StudioShell';
 import { StudioFiles, useFilesPanel } from './StudioWorkspace';
 
 /**
@@ -362,7 +365,7 @@ const SYNC_WORDS: Record<Sync, string> = {
     'Editor unavailable': 'Editor unavailable',
     Conflict: 'Edits not saved yet'
 };
-type Panel = 'commit' | 'assets' | 'test';
+type Panel = 'assets' | 'test';
 /**
  * A copy whose text the shared draft already holds was sent after all (a tab closed while saving);
  * it is removed instead of offered as unsent (decision 84).
@@ -400,7 +403,7 @@ export function SourceWorkspace({
     projectId: string;
     /** The workspace branch key, or null for main. */
     branch: string | null;
-    /** Under the slide in Split: no preview, *Save version* beside the file. */
+    /** Under the slide in Split: no preview; the slide editor's *Save version* saves it too. */
     embedded?: boolean;
 }) {
     const [locked, setLocked] = useState(false);
@@ -449,7 +452,6 @@ function CodeWorkspace({
     pathRef.current = path;
     const files = useOpenFiles(id);
     const [startingFile, startFile] = useState(false);
-    const [message, setMessage] = useState('');
     const [sync, setSync] = useState<Sync>('Opening');
     // The draft status shows when this tab last saved to the shared draft (Saved · 14:02).
     const [draftAt, setDraftAt] = useState<Date | null>(null);
@@ -673,17 +675,18 @@ function CodeWorkspace({
         if (next) open(next);
     }
 
-    const mainBranch = !branch;
-    // ⌘S opens Save version, as in the slide editor; in Split, only while the code has focus.
-    useEffect(() => {
-        const onKey = (event: KeyboardEvent) => {
-            if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 's') return;
-            if (embedded && !focusInCodePane()) return;
-            event.preventDefault();
-            if (tree?.dirty && !blocked) setPanel('commit');
-        };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
+    // One Save version saves this code with the slides (VER-07): it waits until the open file's
+    // edits are in the shared draft, then shows the code the version holds.
+    useVersionSaveStep({
+        before: () => {
+            if (blocked)
+                throw Error('Wait until your code edits show “Saved”, then save a version.');
+        },
+        after: (outcome) => {
+            if (!('saved' in outcome) || !outcome.saved.tree) return;
+            setTree(outcome.saved.tree);
+            open(pathRef.current);
+        }
     });
     // Act on the address's request once: open the file (after the open one has saved), or start
     // a new element in the explorer; then drop it from the address so asking again works.
@@ -827,21 +830,6 @@ function CodeWorkspace({
             setArtifact(build.hash);
             setPanel('test');
         });
-    const saveVersion = (
-        <Button
-            variant={tree.dirty ? 'default' : 'outline'}
-            disabled={blocked || !tree.dirty}
-            title={
-                tree.dirty
-                    ? 'Save the shared code as a version · ⌘S'
-                    : 'No changes since the last version'
-            }
-            onClick={() => setPanel('commit')}
-        >
-            Save version
-        </Button>
-    );
-
     return (
         <>
             {!embedded && (
@@ -851,15 +839,12 @@ function CodeWorkspace({
                     {/* Flow review 21: the bar keeps its shape; with no files yet it says why. */}
                     <StudioBarSave
                         primary={!starter && tree.dirty}
-                        disabled={starter || blocked || !tree.dirty}
+                        disabled={starter || blocked}
                         title={
                             starter
                                 ? 'Add a file first: there is no code to save yet'
-                                : tree.dirty
-                                  ? 'Save the shared code as a version · ⌘S'
-                                  : 'No changes since the last version'
+                                : 'Save the slides and code as a version · ⌘S'
                         }
-                        onSave={() => setPanel('commit')}
                     />
                 </StudioBarActions>
             )}
@@ -1172,7 +1157,6 @@ function CodeWorkspace({
                                                     Preview
                                                 </Button>
                                             )}
-                                            {embedded && saveVersion}
                                             <Button
                                                 size="icon-sm"
                                                 variant="ghost"
@@ -1303,54 +1287,16 @@ function CodeWorkspace({
             </section>
 
             <Dialog open={panel !== null} onOpenChange={(next) => !next && close()}>
-                <DialogContent size={panel === 'commit' ? 'sm' : 'lg'}>
+                <DialogContent size="lg">
                     <DialogHeader>
                         <DialogTitle>
-                            {panel === 'commit'
-                                ? 'Save version'
-                                : panel === 'assets'
-                                  ? 'Media available to code'
-                                  : 'Test ' + (server?.name ?? path)}
+                            {panel === 'assets'
+                                ? 'Media available to code'
+                                : 'Test ' + (server?.name ?? path)}
                         </DialogTitle>
                     </DialogHeader>
                     <DialogBody className="overflow-y-auto">
                         {problem && <ErrorNotice title="Couldn’t finish that" body={problem} />}
-                        {panel === 'commit' && (
-                            <form
-                                id="save-version"
-                                className="flex flex-col gap-3"
-                                onSubmit={(event) => {
-                                    event.preventDefault();
-                                    void action(async () => {
-                                        setTree(
-                                            await workspace<Tree>(id, 'commits', 'POST', {
-                                                version: tree.version,
-                                                message
-                                            })
-                                        );
-                                        setMessage('');
-                                        open(path);
-                                        close();
-                                        toast.success('Saved as a version on ' + current);
-                                    });
-                                }}
-                            >
-                                <p className="text-text-2">
-                                    Saves everyone’s code edits on{' '}
-                                    <span className="font-mono">{current}</span> as a version. The
-                                    Gallery keeps showing its current release until someone
-                                    publishes.
-                                    {mainBranch ? '' : ' Developers pull it as a Git commit.'}
-                                </p>
-                                <Input
-                                    aria-label="What changed"
-                                    placeholder="What changed"
-                                    autoFocus
-                                    value={message}
-                                    onChange={(e) => setMessage(e.target.value)}
-                                />
-                            </form>
-                        )}
                         {panel === 'assets' && (
                             <>
                                 <p className="text-text-2">
@@ -1383,20 +1329,6 @@ function CodeWorkspace({
                             </>
                         )}
                     </DialogBody>
-                    {panel === 'commit' && (
-                        <DialogFooter>
-                            <Button variant="outline" onClick={close}>
-                                Cancel
-                            </Button>
-                            <Button
-                                type="submit"
-                                form="save-version"
-                                disabled={blocked || !tree.dirty || !message.trim()}
-                            >
-                                Save version
-                            </Button>
-                        </DialogFooter>
-                    )}
                 </DialogContent>
             </Dialog>
             <ConfirmDialog

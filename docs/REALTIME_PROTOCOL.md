@@ -114,8 +114,9 @@ Gallery clients can send:
 ### Stage persistence
 
 - `stage_dirty`
-- `stage_save`
-- `stage_save_response`
+- `confirm_edits` and `edits_confirmed`: before _Save version_, the editor asks the server to
+  confirm it has this socket's earlier edits. The version itself is saved through the workspace
+  API (`POST versions`), which stores every gateway's edits first.
 
 ### Slides and assets
 

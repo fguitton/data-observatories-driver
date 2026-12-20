@@ -786,6 +786,9 @@ function BranchHistory({
                                     <DateDisplay value={v.updatedAt ?? v.createdAt} fallback="-" />
                                     {v.pinnedBuild && <>{' · includes code'}</>}
                                     {v.working && ' · unsaved changes'}
+                                    {v.build?.status === 'failed' && (
+                                        <span className="text-err">{' · didn’t build'}</span>
+                                    )}
                                 </span>
                             </span>
                             <span className="flex items-center gap-1">

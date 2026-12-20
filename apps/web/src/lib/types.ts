@@ -568,19 +568,9 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
         row: z.number().int().nonnegative()
     }),
     z.object({ type: z.literal('identify_ack'), request: z.string() }),
-    z.object({
-        type: z.literal('stage_save'),
-        requestId: z.string().optional(),
-        message: z.string(),
-        isAutoSave: z.boolean().optional()
-    }),
-    z.object({
-        type: z.literal('stage_save_response'),
-        requestId: z.string().optional(),
-        success: z.boolean(),
-        commitId: z.string().optional(),
-        error: z.string().optional()
-    }),
+    /** Before *Save version*: answered once the server has this socket's earlier edits. */
+    z.object({ type: z.literal('confirm_edits'), requestId: z.string().max(64) }),
+    z.object({ type: z.literal('edits_confirmed'), requestId: z.string().max(64) }),
     z.object({ type: z.literal('stage_dirty') }),
     z.object({ type: z.literal('leave_scope') }),
     z.object({

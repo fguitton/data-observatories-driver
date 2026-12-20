@@ -83,11 +83,21 @@ export function createUiSlice(set: SliceSet, get: SliceGet, helpers: SliceHelper
             EditorEngine.getInstance().sendDirty();
         },
 
-        saveProject: (message: string) => {
-            helpers.flushMapViewUpdate();
-            set({ saveStatus: 'saving' });
-            const engine = EditorEngine.getInstance();
-            engine.requestSave(message);
+        showVersionSave: (state: 'saving' | 'saved' | 'error') => {
+            if (state === 'saving') {
+                // Sent before Save version asks the server to confirm this editor's edits.
+                helpers.flushMapViewUpdate();
+                set({ saveStatus: 'saving' });
+                return;
+            }
+            set({ saveStatus: state });
+            setTimeout(
+                () => {
+                    if (get().saveStatus === state)
+                        set({ saveStatus: state === 'saved' ? 'idle' : 'dirty' });
+                },
+                state === 'saved' ? 2000 : 3000
+            );
         },
 
         toggleGrid: () => set((s) => ({ showGrid: !s.showGrid })),

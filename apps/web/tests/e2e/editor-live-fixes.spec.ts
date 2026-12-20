@@ -317,7 +317,9 @@ test('an editor opened while editing is held is refused, and opens once it is re
     await openInteractionEditor(page);
 });
 
-test('⌘S in Split saves the pane that has focus', async ({ page }) => {
+test('⌘S in Split opens the one Save version, for the slides and the code, wherever focus is', async ({
+    page
+}) => {
     await openInteractionEditor(page, '?mode=slides');
     // An unsaved change in the shared code, so the code has something to save.
     const marker = 'save-pane-' + Date.now().toString(36);
@@ -325,16 +327,20 @@ test('⌘S in Split saves the pane that has focus', async ({ page }) => {
     await openInteractionEditor(page, '?mode=split&entry=element%2FProbeTwo');
     await expectSourceOpen(page, 'ProbeTwo', marker);
     const dialog = page.getByRole('dialog', { name: 'Save version' });
+    const both = 'Saves the slides and the code as they are now, together as one version';
 
     await page.locator('.cm-content').click();
     await page.keyboard.press('ControlOrMeta+s');
-    await expect(dialog).toContainText('Saves everyone’s code edits on');
+    await expect(dialog).toContainText(both);
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
 
     await page.locator('#slate').click({ position: { x: 5, y: 5 } });
     await page.keyboard.press('ControlOrMeta+s');
-    await expect(dialog).toContainText('Saves the slides and settings');
+    await expect(dialog).toContainText(both);
+    await page.keyboard.press('Escape');
+    // Split has one Save version, in the bar: none beside the file.
+    await expect(page.getByRole('button', { name: 'Save version', exact: true })).toHaveCount(1);
 });
 
 test('the Split divider lets the code take most of the height', async ({ page }) => {

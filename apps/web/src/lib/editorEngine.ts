@@ -7,7 +7,6 @@ import { changedFields, rebaseDraft } from './canvasFields';
 import { editorHistoryId } from './editorHistory';
 import { PlaybackClock } from './playbackTiming';
 import { type ConnectionStatus } from './reconnectingWs';
-import { SaveTracker } from './saveTracker';
 import { SlideDrafts } from './slideDrafts';
 import { SlideUpdates } from './slideUpdates';
 import { GSMessageSchema, type GSMessage, type Layer, type LayerWithEditorState } from './types';
@@ -21,7 +20,6 @@ export const POINTER_BROADCAST_INTERVAL_MS = 100;
  */
 export const POINTER_HEARTBEAT_INTERVAL_MS = 1000;
 
-type SaveResponseCallback = (data: Extract<GSMessage, { type: 'stage_save_response' }>) => void;
 type ServerMessageCallback = (data: GSMessage) => void;
 type BinaryMessageCallback = (
     id: number,
@@ -65,8 +63,11 @@ export class EditorEngine {
     private playbackStates = new Map<number, Extract<Layer, { type: 'video' }>['playback']>();
     public readonly slideUpdates = new SlideUpdates();
     private pointerCallbacks = new Set<PointerCallback>();
-    private readonly saves = new SaveTracker();
-    private saveCallbacks = new Set<SaveResponseCallback>();
+    /** *Save version*'s confirmations that this socket's edits reached the server, by request. */
+    private confirming = new Map<
+        string,
+        { resolve: () => void; timer: ReturnType<typeof setTimeout> }
+    >();
     private connectionStatusCallbacks = new Set<ConnectionStatusCallback>();
     private bindOverrideCallbacks = new Set<BindOverrideCallback>();
     private bufferedHydration: Extract<GSMessage, { type: 'hydrate' }> | null = null;
@@ -252,8 +253,13 @@ export class EditorEngine {
                 return;
             }
 
-            if (data.type === 'stage_save_response') {
-                if (this.saves.accept(data.requestId)) this.saveCallbacks.forEach((cb) => cb(data));
+            if (data.type === 'edits_confirmed') {
+                const pending = this.confirming.get(data.requestId);
+                if (pending) {
+                    clearTimeout(pending.timer);
+                    this.confirming.delete(data.requestId);
+                    pending.resolve();
+                }
                 return;
             }
 
@@ -374,7 +380,8 @@ export class EditorEngine {
         // has already navigated away from.
         for (const pending of this.pendingLayerCreates.values()) clearTimeout(pending.timer);
         this.pendingLayerCreates.clear();
-        this.saves.cancel();
+        for (const pending of this.confirming.values()) clearTimeout(pending.timer);
+        this.confirming.clear();
         if (typeof window !== 'undefined')
             window.removeEventListener('beforeunload', this.warnPending);
         this.bus.destroy();
@@ -485,7 +492,6 @@ export class EditorEngine {
             this.binaryMoveThrottler.cancel();
             for (const pending of this.pendingLayerCreates.values()) clearTimeout(pending.timer);
             this.pendingLayerCreates.clear();
-            this.saves.cancel();
         }
         this.currentProjectId = projectId;
         this.currentCommitId = commitId;
@@ -576,7 +582,6 @@ export class EditorEngine {
         this.clearDrafts();
         for (const pending of this.pendingLayerCreates.values()) clearTimeout(pending.timer);
         this.pendingLayerCreates.clear();
-        this.saves.cancel();
         if (!this.currentProjectId) return;
         this.sendJSON({ type: 'leave_scope' });
         this.currentProjectId = null;
@@ -585,33 +590,39 @@ export class EditorEngine {
         this.playbackStates.clear();
     }
 
-    /** Request the bus to save the current scope state */
-    public requestSave(message: string) {
+    /**
+     * Before *Save version*: resolves once the server has every edit this editor sent, because
+     * the server answers on the same socket after them. Refuses while edits made offline have
+     * not been sent; the version would miss them.
+     */
+    public confirmEdits(): Promise<void> {
         if (
             this.drafts.size ||
             (this.currentCommitId && this.offline.pending(this.currentCommitId).length)
-        ) {
-            this.saveCallbacks.forEach((cb) =>
-                cb({
-                    type: 'stage_save_response',
-                    success: false,
-                    error: 'Some edits you made offline haven’t been sent. Reconnect and open those slides again before you save a version.'
-                })
-            );
-            return;
-        }
-        this.saves.start(
-            (requestId) => this.sendJSON({ type: 'stage_save', message, requestId }),
-            (error) =>
-                this.saveCallbacks.forEach((cb) =>
-                    cb({ type: 'stage_save_response', success: false, error })
+        )
+            return Promise.reject(
+                Error(
+                    'Some edits you made offline haven’t been sent. Reconnect and open those slides again before you save a version.'
                 )
-        );
+            );
+        if (!this.currentProjectId) return Promise.resolve();
+        return new Promise((resolve, reject) => {
+            const requestId = crypto.randomUUID();
+            const timer = setTimeout(() => {
+                this.confirming.delete(requestId);
+                reject(Error('Couldn’t reach the server to save your latest edits. Try again.'));
+            }, 15000);
+            this.confirming.set(requestId, { resolve, timer });
+            if (!this.sendJSON({ type: 'confirm_edits', requestId })) {
+                clearTimeout(timer);
+                this.confirming.delete(requestId);
+                reject(Error('You’re offline. Reconnect, then save a version.'));
+            }
+        });
     }
 
     /** Notify the bus that the scope is dirty */
     public sendDirty() {
-        this.saves.cancel();
         this.sendJSON({ type: 'stage_dirty' });
     }
 
@@ -650,13 +661,6 @@ export class EditorEngine {
             this.pointerHeartbeat = null;
         }
         this.lastPointer = null;
-    }
-
-    public subscribeToSaveResponse(cb: SaveResponseCallback) {
-        this.saveCallbacks.add(cb);
-        return () => {
-            this.saveCallbacks.delete(cb);
-        };
     }
 
     /** Subscribe to connection status changes (connecting, connected, reconnecting, disconnected) */

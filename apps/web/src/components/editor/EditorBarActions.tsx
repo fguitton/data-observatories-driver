@@ -1,33 +1,21 @@
 import { CircleNotchIcon, EyeIcon, WarningCircleIcon } from '@phosphor-icons/react';
-import { Button } from '@repo/ui/components/button';
-import {
-    Dialog,
-    DialogBody,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle
-} from '@repo/ui/components/dialog';
-import { Field } from '@repo/ui/components/field';
-import { Input } from '@repo/ui/components/input';
 import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
-import { focusInCodePane } from '~/lib/codePane';
 import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 
-import { StudioBarActions, StudioBarNote, StudioBarSave } from '../StudioShell';
+import { StudioBarActions, StudioBarNote, StudioBarSave, useVersionSaveStep } from '../StudioShell';
 import { WallBindingBar } from '../WallBindingBar';
 
 const time = (at: Date) => at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /**
  * The editor's part of the Studio bar (prototype `VK.studioBar`): the save note ("Saved 14:02",
- * "Unsaved changes"), *Show on wall* or the LIVE state (S15, decision 8) and *Save version* with
- * its note, which ⌘S opens too (STU-P-46, decision 2). A project viewer's editor says *View only* instead
- * (decision 100), and shows no *Show on wall*: the server takes wall requests from editors only.
+ * "Unsaved changes"), *Show on wall* or the LIVE state (S15, decision 8) and *Save version*, which
+ * ⌘S opens too and which saves the slides and the code together (STU-P-46, VER-07). A project
+ * viewer's editor says *View only* instead (decision 100), and shows no *Show on wall*: the server
+ * takes wall requests from editors only.
  */
 export function EditorBarActions({ canEdit }: { canEdit: boolean }) {
     const { saveStatus, draftSavedAt, boundWallId } = useEditorStore(
@@ -37,7 +25,6 @@ export function EditorBarActions({ canEdit }: { canEdit: boolean }) {
             boundWallId: s.boundWallId
         }))
     );
-    const [open, setOpen] = useState(false);
     const [savedAt, setSavedAt] = useState<Date | null>(null);
     const engine = typeof window === 'undefined' ? null : EditorEngine.getInstance();
 
@@ -45,18 +32,15 @@ export function EditorBarActions({ canEdit }: { canEdit: boolean }) {
         if (saveStatus === 'saved') setSavedAt(new Date());
     }, [saveStatus]);
 
-    useEffect(() => {
-        if (!canEdit) return;
-        const onKey = (e: KeyboardEvent) => {
-            if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 's') return;
-            // In Split, the code under the slide saves itself when it has focus.
-            if (focusInCodePane()) return;
-            e.preventDefault();
-            if (useEditorStore.getState().saveStatus !== 'saving') setOpen(true);
-        };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
-    }, [canEdit]);
+    // Before the version is made, this editor's edits must have reached the server.
+    useVersionSaveStep({
+        before: async () => {
+            useEditorStore.getState().showVersionSave('saving');
+            await EditorEngine.getInstance().confirmEdits();
+        },
+        after: (outcome) =>
+            useEditorStore.getState().showVersionSave('saved' in outcome ? 'saved' : 'error')
+    });
 
     const note =
         saveStatus === 'saving' ? (
@@ -101,82 +85,8 @@ export function EditorBarActions({ canEdit }: { canEdit: boolean }) {
                     primary={saveStatus === 'dirty' || saveStatus === 'error'}
                     disabled={saveStatus === 'saving'}
                     title="Save version · ⌘S"
-                    onSave={() => setOpen(true)}
                 />
             )}
-            {open && <SaveVersionDialog onClose={() => setOpen(false)} />}
         </StudioBarActions>
-    );
-}
-
-/**
- * *Save version* (S05/save-version, S05/save-failed): a short note on what changed, then the
- * slides and settings become a version on this branch. A failed save keeps the draft and says so.
- */
-function SaveVersionDialog({ onClose }: { onClose: () => void }) {
-    const saveStatus = useEditorStore((s) => s.saveStatus);
-    const [note, setNote] = useState('');
-    const [asked, setAsked] = useState(false);
-
-    useEffect(() => {
-        if (!asked) return;
-        if (saveStatus === 'saved' || saveStatus === 'idle') onClose();
-    }, [asked, saveStatus, onClose]);
-
-    const save = () => {
-        setAsked(true);
-        useEditorStore.getState().saveProject(note.trim() || 'Saved from the editor');
-    };
-    const failed = asked && saveStatus === 'error';
-    const saving = saveStatus === 'saving';
-
-    return (
-        <Dialog open onOpenChange={(next) => !next && !saving && onClose()}>
-            <DialogContent size="sm">
-                <form
-                    onSubmit={(e) => {
-                        e.preventDefault();
-                        save();
-                    }}
-                >
-                    <DialogHeader>
-                        <DialogTitle>Save version</DialogTitle>
-                    </DialogHeader>
-                    <DialogBody>
-                        <DialogDescription>
-                            Saves the slides and settings as they are now, as a version of this
-                            experiment. Code is saved separately, in Source.
-                        </DialogDescription>
-                        <Field
-                            id="version-note"
-                            label="What changed"
-                            optional
-                            error={
-                                failed
-                                    ? 'Couldn’t save the version. Your draft is safe on this device. Try again.'
-                                    : undefined
-                            }
-                        >
-                            <Input
-                                id="version-note"
-                                autoFocus
-                                maxLength={200}
-                                value={note}
-                                placeholder="New title slide, shorter captions"
-                                onChange={(e) => setNote(e.target.value)}
-                            />
-                        </Field>
-                    </DialogBody>
-                    <DialogFooter>
-                        <Button type="button" variant="outline" disabled={saving} onClick={onClose}>
-                            Cancel
-                        </Button>
-                        <Button type="submit" disabled={saving}>
-                            {saving ? 'Saving…' : failed ? 'Try again' : 'Save version'}
-                        </Button>
-                    </DialogFooter>
-                </form>
-            </DialogContent>
-        </Dialog>
     );
 }

@@ -1,0 +1,175 @@
+import { ObjectId, type Db, type Document } from 'mongodb';
+
+import { actorStorageState, saveVersion } from '../support/harness';
+import { expect, test, type Page } from '../support/test';
+
+test.use({ storageState: actorStorageState('user_admin') });
+
+/** Raw stored rows, read from the stack's own database independently of gateway caches. */
+function stored(db: Db, name: 'versions' | 'commits' | 'projects') {
+    // oxlint-disable-next-line repo/no-direct-db-collection -- Playwright has no in-process gateway.
+    return db.collection<Document>(name);
+}
+
+/** A new project with code: the editor on its first slide, and the workspace API beside it. */
+async function newProjectWithCode(page: Page, name: string) {
+    await page.goto('/quarry/projects/new');
+    await page.getByLabel('Name', { exact: true }).fill(name);
+    await page.getByRole('combobox', { name: 'Display size' }).selectOption({ index: 1 });
+    await page.getByRole('button', { name: 'Create project' }).click();
+    await expect(page).toHaveURL(/\/quarry\/editor\/[0-9a-f]{24}\/[0-9a-f]{24}\//);
+    const [project, commit, slide] = page.url().split('/editor/')[1]!.split(/[/?]/);
+    await expect(page.getByText('Loading slide...')).toBeHidden();
+    const api = '/api/projects/' + project + '/workspace/';
+    const headers = { 'x-vizzy-workspace': '1' };
+    const tree = async () => (await page.request.get(api + 'tree')).json();
+    const added = await page.request.post(api + 'initialize', {
+        headers,
+        data: { version: (await tree()).version }
+    });
+    expect(added.ok(), await added.text()).toBe(true);
+    const writeWelcome = async (text: string) => {
+        const written = await page.request.put(api + 'files/elements/Welcome.tsx', {
+            headers,
+            data: { version: (await tree()).version, text }
+        });
+        expect(written.ok(), await written.text()).toBe(true);
+    };
+    return { project: project!, commit: commit!, slide: slide!, api, tree, writeWelcome };
+}
+
+test('one Save version saves the slides and the code together, as one version (VER-01, VER-07)', async ({
+    page,
+    harnessDatabase: db
+}) => {
+    test.setTimeout(90_000);
+    const p = await newProjectWithCode(page, 'Save version ' + Date.now());
+    const before = await p.tree();
+    // Unsaved code in the shared draft, and an unsaved slide change in this editor.
+    await p.writeWelcome(
+        "import { defineElement, h } from '@dsi-icl/vizzy-sdk';\nexport default defineElement(() => <h1>Ocean tides</h1>);\n"
+    );
+    expect((await p.tree()).dirty).toBe(true);
+    await page.evaluate(
+        ([slide]) =>
+            (
+                window as Window & {
+                    __EDITOR_STORE__?: {
+                        getState(): { renameSlide(id: string, name: string): void };
+                    };
+                }
+            )
+                .__EDITOR_STORE__!.getState()
+                .renameSlide(slide!, 'Ocean tides'),
+        [p.slide]
+    );
+
+    // The bar has one Save version; it says it saves both.
+    await page.getByRole('button', { name: 'Save version', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Save version' });
+    await expect(dialog).toContainText('Saves the slides and the code as they are now');
+    await dialog.getByLabel('What changed').fill('Tides title and code');
+    await dialog.getByRole('button', { name: 'Save version' }).click();
+    await expect(dialog).toBeHidden({ timeout: 20_000 });
+    await expect(page.getByText('Saved as version 1')).toBeVisible();
+
+    // The code is a Git commit on main named by the note, and the draft is clean.
+    const after = await p.tree();
+    expect(after.dirty).toBe(false);
+    expect(after.commit).not.toBe(before.commit);
+    const log: string[] = await (await page.request.get(p.api + 'history')).json();
+    expect(log[0]).toBe(after.commit + ' Tides title and code');
+    // The version holds both: the slides' snapshot and that commit.
+    const version = await stored(db, 'versions').findOne(
+        { projectId: p.project },
+        { sort: { createdAt: -1 } }
+    );
+    expect(version).toMatchObject({
+        branch: '',
+        git: true,
+        message: 'Tides title and code',
+        sourceCommit: after.commit,
+        build: { status: 'passed' }
+    });
+    const snapshot = await stored(db, 'commits').findOne({
+        _id: new ObjectId(version!.snapshots[0].commitId as string)
+    });
+    expect(snapshot).toMatchObject({ versionId: String(version!._id), isMutableHead: false });
+    expect(snapshot!.content.slides[0].name).toBe('Ocean tides');
+    // The working copy now sits on that version.
+    const head = await stored(db, 'commits').findOne({ _id: new ObjectId(p.commit) });
+    expect(String(head!.parentId)).toBe(String(snapshot!._id));
+
+    // Saving again with nothing new says so and keeps the dialog open.
+    await page.keyboard.press('ControlOrMeta+s');
+    await dialog.getByRole('button', { name: 'Save version' }).click();
+    await expect(dialog).toContainText('No changes since version 1.');
+});
+
+test('a version whose code didn’t build can’t be published, and Publish says why (VER-12)', async ({
+    page,
+    harnessDatabase: db
+}) => {
+    test.setTimeout(120_000);
+    const p = await newProjectWithCode(page, 'Broken build ' + Date.now());
+    await saveVersion(page);
+    // Code that doesn't compile, saved from Source with ⌘S.
+    await p.writeWelcome('export default defineElement(() => <h1>Unclosed</h1>;\n');
+    await page.goto('/quarry/projects/' + p.project + '/source?file=elements/Welcome.tsx');
+    await expect(page.locator('.cm-content')).toContainText('Unclosed');
+    await saveVersion(page);
+    await expect(page.getByText(/^Saved as version 2, but it didn’t build/)).toBeVisible();
+    const failed = await stored(db, 'versions').findOne(
+        { projectId: p.project },
+        { sort: { createdAt: -1 } }
+    );
+    expect(failed!.build.status).toBe('failed');
+    const error = failed!.build.error as string;
+    expect(error).not.toBe('');
+    const failedCommit = failed!.snapshots[0].commitId as string;
+
+    // Publish lists it as not built and refuses it in words.
+    await page.goto('/quarry/projects/' + p.project + '/versions');
+    await page
+        .getByRole('region', { name: 'Releases' })
+        .getByRole('button', { name: 'Publish…', exact: true })
+        .click();
+    const chooser = page.getByRole('dialog', { name: /^Publish / });
+    const broken = chooser.getByRole('radio', { name: /^Version 2 · didn’t build/ });
+    await broken.check();
+    const notice = chooser.getByRole('alert');
+    await expect(notice).toContainText('Version 2 didn’t build');
+    await expect(notice).toContainText(error);
+    await expect(notice).toContainText(
+        'It can’t be published. Publish an earlier version, or fix the code and save a new version.'
+    );
+    await expect(chooser.getByRole('button', { name: 'Preview…' })).toBeDisabled();
+
+    // The server refuses it too: version 1's publish request, sent again naming version 2.
+    await chooser.getByRole('radio', { name: /^Version 1/ }).check();
+    await chooser.getByRole('button', { name: 'Preview…' }).click();
+    const reviewing = page.getByRole('dialog', { name: /· Preview of Version 1/ });
+    const publishing = page.waitForRequest(
+        (request) =>
+            request.method() === 'POST' &&
+            request.url().includes('/_serverFn/') &&
+            (request.postData() ?? '').includes('expectedPublished')
+    );
+    await reviewing.getByRole('button', { name: 'Publish', exact: true }).click({
+        timeout: 30_000
+    });
+    const request = await publishing;
+    await expect(reviewing).toBeHidden({ timeout: 20_000 });
+    const good = request.postData()!;
+    const version1 = /[0-9a-f]{24}/.exec(good.slice(good.indexOf('commitId')))![0];
+    const replay = await page.request.post(request.url(), {
+        headers: request.headers(),
+        data: good.replaceAll(version1, failedCommit)
+    });
+    expect(await replay.text()).toMatch(
+        /Version 2 didn(’|\\u2019)t build, so it can(’|\\u2019)t be published/
+    );
+    const stage = (await stored(db, 'projects').findOne({ _id: new ObjectId(p.project) }))!
+        .stages[0];
+    expect(String(stage.publishedCommitId)).toBe(version1);
+});

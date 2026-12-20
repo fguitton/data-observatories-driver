@@ -145,7 +145,8 @@ export interface EditorState {
     setInsertionCenter: (x: number, y: number) => void;
     setInsertionViewport: (width: number, height: number) => void;
     markDirty: () => void;
-    saveProject: (message: string) => void;
+    /** Shows *Save version*'s progress in the bar note (VER-07). */
+    showVersionSave: (state: 'saving' | 'saved' | 'error') => void;
     allocateId: () => number;
     allocateZIndex: () => number;
     addSlide: (program?: ScreenProgram) => void;

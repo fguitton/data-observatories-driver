@@ -1,11 +1,13 @@
 import type { PublicDoc } from '@repo/db/collections';
-import type { CommitDocument, ProjectStage } from '@repo/db/documents';
+import type { CommitDocument, ProjectStage, VersionBuild } from '@repo/db/documents';
 
 export type Commit = PublicDoc<CommitDocument> & {
     sourceName?: string;
     /** The author's display name, when they have one. */
     authorName?: string;
     pinnedBuild?: string;
+    /** How the paired version built (VER-12); versions saved before builds were recorded have none. */
+    build?: VersionBuild;
 };
 
 export type Version = Commit & {
@@ -80,6 +82,19 @@ export function releaseName(
     v: Pick<Version, 'number' | 'working' | 'branchName' | 'releaseNumber'>
 ) {
     return v.releaseNumber ? versionName(v) + ' (release ' + v.releaseNumber + ')' : versionName(v);
+}
+
+/**
+ * Why a version can't be published: its code or slides didn't build (VER-12). Null when it can.
+ */
+export function buildRefusal(v: Pick<Version, 'build' | 'number' | 'working' | 'branchName'>) {
+    if (v.build?.status !== 'failed') return null;
+    return {
+        title: versionName(v) + ' didn’t build',
+        body:
+            v.build.error +
+            ' It can’t be published. Publish an earlier version, or fix the code and save a new version.'
+    };
 }
 
 /** "Version 7", or "Shared draft" for a working copy (D8). */

@@ -13,10 +13,7 @@ import { expect, test, type Page } from '../support/test';
 
 type EditorRuntimeWindow = Window & {
     __EDITOR_STORE__?: StoreApi<EditorState>;
-    __EDITOR_ENGINE__?: Pick<
-        EditorEngine,
-        'connectionStatus' | 'createLayer' | 'subscribeToSaveResponse'
-    >;
+    __EDITOR_ENGINE__?: Pick<EditorEngine, 'connectionStatus' | 'createLayer'>;
 };
 
 const MAP: Omit<Extract<Layer, { type: 'map' }>, 'numericId'> = {
@@ -57,23 +54,26 @@ test.afterEach(async ({ page }) => {
         )
         .toBe(fixtures.interactionSlideId);
 
-    await page.evaluate(async (numericId) => {
+    const removed = await page.evaluate((numericId) => {
         const store = (window as EditorRuntimeWindow).__EDITOR_STORE__;
-        const engine = (window as EditorRuntimeWindow).__EDITOR_ENGINE__;
-        if (!store || !engine) throw new Error('Editor was not ready for map fixture cleanup');
-        if (!store.getState().layers.has(numericId)) return;
-
-        await new Promise<void>((resolve, reject) => {
-            const unsubscribe = engine.subscribeToSaveResponse((response) => {
-                unsubscribe();
-                if (response.success) resolve();
-                else reject(new Error(response.error ?? 'Map fixture cleanup failed'));
-            });
-            store.getState().removeLayer(numericId);
-            store.getState().saveProject('Remove map test fixture');
-        });
+        if (!store) throw new Error('Editor was not ready for map fixture cleanup');
+        if (!store.getState().layers.has(numericId)) return false;
+        store.getState().removeLayer(numericId);
+        return true;
     }, address);
+    if (removed) await savedVersion(page);
 });
+
+/** Saves a version with the bar's Save version and waits until the server has made it. */
+async function savedVersion(page: Page) {
+    const made = page.waitForResponse(
+        (response) =>
+            response.request().method() === 'POST' &&
+            new URL(response.url()).pathname.endsWith('/workspace/versions')
+    );
+    await saveVersion(page);
+    expect((await made).ok()).toBe(true);
+}
 
 async function readMap(page: Page) {
     return page.evaluate((id) => {
@@ -91,31 +91,11 @@ for (const { gesture, saveBeforeReload } of scenarios) {
         page
     }) => {
         const sent: GSMessage[] = [];
-        const received: GSMessage[] = [];
         page.on('websocket', (socket) => {
             socket.on('framesent', ({ payload }) => {
                 if (typeof payload === 'string') sent.push(JSON.parse(payload));
             });
-            socket.on('framereceived', ({ payload }) => {
-                if (typeof payload === 'string') received.push(JSON.parse(payload));
-            });
         });
-        // Successful answers to this page's own saves. The server's periodic auto-save also
-        // broadcasts stage_save_response, without a requestId, whenever the scope is dirty.
-        const ownSaves = () => {
-            const ids = new Set(
-                sent.flatMap((message) =>
-                    message.type === 'stage_save' ? [message.requestId] : []
-                )
-            );
-            return received.filter(
-                (message) =>
-                    message.type === 'stage_save_response' &&
-                    message.success &&
-                    message.requestId !== undefined &&
-                    ids.has(message.requestId)
-            );
-        };
         // This test checks editor geometry/persistence; no external tile service is needed.
         await page.route('**/api/projects/*/tiles/**', (route) => route.fulfill({ status: 204 }));
         const { fixtures } = readHarnessManifest();
@@ -164,11 +144,9 @@ for (const { gesture, saveBeforeReload } of scenarios) {
                 isSnapping: false
             } as Partial<EditorState>);
             engine.createLayer('editor:map_fixture', layer);
-            store.getState().saveProject('Map fixture');
         }, map);
-        await expect.poll(() => ownSaves().length).toBe(1);
+        await savedVersion(page);
         sent.length = 0;
-        received.length = 0;
 
         // Move real mouse pointers on the actual Konva nodes; never open Parameters.
         const cx = bounds.x + map.config.cx * scale;
@@ -204,10 +182,7 @@ for (const { gesture, saveBeforeReload } of scenarios) {
             )
             .toBe(1);
         await expect(page.getByText(/^Saved · \d{2}:\d{2}(\s?[AP]M)?$/)).toBeVisible();
-        if (saveBeforeReload) {
-            await saveVersion(page);
-            await expect.poll(() => ownSaves().length).toBe(1);
-        }
+        if (saveBeforeReload) await savedVersion(page);
 
         await page.reload();
         await expect(page.getByText('Loading slide...')).toBeHidden();

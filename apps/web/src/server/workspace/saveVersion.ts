@@ -1,0 +1,237 @@
+import type { PublicDoc } from '@repo/db/collections';
+import type { CommitDocument, VersionBuild } from '@repo/db/documents';
+import type { ClientSession } from 'mongodb';
+
+import { checkPrograms, type ProgramInfo, type StageContent } from '~/lib/releaseChecks';
+import type { GraphNode } from '~/lib/versionGraph';
+
+import { prepareCommit } from './git';
+import type { MergeDeps, Project } from './mergeIntoMain';
+import { repository, WorkspaceError, type Head } from './store';
+
+type Commit = PublicDoc<CommitDocument>;
+
+export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+export const saved = (c: GraphNode) => !c.isMutableHead && !c.isAutoSave;
+
+/** Saved versions are numbered per format, oldest first (as the Versions page numbers them). */
+export function numbers(commits: Commit[]) {
+    return new Map(
+        commits
+            .filter(saved)
+            .sort((a, b) => Number(a.createdAt) - Number(b.createdAt))
+            .map((c, i) => [c.id, i + 1])
+    );
+}
+
+/** Runs `task` while holding every working copy's save queue, in one order to avoid deadlock. */
+export function holding<T>(deps: MergeDeps, ids: string[], task: () => Promise<T>): Promise<T> {
+    const [first, ...rest] = [...new Set(ids)].sort();
+    return first ? deps.serialize(first, () => holding(deps, rest, task)) : task();
+}
+
+/** *Save version* found nothing new on the branch since its last version. */
+export class NoChanges extends WorkspaceError {
+    constructor(message: string) {
+        super(message, 409);
+    }
+}
+
+/** The branch's working copy in each format that has one, newest first per format. */
+async function workingCopies(deps: MergeDeps, project: Project, branch: string) {
+    const found: { stageId: string; head: string }[] = [];
+    for (const stage of project.stages) {
+        if (stage.archivedAt || !stage.headCommitId) continue;
+        if (!branch) {
+            found.push({ stageId: stage.id, head: stage.headCommitId });
+            continue;
+        }
+        const own = (await deps.commits.findByProjectStage(project.id, stage.id)).find(
+            (c) => c.isMutableHead && c.workspaceBranch === branch
+        );
+        if (own) found.push({ stageId: stage.id, head: own.id });
+    }
+    return found;
+}
+
+/**
+ * How a version's code and slides build (VER-12): the code at the version's commit, then every
+ * format's slides against the programs it gives. A compile error or a slide that names a missing
+ * program fails the build. A build that could not run at all (Git busy) stays pending.
+ */
+export async function buildVersion(
+    deps: MergeDeps,
+    repo: ReturnType<typeof repository>,
+    code: Head,
+    slides: StageContent[]
+): Promise<VersionBuild> {
+    try {
+        const programs: ProgramInfo[] = code.commit ? await deps.build(repo, code) : [];
+        for (const content of slides) checkPrograms(content, programs);
+        return { status: 'passed' };
+    } catch (error) {
+        if (error instanceof WorkspaceError && error.status === 503) {
+            console.warn('[Versions] Could not build a saved version', error.message);
+            return { status: 'pending' };
+        }
+        return { status: 'failed', error: (error as Error).message.slice(0, 600) };
+    }
+}
+
+export type SavedVersion = {
+    id: string;
+    git: boolean;
+    sourceCommit: string | null;
+    snapshots: { stageId: string; commitId: string }[];
+    build: VersionBuild;
+    /** The code head after the save, when the save made a Git commit. */
+    code: Head | null;
+};
+
+/**
+ * *Save version* (VER-01, VER-07): everything on a branch as one version, the slides of every
+ * format and the code, after every gateway has stored its open editors' edits. Unsaved code edits
+ * become a Git commit on the branch; slides alone are a version on the commit the branch is on,
+ * so developers never have to pull for a slide change (decision 2). The commit, the slide
+ * snapshots and the version land in one transaction. Returns null when nothing changed since the
+ * branch's last version.
+ */
+export async function saveVersion(
+    deps: MergeDeps,
+    input: {
+        project: Project;
+        /** The workspace branch key; '' is main. */
+        branch: string;
+        actor: string;
+        message: string;
+        /** Records the save in the audit log, in the save's transaction. */
+        record?: (session: ClientSession) => Promise<void>;
+    }
+): Promise<SavedVersion | null> {
+    const { project, branch, actor } = input;
+    const message = input.message.trim() || 'Saved in Studio';
+    if (message.length > 500) throw new WorkspaceError('Keep the note under 500 characters.');
+    await deps.versions.ensureIndexes();
+    const repo = repository(deps.workspace, deps.storage, project.id, branch || undefined);
+    const copies = await workingCopies(deps, project, branch);
+    for (const { head } of copies)
+        if (!(await deps.flush(head)))
+            throw new WorkspaceError(
+                'Couldn’t confirm everyone’s latest slide edits. Try again.',
+                409
+            );
+    const code = await repo.head();
+    if (branch && !code.version)
+        throw new WorkspaceError(
+            'This experiment no longer exists. Reload to see the current experiments.',
+            404
+        );
+    // The Git objects are written before the transaction; only the head moves inside it.
+    const commit = code.dirty ? await prepareCommit(repo, code, message) : null;
+
+    const result = await holding(
+        deps,
+        copies.map((c) => c.head),
+        async () => {
+            const heads: {
+                stageId: string;
+                head: string;
+                row: NonNullable<Awaited<ReturnType<MergeDeps['commits']['readCanvasHead']>>>;
+                changed: boolean;
+            }[] = [];
+            for (const copy of copies) {
+                const head = await deps.commits.readCanvasHead(copy.head);
+                if (!head?.isMutableHead)
+                    throw new WorkspaceError('This working copy no longer exists. Reload.', 409);
+                const parent = (
+                    await deps.commits.findByProjectStage(project.id, copy.stageId)
+                ).find((c) => c.id === head.parentId);
+                const changed =
+                    !parent || !saved(parent) || !same(parent.content.slides, head.content.slides);
+                heads.push({ ...copy, row: head, changed });
+            }
+            const sourceCommit = commit?.commit ?? (code.commit || null);
+            // Pushed commits are not versions yet (VER-31); only unsaved code edits count here.
+            if (!commit && !heads.some((h) => h.changed)) return null;
+            const id = deps.versions.newId();
+            return deps.workspace.client.withSession((session) =>
+                session.withTransaction(
+                    async () => {
+                        const moved = commit
+                            ? await repo.stage(code, commit, session, { by: actor })
+                            : null;
+                        const snapshots = [];
+                        for (const h of heads)
+                            snapshots.push({
+                                stageId: h.stageId,
+                                commitId: await deps.commits.stageHeadSnapshot(
+                                    session,
+                                    h.head,
+                                    h.row.contentRevision ?? 0,
+                                    {
+                                        projectId: project.id,
+                                        stageId: h.stageId,
+                                        ...(branch ? { workspaceBranch: branch } : {}),
+                                        parentId: h.row.parentId ?? null,
+                                        authorEmail: actor,
+                                        message,
+                                        content: h.row.content,
+                                        isAutoSave: false,
+                                        isMutableHead: false,
+                                        versionId: id
+                                    },
+                                    {}
+                                )
+                            });
+                        await deps.versions.stage(session, id, {
+                            projectId: project.id,
+                            branch,
+                            kind: 'save',
+                            git: !!commit,
+                            message,
+                            authorEmail: actor,
+                            snapshots,
+                            sourceCommit,
+                            build: { status: 'pending' }
+                        });
+                        await input.record?.(session);
+                        return {
+                            id,
+                            git: !!commit,
+                            sourceCommit,
+                            snapshots,
+                            code: moved,
+                            slides: heads.map((h) => h.row.content)
+                        };
+                    },
+                    { writeConcern: { w: 'majority' } }
+                )
+            );
+        }
+    );
+    if (!result) return null;
+    const { slides, ...version } = result;
+    const build = await buildVersion(deps, repo, version.code ?? code, slides);
+    if (build.status !== 'pending') await deps.versions.setBuild(version.id, build);
+    return { ...version, build };
+}
+
+/**
+ * Why *Save version* had nothing to save, in the words the Versions page uses: "No changes since
+ * version 6", numbered in the format on screen.
+ */
+export async function noChanges(
+    deps: MergeDeps,
+    project: Project,
+    branch: string,
+    format: string | undefined
+) {
+    const copy = (await workingCopies(deps, project, branch)).find((c) => c.stageId === format);
+    if (copy) {
+        const commits = await deps.commits.findByProjectStage(project.id, copy.stageId);
+        const head = commits.find((c) => c.id === copy.head);
+        const number = head?.parentId ? numbers(commits).get(head.parentId) : undefined;
+        if (number) return new NoChanges('No changes since version ' + number + '.');
+    }
+    return new NoChanges('No changes since the last version.');
+}

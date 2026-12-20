@@ -29,7 +29,6 @@ import {
     persistSlideMetadata,
     registerPeer,
     registerActiveVideo,
-    saveScope,
     scopedState,
     sendJSON,
     sendVideoSyncToRelevantWalls,
@@ -710,53 +709,10 @@ handlers.set('leave_scope', ({ entry }) => {
     logPeerCounts();
 });
 
-handlers.set('stage_save', ({ entry, data, scopeId }) => {
-    if (scopeId === null) {
-        sendJSON(entry.peer, {
-            type: 'stage_save_response',
-            requestId: data.requestId,
-            success: false,
-            error: 'Not in a scope'
-        });
-        return;
-    }
-
-    const capturedScopeId = scopeId;
-    const capturedEntry = entry;
-
-    const scope = scopedState.get(capturedScopeId);
-    async function capture() {
-        if (
-            !scope ||
-            (!data.isAutoSave && !(await flushPeers(scope.commitId))) ||
-            scopedState.get(capturedScopeId) !== scope
-        )
-            return {
-                success: false,
-                commitId: undefined,
-                error: 'Could not confirm changes on all gateways. Retry the save.'
-            };
-        return saveScope(
-            capturedScopeId,
-            data.message,
-            data.isAutoSave ?? false,
-            capturedEntry.meta.authContext?.user?.email ?? null
-        );
-    }
-    void capture().then((result) => {
-        const response: GSMessage = {
-            type: 'stage_save_response',
-            requestId: data.requestId,
-            success: result.success,
-            commitId: result.commitId,
-            error: result.error
-        };
-        sendJSON(capturedEntry.peer, response);
-
-        if (result.success) {
-            broadcastToEditors(capturedScopeId, response, capturedEntry);
-        }
-    });
+// The socket's earlier messages were handled before this one, so its edits are in the scope;
+// *Save version* then stores every gateway's edits itself.
+handlers.set('confirm_edits', ({ entry, data }) => {
+    sendJSON(entry.peer, { type: 'edits_confirmed', requestId: data.requestId });
 });
 
 /** Room devices and operators see the requester's name, never their email (GAL-40, GAL-45). */
