@@ -1,4 +1,6 @@
 import '@tanstack/react-start/server-only';
+import { isDeepStrictEqual } from 'node:util';
+
 import type { ClientSession, Db, Document, FindOptions, ObjectId } from 'mongodb';
 import { ObjectId as OID } from 'mongodb';
 
@@ -59,8 +61,47 @@ export class AuditsCollection extends BaseCollection<AuditLogDocument> {
         0: (doc) => ({
             ...doc,
             createdAt: toEpoch(doc.createdAt ?? Date.now())
-        })
+        }),
+        // v2 added optional audit context. Historical entries have no context to invent.
+        1: (doc) => doc
     };
+
+    async expiryPlan() {
+        const indexes = await this.raw
+            .listIndexes()
+            .toArray()
+            .catch((e: unknown) => {
+                if ((e as { code?: number }).code === 26) return [];
+                throw e;
+            });
+        const failures: string[] = [];
+        let retire = false;
+        for (const index of indexes) {
+            if (index.name === EXPIRY_INDEX) {
+                if (
+                    !isDeepStrictEqual(index.key, { expireAt: 1 }) ||
+                    index.expireAfterSeconds !== 0 ||
+                    index.partialFilterExpression ||
+                    index.sparse ||
+                    index.unique ||
+                    index.collation
+                )
+                    failures.push('Unexpected audit expiry index ' + index.name);
+                else retire = true;
+            } else if (index.expireAfterSeconds !== undefined)
+                failures.push('Review custom audit expiry index ' + index.name);
+        }
+        return { retire, failures };
+    }
+
+    async retireExpiry() {
+        const plan = await this.expiryPlan();
+        if (plan.failures.length) throw Error(plan.failures.join('\n'));
+        if (plan.retire)
+            await this.raw.dropIndex(EXPIRY_INDEX).catch((error: unknown) => {
+                if ((error as { code?: number }).code !== 27) throw error;
+            });
+    }
 
     constructor(db: Db) {
         super(db.collection('audits'));
@@ -109,13 +150,7 @@ export class AuditsCollection extends BaseCollection<AuditLogDocument> {
                 ])
                 // Audits keep their whole history (decision 62): no entry expires. The expiry
                 // index an earlier setup created goes, so stored entries stop expiring too.
-                .then(() =>
-                    this.raw.dropIndex(EXPIRY_INDEX).catch((error) => {
-                        if ((error as { codeName?: string }).codeName !== 'IndexNotFound')
-                            throw error;
-                    })
-                )
-                .then(() => {})
+                .then(() => this.retireExpiry())
                 .catch((error) => {
                     this.indexesReady = null;
                     throw error;

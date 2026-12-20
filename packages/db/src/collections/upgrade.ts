@@ -353,6 +353,8 @@ export async function planUpgrade(db: Db, registrationChoice?: string, runtime?:
     for (const repo of Object.values(repos))
         schemas[repo.collectionName] = await repo.upgradeSchema();
     const { failures, bindings, clearLive, legacyPublications } = await checkReferences(db);
+    const auditExpiry = await repos.audits.expiryPlan();
+    failures.push(...auditExpiry.failures);
     const signage = await repos.signageSlideshows.checkUpgrade();
     failures.push(...signage.failures);
     const unsupported = await db.collection('commits').findOne(
@@ -416,6 +418,7 @@ export async function planUpgrade(db: Db, registrationChoice?: string, runtime?:
         configuration: await inspectConfiguration(db, failures, runtime),
         registration: await registrationPlan(db, failures, registrationChoice),
         schemas,
+        retireAuditExpiry: auditExpiry.retire,
         retireSignageIndex: signage.retire,
         accounts,
         accessReview,
@@ -471,6 +474,7 @@ export async function applyUpgrade(
             );
         }
         const repos = createCollections(db);
+        await repos.audits.retireExpiry();
         await repos.signageSlideshows.ensureIndexes();
         for (const repo of Object.values(repos)) await repo.upgradeSchema(true);
         await recordMediaFailures(db);
@@ -484,6 +488,7 @@ export async function applyUpgrade(
         if (
             Object.values(after.schemas).some(Boolean) ||
             after.legacyMediaFailures ||
+            after.retireAuditExpiry ||
             after.retireSignageIndex ||
             after.recoverDrafts.length ||
             after.releases ||
