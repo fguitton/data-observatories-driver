@@ -10,7 +10,28 @@ export const live = { $expr: { $gt: ['$until', '$$NOW'] } };
 
 // Use Mongo time for both the dry run and the transactional claim. The report
 // never exposes the lease owner or the contents of another maintenance hold.
-export async function inspectCoordinator(db: Db, session?: ClientSession, ownHold?: string) {
+export async function inspectCoordinator(
+    db: Db,
+    session?: ClientSession,
+    ownHold?: string
+): Promise<{
+    version: number;
+    phase: string;
+    status:
+        | 'invalid'
+        | 'held'
+        | 'owned'
+        | 'active'
+        | 'resume'
+        | 'lost'
+        | 'ready'
+        | 'new'
+        | 'blocked'
+        | 'checking'
+        | 'applying'
+        | 'verifying';
+    failure?: string;
+}> {
     const state = installation(db);
     const row = await state.findOne(key, { session });
     const hold = await holds(db).findOne({ _id: 'editing' }, { session });

@@ -195,7 +195,12 @@ Start with the earliest real schema. Include unversioned rows where applicable. 
 fixture for each structural change and assert the converted values as well as the schema marker.
 The matrix checks every step, dry-run stability, repeated apply, future versions and BSON replay.
 Additional tests cover audit expiry, format identity, background conversion, invalid slides,
-configuration refusals and Git import races. A site-specific [upgrade rehearsal](OPERATIONS.md#offline-upgrade)
+configuration refusals, recovery of pending media work, upgrade leases and Git import races.
+For the separate sign-in test, keep the test database running, start Mailpit with
+`docker compose -f docker-compose.test.yml up -d mail` and run
+`VIZZY_TEST_MONGO="$LIBRARY_TEST_MONGO" NODE_ENV=production bun --no-env-file --conditions=production apps/web/tools/first-admin.ts`
+from the repository root. This exercises first sign-in outside Imperial with an empty policy,
+a restart and a simulated SMTP outage against a disposable database. A site-specific [upgrade rehearsal](OPERATIONS.md#offline-upgrade)
 is still required for retained objects, actual indexes, sign-in, worker access and playback.
 
 ## Container replacement
@@ -207,6 +212,6 @@ podman build --target production -t localhost/vizzy-studio:replacement .
 ENGINE=podman bash tooling/testing/container-upgrade.sh localhost/vizzy-studio:replacement
 ```
 
-For Docker, build with the same arguments using Docker and set `ENGINE=docker`. The harness creates a temporary replica set, starts two gateways against main-shaped records, checks immutable releases, replaces the gateway and tests refusal of maintenance holds and future schemas. Podman uses `--replace`. Docker removes the test container and reuses its name. The test exposes no host ports.
+For Docker, build with the same arguments using Docker and set `ENGINE=docker`. The harness creates a temporary replica set, starts two gateways against main-shaped records, freezes a published working copy, checks that later startup preserves the release and an empty registration list, and tests refusal of maintenance holds, missing counters and future schemas. Podman uses `--replace`. Docker removes the test container and reuses its name. The test exposes no host ports.
 
 When changing the installation format, review the coordinator, the two OCI version labels, the deployment agent's rollback check and the replacement fixtures together. Add interruption and replay tests to the compatibility suite. Test the image worker and public URL with the actual deployment settings before release.

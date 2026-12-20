@@ -25,7 +25,7 @@ mongo '
 const projectId=new ObjectId(), head=new ObjectId(), saved=new ObjectId();
 const layout={columns:2,rows:1,screenWidth:1920,screenHeight:1080};
 const content={slides:[{id:"a",name:"A",order:0,layers:[{type:"background",backgroundType:"waves",speedFactor:2,config:{visible:true}}]}]};
-db.projects.insertOne({_id:projectId,_version:2,name:"test",createdAt:1,defaultStageId:"main",stages:[{id:"main",name:"Main",order:0,layout,headCommitId:head,publishedCommitId:saved}]});
+db.projects.insertOne({_id:projectId,_version:2,name:"test",createdAt:1,defaultStageId:"main",stages:[{id:"main",name:"Main",order:0,layout,headCommitId:head,publishedCommitId:head}]});
 for(const id of [head,saved]) db.commits.insertOne({_id:id,_version:3,projectId,createdAt:1,stageId:"main",isMutableHead:id===head,isAutoSave:false,content});
 db.user.insertOne({email:"existing@example.test",role:"admin",name:"test"});
 db.config.insertMany(Object.entries({"bootstrap.completedAt":new Date().toISOString(),"smtp.host":"localhost","smtp.port":1025,"smtp.from":"admin@example.test","smtp.user":"test","smtp.pass":"test"}).map(([key,value])=>({key,value,version:1,encrypted:false})));
@@ -63,7 +63,8 @@ mongo '
 eq(1,db.vizzyInstallation.countDocuments({phase:"ready",version:1}));
 eq(0,db.vizzyEditingHolds.countDocuments());
 eq(1,db.config.countDocuments({key:"auth.allowedDomains",value:["imperial.ac.uk"]}));
-eq(1,db.commits.countDocuments({isMutableHead:false,releaseNumber:1,"content.slides.layers.type":"background"}));
+const stage=db.projects.findOne({}).stages[0];
+eq(1,db.commits.countDocuments({_id:stage.publishedCommitId,legacyPublishedFrom:String(stage.headCommitId),isMutableHead:false,releaseNumber:1,"content.slides.layers.type":"background"}));
 eq(1,db.commits.countDocuments({isMutableHead:true,contentRevision:1,"content.slides.program.style":"waves"}));
 eq(0,db.audits.getIndexes().filter(i=>i.expireAfterSeconds!==undefined).length);
 db.config.updateOne({key:"auth.allowedDomains"},{$set:{value:[]}});'
@@ -77,7 +78,9 @@ replace(){
 replace ready
 mongo 'eq(1,db.config.countDocuments({key:"auth.allowedDomains",value:[]}));eq(1,db.commits.countDocuments({contentRevision:1}));db.vizzyEditingHolds.insertOne({_id:"editing",reason:"offline-upgrade-test"})'
 replace startup
-mongo 'db.vizzyEditingHolds.deleteMany({});db.commits.updateOne({isMutableHead:true},{$set:{_version:4}})'
+mongo 'db.vizzyEditingHolds.deleteMany({});eq(1,db.commits.countDocuments({legacyPublishedFrom:{$exists:true}}));db.releaseSequences.renameCollection("savedCounters")'
+replace startup
+mongo 'db.savedCounters.renameCollection("releaseSequences");db.commits.updateOne({isMutableHead:true},{$set:{_version:4}})'
 replace startup
 mongo 'eq(4,db.commits.findOne({isMutableHead:true})._version)'
-echo "PASS concurrent first upgrade, replacement, explicit registration, maintenance and future schema gates"
+echo "PASS concurrent first upgrade, frozen publication, replacement, explicit registration, maintenance, counter and future schema gates"

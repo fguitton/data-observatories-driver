@@ -104,6 +104,8 @@ Separately, `bash tooling/testing/workspace-acceptance.sh --restore` passed four
 
 ### Migration rehearsal
 
+Before qualification, compare any `freezePublications` snapshots with the pre-upgrade slides and confirm the editor can still save independently. Account for all `legacyJobs` and confirm queued work completes after hostname replacement. Verify the first-admin claim on a fresh instance and sign-in through each gateway. Rehearse stopping the candidate and a failed fallback without admitting traffic. Keep the merge on hold pending physical qualification.
+
 Run the [container replacement test](DEVELOPMENT.md#container-replacement) on the candidate. Exercise the [normal startup path](OPERATIONS.md#automatic-upgrade-on-replacement) on an isolated backup without passing migration arguments. Verify one ready marker, one registration policy, stable release numbers and no unexplained removal of checkpoints. Rehearse a refused rollback to a legacy image and recovery from the original database, objects and keys. Keep physical qualification as a separate gate.
 
 Use a read-only account on a stopped installation snapshot. Check these counts in its application database with mongosh. Investigate any partial, zero-revision or unknown bindings before cutover.
