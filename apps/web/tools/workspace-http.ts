@@ -80,7 +80,7 @@ const web = Bun.spawn(
     }
 );
 const project = new ObjectId(),
-    commit = new ObjectId();
+    legacyCommit = new ObjectId();
 const base = origin + '/api/projects/' + project + '/workspace/';
 const projectGit = origin + '/api/projects/' + project + '/git';
 const stage = 'default';
@@ -119,11 +119,11 @@ try {
         defaultStageId: stage
     });
     await collections.commits.insertOne({
-        _id: commit,
+        _id: legacyCommit,
         _version: 3,
         projectId: project,
         stageId: stage,
-        content: { slides: [] },
+        content: { slides: [{ id: 'one', name: 'Clock', order: 0, layers: [] }] },
         message: 'Ready',
         isMutableHead: false,
         isAutoSave: false
@@ -509,10 +509,44 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
         );
 
         assert.equal(build.schedules.refresh, 60);
-        await request('releases', 'POST', {
+        // An unpaired main snapshot cannot acquire today's code. Open it through Save version.
+        const refused = await fetch(base + 'releases', {
+            headers,
+            method: 'POST',
+            body: JSON.stringify({
+                version: tree.version,
+                stageCommit: String(legacyCommit),
+                artifact: build.hash
+            })
+        });
+        assert.equal(refused.status, 409);
+        assert.match((await refused.json()).error, /saved before Studio/);
+        await collections.projects.updateOne(
+            { _id: project },
+            { $set: { 'stages.0.headCommitId': legacyCommit } }
+        );
+        const version = await request('versions', 'POST', {
+            message: 'Ready for the gallery',
+            format: stage
+        });
+        assert.equal(version.build.status, 'passed');
+        const snapshot = await collections.commits.findOne({
+            projectId: project,
+            stageId: stage,
+            versionId: version.id
+        });
+        assert.ok(snapshot);
+        const commit = snapshot._id;
+        assert.equal(String(snapshot.parentId), String(legacyCommit));
+        const review = await request('review', 'POST', {
             version: tree.version,
+            stageCommit: String(commit)
+        });
+        assert.equal(review.source, tree.commit);
+        await request('releases', 'POST', {
+            version: review.version,
             stageCommit: String(commit),
-            artifact: build.hash
+            artifact: review.artifact
         });
         await collections.projects.updateOne(
             { _id: project },
