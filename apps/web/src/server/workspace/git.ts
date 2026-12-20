@@ -222,7 +222,7 @@ export function history(repo: Repository, base: Head) {
         (await git(['log', '-50', '--format=%H %s', ref(repo, base)])).toString().trim().split('\n')
     );
 }
-async function treeBlobs(git: Git, commit: string) {
+async function treeBlobs(git: Git, commit: string, inspectLegacy = false) {
     const lines = (await git(['ls-tree', '-rz', '-l', commit]))
         .toString()
         .split('\0')
@@ -232,7 +232,7 @@ async function treeBlobs(git: Git, commit: string) {
         if (!m) throw new WorkspaceError('Only ordinary source files are supported');
         return { path: checkPath(m[3]), hash: m[1], size: Number(m[2]) };
     });
-    if (blobs.some((b) => b.path.toLowerCase() === 'vizzy.json'))
+    if (!inspectLegacy && blobs.some((b) => b.path.toLowerCase() === 'vizzy.json'))
         throw new WorkspaceError('Remove vizzy.json and configure schedules in Studio', 422);
     validateTree(blobs);
     return blobs;
@@ -705,7 +705,8 @@ export async function verifySourceHistory(
     repo: Repository,
     heads: Head[],
     sources: string[],
-    pins: { source: string; pack?: string }[]
+    pins: { source: string; pack?: string }[],
+    blobIds: ReadonlyMap<string, string>
 ) {
     const blank: Head = { _id: repo.id, commit: '', pack: '', files: [], version: 0, dirty: false };
     await withRepo(repo, blank, async (git) => {
@@ -723,6 +724,17 @@ export async function verifySourceHistory(
             await loadBranch(repo, git, root, 'refs/verify/' + i++, loaded);
         }
         if (roots.length) await git(['fsck', '--connectivity-only', '--no-dangling']);
+        // Compare paths and Git blob IDs directly. importTree would write objects during a dry run.
+        for (const head of heads) {
+            if (head.dirty) continue;
+            const tree = head.commit ? await treeBlobs(git, head.commit, true) : [];
+            const byPath = new Map(tree.map((item) => [item.path, item.hash]));
+            if (
+                tree.length !== head.files.length ||
+                head.files.some((f) => byPath.get(f.path) !== blobIds.get(f.hash))
+            )
+                throw Error('Clean workspace does not match its Git commit');
+        }
         const reachable = new Set((await git(['rev-list', '--all'])).toString().trim().split('\n'));
         if (sources.some((s) => !reachable.has(s))) throw Error('Unreachable source');
     });

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
 import { projectLibraryCollections, workspaceCollections } from '@repo/db/project-library';
@@ -9,6 +10,7 @@ import type { WorkspaceDocuments } from '../collections';
 import { importLegacyAssets } from '../importLegacyAssets';
 import { pyramidPlan, maintainPyramid } from '../tileRetention';
 import { verifySourceHistory } from './git';
+import { releaseObjects } from './releaseObjects';
 import type { Release } from './runs';
 import { repository, validateTree } from './store';
 
@@ -74,8 +76,12 @@ export function upgradeRuntime(settings: Record<string, string | undefined>) {
             const repo = repository({ client: db.client, heads, objects }, store, project);
             const refs = await heads.find({ _id: { $regex: '^' + project + '(:|$)' } }).toArray();
             const sizes = new Map<string, number>();
+            const blobIds = new Map<string, string>();
             for (const ref of refs) {
                 if (
+                    !Number.isSafeInteger(ref.version) ||
+                    ref.version < 1 ||
+                    typeof ref.dirty !== 'boolean' ||
                     !Array.isArray(ref.files) ||
                     typeof ref.commit !== 'string' ||
                     typeof ref.pack !== 'string' ||
@@ -89,8 +95,18 @@ export function upgradeRuntime(settings: Record<string, string | undefined>) {
                         ref.files.slice(i, i + 8).map(async (file) => {
                             if (!/^[a-f0-9]{64}$/.test(file.hash))
                                 throw Error('Invalid workspace object');
-                            const size =
-                                sizes.get(file.hash) ?? (await repo.read(file.hash)).length;
+                            let size = sizes.get(file.hash);
+                            if (size === undefined) {
+                                const bytes = await repo.read(file.hash);
+                                size = bytes.length;
+                                blobIds.set(
+                                    file.hash,
+                                    createHash('sha1')
+                                        .update('blob ' + size + '\0')
+                                        .update(bytes)
+                                        .digest('hex')
+                                );
+                            }
                             if (file.size !== size) throw Error('Workspace file size mismatch');
                             sizes.set(file.hash, size);
                         })
@@ -106,8 +122,10 @@ export function upgradeRuntime(settings: Record<string, string | undefined>) {
                     bundle.configVersion !== pin.configVersion
                 )
                     throw Error('Release metadata mismatch');
+                for (const hash of releaseObjects(bundle))
+                    if (!sizes.has(hash)) sizes.set(hash, (await repo.read(hash)).length);
             }
-            await verifySourceHistory(repo, refs, sources, pins);
+            await verifySourceHistory(repo, refs, sources, pins, blobIds);
         }
     };
 }

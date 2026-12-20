@@ -165,6 +165,12 @@ export async function checkVersions(
     }
     for (const [project, ids] of sources) {
         if (!runtime) continue;
+        if (
+            !(await db
+                .collection('projects')
+                .findOne({ _id: new ObjectId(project) }, { projection: { _id: 1 } }))
+        )
+            failures.push('Unknown workspace project ' + project);
         if (!runtime.verifyWorkspace) {
             failures.push('Verify workspace objects for ' + project);
             continue;

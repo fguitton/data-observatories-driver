@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import { importWorkspaceSettings } from '@repo/db/config';
-import { workspaceCollections } from '@repo/db/project-library';
+import { projectLibraryCollections, workspaceCollections } from '@repo/db/project-library';
 import { planUpgrade } from '@repo/db/upgrade';
 import { MongoClient, ObjectId } from 'mongodb';
 
@@ -136,6 +136,23 @@ test.skipIf(!uri)(
                 Buffer.from(JSON.stringify({ programs: [], commit, configVersion: 1 }))
             );
             const pin = { source: commit, pack, artifact, configVersion: 1 };
+            const part = await repo.put(Buffer.from('a chunk'));
+            const chunked = await repo.put(
+                Buffer.from(
+                    JSON.stringify({
+                        programs: [],
+                        commit,
+                        configVersion: 1,
+                        assetParts: { 'assets/test.txt': [part] }
+                    })
+                )
+            );
+            await runtime.verifyWorkspace(db, project, [commit], [{ ...pin, artifact: chunked }]);
+            await stored.objects.deleteOne({ _id: 'workspaces/' + project + '/objects/' + part });
+            await assert.rejects(
+                runtime.verifyWorkspace(db, project, [commit], [{ ...pin, artifact: chunked }]),
+                /unavailable/
+            );
             await runtime.verifyWorkspace(db, project, [commit], [pin]);
             await assert.rejects(
                 runtime.verifyWorkspace(db, project, ['a'.repeat(40)], [pin]),
@@ -181,6 +198,36 @@ test.skipIf(!uri)(
             });
             await commitFiles(repo, draft, 'Main');
             const head = await repo.head();
+            expect((await inspect()).join()).toContain('Unknown workspace project');
+            const { projects } = projectLibraryCollections(db);
+            await projects.insertOne({
+                _id: new ObjectId(id),
+                _version: 3,
+                workspaceVersion: 1,
+                defaultStageId: 'main',
+                stages: [
+                    {
+                        id: 'main',
+                        layout: { columns: 2, rows: 1, screenWidth: 1920, screenHeight: 1080 }
+                    }
+                ]
+            });
+            // oxlint-disable-next-line repo/no-direct-db-collection -- Simulate the account associated with a restored project.
+            await db.collection('user').insertOne({ email: 'owner@example.test', role: 'admin' });
+            // oxlint-disable-next-line repo/no-direct-db-collection -- Synthetic mail settings for this isolated fixture.
+            await db.collection('config').insertMany(
+                Object.entries({
+                    'smtp.host': 'localhost',
+                    'smtp.port': 1025,
+                    'smtp.from': 'owner@example.test',
+                    'smtp.user': 'test',
+                    'smtp.pass': 'test'
+                }).map(([key, value]) => ({ key, value, version: 1 }))
+            );
+            const wrong = await repo.entry('notes.md', 'different');
+            await stored.heads.updateOne({ _id: id }, { $set: { files: [wrong] } });
+            expect((await inspect()).join()).toContain('Missing or invalid workspace');
+            await stored.heads.updateOne({ _id: id }, { $set: { files: head.files } });
             const created = await repo.createNamed('experiment', head);
             const branch = repository(stored, null, id, created._id.slice(25));
             const edit = await branch.save(await branch.head(), {
