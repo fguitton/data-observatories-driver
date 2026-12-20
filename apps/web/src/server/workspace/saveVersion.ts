@@ -193,6 +193,8 @@ export async function saveVersion(
                 409
             );
     const code = await repo.head();
+    if (branch && (!code.version || code.gitHidden))
+        throw new WorkspaceError('This experiment is archived or no longer exists. Reload.', 409);
     if (branch && !code.version)
         throw new WorkspaceError(
             'This experiment no longer exists. Reload to see the current experiments.',
@@ -258,7 +260,8 @@ export async function saveVersion(
                                 heads.map((h) => ({
                                     stageId: h.stageId,
                                     head: h.head,
-                                    revision: h.row.contentRevision ?? 0
+                                    revision: h.row.contentRevision ?? 0,
+                                    parentId: h.row.parentId ?? null
                                 }))
                             ))
                         )

@@ -124,6 +124,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         Reflect.deleteProperty(base, 'releaseArtifact');
         Reflect.deleteProperty(base, 'canvasIndex');
         Reflect.deleteProperty(base, 'canvasHistory');
+        Reflect.deleteProperty(base, 'mergeFence');
         return {
             ...base,
             projectId: String(base.projectId),
@@ -281,7 +282,10 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
      * on first use, after archiving duplicates; if it cannot be built, this opening fails (and the
      * next one tries again) rather than risk another duplicate.
      */
-    async insertBranchWorkingCopy(data: CommitInsertData & { workspaceBranch: string }) {
+    async insertBranchWorkingCopy(
+        data: CommitInsertData & { workspaceBranch: string },
+        requireOpen = false
+    ) {
         this.workingCopyIndex ??= this.archiveDuplicateWorkingCopies()
             .then(() =>
                 this.raw.createIndex(
@@ -303,7 +307,30 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
             });
         await this.workingCopyIndex;
         try {
-            return { commit: await this.insert(data), created: true };
+            // Opening a new format must serialize with archiving the experiment, even
+            // if that format did not exist in the merge transaction's snapshot.
+            const commit = requireOpen
+                ? await this.database.client.withSession((session) =>
+                      session.withTransaction(async () => {
+                          const ref = await this.database
+                              .collection<Document & { _id: string }>('workspaceHeads')
+                              .updateOne(
+                                  {
+                                      _id: data.projectId + ':' + data.workspaceBranch,
+                                      gitHidden: { $ne: true }
+                                  },
+                                  { $inc: { formatRevision: 1 } },
+                                  { session }
+                              );
+                          if (!ref.matchedCount)
+                              throw new Error(
+                                  'This experiment is archived or no longer exists. Reload.'
+                              );
+                          return this.insert(data, session);
+                      })
+                  )
+                : await this.insert(data);
+            return { commit, created: true };
         } catch (error) {
             if ((error as { code?: number }).code !== 11000) throw error;
             const existing = await this.findOne({
@@ -471,7 +498,13 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         projectId: string,
         stages: readonly { id: string; headCommitId?: string | null; archivedAt?: unknown }[],
         branch: string,
-        copies?: readonly { stageId: string; head: string; revision: number }[]
+        copies: readonly {
+            stageId: string;
+            head: string;
+            revision: number;
+            parentId: string | null;
+        }[],
+        fence = false
     ) {
         const project = await this.database
             .collection('projects')
@@ -485,7 +518,30 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
                 .filter((s) => !s.archivedAt && s.headCommitId)
                 .map((s) => [s.id, String(s.headCommitId)]);
         if (JSON.stringify(active(project.stages)) !== JSON.stringify(active(stages))) return false;
-        if (!copies) return true;
+        // Snapshot reads alone allow a concurrent writer to advance a parent on
+        // the other side of a merge. Fence the project and both sets of heads
+        // without changing their content revisions, timestamps or history.
+        if (fence) {
+            if (!branch)
+                await this.database
+                    .collection('projects')
+                    .updateOne(
+                        { _id: new OID(projectId) },
+                        { $set: { workspaceTaskFence: new OID() } },
+                        { session }
+                    );
+            if (copies.length)
+                await this.raw.updateMany(
+                    {
+                        _id: { $in: copies.map((c) => new OID(c.head)) },
+                        ...this.supportedSchema,
+                        projectId: new OID(projectId),
+                        isMutableHead: true
+                    },
+                    { $set: { mergeFence: new OID() } },
+                    { session }
+                );
+        }
         const rows = await this.raw
             .find(
                 {
@@ -499,7 +555,10 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
                           }
                         : { _id: { $in: copies.map((c) => new OID(c.head)) } })
                 },
-                { session, projection: { stageId: 1, contentRevision: 1 } }
+                {
+                    session,
+                    projection: { stageId: 1, contentRevision: 1, parentId: 1, workspaceBranch: 1 }
+                }
             )
             .toArray();
         return (
@@ -509,6 +568,8 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
                     (r) =>
                         String(r._id) === c.head &&
                         r.stageId === c.stageId &&
+                        (r.workspaceBranch ?? '') === branch &&
+                        (r.parentId ? String(r.parentId) : null) === c.parentId &&
                         (r.contentRevision ?? 0) === c.revision
                 )
             )

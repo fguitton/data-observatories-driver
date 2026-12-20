@@ -612,3 +612,54 @@ test.skipIf(!uri)(
             expect(await text(t.main, code, 'src/x.ts')).toBe('x');
         })
 );
+
+for (const side of ['branch', 'main'])
+    test.skipIf(!uri)(
+        'a saved slide on ' + side + ' during a merge stays in the history',
+        async () =>
+            withDb(async (db) => {
+                const { saveVersion } = await import('./saveVersion');
+                const t = await setUp(db);
+                await t.code(t.main.at(t.key), { 'src/a.ts': lines('a', 'b', 'c', 'D') });
+                const branchRows = [
+                    { id: 'intro', order: 0, name: 'Version A', layers: [shape(1), shape(2)] },
+                    { id: 'map', order: 1, name: 'Map', layers: [shape(1)] }
+                ];
+                await t.edit(t.branchHead, branchRows);
+                await t.save(t.branchHead, 'A');
+                let late = '',
+                    calls = 0;
+                t.deps.build = async () => {
+                    if (++calls === 1) {
+                        const target = side === 'branch' ? t.branchHead : t.mainHead;
+                        const slides = (await t.commits.findById(target))!.content.slides;
+                        slides[1]!.name = 'Version B';
+                        await t.edit(target, slides);
+                        late = (await saveVersion(
+                            { ...t.deps, build: async () => [] },
+                            {
+                                project: t.info,
+                                branch: side === 'branch' ? t.key : '',
+                                actor: 'other@example.test',
+                                message: 'B'
+                            }
+                        ))!.snapshots[0]!.commitId;
+                    }
+                    return [];
+                };
+                await expect(
+                    mergeIntoMain(t.deps, {
+                        project: t.info,
+                        branch: t.key,
+                        expected: await t.expected(),
+                        actor: 'test@example.test'
+                    })
+                ).rejects.toMatchObject({ status: 409 });
+                expect(late).not.toBe('');
+                expect((await t.main.at(t.key).head()).gitHidden).toBeFalsy();
+                expect(
+                    (await t.commits.findById(side === 'branch' ? t.branchHead : t.mainHead))!
+                        .parentId
+                ).toBe(late);
+            })
+    );

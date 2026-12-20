@@ -903,31 +903,34 @@ export async function openBranchHead(
         sort: { createdAt: -1 }
     });
     const existing = commits.find((c) => c.isMutableHead && c.workspaceBranch === workspaceBranch);
-    if (existing) return existing.id;
     if (
         !/^[a-f0-9]{32}$/.test(workspaceBranch) ||
         !(await collections.workspace.heads.findOne(
-            { _id: projectId + ':' + workspaceBranch },
+            { _id: projectId + ':' + workspaceBranch, gitHidden: { $ne: true } },
             { projection: { _id: 1 } }
         ))
     )
         throw new Error('This experiment no longer exists. Reload to see the current experiments.');
+    if (existing) return existing.id;
     const main = stage.headCommitId ? await dbCol.commits.findById(stage.headCommitId) : null;
     // The branch starts from main's last saved version, which it records as its base so ahead,
     // behind and merging know where it split (VER-18); main's unsaved edits stay on main.
     const last = main?.parentId ? await dbCol.commits.findById(main.parentId) : null;
     const start = last && !last.isMutableHead && !last.isAutoSave ? last : null;
-    const { commit: head, created } = await dbCol.commits.insertBranchWorkingCopy({
-        workspaceBranch,
-        projectId,
-        stageId,
-        parentId: start?.id ?? null,
-        authorEmail: userEmail,
-        message: 'HEAD',
-        content: start?.content ?? main?.content ?? firstSlideContent(),
-        isAutoSave: false,
-        isMutableHead: true
-    });
+    const { commit: head, created } = await dbCol.commits.insertBranchWorkingCopy(
+        {
+            workspaceBranch,
+            projectId,
+            stageId,
+            parentId: start?.id ?? null,
+            authorEmail: userEmail,
+            message: 'HEAD',
+            content: start?.content ?? main?.content ?? firstSlideContent(),
+            isAutoSave: false,
+            isMutableHead: true
+        },
+        true
+    );
     if (!created) return head.id;
     await logAuditSuccess({
         action: 'BRANCH_HEAD_CREATED',

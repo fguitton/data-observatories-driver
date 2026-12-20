@@ -184,21 +184,14 @@ type Plan = {
 
 /**
  * Main's working copy with the merged slides, ready to save: canvas records rebuilt for changed
- * slides (and the changes to send to their open editors) and the slide index. Edits made on main while merging are merged in once more; if they
- * touch the same thing, the merge is refused.
+ * slides (and the changes to send to their open editors) and the slide index. A new edit invalidates the checked result.
  */
 async function prepareSlides(deps: MergeDeps, plan: Plan, project: string) {
     const head = await deps.commits.readCanvasHead(plan.head);
     if (!head?.isMutableHead) throw new WorkspaceError('Main’s working copy no longer exists.');
-    let merged = plan.merged;
-    if (!same(head.content.slides, plan.main)) {
-        const again = mergeSlides(plan.main, head.content.slides, plan.merged);
-        if (again.conflicts.length)
-            throw new MergeRefused(
-                'Someone changed the same thing on main while you merged. Nothing changed. Try again.'
-            );
-        merged = again.slides;
-    }
+    if (head.parentId !== plan.mainTip || !same(head.content.slides, plan.main))
+        throw new MergeRefused('Main changed while merging. Reload and try again.');
+    const merged = plan.merged;
     const deltas: CanvasDelta[] = [];
     const records = new Map(head.checkpoints.map((c) => [c.slideId, c]));
     const current = new Map(head.content.slides.map((s) => [s.id, s]));
@@ -309,25 +302,36 @@ export async function mergeIntoMain(
         actor,
         message: 'Saved before merging into main'
     });
-    // Every format the branch has slides in.
-    const formats = [];
-    for (const stage of project.stages) {
-        if (stage.archivedAt || !stage.headCommitId) continue;
-        const { branches } = workingCopies(
-            await deps.commits.findByProjectStage(project.id, stage.id),
-            stage.headCommitId
-        );
-        const own = branches.get(input.branch);
-        if (own) formats.push({ stage, head: stage.headCommitId, own: own.id });
-    }
-
+    // Keep the exact inputs to the build, including formats with no slide changes.
+    type Copy = { stageId: string; head: string; revision: number; parentId: string | null };
+    const mainCopies: Copy[] = [],
+        branchCopies: Copy[] = [];
     const conflicts: MergeConflict[] = [];
     const plans: Plan[] = [];
-    for (const { stage, head, own } of formats) {
+    for (const stage of project.stages) {
+        if (stage.archivedAt || !stage.headCommitId) continue;
         const commits = await deps.commits.findByProjectStage(project.id, stage.id);
         const byId = new Map(commits.map((c) => [c.id, c]));
-        const mainTip = tipOf(byId.get(head)),
-            branchTip = tipOf(byId.get(own));
+        const { main: current, branches } = workingCopies(commits, stage.headCommitId);
+        function capture(row: Commit | undefined): Copy {
+            const parent = row?.parentId ? byId.get(row.parentId) : null;
+            if (!row?.isMutableHead || !parent || !same(parent.content.slides, row.content.slides))
+                throw new MergeRefused('The working copies changed. Reload before merging.');
+            return {
+                stageId: stage.id,
+                head: row.id,
+                revision: row.contentRevision ?? 0,
+                parentId: parent.id
+            };
+        }
+        const copy = capture(current);
+        mainCopies.push(copy);
+        const own = branches.get(input.branch);
+        if (!own) continue;
+        const experiment = capture(own);
+        branchCopies.push(experiment);
+        const { head, parentId: mainTip } = copy;
+        const branchTip = experiment.parentId;
         const split = divergence(commits, mainTip, branchTip);
         if (!split.ahead) continue;
         if (!split.known)
@@ -435,7 +439,7 @@ export async function mergeIntoMain(
     const versionId = deps.versions.newId();
     const { ids, moved, prepared } = await holding(
         deps,
-        plans.map((p) => p.head),
+        [...mainCopies, ...branchCopies].map((p) => p.head),
         async () => {
             const prepared: Awaited<ReturnType<typeof prepareSlides>>[] = [];
             for (const plan of plans) prepared.push(await prepareSlides(deps, plan, project.id));
@@ -449,7 +453,17 @@ export async function mergeIntoMain(
                                 session,
                                 project.id,
                                 project.stages,
-                                ''
+                                '',
+                                mainCopies,
+                                true
+                            )) ||
+                            !(await deps.commits.workingSetMatches(
+                                session,
+                                project.id,
+                                project.stages,
+                                input.branch,
+                                branchCopies,
+                                true
                             ))
                         )
                             throw new MergeRefused(
