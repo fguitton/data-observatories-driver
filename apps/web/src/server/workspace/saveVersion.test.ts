@@ -296,7 +296,7 @@ test.skipIf(!uri)(
 
             // A failure is recorded with its reason.
             t.build.fails = new WorkspaceError('src/a.ts:1:1: Unexpected "three"', 422);
-            const failed = { status: 'failed', error: 'src/a.ts:1:1: Unexpected "three"' };
+            const failed = { status: 'failed' as const, error: 'src/a.ts:1:1: Unexpected "three"' };
             expect(await ensureBuilt(t.deps, t.repo, await stored(second.id), slides)).toEqual(
                 failed
             );
