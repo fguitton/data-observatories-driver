@@ -8,6 +8,7 @@ import { StageLayout, stageLayoutsEqual } from '../schema';
 import { ALLOWED_DOMAINS_KEY, parseAllowedDomains } from '../signIn';
 import { schemaRange } from './_base';
 import { createCollections, numberExistingReleases, moveStoredBackgrounds } from './index';
+import { adoptLegacyJob, inspectLegacyJobs } from './legacyJobs';
 import { freezePublication } from './legacyPublication';
 import { RolesCollection } from './roles.collection';
 import { commitStage, migrateProjectV1ToV2 } from './stageMigrations';
@@ -573,6 +574,7 @@ export async function planUpgrade(db: Db, registrationChoice?: string, runtime?:
     const workingCopies = backgrounds.filter((r) => r.action === 'moved').length;
     return {
         database: db.databaseName,
+        legacyJobs: await inspectLegacyJobs(db, failures, runtime),
         legacyMediaFailures: await inspectMedia(db, failures),
         historyWarnings: await inspectHistory(db, failures),
         signage: await inspectSignage(
@@ -660,6 +662,11 @@ export async function applyUpgrade(
             await ownership?.();
             await repo.upgradeSchema(true);
         }
+        for (const job of before.legacyJobs)
+            if (job.action === 'adopt') {
+                await ownership?.();
+                await adoptLegacyJob(db, job.id, runtime!);
+            }
         await recordMediaFailures(db);
         const frozen = new Set<string>();
         for (const id of before.freezePublications) {
@@ -689,6 +696,7 @@ export async function applyUpgrade(
         const after = await check();
         if (
             Object.values(after.schemas).some(Boolean) ||
+            after.legacyJobs.some((job) => job.action === 'adopt') ||
             after.legacyMediaFailures ||
             after.retireAuditExpiry ||
             after.retireSignageIndex ||

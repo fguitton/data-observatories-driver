@@ -1,9 +1,13 @@
+import { legacyInput } from '@repo/db/collections';
 import { operationsCollections, projectLibraryCollections } from '@repo/db/project-library';
 import { ObjectId, type Db } from 'mongodb';
 
+import { objectStore } from '../lib/assetStorage';
 import { imageTextDetail } from '../lib/jobs/imageTextFailure';
+import { localLegacyMedia } from '../lib/jobs/legacyMedia';
 import type { JobDocument } from '../lib/jobs/types';
 import { classifyMediaError, mediaFailureText } from '../lib/mediaFailure';
+import { ASSET_DIR, TMP_DIR } from '../lib/serverVariables';
 import { tooLargeReason } from './imageTextPolicy';
 import { jobCounts } from './jobCounts';
 import { maintenance } from './libraryMaintenance';
@@ -23,7 +27,13 @@ type Options = {
 };
 /** What reading an image's text came to, in words. */
 const OCR_WORDS = { empty: 'No text found', indexed: 'Text read', cached: 'Text already read' };
+const oldVideo = (j: JobDocument) =>
+    j.type === 'process_video_asset' &&
+    !j.nodeId?.startsWith('media:') &&
+    ['failed', 'stalled'].includes(j.status);
 export function jobDetail(j: JobDocument) {
+    if (oldVideo(j))
+        return 'Retry with the original upload, or upload the video again if the original is missing.';
     if (j.status === 'stalled') return 'Worker stopped responding';
     if (j.status === 'completed') {
         if (!j.result || !('ocr' in j.result)) return 'Processed';
@@ -158,6 +168,18 @@ export async function processingPage(db: Db, pool: string, options: Options, adm
 }
 export async function retryJob(db: Db, id: string) {
     const _id = new ObjectId(id);
+    const previous = await operationsCollections<JobDocument>(db).jobs.findOne({ _id });
+    let staged: string | undefined;
+    if (previous && oldVideo(previous)) {
+        const input = legacyInput(previous);
+        const target =
+            input && !objectStore() && (await localLegacyMedia(ASSET_DIR, TMP_DIR)(input, true));
+        if (typeof target !== 'string')
+            throw Error(
+                'The original video is unavailable. Upload it again in the project’s media.'
+            );
+        staged = target;
+    }
     return db.client.withSession((session) =>
         session.withTransaction(async () => {
             const jobs = operationsCollections<JobDocument>(db).jobs;
@@ -166,6 +188,7 @@ export async function retryJob(db: Db, id: string) {
                 { session }
             );
             if (!job) throw Error('This job can’t be retried any more. Refresh the list.');
+            if (oldVideo(job) !== !!staged) throw Error('Job changed. Refresh and try again.');
             if (job.type === 'process_image_tiles') {
                 if (!('assetId' in job.payload))
                     throw Error('The image for this job no longer exists.');
@@ -200,7 +223,19 @@ export async function retryJob(db: Db, id: string) {
             const change = await jobs.updateOne(
                 { _id, status: job.status },
                 {
-                    $set: { status: 'queued', attempts: 0, runAfter: now, updatedAt: now },
+                    $set: {
+                        ...(staged
+                            ? {
+                                  nodeId: staged,
+                                  'payload.pooled': true,
+                                  'payload.keepOriginal': true
+                              }
+                            : {}),
+                        status: 'queued',
+                        attempts: 0,
+                        runAfter: now,
+                        updatedAt: now
+                    },
                     $unset: {
                         startedAt: '',
                         completedAt: '',

@@ -11,6 +11,10 @@ import { workspaceSettings } from '../workspaceSettings';
 
 export interface UpgradeRuntime {
     acknowledgeSignage?: boolean;
+    legacyMedia?: (
+        input: { video: boolean; name: string },
+        apply: boolean
+    ) => Promise<boolean | string>;
     verifyWorkspace?: (
         db: Db,
         project: string,

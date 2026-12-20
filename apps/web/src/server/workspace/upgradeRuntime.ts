@@ -1,7 +1,10 @@
+import { join } from 'node:path';
+
 import { workspaceCollections } from '@repo/db/project-library';
 import type { Db } from 'mongodb';
 
 import { createObjectStore } from '../../lib/assetStorage';
+import { localLegacyMedia } from '../../lib/jobs/legacyMedia';
 import type { WorkspaceDocuments } from '../collections';
 import { verifySourceHistory } from './git';
 import type { Release } from './runs';
@@ -9,7 +12,14 @@ import { repository } from './store';
 
 export function upgradeRuntime(settings: Record<string, string | undefined>) {
     const store = createObjectStore(settings);
+    const root = settings.APP_DATA_DIR ?? join(process.cwd(), '.data');
     return {
+        legacyMedia: store
+            ? undefined
+            : localLegacyMedia(
+                  settings.ASSET_DIR || join(root, 'assets'),
+                  settings.TMP_DIR || join(root, 'tmp')
+              ),
         settings,
         key: settings.SERVER_CONFIG_ENCRYPTION_KEY,
         namespace: (values: Record<string, string | undefined>) =>

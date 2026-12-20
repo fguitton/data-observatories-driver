@@ -694,3 +694,43 @@ rehearsal(
         expect((await config.findOne({ key: 'auth.allowedDomains' }))!.value).toEqual([]);
     }
 );
+
+rehearsal(
+    'adopt queued legacy videos, require missing uploads and live owners to drain before cutover',
+    async (db) => {
+        const jobs = db.collection('jobs');
+        const job = {
+            type: 'process_video_asset',
+            payload: { uploadId: 'clip', sourceExt: '.mov', sourceFilename: 'clip_raw.mov' },
+            status: 'queued',
+            nodeId: 'replaced-host',
+            runAfter: new Date(0)
+        };
+        const { insertedId: _id } = await jobs.insertOne(job);
+        const runtime = {
+            ...fixtureRuntime,
+            legacyMedia: async ({ name }: { name: string }, write: boolean) =>
+                name === 'clip_raw.mov' && (write ? 'media:local' : true)
+        };
+        const start = () => coordinateUpgrade(db, runtime);
+        expect((await planUpgrade(db, undefined, runtime)).failures.join(' ')).toContain(
+            'Drain legacy media job'
+        );
+        await db.collection('assets').insertOne({ _version: 1, url: 'clip.mp4' });
+        await jobs.updateOne(
+            { _id },
+            { $set: { status: 'running', leaseUntil: new Date(Date.now() + 60000) } }
+        );
+        await assert.rejects(start(), /Drain legacy media job/);
+        await jobs.updateOne({ _id }, { $set: { leaseUntil: new Date(0) } });
+        expect((await planUpgrade(db, undefined, runtime)).legacyJobs[0]?.action).toBe('adopt');
+        expect((await jobs.findOne({ _id }))!.nodeId).toBe('replaced-host');
+        await start();
+        expect(await jobs.findOne({ _id })).toMatchObject({
+            status: 'queued',
+            nodeId: 'media:local',
+            payload: { pooled: true, keepOriginal: true }
+        });
+        expect((await planUpgrade(db, undefined, runtime)).legacyJobs).toEqual([]);
+    }
+);
