@@ -138,6 +138,17 @@ if (app)
                 await saveVersion(page);
                 await expect(page.getByRole('dialog', { name: 'Save version' })).toBeHidden();
             };
+            // The snapshot the last Save version made: the parent of main's working copy. Only
+            // saved versions are reviewed.
+            const savedSnapshot = async () =>
+                String(
+                    (
+                        await client
+                            .db()
+                            .collection('commits')
+                            .findOne({ _id: new ObjectId(f.commit) })
+                    )?.parentId
+                );
             // Publish… lists the saved versions that are not live, newest first. A version with
             // programs opens the release review. The server-rendered button can precede
             // hydration, so retry only opening these read-only dialogs.
@@ -282,7 +293,10 @@ if (app)
                         { timeout: 35000, intervals: [500, 1500, 2500] }
                     )
                     .toBe(true);
-                const plan = await post('review', { version: tree.version, stageCommit: f.commit });
+                const plan = await post('review', {
+                    version: tree.version,
+                    stageCommit: await savedSnapshot()
+                });
                 expect(plan.source).toBe(sha);
                 await expect(
                     page
@@ -308,8 +322,12 @@ if (app)
                               .findOne({ _id: new ObjectId(project) })
                       )?.stages[0].publishedCommitId ?? ''
                   )
-                : (await post('review', { version: tree.version, stageCommit: f.commit }))
-                      .published;
+                : (
+                      await post('review', {
+                          version: tree.version,
+                          stageCommit: await savedSnapshot()
+                      })
+                  ).published;
             expect(release).toBeTruthy();
             let offWall = 0;
             if (service) {
