@@ -9,10 +9,10 @@ import {
 } from '@repo/ui/components/dialog';
 import { Field } from '@repo/ui/components/field';
 import { Input } from '@repo/ui/components/input';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
-import { replaceAssetInEditor } from '~/lib/editorMediaPlacement';
+import { replaceAssetInEditor, replaceWithUploadInEditor } from '~/lib/editorMediaPlacement';
 import { useEditorRequests } from '~/lib/editorRequests';
 import { useEditorStore } from '~/lib/editorStore';
 import { layerName } from '~/lib/layerNames';
@@ -111,8 +111,27 @@ function ReplaceMedia({
     onClose: () => void;
 }) {
     const kind = useEditorStore((s) => s.layers.get(numericId)?.type);
-    const [busy, setBusy] = useState(false);
+    const [busy, setBusy] = useState<'picked' | 'uploaded' | null>(null);
+    const closed = useRef(new AbortController());
+    useEffect(() => {
+        const controller = new AbortController();
+        closed.current = controller;
+        return () => controller.abort();
+    }, []);
     if (kind !== 'image' && kind !== 'video') return null;
+    const run = (how: 'picked' | 'uploaded', task: () => Promise<unknown>) => {
+        if (busy) return;
+        setBusy(how);
+        void task()
+            .then(onClose)
+            .catch((error: unknown) => {
+                if (error instanceof Error && error.name === 'AbortError') return;
+                toast.error(error instanceof Error ? error.message : 'Could not replace the file');
+            })
+            .finally(() => {
+                if (!closed.current.signal.aborted) setBusy(null);
+            });
+    };
     return (
         <Dialog open onOpenChange={(open) => !open && onClose()}>
             <DialogContent size="lg">
@@ -122,31 +141,35 @@ function ReplaceMedia({
                 <DialogBody>
                     <div
                         className="h-[60vh] overflow-hidden rounded-box border border-line"
-                        aria-busy={busy}
+                        aria-busy={busy !== null}
                     >
                         <AssetLibrary
                             projectId={projectId}
                             mode="picker"
                             pickerFilter={kind}
-                            pickerUpload
-                            onSelectAsset={(asset) => {
-                                if (busy) return;
-                                setBusy(true);
-                                void replaceAssetInEditor({ numericId, assetId: asset.id })
-                                    .then(onClose)
-                                    .catch((error: unknown) => {
-                                        if (error instanceof Error && error.name === 'AbortError')
-                                            return;
-                                        toast.error(
-                                            error instanceof Error
-                                                ? error.message
-                                                : 'Could not replace the file'
-                                        );
+                            onPickerUpload={(uploadIds) => {
+                                // Several files stay in the list to choose from.
+                                if (uploadIds.length !== 1) return;
+                                run('uploaded', () =>
+                                    replaceWithUploadInEditor({
+                                        numericId,
+                                        uploadId: uploadIds[0],
+                                        signal: closed.current.signal
                                     })
-                                    .finally(() => setBusy(false));
+                                );
                             }}
+                            onSelectAsset={(asset) =>
+                                run('picked', () =>
+                                    replaceAssetInEditor({ numericId, assetId: asset.id })
+                                )
+                            }
                         />
                     </div>
+                    {busy === 'uploaded' && (
+                        <p role="status" className="mt-2 text-text-2">
+                            Uploaded. It replaces the {kind} as soon as it’s ready.
+                        </p>
+                    )}
                 </DialogBody>
             </DialogContent>
         </Dialog>

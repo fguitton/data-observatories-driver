@@ -34,6 +34,8 @@ interface UploadDialogProps {
     projectId: string;
     trigger: React.ReactNode;
     onUploadComplete?: () => void;
+    /** The upload ids of the files that arrived and could be prepared, once a batch ends. */
+    onUploaded?: (uploadIds: string[]) => void;
     createTokenFn?: (projectId: string) => Promise<{ token: string; expiresAt: number }>;
     /** The library's folders, for the Folder choice; files go in `folder` unless changed. */
     folders?: MediaFolders;
@@ -64,6 +66,7 @@ function ProjectUploadDialog({
     projectId,
     trigger,
     onUploadComplete,
+    onUploaded,
     createTokenFn,
     folders,
     folder: initialFolder = ''
@@ -86,6 +89,7 @@ function ProjectUploadDialog({
     /** Files that arrived but could not be prepared: each already has its own message. */
     const unpreparedRef = useRef(new Set<string>());
     const onUploadCompleteRef = useRef(onUploadComplete);
+    const onUploadedRef = useRef(onUploaded);
     const createTokenFnRef = useRef(createTokenFn);
     const openRef = useRef(false);
     const mountedRef = useRef(true);
@@ -93,8 +97,9 @@ function ProjectUploadDialog({
 
     useEffect(() => {
         onUploadCompleteRef.current = onUploadComplete;
+        onUploadedRef.current = onUploaded;
         createTokenFnRef.current = createTokenFn;
-    }, [onUploadComplete, createTokenFn]);
+    }, [onUploadComplete, onUploaded, createTokenFn]);
 
     const releaseToken = useCallback((tokenToRelease: string) => {
         const release = $revokeUploadToken({ data: { token: tokenToRelease, releaseOnly: true } });
@@ -297,7 +302,15 @@ function ProjectUploadDialog({
                         cleanupFinishedUploads();
                         return;
                     }
-                    if (successful > 0) onUploadCompleteRef.current?.();
+                    if (successful > 0) {
+                        onUploadCompleteRef.current?.();
+                        const arrived = (result.successful ?? [])
+                            .filter((f) => !unpreparedRef.current.has(f.id))
+                            .map((f) => f.uploadURL?.split('/').pop() ?? '')
+                            .filter(Boolean);
+                        // Only while the dialog that asked is still there to act on them.
+                        if (arrived.length && mountedRef.current) onUploadedRef.current?.(arrived);
+                    }
                     // A refused file already says why and what to do; Try again cannot help it.
                     const retryable = failed - refused;
                     if (retryable > 0) {

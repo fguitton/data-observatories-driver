@@ -10,6 +10,7 @@ import {
     createImagePlacementDraft,
     withPlacementAbort,
     waitForImageReady,
+    waitForMediaReady,
     type EditorPlacementSession
 } from './editorPlacementSession';
 import { useEditorStore } from './editorStore';
@@ -111,6 +112,33 @@ export async function replaceAssetInEditor(input: { numericId: number; assetId: 
         });
         store.markDirty();
         return replaced;
+    } finally {
+        session.dispose();
+    }
+}
+
+/**
+ * Replace… with a file just uploaded from its picker: once Media has prepared the upload, the
+ * layer takes it through the same path as a picked file.
+ */
+export async function replaceWithUploadInEditor(input: {
+    numericId: number;
+    uploadId: string;
+    /** Ends the wait when the picker closes. */
+    signal: AbortSignal;
+}) {
+    const session = createEditorPlacementSession(useEditorStore);
+    try {
+        // A stored file is named by its upload id and its type's extension.
+        const prefix = input.uploadId + '.';
+        const asset = await waitForMediaReady({
+            signal: AbortSignal.any([session.signal, input.signal]),
+            read: async () =>
+                (await readAvailableAssets(session.projectId)).find((a) => a.url.startsWith(prefix))
+        });
+        session.assertCurrent();
+        input.signal.throwIfAborted();
+        return await replaceAssetInEditor({ numericId: input.numericId, assetId: asset.id });
     } finally {
         session.dispose();
     }

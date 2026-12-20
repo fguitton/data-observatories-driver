@@ -39,8 +39,11 @@ interface AssetLibraryProps {
     projectId: string;
     mode?: 'editor' | 'picker';
     pickerFilter?: 'image' | 'video' | 'media';
-    /** In the picker: offer Upload too, as Replace… does (decision 86). */
-    pickerUpload?: boolean;
+    /**
+     * In the picker: offer Upload too, as Replace… does (decision 86), and hear which uploads
+     * arrived (their upload ids).
+     */
+    onPickerUpload?: (uploadIds: string[]) => void;
     selectedAssetUrls?: string[];
     includeSelectedSoftDeletedInPicker?: boolean;
     onSelectAsset?: (asset: AssetLibraryAsset) => void;
@@ -60,7 +63,7 @@ export function AssetLibrary({
     projectId,
     mode = 'editor',
     pickerFilter = 'media',
-    pickerUpload = false,
+    onPickerUpload,
     selectedAssetUrls = [],
     includeSelectedSoftDeletedInPicker = false,
     onSelectAsset,
@@ -293,12 +296,13 @@ export function AssetLibrary({
                                 gridTemplateColumns: 'repeat(auto-fill, minmax(80px, 1fr))'
                             }}
                         >
-                            {!isPicker || pickerUpload ? (
+                            {!isPicker || onPickerUpload ? (
                                 <UploadDialog
                                     key={'upload-dialog'}
                                     projectId={projectId}
                                     trigger={uploadTrigger}
                                     onUploadComplete={handleUploadComplete}
+                                    onUploaded={isPicker ? onPickerUpload : undefined}
                                     folders={manager}
                                     folder={place ?? ''}
                                 />
