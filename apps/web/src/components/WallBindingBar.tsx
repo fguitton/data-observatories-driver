@@ -375,7 +375,11 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                         via="studio"
                         open={!override.stopped}
                         onOpenChange={(open) => !open && !override.stopped && setOverride(null)}
-                        onStopped={() => setOverride({ ...override, stopped: true })}
+                        // A loop scheduled now takes the display back: there is nothing to show
+                        // on it without asking an operator.
+                        onStopped={(stopped) =>
+                            setOverride(stopped.loopResumes ? null : { ...override, stopped: true })
+                        }
                     />
                     <ConfirmDialog
                         open={override.stopped}
