@@ -668,3 +668,44 @@ test.skipIf(!uri)(
         }
     }
 );
+
+test.skipIf(!uri)(
+    'upgrade converts legacy media flags offline and preserves existing failure details on replay',
+    async () => {
+        const client = await MongoClient.connect(uri!);
+        const db = client.db('upgrade_' + new ObjectId());
+        try {
+            const assets = db.collection('assets'),
+                job = new ObjectId();
+            const existing = { code: 'timeout', at: 123, jobId: null };
+            await db
+                .collection('jobs')
+                .insertOne({ _id: job, status: 'failed', error: 'unsupported codec' });
+            await assets.insertMany([
+                { _version: 1, url: 'old', mediaFailed: true },
+                { _version: 1, url: 'current', mediaFailed: true, mediaFailure: existing },
+                { _version: 1, url: 'fine', mediaFailed: false },
+                {
+                    _version: 1,
+                    url: 'tile',
+                    deepZoomJobId: String(job),
+                    deepZoom: { status: 'failed', error: 'old', width: 9000 }
+                }
+            ]);
+            expect((await planUpgrade(db)).legacyMediaFailures).toBe(4);
+            expect(await assets.countDocuments({ mediaFailure: { $exists: true } })).toBe(1);
+            expect((await applyUpgrade(db)).legacyMediaFailures).toBe(0);
+            const before = await assets.find().sort({ _id: 1 }).toArray();
+            expect(before[0]?.mediaFailure.code).toBe('unknown');
+            expect(before[1]?.mediaFailure).toEqual(existing);
+            expect(before[2]?.mediaFailure).toBeUndefined();
+            expect(before[3]?.mediaFailure.code).toBe('unsupported');
+            expect(before[3]?.deepZoom).toEqual({ status: 'queued', width: 9000 });
+            await applyUpgrade(db);
+            expect(await assets.find().sort({ _id: 1 }).toArray()).toEqual(before);
+        } finally {
+            await db.dropDatabase();
+            await client.close();
+        }
+    }
+);

@@ -1,3 +1,5 @@
+import { inspectMedia, recordMediaFailures } from './upgradeMedia';
+export { recordMediaFailures };
 import { type Db, type Document, ObjectId } from 'mongodb';
 
 import { ALLOWED_DOMAINS_KEY, parseAllowedDomains } from '../signIn';
@@ -408,6 +410,7 @@ export async function planUpgrade(db: Db, registrationChoice?: string, runtime?:
     const workingCopies = backgrounds.filter((r) => r.action === 'moved').length;
     return {
         database: db.databaseName,
+        legacyMediaFailures: await inspectMedia(db, failures),
         historyWarnings: await inspectHistory(db, failures),
         signage: await inspectSignage(db, repos.signageSlideshows.readForUpgrade()),
         configuration: await inspectConfiguration(db, failures, runtime),
@@ -470,6 +473,7 @@ export async function applyUpgrade(
         const repos = createCollections(db);
         await repos.signageSlideshows.ensureIndexes();
         for (const repo of Object.values(repos)) await repo.upgradeSchema(true);
+        await recordMediaFailures(db);
         for (const draft of before.recoverDrafts) await recoverDraft(db, draft);
         const releases = await numberExistingReleases(db, true);
         if (releases.refused.length) throw Error('Release numbering refused');
@@ -479,6 +483,7 @@ export async function applyUpgrade(
         const after = await check();
         if (
             Object.values(after.schemas).some(Boolean) ||
+            after.legacyMediaFailures ||
             after.retireSignageIndex ||
             after.recoverDrafts.length ||
             after.releases ||

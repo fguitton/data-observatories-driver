@@ -1,8 +1,8 @@
+import { classifyMediaError, mediaErrorPrefix as prefix } from '@repo/db/media-error';
+export { classifyMediaError };
 import { mediaFailureCodes, type MediaFailure, type MediaFailureCode } from '@repo/db/schema';
 
 export type { MediaFailure, MediaFailureCode };
-
-const prefix = 'media-failure:';
 
 /**
  * A failure whose cause a check already knows. Its message carries the code, so the job's stored
@@ -19,40 +19,6 @@ export class MediaIntegrityError extends Error {
 
 /** The code a failed upload's response body carries when the upload is refused. */
 export const mediaFailureBody = (code: MediaFailureCode) => prefix + code;
-
-// Ordered: the first match wins. Tool and child-process output can contain local paths, so
-// only the code leaves the server.
-const signatures: [RegExp, MediaFailureCode][] = [
-    [
-        /moov atom not found|partial file|premature end|truncat|unexpected end of (?:file|input)|Incomplete media input/i,
-        'truncated'
-    ],
-    [/FFmpeg unavailable|spawn \S+ ENOENT/i, 'tool-unavailable'],
-    [/ENOENT|source file not found|no such file|NoSuchKey|Image unavailable/i, 'source-missing'],
-    [/timed out|timeout/i, 'timeout'],
-    [/lease|heartbeat|interrupted|SIGTERM|SIGKILL|shut ?down/i, 'worker-interrupted'],
-    [
-        /unsupported image format|decoder .*not found|not supported|unsupported codec|unknown (?:encoder|decoder)/i,
-        'unsupported'
-    ],
-    [/pixel limit|too large|exceeds/i, 'too-large'],
-    [
-        /corrupt|invalid data|read error|bad seek|Invalid NAL|decod|Invalid encoded video duration/i,
-        'corrupt'
-    ]
-];
-
-/** The one classifier for media processing errors (AUT-54), for assets and the Processing page. */
-export function classifyMediaError(error: string | null | undefined): MediaFailureCode {
-    const text = error ?? '';
-    if (text.startsWith(prefix)) {
-        const code = text.slice(prefix.length).split(':')[0];
-        if ((mediaFailureCodes as readonly string[]).includes(code))
-            return code as MediaFailureCode;
-    }
-    for (const [pattern, code] of signatures) if (pattern.test(text)) return code;
-    return 'unknown';
-}
 
 /** A failure code a response header names, or unknown. */
 export const failureCode = (value: string | null | undefined): MediaFailureCode =>
