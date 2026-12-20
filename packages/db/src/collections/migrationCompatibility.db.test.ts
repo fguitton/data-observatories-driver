@@ -633,3 +633,29 @@ rehearsal(
         expect(await bytes(db, 'commits')).toEqual(saved);
     }
 );
+
+rehearsal(
+    'ready marker cannot mask restored dangling publications, invalid markers or missing counters',
+    async (db) => {
+        const { commits, projects, head, published } = await fixture(db);
+        const start = () => coordinateUpgrade(db, fixtureRuntime);
+        await start();
+        for (const value of ['4', [3], 2, null, -1, 1.2]) {
+            await commits.updateOne({ _id: head }, { $set: { _version: value } });
+            await assert.rejects(start(), /Unsupported schema/);
+        }
+        await commits.updateOne(
+            { _id: head },
+            { $set: { _version: 3, 'content.slideSchema': [2] } }
+        );
+        await assert.rejects(start(), /slide schema/);
+        await commits.updateOne({ _id: head }, { $unset: { 'content.slideSchema': '' } });
+        await projects.updateOne({}, { $set: { 'stages.0.publishedCommitId': new ObjectId() } });
+        await assert.rejects(start(), /Unresolved reference/);
+        await projects.updateOne({}, { $set: { 'stages.0.publishedCommitId': published } });
+        await start();
+        await db.collection('releaseSequences').deleteMany({});
+        await assert.rejects(start(), /missing release counter/);
+        expect(await db.collection('releaseSequences').countDocuments()).toBe(0);
+    }
+);

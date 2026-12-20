@@ -6,6 +6,7 @@ import { type Db, type Document, ObjectId } from 'mongodb';
 
 import { StageLayout, stageLayoutsEqual } from '../schema';
 import { ALLOWED_DOMAINS_KEY, parseAllowedDomains } from '../signIn';
+import { schemaRange } from './_base';
 import { createCollections, numberExistingReleases, moveStoredBackgrounds } from './index';
 import { freezePublication } from './legacyPublication';
 import { RolesCollection } from './roles.collection';
@@ -452,39 +453,79 @@ export async function registrationPlan(
     return { action: 'initialize', domains };
 }
 
+/** Shared checks for a full preflight and a restart after restore. Keep canvas
+ * parsing and DAG traversal in the offline plan. Never repair a live system. */
+export async function installationIntegrity(db: Db, runtime?: UpgradeRuntime, current = false) {
+    const references = await checkReferences(db, runtime);
+    const { failures, freezePublications } = references;
+    if (current) {
+        for (const repo of Object.values(createCollections(db))) {
+            const bad = await db
+                .collection(repo.collectionName)
+                .findOne(
+                    { $nor: [schemaRange('_version', repo.currentVersion, repo.currentVersion)] },
+                    { projection: { _id: 1 } }
+                );
+            if (bad)
+                failures.push(
+                    'Unsupported schema in ' + repo.collectionName + ' on ' + String(bad._id)
+                );
+        }
+        if (freezePublications.length || references.bindings)
+            failures.push('Legacy publications or bindings require offline upgrade');
+    }
+    for (const [name, field, max] of [
+        ['commits', 'content.slideSchema', 2],
+        ['projects', 'workspaceVersion', 1],
+        ['user', 'permissionsVersion', 1]
+    ] as const) {
+        const bad = await db
+            .collection(name)
+            .findOne({ $nor: [schemaRange(field, max, 1)] }, { projection: { _id: 1 } });
+        if (bad)
+            failures.push(
+                (field === 'content.slideSchema'
+                    ? 'Unknown or inconsistent slide schema'
+                    : field === 'permissionsVersion'
+                      ? 'Unsupported permissions version'
+                      : 'Unsupported ' + field) +
+                    ' on ' +
+                    String(bad._id)
+            );
+    }
+    const inconsistent = await db
+        .collection('commits')
+        .findOne(
+            { 'content.slideSchema': 2, 'content.slides.layers.type': 'background' },
+            { projection: { _id: 1 } }
+        );
+    if (inconsistent)
+        failures.push('Unknown or inconsistent slide schema on ' + String(inconsistent._id));
+    const releases = await numberExistingReleases(db, false, freezePublications);
+    for (const refusal of releases.refused) failures.push(refusal.key + ' ' + refusal.reason);
+    if (current && releases.plan.length)
+        failures.push('Unnumbered releases require offline upgrade');
+    return { ...references, releases };
+}
+
 /** Main to Studio, offline only. The plan is derived from durable data on every retry. */
 export async function planUpgrade(db: Db, registrationChoice?: string, runtime?: UpgradeRuntime) {
     const repos = createCollections(db);
     const schemas: Record<string, number> = {};
     for (const repo of Object.values(repos))
         schemas[repo.collectionName] = await repo.upgradeSchema();
-    const { failures, bindings, clearLive, legacyPublications, freezePublications } =
-        await checkReferences(db, runtime);
+    const { failures, bindings, clearLive, legacyPublications, freezePublications, releases } =
+        await installationIntegrity(db, runtime);
     const auditExpiry = await repos.audits.expiryPlan();
     failures.push(...auditExpiry.failures);
     const signage = await repos.signageSlideshows.checkUpgrade();
     failures.push(...signage.failures);
-    const unsupported = await db.collection('commits').findOne(
-        {
-            $or: [
-                { 'content.slideSchema': { $exists: true, $nin: [1, 2] } },
-                { 'content.slideSchema': 2, 'content.slides.layers.type': 'background' }
-            ]
-        },
-        { projection: { _id: 1 } }
-    );
-    if (unsupported)
-        failures.push('Unknown or inconsistent slide schema on ' + String(unsupported._id));
-    if (await db.collection('user').findOne({ permissionsVersion: { $exists: true, $ne: 1 } }))
-        failures.push('Unsupported permissions version');
     if (
         await db
             .collection('vizzyClusterMembers')
             .findOne({ $expr: { $gt: ['$expires', '$$NOW'] } })
     )
         failures.push('Stop gateways and wait for membership expiry');
-    const releases = await numberExistingReleases(db, false, freezePublications);
-    for (const refusal of releases.refused) failures.push(refusal.key + ' ' + refusal.reason);
     await inspectSlides(db, failures);
     const backgrounds = await moveStoredBackgrounds(db, false, true, freezePublications);
     for (const row of backgrounds)

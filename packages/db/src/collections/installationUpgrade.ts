@@ -1,8 +1,7 @@
 import type { Db } from 'mongodb';
 
 import { compatible, installation, installationVersion, type Phase } from '../installation';
-import { createCollections } from './index';
-import { applyUpgrade, checkVersions, registrationPlan } from './upgrade';
+import { applyUpgrade, installationIntegrity, registrationPlan } from './upgrade';
 import { inspectConfiguration, type UpgradeRuntime } from './upgradeConfig';
 
 const majority = { writeConcern: { w: 'majority' as const } };
@@ -71,26 +70,8 @@ async function checkCurrent(db: Db, runtime: UpgradeRuntime) {
         failures.push('Missing registration policy on an upgraded database');
     if (config.unverified.length || failures.length)
         throw Error([...failures, ...config.unverified].join('\n'));
-    await checkVersions(db, new Set(), failures, runtime);
-    if (failures.length) throw Error(failures.join('\n'));
-    // Reject mixed restores even when their installation marker says current.
-    for (const repo of Object.values(createCollections(db))) {
-        const bad = await db
-            .collection(repo.collectionName)
-            .findOne({ _version: { $gt: repo.currentVersion } }, { projection: { _id: 1 } });
-        if (bad)
-            throw Error('Unsupported schema in ' + repo.collectionName + ' on ' + String(bad._id));
-    }
-    for (const [name, field, max] of [
-        ['commits', 'content.slideSchema', 2],
-        ['projects', 'workspaceVersion', 1],
-        ['user', 'permissionsVersion', 1]
-    ] as const) {
-        if (
-            await db.collection(name).findOne({ [field]: { $gt: max } }, { projection: { _id: 1 } })
-        )
-            throw Error('Unsupported ' + field + ' in ' + name);
-    }
+    const integrity = await installationIntegrity(db, runtime, true);
+    if (integrity.failures.length) throw Error(integrity.failures.join('\n'));
 }
 
 export async function coordinateUpgrade(
