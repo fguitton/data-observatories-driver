@@ -2,10 +2,35 @@ import '@tanstack/react-start/server-only';
 import type { ClientSession, Db } from 'mongodb';
 import { ObjectId as OID } from 'mongodb';
 
-import type { VersionBuild, VersionDocument } from '../documents';
+import type { CommitDocument, VersionBuild, VersionDocument } from '../documents';
 import { type MigrationMap, type PublicDoc, BaseCollection } from './_base';
 
 type VersionInsertData = Omit<VersionDocument, '_id' | 'id' | 'createdAt' | '_version'>;
+
+/** Both sides of the relationship must name the same project, branch and format. */
+export function matchesSnapshot(
+    version: Pick<VersionDocument, 'id' | 'projectId' | 'branch' | 'snapshots'>,
+    snapshot: Pick<
+        CommitDocument,
+        | 'id'
+        | 'versionId'
+        | 'workspaceBranch'
+        | 'stageId'
+        | 'projectId'
+        | 'isAutoSave'
+        | 'isMutableHead'
+    >
+) {
+    return (
+        !snapshot.isAutoSave &&
+        !snapshot.isMutableHead &&
+        snapshot.versionId === version.id &&
+        snapshot.projectId === version.projectId &&
+        (snapshot.workspaceBranch ?? '') === version.branch &&
+        version.snapshots.filter((s) => s.stageId === snapshot.stageId).length === 1 &&
+        version.snapshots.some((s) => s.commitId === snapshot.id && s.stageId === snapshot.stageId)
+    );
+}
 
 /** Paired versions (VER-01): one row per *Save version* or merge, holding slides and code. */
 export class VersionsCollection extends BaseCollection<VersionDocument> {

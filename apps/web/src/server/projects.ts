@@ -1,3 +1,4 @@
+import { matchesSnapshot } from '@repo/db/collections';
 import { getConfigValue } from '@repo/db/config';
 import type {
     AuthContext,
@@ -608,7 +609,7 @@ export async function publishCommit(
     if (expectedPublished !== undefined && (stage.publishedCommitId ?? null) === commitId)
         return commitId !== null;
 
-    let hasCode = false;
+    let sourceCommit: string | null = null;
     if (commitId) {
         const commit = await dbCol.commits.findById(commitId);
         if (!commit) throw new Error('This version no longer exists.');
@@ -624,6 +625,8 @@ export async function publishCommit(
         const name = (await publishVersionName(projectId, stageId, commitId)) ?? 'This version';
         const version = commit.versionId ? await dbCol.versions.findById(commit.versionId) : null;
         if (!version) throw Error(unversioned(name));
+        if (!matchesSnapshot(version, commit))
+            throw Error('The saved version does not match these slides.');
         if (version.build.status === 'failed')
             throw Error(
                 name +
@@ -636,7 +639,7 @@ export async function publishCommit(
                 name +
                     ' hasn’t built yet, so it can’t be published. Preview it in Publish… to build it.'
             );
-        hasCode = version.sourceCommit !== null;
+        sourceCommit = version.sourceCommit;
     }
 
     const isPublishing = commitId !== null;
@@ -651,7 +654,9 @@ export async function publishCommit(
             project: projectId,
             stage: stageId
         });
-        if (!release && hasCode) throw Error('Review the release before publishing it.');
+        if (release && release.source !== sourceCommit)
+            throw Error('The release source differs from the saved version.');
+        if (!release && sourceCommit) throw Error('Review the release before publishing it.');
         if (release)
             await (
                 await import('./workspace/review')

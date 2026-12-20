@@ -5,9 +5,11 @@ import { dbCol, collections } from '~/server/collections';
 
 import { getCluster } from '../cluster/access';
 import { buildRevision } from './build';
-import { validatePinned } from './review';
+import { codeAt } from './git';
+import type { MergeDeps } from './mergeIntoMain';
+import { builtVersion, validatePinned } from './review';
 import { settings } from './settings';
-import { WorkspaceError, type Repository, type Head } from './store';
+import { WorkspaceError, type Repository } from './store';
 
 async function refresh(wall: string) {
     getCluster()?.relay({ kind: 'binding', wallId: wall });
@@ -38,7 +40,7 @@ export async function expirePreviews() {
  */
 export async function previewWall(
     repo: Repository,
-    base: Head,
+    deps: MergeDeps,
     input: {
         wall: string;
         revision: number;
@@ -90,14 +92,19 @@ export async function previewWall(
         return current;
     };
     await available();
+    const { source } = await builtVersion(deps, repo, target);
     const pinned = await collections.workspace.releases.findOne({ _id: commit, project: repo.id });
     if (pinned) {
-        if (pinned.artifact !== artifact)
+        if (
+            pinned.artifact !== artifact ||
+            pinned.source !== source ||
+            pinned.stage !== target.stageId
+        )
             throw new WorkspaceError('The published release changed. Review again.', 409);
         await validatePinned(repo.id, target.content, pinned);
     } else {
-        const build = await buildRevision(repo, base, await settings(repo));
-        if (build.hash !== artifact || base.version !== (await repo.head()).version)
+        const build = await buildRevision(repo, await codeAt(repo, source), await settings(repo));
+        if (build.hash !== artifact || build.commit !== source)
             throw new WorkspaceError('The code changed. Review again.', 409);
         checkPrograms(target.content, build.programs);
     }

@@ -27,7 +27,7 @@ export {
     type Playback as SignagePlayback
 } from './signageSlideshows.collection';
 export { WallsCollection, type TakeoverRequest } from './walls.collection';
-export { VersionsCollection } from './versions.collection';
+export { matchesSnapshot, VersionsCollection } from './versions.collection';
 export { YDocsCollection } from './ydocs.collection';
 
 /** Create all collection instances bound to a single Db connection. */

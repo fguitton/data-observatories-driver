@@ -511,6 +511,19 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         );
         expect(archived.ok()).toBeTruthy();
         expect(await archived.json()).toMatchObject({ source: sha, text: expect.any(String) });
+        // Save the pushed code, then edit and save a new version before reviewing this one.
+        await post('versions', { message: 'Intermediate release candidate' });
+        const intermediate = await savedSnapshot();
+        expect(intermediate).not.toBe(savedVersion);
+        const savedRow = await db
+            .db()
+            .collection('commits')
+            .findOne({ _id: new ObjectId(intermediate) });
+        const paired = await db
+            .db()
+            .collection('versions')
+            .findOne({ _id: new ObjectId(savedRow!.versionId) });
+        expect(paired!.sourceCommit).toBe(advanced.commit);
         const file = 'files/elements/Chart.tsx';
         const old = await (await page.request.get(base + file)).json();
         const edit = await page.request.put(base + file, {
@@ -530,6 +543,16 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         expect(
             (await post('review', { version: second.version, stageCommit: live.published })).source
         ).toBe(sha);
+        const previousReview = await review(second.version, intermediate);
+        const previousPin = await post('releases', {
+            stageCommit: intermediate,
+            version: previousReview.version,
+            artifact: previousReview.artifact
+        });
+        expect({
+            reviewed: previousReview.source,
+            pinned: previousPin.source
+        }).toEqual({ reviewed: paired!.sourceCommit, pinned: paired!.sourceCommit });
         const comparison = await review(second.version, secondVersion);
         expect(comparison.comparison.changes).toContainEqual(
             expect.objectContaining({ action: 'Changed', label: 'element/Chart' })
@@ -569,7 +592,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         // The earlier release is the one saved feat/chart version not live now; the branch's
         // latest edits are listed too, and are not a pinned release.
         await chooser
-            .getByRole('radio', { name: /^Version \d+ · made on experiment feat\/chart/ })
+            .getByRole('radio', { name: /^Version 1 · made on experiment feat\/chart/ })
             .check();
         await chooser.getByRole('button', { name: 'Preview…' }).click();
         const restoring = page.getByRole('dialog', { name: /· Preview of / });

@@ -6,20 +6,22 @@ import { collections, dbCol } from '~/server/collections';
 import { actorFromAuthContext, canEditProject, canPublishProject } from '~/server/projectAuthz';
 
 import { buildRevision } from './build';
-import { limitedBody } from './git';
+import { codeAt, limitedBody } from './git';
 import { invokeForProject } from './isolate';
 import { libraryCall } from './library';
+import type { MergeDeps } from './mergeIntoMain';
 import { persistRelease } from './pin';
+import { builtVersion, validatePinned } from './review';
 import { routing } from './routing';
 import { publicSnapshot, readBundle, type Release } from './runs';
 import { settings } from './settings';
-import { editorLimit, digest, WorkspaceError, type Head, type Repository } from './store';
+import { editorLimit, digest, WorkspaceError, type Repository } from './store';
 import { observe } from './trace';
 
 const forbidden = () => new WorkspaceError('This code isn’t available', 403);
 export async function pin(
     repo: Repository,
-    head: Head,
+    deps: MergeDeps,
     auth: AuthContext,
     commit: string,
     artifact?: string,
@@ -36,18 +38,24 @@ export async function pin(
         content.isAutoSave
     )
         throw new WorkspaceError('Choose a saved version of the presentation.');
-    if (artifact) {
-        const prior = await collections.workspace.releases.findOne(
-            {
-                _id: commit,
-                project: repo.id,
-                stage: content.stageId,
-                artifact,
-                source: head.commit
-            },
-            { readConcern: { level: 'majority' } }
-        );
-        if (prior) return prior;
+    const { source } = await builtVersion(deps, repo, content);
+    const prior = await collections.workspace.releases.findOne(
+        { _id: commit },
+        { readConcern: { level: 'majority' } }
+    );
+    if (prior) {
+        if (
+            prior.project !== repo.id ||
+            prior.stage !== content.stageId ||
+            prior.source !== source ||
+            prior.artifact !== artifact
+        )
+            throw new WorkspaceError(
+                'This version is pinned to a different release. Review the saved version.',
+                409
+            );
+        await validatePinned(repo.id, content.content, prior);
+        return prior;
     }
     const project = await dbCol.projects.findById(repo.id);
     if (
@@ -57,6 +65,7 @@ export async function pin(
     )
         throw new WorkspaceError('Choose a version that hasn’t been published yet.', 409);
     const config = await settings(repo);
+    const head = await codeAt(repo, source);
     const built = await buildRevision(repo, head, config);
     if (!artifact || built.hash !== artifact)
         throw new WorkspaceError(
@@ -68,10 +77,7 @@ export async function pin(
     } catch (error) {
         throw new WorkspaceError((error as Error).message, 422);
     }
-    if (
-        (await repo.head()).version !== head.version ||
-        (await settings(repo)).version !== config.version
-    )
+    if (built.commit !== source || (await settings(repo)).version !== config.version)
         throw new WorkspaceError(
             'The code or its settings changed. Review the preview again.',
             409

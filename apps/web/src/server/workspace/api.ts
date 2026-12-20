@@ -700,7 +700,10 @@ async function handleRequest(
                 return json(
                     await (
                         await import('./wallPreview')
-                    ).previewWall(repo, base, input, { email: actor.email, signal: request.signal })
+                    ).previewWall(repo, await mergeDeps(), input, {
+                        email: actor.email,
+                        signal: request.signal
+                    })
                 );
             }
             if (path === 'relaunch' && method === 'POST') {
@@ -816,7 +819,13 @@ async function handleRequest(
                 })
                 .parse(JSON.parse(raw));
             const resolving = !!file && method === 'PUT' && body.resolve && body.text !== undefined;
-            if (!(resolving && body.revision) && body.version !== base.version) throw conflict();
+            // Releases are fenced by immutable snapshot ID, source and artifact, independently of newer edits.
+            const savedRelease =
+                method === 'POST' &&
+                !!body.stageCommit &&
+                (path === 'review' || path === 'releases');
+            if (!savedRelease && !(resolving && body.revision) && body.version !== base.version)
+                throw conflict();
             if (path === 'initialize' && method === 'POST') {
                 if (branch || auth.user?.impersonatedBy)
                     return json(
@@ -896,8 +905,13 @@ async function handleRequest(
                 return json(await buildRevision(repo, base, await settings(repo)));
             if (path === 'releases' && method === 'POST' && body.stageCommit)
                 return json(
-                    await pin(repo, base, auth, body.stageCommit, body.artifact, (session) =>
-                        audit.record(session, { stageCommit: body.stageCommit! })
+                    await pin(
+                        repo,
+                        await mergeDeps(),
+                        auth,
+                        body.stageCommit,
+                        body.artifact,
+                        (session) => audit.record(session, { stageCommit: body.stageCommit! })
                     )
                 );
             if (

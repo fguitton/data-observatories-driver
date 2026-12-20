@@ -1,3 +1,5 @@
+import { matchesSnapshot } from '@repo/db/collections';
+
 import { objectStore } from '~/lib/assetStorage';
 import { checkPrograms, type StageContent } from '~/lib/releaseChecks';
 import { unversioned } from '~/lib/versions';
@@ -5,6 +7,7 @@ import { collections, dbCol } from '~/server/collections';
 
 import { buildRevision } from './build';
 import { compareRevision, describePrograms } from './comparison';
+import { codeAt } from './git';
 import { publicationImpact } from './impact';
 import type { MergeDeps } from './mergeIntoMain';
 import { readBundle, type Release } from './runs';
@@ -43,52 +46,58 @@ async function load(repo: Repository, id: string) {
  * a snapshot with no version, a version whose build failed, and one with code that can't be
  * built here.
  */
-async function builtVersion(
+export async function builtVersion(
     deps: MergeDeps,
     repo: Repository,
-    commit: { versionId?: string; id: string; stageId: string }
+    commit: Awaited<ReturnType<typeof load>>
 ) {
     const { publishVersionName } = await import('../projects');
     const name = (await publishVersionName(repo.id, commit.stageId, commit.id)) ?? 'This version';
     const version = commit.versionId ? await dbCol.versions.findById(commit.versionId) : null;
     if (!version) throw new WorkspaceError(unversioned(name), 409);
+    if (!matchesSnapshot(version, commit))
+        throw new WorkspaceError('The saved version does not match these slides.', 409);
+    if (!version.sourceCommit)
+        throw new WorkspaceError('This version has no code. Publish it as slides only.', 409);
     const snapshots = await Promise.all(
-        version.snapshots.map(async (s) => (await dbCol.commits.findById(s.commitId))?.content)
+        version.snapshots.map(async (s) => {
+            const row =
+                s.commitId === commit.id ? commit : await dbCol.commits.findById(s.commitId);
+            if (!row || row.stageId !== s.stageId || !matchesSnapshot(version, row))
+                throw new WorkspaceError(
+                    'A slide snapshot is missing or belongs to a different version.',
+                    409
+                );
+            return row.content;
+        })
     );
     let reason: WorkspaceError | undefined;
-    const build = await ensureBuilt(
-        deps,
-        repo,
-        version,
-        snapshots.filter((c) => c !== undefined),
-        (error) => (reason = error)
-    );
+    const build = await ensureBuilt(deps, repo, version, snapshots, (error) => (reason = error));
     if (build.status === 'failed')
         throw new WorkspaceError(name + ' didn’t build: ' + build.error, 422);
     if (build.status === 'pending') throw new WorkspaceError(unbuilt(name, reason), 503);
-    return { version, name };
+    return { source: version.sourceCommit, name };
 }
 
 export async function review(deps: MergeDeps, repo: Repository, base: Head, id: string) {
     const commit = await load(repo, id);
-    const { name } = await builtVersion(deps, repo, commit);
+    const { name, source } = await builtVersion(deps, repo, commit);
     const release = await collections.workspace.releases.findOne({
         _id: id,
         project: repo.id,
         stage: commit.stageId
     });
-    if (!release && !base.commit)
-        throw new WorkspaceError(
-            'Save the code as a version in Source before reviewing a release.',
-            409
-        );
+    if (release && release.source !== source)
+        throw new WorkspaceError('The release source differs from the saved version.', 409);
     const build = release
         ? await validatePinned(repo.id, commit.content, release)
-        : await buildRevision(repo, base, await settings(repo)).catch((error: unknown) => {
-              if (error instanceof CodeUnavailable)
-                  throw new WorkspaceError(unbuilt(name, error), 503);
-              throw error;
-          });
+        : await buildRevision(repo, await codeAt(repo, source), await settings(repo)).catch(
+              (error: unknown) => {
+                  if (error instanceof CodeUnavailable)
+                      throw new WorkspaceError(unbuilt(name, error), 503);
+                  throw error;
+              }
+          );
     try {
         checkPrograms(commit.content, build.programs);
     } catch (e) {
@@ -98,7 +107,7 @@ export async function review(deps: MergeDeps, repo: Repository, base: Head, id: 
     const bundle = await readBundle(repo, artifact);
     const candidate = { content: commit.content, bundle };
     const impact = await publicationImpact(repo.id, commit.stageId, 'publish', {
-        source: release?.source ?? base.commit,
+        source,
         services: bundle.services,
         tasks: Object.keys(bundle.schedules),
         boundTasks: bundle.boundTasks,
@@ -130,7 +139,7 @@ export async function review(deps: MergeDeps, repo: Repository, base: Head, id: 
         commit: id,
         content: commit.content,
         pinned: !!release,
-        source: release?.source ?? base.commit,
+        source,
         artifact,
         media: Object.entries(bundle.media ?? {}).map(([path, { name, id, version }]) => ({
             path,
