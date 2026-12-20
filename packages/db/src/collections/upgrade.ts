@@ -1,5 +1,6 @@
 import { type Db, type Document, ObjectId } from 'mongodb';
 
+import { ALLOWED_DOMAINS_KEY, parseAllowedDomains } from '../signIn';
 import { createCollections, numberExistingReleases, moveStoredBackgrounds } from './index';
 import { RolesCollection } from './roles.collection';
 import { migrateProjectV1ToV2 } from './stageMigrations';
@@ -303,8 +304,40 @@ async function checkReferences(db: Db) {
     };
 }
 
+async function registrationPlan(db: Db, failures: string[], selection?: string) {
+    const rows = await db
+        .collection('config')
+        .find({ key: ALLOWED_DOMAINS_KEY }, { projection: { value: 1, encrypted: 1 } })
+        .limit(2)
+        .toArray();
+    if (rows.length > 1) failures.push('Duplicate auth.allowedDomains records');
+    const stored = rows[0];
+    if (stored) {
+        try {
+            if (
+                stored.encrypted ||
+                !Array.isArray(stored.value) ||
+                stored.value.some(
+                    (entry: unknown) =>
+                        typeof entry !== 'string' || parseAllowedDomains(entry)[0] !== entry
+                )
+            )
+                throw Error();
+        } catch {
+            failures.push('Invalid auth.allowedDomains. Expected an array of lowercase domains.');
+            return { action: 'invalid', domains: [] };
+        }
+        return { action: 'preserve', domains: stored.value as string[] };
+    }
+    if (selection === undefined) return { action: 'choose', domains: [] };
+    const domains = selection === 'invite-only' ? [] : parseAllowedDomains(selection);
+    if (!domains.length && selection !== 'invite-only')
+        throw Error('Specify a domain or invite-only');
+    return { action: 'initialize', domains };
+}
+
 /** Main to Studio, offline only. The plan is derived from durable data on every retry. */
-export async function planUpgrade(db: Db) {
+export async function planUpgrade(db: Db, registrationChoice?: string) {
     const repos = createCollections(db);
     const schemas: Record<string, number> = {};
     for (const repo of Object.values(repos))
@@ -367,6 +400,7 @@ export async function planUpgrade(db: Db) {
     const workingCopies = backgrounds.filter((r) => r.action === 'moved').length;
     return {
         database: db.databaseName,
+        registration: await registrationPlan(db, failures, registrationChoice),
         schemas,
         retireSignageIndex: signage.retire,
         accounts,
@@ -382,9 +416,9 @@ export async function planUpgrade(db: Db) {
     };
 }
 
-export async function applyUpgrade(db: Db, compact = false) {
+export async function applyUpgrade(db: Db, compact = false, registrationChoice?: string) {
     const check = async () => {
-        const plan = await planUpgrade(db);
+        const plan = await planUpgrade(db, registrationChoice);
         if (plan.failures.length) throw Error(plan.failures.join('\n'));
         return plan;
     };
@@ -394,6 +428,23 @@ export async function applyUpgrade(db: Db, compact = false) {
     await holds.insertOne(lock, { writeConcern: { w: 'majority' } });
     try {
         const before = await check();
+        if (before.registration.action === 'initialize') {
+            const key = ALLOWED_DOMAINS_KEY;
+            await db.collection('config').updateOne(
+                { key },
+                {
+                    $setOnInsert: {
+                        key,
+                        value: before.registration.domains,
+                        encrypted: false,
+                        version: 1,
+                        updatedBy: 'offline-upgrade',
+                        updatedAt: new Date().toISOString()
+                    }
+                },
+                { upsert: true, writeConcern: { w: 'majority' } }
+            );
+        }
         const repos = createCollections(db);
         await repos.signageSlideshows.ensureIndexes();
         for (const repo of Object.values(repos)) await repo.upgradeSchema(true);

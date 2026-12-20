@@ -86,11 +86,11 @@ Run the [role migration rehearsal](ROLES.md#rehearse-an-upgrade) and verify the 
 
 ### Offline upgrade
 
-Use a checkout of the exact release with dependencies installed and a replica set. Set `SERVER_DATABASE_URL` securely with an explicit database name. Run from the repository root. The first command only reads. Review its inventory and the account comparison before applying. Substitute the actual database name for NAME.
+Use a checkout of the exact release with dependencies installed and a replica set. Set `SERVER_DATABASE_URL` securely with an explicit database name. Run from the repository root. The first command only reads. For an Imperial installation use `--registration imperial.ac.uk` as shown. Elsewhere substitute the approved comma-separated domains or `invite-only`. Apply requires a choice when the setting is absent. Existing lists, including an empty list, are preserved. Domains match exactly. Verify new and existing accounts in Operations → Settings → Sign-in after cutover. Review its inventory and the account comparison before applying. Substitute the actual database name for NAME.
 
 ```sh
-bun --no-env-file --conditions=production apps/web/tools/upgrade.ts
-bun --no-env-file --conditions=production apps/web/tools/upgrade.ts --apply --offline --database NAME
+bun --no-env-file --conditions=production apps/web/tools/upgrade.ts --registration imperial.ac.uk
+bun --no-env-file --conditions=production apps/web/tools/upgrade.ts --registration imperial.ac.uk --apply --offline --database NAME
 ```
 
 The offline flag confirms you stopped gateways, schedulers, Git, workers and external writers. Membership expiry alone cannot prove this. Resolve every refusal, including incomplete wall references, unsupported versions, remaining port routes and release ordering. Review any live bindings that will clear. Compare release counts against site records because expired publication audits cannot be reconstructed. Check disabled and archived projects too.

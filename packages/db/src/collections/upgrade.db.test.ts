@@ -501,3 +501,36 @@ test.skipIf(!uri)(
         }
     }
 );
+
+test.skipIf(!uri)('admission policy is explicit, validated and preserved on replay', async () => {
+    const client = await MongoClient.connect(uri!);
+    const db = client.db('upgrade_' + new ObjectId());
+    try {
+        const config = db.collection('config'),
+            key = 'auth.allowedDomains';
+        expect((await planUpgrade(db)).registration.action).toBe('choose');
+        expect((await planUpgrade(db, 'imperial.ac.uk')).registration.domains).toEqual([
+            'imperial.ac.uk'
+        ]);
+        expect(await config.countDocuments()).toBe(0);
+        await applyUpgrade(db, false, 'imperial.ac.uk');
+        const before = await config.findOne({ key });
+        expect(before?.value).toEqual(['imperial.ac.uk']);
+        await applyUpgrade(db, false, 'invite-only');
+        expect(await config.findOne({ key })).toEqual(before);
+        for (const value of [[], ['custom.example']]) {
+            await config.updateOne({ key }, { $set: { value } });
+            await applyUpgrade(db, false, 'imperial.ac.uk');
+            expect((await config.findOne({ key }))?.value).toEqual(value);
+        }
+        for (const value of ['imperial.ac.uk', ['invalid']]) {
+            await config.updateOne({ key }, { $set: { value } });
+            await assert.rejects(applyUpgrade(db), /Invalid auth.allowedDomains/);
+        }
+        await config.insertOne({ key, value: [] });
+        await assert.rejects(applyUpgrade(db), /Duplicate auth.allowedDomains/);
+    } finally {
+        await db.dropDatabase();
+        await client.close();
+    }
+});
