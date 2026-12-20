@@ -14,19 +14,24 @@ function stored(db: Db, name: 'versions' | 'commits' | 'projects') {
     return db.collection<Document>(name);
 }
 
-/** Renames a slide in this editor, an unsaved slide change. */
+type EditorWindow = Window & {
+    __EDITOR_STORE__?: {
+        getState(): {
+            slides: { id: string }[];
+            renameSlide(id: string, name: string): void;
+        };
+    };
+};
+
+/** Renames a slide in this editor once its slide list has loaded, an unsaved slide change. */
 async function renameSlide(page: Page, slide: string, name: string) {
+    await page.waitForFunction(
+        (id) =>
+            !!(window as EditorWindow).__EDITOR_STORE__?.getState().slides.some((s) => s.id === id),
+        slide
+    );
     await page.evaluate(
-        ([id, to]) =>
-            (
-                window as Window & {
-                    __EDITOR_STORE__?: {
-                        getState(): { renameSlide(id: string, name: string): void };
-                    };
-                }
-            )
-                .__EDITOR_STORE__!.getState()
-                .renameSlide(id!, to!),
+        ([id, to]) => (window as EditorWindow).__EDITOR_STORE__!.getState().renameSlide(id!, to!),
         [slide, name]
     );
 }
