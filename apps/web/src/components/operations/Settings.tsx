@@ -21,7 +21,8 @@ const GROUPS = {
     },
     signIn: {
         title: 'Sign-in',
-        description: 'Who can get an account by signing in.',
+        description:
+            'Who can get an account by signing in, and how long Git access tokens can last.',
         prefix: 'auth.'
     },
     mail: {

@@ -18,14 +18,14 @@ import { toast } from 'sonner';
 
 import { AccessTokenTable } from '~/components/AccessTokens';
 import {
-    $staffListAccessTokens,
-    $staffRevokeAccessToken,
-    $staffRevokeAllAccessTokens,
+    $adminListAccessTokens,
+    $adminRevokeAccessToken,
+    $adminRevokeAllAccessTokens,
     type NamedAccessToken
 } from '~/server/accessTokens.fns';
 
 /**
- * A person's access tokens, for staff in People (PLT-26): see them and revoke one or all. Staff
+ * A person's access tokens, for administrators in People (PLT-26): see them and revoke one or all. Administrators
  * never see or make a secret.
  */
 export function PersonTokens({
@@ -41,7 +41,7 @@ export function PersonTokens({
     const queryKey = ['admin', 'tokens', person.id];
     const tokens = useQuery({
         queryKey,
-        queryFn: () => $staffListAccessTokens({ data: { userId: person.id } }),
+        queryFn: () => $adminListAccessTokens({ data: { userId: person.id } }),
         enabled: open
     });
     const queryClient = useQueryClient();
@@ -49,8 +49,8 @@ export function PersonTokens({
     const revoke = useMutation({
         mutationFn: async (target: NamedAccessToken | 'all') => {
             if (target === 'all')
-                await $staffRevokeAllAccessTokens({ data: { userId: person.id } });
-            else await $staffRevokeAccessToken({ data: { userId: person.id, id: target.id } });
+                await $adminRevokeAllAccessTokens({ data: { userId: person.id } });
+            else await $adminRevokeAccessToken({ data: { userId: person.id, id: target.id } });
         },
         onSuccess: (_, target) => {
             toast.success(
@@ -94,7 +94,7 @@ export function PersonTokens({
                         )}
                     </DialogBody>
                     <DialogFooter>
-                        {rows.length > 1 ? (
+                        {rows.length ? (
                             <Button variant="destructive" onClick={() => setRevoking('all')}>
                                 Revoke all
                             </Button>

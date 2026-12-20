@@ -11,10 +11,31 @@ import type { Collection } from 'mongodb';
 export type TokenScope = 'push' | 'read';
 export const TOKEN_SCOPES = ['push', 'read'] as const;
 
-/** How long a new token lasts (prototype P01): 30 days unless the person picks longer. */
-export const TOKEN_LIFETIMES = [30, 60, 90, 180] as const;
-export type TokenLifetime = (typeof TOKEN_LIFETIMES)[number];
-export const DEFAULT_TOKEN_LIFETIME: TokenLifetime = 30;
+/**
+ * How long a token may last: administrators set the maximum in Settings (A07), 90 days unless set,
+ * never more than 365. A person picks up to that maximum, 30 days unless they pick otherwise.
+ */
+export const TOKEN_MAX_DAYS_KEY = 'auth.tokenMaxDays';
+export const TOKEN_MAX_DAYS_DEFAULT = 90;
+export const TOKEN_MAX_DAYS_LIMIT = 365;
+export const DEFAULT_TOKEN_LIFETIME = 30;
+
+/** The stored maximum, or the default when it is not set or not a whole number in range. */
+export function tokenMaxDays(stored: unknown) {
+    return typeof stored === 'number' &&
+        Number.isInteger(stored) &&
+        stored >= 1 &&
+        stored <= TOKEN_MAX_DAYS_LIMIT
+        ? stored
+        : TOKEN_MAX_DAYS_DEFAULT;
+}
+
+/** The days a person asked for, refused unless a whole number from 1 to the maximum. */
+function lifetime(days: number, maxDays: number) {
+    if (!Number.isInteger(days) || days < 1 || days > maxDays)
+        throw new Error(`Choose from 1 to ${maxDays} days.`);
+    return days;
+}
 export const TOKEN_NAME_MAX = 80;
 
 export type StoredAccessToken = {
@@ -74,12 +95,12 @@ export async function issueAccessToken(
         name: string;
         project: string | null;
         scope: TokenScope;
-        days: TokenLifetime;
+        days: number;
     },
+    maxDays: number,
     now = new Date()
 ) {
-    if (!TOKEN_LIFETIMES.includes(input.days))
-        throw new Error('Choose one of the offered lifetimes.');
+    const days = lifetime(input.days, maxDays);
     if (!TOKEN_SCOPES.includes(input.scope)) throw new Error('Choose a scope.');
     const id = randomBytes(12).toString('hex');
     const secret = randomBytes(32).toString('hex');
@@ -93,7 +114,7 @@ export async function issueAccessToken(
         project: input.project,
         scope: input.scope,
         created: now,
-        expires: new Date(now.getTime() + input.days * DAY),
+        expires: new Date(now.getTime() + days * DAY),
         lastUsed: null,
         revoked: null,
         revokedBy: null
@@ -182,4 +203,33 @@ export async function revokeAllAccessTokens(
         { $set: { revoked: now, revokedBy: input.by } }
     );
     return written.modifiedCount;
+}
+
+/**
+ * Renews a current token (PLT-27): its expiry moves later by the days asked for, but never past
+ * the maximum counted from today. The secret stays, so Git keeps working. An expired or revoked
+ * token cannot be renewed: its owner makes a new one.
+ */
+export async function renewAccessToken(
+    store: AccessTokenStore,
+    input: { id: string; owner: string; days: number },
+    maxDays: number,
+    now = new Date()
+) {
+    const days = lifetime(input.days, maxDays);
+    const token = await store.findOne({ _id: input.id, owner: input.owner, revoked: null });
+    if (!token) throw new Error('This token is revoked. Make a new one.');
+    if (token.expires.getTime() <= now.getTime())
+        throw new Error('This token has expired. Make a new one.');
+    const expires = new Date(
+        Math.min(token.expires.getTime() + days * DAY, now.getTime() + maxDays * DAY)
+    );
+    if (expires.getTime() <= token.expires.getTime())
+        throw new Error(`It already lasts the longest allowed, ${maxDays} days from today.`);
+    const written = await store.updateOne(
+        { _id: token._id, revoked: null, expires: token.expires },
+        { $set: { expires } }
+    );
+    if (!written.modifiedCount) throw new Error('This token changed. Reload the list.');
+    return rowOf({ ...token, expires }, now);
 }

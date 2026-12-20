@@ -30,16 +30,11 @@ import { toast } from 'sonner';
 
 import { AccessTokenTable, day } from '~/components/AccessTokens';
 import { canEditIn } from '~/lib/projectRole';
-import {
-    DEFAULT_TOKEN_LIFETIME,
-    TOKEN_LIFETIMES,
-    TOKEN_NAME_MAX,
-    type TokenLifetime,
-    type TokenScope
-} from '~/server/accessTokens';
+import { DEFAULT_TOKEN_LIFETIME, TOKEN_NAME_MAX, type TokenScope } from '~/server/accessTokens';
 import {
     $createAccessToken,
     $listMyAccessTokens,
+    $renewMyAccessToken,
     $revokeMyAccessToken,
     type NamedAccessToken
 } from '~/server/accessTokens.fns';
@@ -52,12 +47,13 @@ export const Route = createFileRoute('/_auth/account/tokens')({
 
 const tokensQuery = { queryKey: ['account', 'tokens'], queryFn: () => $listMyAccessTokens() };
 
-/** P01 Access tokens (PLT-26): the person's own Git tokens, made, listed and revoked here. */
+/** P01 Access tokens (PLT-26): the person's own Git tokens, made, listed, renewed and revoked. */
 function AccessTokens() {
     const tokens = useQuery(tokensQuery);
     const [creating, setCreating] = useState(false);
     const [made, setMade] = useState<{ token: string; row: NamedAccessToken } | null>(null);
     const [revoking, setRevoking] = useState<NamedAccessToken | null>(null);
+    const [renewing, setRenewing] = useState<NamedAccessToken | null>(null);
     const queryClient = useQueryClient();
     const revoke = useMutation({
         mutationFn: (id: string) => $revokeMyAccessToken({ data: { id } }),
@@ -71,7 +67,8 @@ function AccessTokens() {
         onError: (e: Error) => toast.error(e.message),
         onSettled: () => queryClient.invalidateQueries({ queryKey: tokensQuery.queryKey })
     });
-    const rows = tokens.data ?? [];
+    const rows = tokens.data?.tokens ?? [];
+    const maxDays = tokens.data?.maxDays ?? DEFAULT_TOKEN_LIFETIME;
     const newButton = (primary: boolean) => (
         <Button variant={primary ? 'default' : 'outline'} onClick={() => setCreating(true)}>
             <PlusIcon />
@@ -115,6 +112,7 @@ function AccessTokens() {
                             rows={rows}
                             fresh={made?.row.id}
                             onRevoke={setRevoking}
+                            onRenew={setRenewing}
                         />
                     ) : (
                         <EmptyState
@@ -127,6 +125,7 @@ function AccessTokens() {
                 </div>
             </main>
             <NewToken
+                maxDays={maxDays}
                 open={creating}
                 onOpenChange={setCreating}
                 onMade={(result) => {
@@ -135,6 +134,16 @@ function AccessTokens() {
                     void queryClient.invalidateQueries({ queryKey: tokensQuery.queryKey });
                 }}
             />
+            {renewing ? (
+                <RenewToken
+                    token={renewing}
+                    maxDays={maxDays}
+                    onClose={() => setRenewing(null)}
+                    onRenewed={() =>
+                        void queryClient.invalidateQueries({ queryKey: tokensQuery.queryKey })
+                    }
+                />
+            ) : null}
             <ConfirmDialog
                 open={!!revoking}
                 onOpenChange={(open) => !open && setRevoking(null)}
@@ -207,10 +216,12 @@ const ALL = 'all';
 
 /** New token (P01): a name for the computer, the project, the scope and how long it lasts. */
 function NewToken({
+    maxDays,
     open,
     onOpenChange,
     onMade
 }: {
+    maxDays: number;
     open: boolean;
     onOpenChange: (open: boolean) => void;
     onMade: (made: { token: string; row: NamedAccessToken }) => void;
@@ -218,8 +229,9 @@ function NewToken({
     const [name, setName] = useState('');
     const [project, setProject] = useState(ALL);
     const [scope, setScope] = useState<TokenScope>('push');
-    const [days, setDays] = useState<TokenLifetime>(DEFAULT_TOKEN_LIFETIME);
+    const [days, setDays] = useState(String(Math.min(DEFAULT_TOKEN_LIFETIME, maxDays)));
     const [error, setError] = useState('');
+    const [refused, setRefused] = useState('');
     const { user } = Route.useRouteContext();
     const projects = useQuery({ ...projectsQueryOptions(), enabled: open });
     const choices = [
@@ -231,22 +243,29 @@ function NewToken({
     const create = useMutation({
         mutationFn: () =>
             $createAccessToken({
-                data: { name, project: project === ALL ? null : project, scope, days }
+                data: {
+                    name,
+                    project: project === ALL ? null : project,
+                    scope,
+                    days: Number(days)
+                }
             }),
         onSuccess: (result) => {
             setName('');
             setProject(ALL);
             setScope('push');
-            setDays(DEFAULT_TOKEN_LIFETIME);
+            setDays(String(Math.min(DEFAULT_TOKEN_LIFETIME, maxDays)));
             setError('');
+            setRefused('');
             onMade(result);
         },
-        onError: (e: Error) => setError(e.message)
+        onError: (e: Error) => setRefused(e.message)
     });
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent>
                 <form
+                    noValidate
                     onSubmit={(event) => {
                         event.preventDefault();
                         if (!name.trim())
@@ -321,27 +340,18 @@ function NewToken({
                                 </label>
                             </RadioGroup>
                         </fieldset>
-                        <Field id="token-expiry" label="Expires after">
-                            <Select
-                                items={TOKEN_LIFETIMES.map((d) => ({
-                                    value: String(d),
-                                    label: `${d} days`
-                                }))}
-                                value={String(days)}
-                                onValueChange={(value) => setDays(Number(value) as TokenLifetime)}
-                            >
-                                <SelectTrigger id="token-expiry" className="w-full">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {TOKEN_LIFETIMES.map((d) => (
-                                        <SelectItem key={d} value={String(d)}>
-                                            {d} days
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </Field>
+                        <DaysField
+                            id="token-expiry"
+                            label="Expires after, in days"
+                            value={days}
+                            onChange={setDays}
+                            maxDays={maxDays}
+                        />
+                        {refused ? (
+                            <p role="alert" className="font-medium text-err">
+                                {refused}
+                            </p>
+                        ) : null}
                     </DialogBody>
                     <DialogFooter>
                         <DialogClose
@@ -353,6 +363,115 @@ function NewToken({
                         />
                         <Button type="submit" disabled={create.isPending}>
                             {create.isPending ? 'Creating…' : 'Create token'}
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+/** A number of days, from 1 to the maximum administrators set. */
+function DaysField({
+    id,
+    label,
+    value,
+    onChange,
+    maxDays
+}: {
+    id: string;
+    label: string;
+    value: string;
+    onChange: (value: string) => void;
+    maxDays: number;
+}) {
+    return (
+        <Field id={id} label={label} help={`Up to ${maxDays} days, set by administrators.`}>
+            <Input
+                id={id}
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={maxDays}
+                step={1}
+                value={value}
+                aria-describedby={fieldDescription(id)}
+                onChange={(e) => onChange(e.target.value)}
+                className="w-32 font-mono"
+            />
+        </Field>
+    );
+}
+
+/**
+ * Renew (PLT-27): the same token lasts longer, so nothing changes on the computer. The new expiry
+ * is never more than the maximum from today.
+ */
+function RenewToken({
+    token,
+    maxDays,
+    onClose,
+    onRenewed
+}: {
+    token: NamedAccessToken;
+    maxDays: number;
+    onClose: () => void;
+    onRenewed: () => void;
+}) {
+    const [days, setDays] = useState(String(Math.min(DEFAULT_TOKEN_LIFETIME, maxDays)));
+    const [refused, setRefused] = useState('');
+    const renew = useMutation({
+        mutationFn: () => $renewMyAccessToken({ data: { id: token.id, days: Number(days) } }),
+        onSuccess: (row) => {
+            toast.success(`Renewed until ${day(row.expires)}`, {
+                description: 'The token stays the same. Nothing to change on your computer.'
+            });
+            onRenewed();
+            onClose();
+        },
+        onError: (e: Error) => setRefused(e.message)
+    });
+    return (
+        <Dialog open onOpenChange={(open) => !open && onClose()}>
+            <DialogContent size="sm">
+                <form
+                    noValidate
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        renew.mutate();
+                    }}
+                >
+                    <DialogHeader>
+                        <DialogTitle>Renew {token.name}</DialogTitle>
+                    </DialogHeader>
+                    <DialogBody className="flex flex-col gap-4">
+                        <p className="text-text-2">
+                            It now works until {day(token.expires)}. Renewing adds days to that, up
+                            to {maxDays} days from today.
+                        </p>
+                        <DaysField
+                            id="token-renew"
+                            label="Add days"
+                            value={days}
+                            onChange={setDays}
+                            maxDays={maxDays}
+                        />
+                        {refused ? (
+                            <p role="alert" className="font-medium text-err">
+                                {refused}
+                            </p>
+                        ) : null}
+                    </DialogBody>
+                    <DialogFooter>
+                        <DialogClose
+                            render={
+                                <Button type="button" variant="outline">
+                                    Cancel
+                                </Button>
+                            }
+                        />
+                        <Button type="submit" disabled={renew.isPending}>
+                            {renew.isPending ? 'Renewing…' : 'Renew'}
                         </Button>
                     </DialogFooter>
                 </form>

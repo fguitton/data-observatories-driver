@@ -10,6 +10,7 @@ import { chromium } from 'playwright';
 
 import { scaffold } from '../src/lib/workspace';
 import {
+    TOKEN_MAX_DAYS_DEFAULT,
     issueAccessToken,
     revokeAccessToken,
     type StoredAccessToken
@@ -226,13 +227,17 @@ try {
     // Git signs in with a personal access token (PLT-25); the one-hour passwords are gone.
     assert.equal((await fetch(base + 'token', { headers, method: 'POST' })).ok, false);
     const tokens = legacyDatabase.collection<StoredAccessToken>('accessTokens');
-    const access = await issueAccessToken(tokens, {
-        owner: user.id,
-        name: 'Fixture laptop',
-        project: null,
-        scope: 'push',
-        days: 30
-    });
+    const access = await issueAccessToken(
+        tokens,
+        {
+            owner: user.id,
+            name: 'Fixture laptop',
+            project: null,
+            scope: 'push',
+            days: 30
+        },
+        TOKEN_MAX_DAYS_DEFAULT
+    );
     const gitEnv = {
         ...process.env,
         GIT_TERMINAL_PROMPT: '0',

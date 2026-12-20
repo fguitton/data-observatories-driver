@@ -20,7 +20,12 @@ import {
     unbindWall
 } from '~/lib/busState';
 import { probeActive } from '~/lib/timingProbe';
-import { revokeAllAccessTokens } from '~/server/accessTokens';
+import {
+    TOKEN_MAX_DAYS_DEFAULT,
+    TOKEN_MAX_DAYS_KEY,
+    TOKEN_MAX_DAYS_LIMIT,
+    revokeAllAccessTokens
+} from '~/server/accessTokens';
 import type { AuditExecutionContextInput } from '~/server/audit';
 import { logAuditSuccess } from '~/server/audit';
 import { broadcastGalleryStateSnapshot, releaseBinding } from '~/server/bus/bus.binding';
@@ -1005,6 +1010,14 @@ export const ADMIN_CONFIG_FIELDS: ConfigField[] = [
         placeholder: 'example.ac.uk'
     },
     {
+        key: TOKEN_MAX_DAYS_KEY,
+        label: 'Longest access token',
+        help: `The most days a Git access token can last when it is made or renewed, up to ${TOKEN_MAX_DAYS_LIMIT}. Tokens already made keep their expiry. ${TOKEN_MAX_DAYS_DEFAULT} days when not set.`,
+        encrypted: false,
+        type: 'number',
+        placeholder: String(TOKEN_MAX_DAYS_DEFAULT)
+    },
+    {
         key: 'execution.backend',
         label: 'Services per project on each worker',
         help: 'Always-on services one project may run on a worker.',
@@ -1124,6 +1137,11 @@ function normalizeConfigValue(field: ConfigField, value: string): unknown {
         const num = Number(value);
         if (field.key.startsWith('execution.') && (!Number.isInteger(num) || num < 1 || num > 16))
             throw Error('Use a whole number from 1 to 16');
+        if (
+            field.key === TOKEN_MAX_DAYS_KEY &&
+            (!Number.isInteger(num) || num < 1 || num > TOKEN_MAX_DAYS_LIMIT)
+        )
+            throw Error(`Use a whole number of days from 1 to ${TOKEN_MAX_DAYS_LIMIT}`);
         if (!Number.isFinite(num)) throw new Error(`Enter a number for ${field.label}.`);
         return num;
     }

@@ -26,18 +26,21 @@ export function day(iso: string) {
 
 /**
  * A person's access tokens (P01): name with the masked end of the secret, project, scope, created,
- * last used and expiry, with Revoke on each. The secret itself is never listed.
+ * last used and expiry, with Renew (the owner's list) and Revoke on each. The secret itself is never listed.
  */
 export function AccessTokenTable({
     label,
     rows,
     fresh,
-    onRevoke
+    onRevoke,
+    onRenew
 }: {
     label: string;
     rows: NamedAccessToken[];
     fresh?: string;
     onRevoke: (token: NamedAccessToken) => void;
+    /** The owner's own list renews; an expired token is not renewed but replaced. */
+    onRenew?: (token: NamedAccessToken) => void;
 }) {
     return (
         <Table aria-label={label}>
@@ -86,7 +89,16 @@ export function AccessTokenTable({
                                 day(t.expires)
                             )}
                         </TableCell>
-                        <TableCell className="text-right">
+                        <TableCell className="text-right whitespace-nowrap">
+                            {onRenew && !t.expired ? (
+                                <Button
+                                    variant="ghost"
+                                    aria-label={`Renew ${t.name}`}
+                                    onClick={() => onRenew(t)}
+                                >
+                                    Renew
+                                </Button>
+                            ) : null}
                             <Button
                                 variant="ghost"
                                 aria-label={`Revoke ${t.name}`}

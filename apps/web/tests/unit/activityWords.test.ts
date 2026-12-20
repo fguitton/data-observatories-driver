@@ -13,6 +13,7 @@ test('event titles are sentences', () => {
     // PLT-25: making, revoking and Git refusing an access token.
     expect(eventTitle('ACCESS_TOKEN_CREATED', 'success')).toBe('Access token created');
     expect(eventTitle('ACCESS_TOKEN_REVOKED', 'success')).toBe('Access token revoked');
+    expect(eventTitle('ACCESS_TOKEN_RENEWED', 'success')).toBe('Access token renewed');
     expect(eventTitle('ACCESS_TOKENS_REVOKED', 'success')).toBe(
         'All of someone’s access tokens revoked'
     );

@@ -196,7 +196,7 @@ Project editors, owners and administrators can open **Code**. For a new reposito
 
 ## Git and HTTP
 
-Open **Clone repository** in the project header or **Code → Develop locally**. Copy the command or URL for your selected source branch. Make a token under **Access tokens** in the account menu. It is shown once. Use your email as the username and the token as the password. Keep tokens out of remote URLs and shell history. A revoked or expired token stops working at once, and Git's refusal is recorded in Activity. Permission checks run on each request.
+Open **Clone repository** in the project header or **Code → Develop locally**. Copy the command or URL for your selected source branch. Make a token under **Access tokens** in the account menu. It is shown once. Use your email as the username and the token as the password. Keep tokens out of remote URLs and shell history. Renew a token before it expires to keep the same secret working. A revoked or expired token stops working at once, and Git's refusal is recorded in Activity. Permission checks run on each request.
 
 ```sh
 git clone https://staging.example.org/api/projects/PROJECT_ID/git

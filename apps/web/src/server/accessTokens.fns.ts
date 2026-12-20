@@ -1,22 +1,24 @@
-import { authMiddleware, operatorMiddleware } from '@repo/auth/tanstack/middleware';
+import { adminMiddleware, authMiddleware } from '@repo/auth/tanstack/middleware';
+import { getConfigValue } from '@repo/db/config';
 import type { AuthContext } from '@repo/db/documents';
 import { createServerFn } from '@tanstack/react-start';
 
 import { z } from '~/lib/zod';
 
 import {
-    TOKEN_LIFETIMES,
+    TOKEN_MAX_DAYS_KEY,
     TOKEN_NAME_MAX,
     TOKEN_SCOPES,
     issueAccessToken,
     listAccessTokens,
+    renewAccessToken,
     revokeAccessToken,
     revokeAllAccessTokens,
+    tokenMaxDays,
     type AccessTokenRow
 } from './accessTokens';
 import { logAuditSuccess } from './audit';
 import { collections, dbCol } from './collections';
-import { mayFindPeople } from './people';
 import { actorFromAuthContext, canEditProject } from './projectAuthz';
 
 let indexed: Promise<unknown> | null = null;
@@ -40,6 +42,11 @@ async function named(rows: AccessTokenRow[]) {
 }
 export type NamedAccessToken = Awaited<ReturnType<typeof named>>[number];
 
+/** The longest a token may last now, as administrators set it in Settings. */
+async function maxDays() {
+    return tokenMaxDays(await getConfigValue<number>(TOKEN_MAX_DAYS_KEY));
+}
+
 type Context = { user: { id: string; email: string }; authContext: AuthContext };
 function refuseWhileActing(context: Context) {
     if (context.authContext.user?.impersonatedBy)
@@ -49,7 +56,10 @@ function refuseWhileActing(context: Context) {
 // The signed-in person's own tokens: none of these accepts another account.
 export const $listMyAccessTokens = createServerFn({ method: 'GET' })
     .middleware([authMiddleware])
-    .handler(async ({ context }) => named(await listAccessTokens(tokens(), context.user.id)));
+    .handler(async ({ context }) => ({
+        tokens: await named(await listAccessTokens(tokens(), context.user.id)),
+        maxDays: await maxDays()
+    }));
 
 export const $createAccessToken = createServerFn({ method: 'POST' })
     .middleware([authMiddleware])
@@ -61,7 +71,7 @@ export const $createAccessToken = createServerFn({ method: 'POST' })
                 .regex(/^[a-f0-9]{24}$/)
                 .nullable(),
             scope: z.enum(TOKEN_SCOPES),
-            days: z.literal(TOKEN_LIFETIMES)
+            days: z.number().int()
         })
     )
     .handler(async ({ context, data }) => {
@@ -69,7 +79,11 @@ export const $createAccessToken = createServerFn({ method: 'POST' })
         const actor = actorFromAuthContext(context.authContext);
         if (data.project && !(actor && (await canEditProject(actor, data.project))))
             throw new Error('You can only make a token for a project you edit.');
-        const made = await issueAccessToken(tokens(), { owner: context.user.id, ...data });
+        const made = await issueAccessToken(
+            tokens(),
+            { owner: context.user.id, ...data },
+            await maxDays()
+        );
         await logAuditSuccess({
             action: 'ACCESS_TOKEN_CREATED',
             authContext: context.authContext,
@@ -106,23 +120,43 @@ export const $revokeMyAccessToken = createServerFn({ method: 'POST' })
         });
     });
 
-// Staff powers over accounts: operators and administrators, as for the trusted-publisher grant.
+export const $renewMyAccessToken = createServerFn({ method: 'POST' })
+    .middleware([authMiddleware])
+    .validator(z.object({ id: z.string().regex(/^[a-f0-9]{24}$/), days: z.number().int() }))
+    .handler(async ({ context, data }) => {
+        refuseWhileActing(context);
+        const row = await renewAccessToken(
+            tokens(),
+            { id: data.id, owner: context.user.id, days: data.days },
+            await maxDays()
+        );
+        await logAuditSuccess({
+            action: 'ACCESS_TOKEN_RENEWED',
+            authContext: context.authContext,
+            resourceType: 'user',
+            resourceId: context.user.id,
+            changes: { token: row.id, name: row.name, expires: row.expires }
+        });
+        return (await named([row]))[0]!;
+    });
+
+// Other people's tokens: administrators only, from People (A04). Operators hold no token powers.
 function staff(context: Context) {
-    if (!mayFindPeople(context.authContext.user)) throw new Error('Forbidden');
+    if (context.authContext.user?.role !== 'admin') throw new Error('Forbidden');
     refuseWhileActing(context);
 }
 const Person = z.object({ userId: z.string().min(1).max(64) });
 
-export const $staffListAccessTokens = createServerFn({ method: 'GET' })
-    .middleware([operatorMiddleware])
+export const $adminListAccessTokens = createServerFn({ method: 'GET' })
+    .middleware([adminMiddleware])
     .validator(Person)
     .handler(async ({ context, data }) => {
         staff(context);
         return named(await listAccessTokens(tokens(), data.userId));
     });
 
-export const $staffRevokeAccessToken = createServerFn({ method: 'POST' })
-    .middleware([operatorMiddleware])
+export const $adminRevokeAccessToken = createServerFn({ method: 'POST' })
+    .middleware([adminMiddleware])
     .validator(Person.extend({ id: z.string().regex(/^[a-f0-9]{24}$/) }))
     .handler(async ({ context, data }) => {
         staff(context);
@@ -141,8 +175,8 @@ export const $staffRevokeAccessToken = createServerFn({ method: 'POST' })
         });
     });
 
-export const $staffRevokeAllAccessTokens = createServerFn({ method: 'POST' })
-    .middleware([operatorMiddleware])
+export const $adminRevokeAllAccessTokens = createServerFn({ method: 'POST' })
+    .middleware([adminMiddleware])
     .validator(Person)
     .handler(async ({ context, data }) => {
         staff(context);

@@ -8,6 +8,7 @@
 const TITLES: Record<string, string> = {
     ACCESS_TOKEN_CREATED: 'Access token created',
     ACCESS_TOKEN_REFUSED: 'Git refused an access token',
+    ACCESS_TOKEN_RENEWED: 'Access token renewed',
     ACCESS_TOKEN_REVOKED: 'Access token revoked',
     ACCESS_TOKENS_REVOKED: 'All of someone’s access tokens revoked',
     ACTOR_AUTH_CONTEXT_DENIED: 'Request refused: who sent it is unknown',

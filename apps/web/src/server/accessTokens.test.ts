@@ -4,11 +4,14 @@ import { createHash } from 'node:crypto';
 import { MongoClient, ObjectId, type Collection } from 'mongodb';
 
 import {
+    TOKEN_MAX_DAYS_DEFAULT,
     issueAccessToken,
     listAccessTokens,
     markAccessTokenUsed,
+    renewAccessToken,
     revokeAccessToken,
     revokeAllAccessTokens,
+    tokenMaxDays,
     verifyAccessToken,
     type StoredAccessToken
 } from './accessTokens';
@@ -35,10 +38,11 @@ afterAll(async () => {
 const DAY = 86_400_000;
 const start = new Date('2026-12-17T10:00:00Z');
 const later = (days: number) => new Date(start.getTime() + days * DAY);
-const make = (owner = 'amira', days: 30 | 60 | 90 | 180 = 30) =>
+const make = (owner = 'amira', days = 30, max = TOKEN_MAX_DAYS_DEFAULT) =>
     issueAccessToken(
         store,
         { owner, name: '  Amira’s   laptop ', project: null, scope: 'push', days },
+        max,
         start
     );
 
@@ -58,17 +62,71 @@ describe('access tokens', () => {
         expect((await make()).token).not.toBe(token);
     });
 
-    run('a name and an offered lifetime are required', async () => {
+    run('a name is required, and the expiry is refused past the maximum', async () => {
         const input = { owner: 'amira', name: ' ', project: null, scope: 'push' as const };
-        await expect(issueAccessToken(store, { ...input, days: 30 })).rejects.toThrow(
+        await expect(issueAccessToken(store, { ...input, days: 30 }, 90)).rejects.toThrow(
             'Name the token'
         );
         await expect(
-            issueAccessToken(store, { ...input, name: 'x'.repeat(81), days: 30 })
+            issueAccessToken(store, { ...input, name: 'x'.repeat(81), days: 30 }, 90)
         ).rejects.toThrow('up to 80');
+        for (const days of [0, 91, 2.5, -1])
+            await expect(
+                issueAccessToken(store, { ...input, name: 'Laptop', days }, 90)
+            ).rejects.toThrow('Choose from 1 to 90 days');
+        // The maximum itself is allowed.
+        expect((await make('max', 365, 365)).row.expires).toBe(later(365).toISOString());
+    });
+
+    run('the maximum is 90 days unless administrators set 1 to 365', () => {
+        for (const unset of [null, undefined, 0, 366, 30.5, '120'])
+            expect(tokenMaxDays(unset)).toBe(90);
+        for (const set of [1, 30, 365]) expect(tokenMaxDays(set)).toBe(set);
+    });
+
+    run('renewing extends the same token, never past the maximum from today', async () => {
+        const { token, row } = await make('nia', 30);
+        // 10 days in, add 30: 60 days from creation, within 90 from today.
+        const renewed = await renewAccessToken(
+            store,
+            { id: row.id, owner: 'nia', days: 30 },
+            90,
+            later(10)
+        );
+        expect(renewed.expires).toBe(later(60).toISOString());
+        // Git keeps accepting the same secret past its first expiry.
+        expect((await verifyAccessToken(store, token, later(45))).ok).toBe(true);
+        // Adding 60 more would reach 120 days: capped at 90 days from today.
+        const capped = await renewAccessToken(
+            store,
+            { id: row.id, owner: 'nia', days: 60 },
+            90,
+            later(10)
+        );
+        expect(capped.expires).toBe(later(100).toISOString());
         await expect(
-            issueAccessToken(store, { ...input, name: 'Laptop', days: 365 as never })
-        ).rejects.toThrow('offered lifetimes');
+            renewAccessToken(store, { id: row.id, owner: 'nia', days: 5 }, 90, later(10))
+        ).rejects.toThrow('already lasts the longest');
+        await expect(
+            renewAccessToken(store, { id: row.id, owner: 'nia', days: 91 }, 90, later(10))
+        ).rejects.toThrow('Choose from 1 to 90 days');
+        // Only its owner renews it.
+        await expect(
+            renewAccessToken(store, { id: row.id, owner: 'someone', days: 5 }, 90, later(20))
+        ).rejects.toThrow('Make a new one');
+    });
+
+    run('an expired or revoked token cannot be renewed', async () => {
+        const expired = await make('omar', 30);
+        await expect(
+            renewAccessToken(store, { id: expired.row.id, owner: 'omar', days: 30 }, 90, later(30))
+        ).rejects.toThrow('has expired. Make a new one');
+        const revoked = await make('omar', 30);
+        await revokeAccessToken(store, { id: revoked.row.id, owner: 'omar', by: 'omar' });
+        await expect(
+            renewAccessToken(store, { id: revoked.row.id, owner: 'omar', days: 30 }, 90, later(1))
+        ).rejects.toThrow('is revoked. Make a new one');
+        expect((await store.findOne({ _id: expired.row.id }))!.expires).toEqual(later(30));
     });
 
     run('the presented token is verified; anything else is unknown', async () => {
