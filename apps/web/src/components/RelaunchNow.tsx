@@ -1,5 +1,6 @@
 import { Button } from '@repo/ui/components/button';
 import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
+import { ErrorNotice } from '@repo/ui/components/feedback';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -45,7 +46,6 @@ export function RelaunchNow({
             toast.success(`${wall.name} switched to ${release(wall.to, 'the new release')}.`);
             setAsking(undefined);
         },
-        onError: (e) => toast.error(e.message),
         onSettled: () => void queryClient.invalidateQueries({ queryKey: key })
     });
     const walls = (data ?? []).filter((wall) => wall.stage === stageId);
@@ -71,7 +71,10 @@ export function RelaunchNow({
                                 variant="outline"
                                 size="sm"
                                 className="shrink-0"
-                                onClick={() => setAsking(wall)}
+                                onClick={() => {
+                                    relaunch.reset();
+                                    setAsking(wall);
+                                }}
                             >
                                 Switch now…
                             </Button>
@@ -90,7 +93,10 @@ export function RelaunchNow({
                     pending={relaunch.isPending}
                     danger
                     onConfirm={() => relaunch.mutate(asking)}
-                />
+                >
+                    {/* A refusal, such as the room keeping the display, is said where it was asked. */}
+                    {relaunch.error ? <ErrorNotice title={relaunch.error.message} /> : null}
+                </ConfirmDialog>
             ) : null}
         </section>
     );

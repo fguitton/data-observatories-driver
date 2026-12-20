@@ -908,15 +908,38 @@ async function seed() {
     // would make their builds depend on prior mixed-slide and convergence edits.
     // A published release is immutable, even while an editor has the matching draft open.
     const publicReleaseId = new ObjectId('000000000000000000000221');
-    for (const [head, release] of [
-        [publicCommitId, publicReleaseId],
+    // Only saved versions are published (decision 91): the public project's release is saved as
+    // one, as Save version would save its slides. It has no code, so its build has passed.
+    const publicVersionId = new ObjectId('000000000000000000000231');
+    for (const [head, release, versionId] of [
+        [publicCommitId, publicReleaseId, publicVersionId],
         [galleryAlpha2CommitId, new ObjectId()],
         [galleryAlpha10CommitId, new ObjectId()],
         [privatePublishedCommitId, new ObjectId()]
     ]) {
         const draft = await db.collection('commits').findOne({ _id: head });
         if (!draft) throw Error('Missing Gallery fixture');
-        await db.collection('commits').insertOne({ ...draft, _id: release, isMutableHead: false });
+        await db.collection('commits').insertOne({
+            ...draft,
+            _id: release,
+            isMutableHead: false,
+            ...(versionId ? { versionId: versionId.toHexString() } : {})
+        });
+        if (versionId)
+            await db.collection('versions').insertOne({
+                _id: versionId,
+                projectId: draft.projectId.toHexString(),
+                branch: '',
+                kind: 'save',
+                git: false,
+                message: draft.message,
+                authorEmail: actors.user_editor.email,
+                snapshots: [{ stageId: draft.stageId, commitId: release.toHexString() }],
+                sourceCommit: null,
+                build: { status: 'passed' },
+                createdAt: now,
+                _version: 1
+            });
         await db.collection('commits').updateOne({ _id: head }, { $set: { parentId: release } });
         await db
             .collection('projects')
