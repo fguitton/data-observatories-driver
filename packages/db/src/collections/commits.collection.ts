@@ -3,6 +3,7 @@ import type { ClientSession, Collection, Db, Document, FindOptions, ObjectId } f
 import { ObjectId as OID } from 'mongodb';
 
 import type { CommitDocument } from '../documents';
+import { requireInstallation } from '../installation';
 import { type MigrationMap, type PublicDoc, toEpoch, BaseCollection, schemaRange } from './_base';
 import { ProjectsCollection } from './projects.collection';
 import { moveCommitBackgrounds, projectSlides } from './slideBackgrounds';
@@ -71,7 +72,8 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
      */
     async publishRelease(
         id: string,
-        publish: (session: ClientSession) => Promise<void>
+        publish: (session: ClientSession) => Promise<void>,
+        installed = false
     ): Promise<number> {
         const saved = {
             ...this.supportedSchema,
@@ -82,6 +84,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         return this.database.client.withSession((session) =>
             session.withTransaction(
                 async () => {
+                    if (installed) await requireInstallation(this.database, session);
                     const row = await this.raw.findOne<{
                         projectId: ObjectId;
                         stageId: string;

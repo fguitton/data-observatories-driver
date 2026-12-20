@@ -1,7 +1,8 @@
 /// <reference types="bun" />
 import { parseArgs } from 'node:util';
 
-import { applyUpgrade, planUpgrade } from '@repo/db/upgrade';
+import { coordinateUpgrade } from '@repo/db/installation-upgrade';
+import { planUpgrade } from '@repo/db/upgrade';
 import { MongoClient } from 'mongodb';
 
 import { createObjectStore } from '../src/lib/assetStorage';
@@ -34,8 +35,10 @@ try {
     const before = await planUpgrade(db, values.registration, runtime);
     console.log(JSON.stringify(before, null, 2));
     if (before.failures.length) throw Error('Resolve preflight failures before upgrading');
-    if (values.apply)
-        console.log('Verified', await applyUpgrade(db, true, values.registration, runtime));
+    if (values.apply) {
+        await coordinateUpgrade(db, runtime, { force: true, registration: values.registration });
+        console.log('Verified', await planUpgrade(db, undefined, runtime));
+    }
 } finally {
     await client.close();
 }

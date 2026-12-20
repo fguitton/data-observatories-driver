@@ -455,7 +455,8 @@ export async function applyUpgrade(
     db: Db,
     compact = true,
     registrationChoice?: string,
-    runtime?: UpgradeRuntime
+    runtime?: UpgradeRuntime,
+    ownership?: (phase?: 'applying' | 'verifying') => Promise<void>
 ) {
     const check = async () => {
         const plan = await planUpgrade(db, registrationChoice, runtime);
@@ -477,9 +478,10 @@ export async function applyUpgrade(
     await check();
     const holds = db.collection<{ _id: string; reason: string }>('vizzyEditingHolds');
     const lock = { _id: 'editing', reason: 'offline-upgrade-' + crypto.randomUUID() };
-    await holds.insertOne(lock, { writeConcern: { w: 'majority' } });
+    if (!ownership) await holds.insertOne(lock, { writeConcern: { w: 'majority' } });
     try {
         const before = await check();
+        await ownership?.('applying');
         if (before.registration.action === 'initialize') {
             const key = ALLOWED_DOMAINS_KEY;
             await db.collection('config').updateOne(
@@ -500,14 +502,23 @@ export async function applyUpgrade(
         const repos = createCollections(db);
         await repos.audits.retireExpiry();
         await repos.signageSlideshows.ensureIndexes();
-        for (const repo of Object.values(repos)) await repo.upgradeSchema(true);
+        for (const repo of Object.values(repos)) {
+            await ownership?.();
+            await repo.upgradeSchema(true);
+        }
         await recordMediaFailures(db);
-        for (const draft of before.recoverDrafts) await recoverDraft(db, draft);
+        for (const draft of before.recoverDrafts) {
+            await ownership?.();
+            await recoverDraft(db, draft);
+        }
+        await ownership?.();
         const releases = await numberExistingReleases(db, true);
         if (releases.refused.length) throw Error('Release numbering refused');
         await new RolesCollection(db).migrate();
         await repos.walls.upgradeLegacyBindings();
+        await ownership?.();
         if (compact) await moveStoredBackgrounds(db, true);
+        await ownership?.('verifying');
         const after = await check();
         if (
             Object.values(after.schemas).some(Boolean) ||
@@ -523,6 +534,6 @@ export async function applyUpgrade(
             throw Error('Upgrade incomplete. Keep writers stopped and retry.');
         return after;
     } finally {
-        await holds.deleteOne(lock, { writeConcern: { w: 'majority' } });
+        if (!ownership) await holds.deleteOne(lock, { writeConcern: { w: 'majority' } });
     }
 }

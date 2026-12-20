@@ -1,0 +1,31 @@
+import type { Db, ClientSession } from 'mongodb';
+
+// Bump this when the previous image cannot safely read the new storage shape.
+// Keep the OCI compatibility label in sync (checked by the packaging tests).
+export const installationVersion = 1;
+export type Phase = 'checking' | 'applying' | 'verifying' | 'ready' | 'blocked';
+export interface Installation {
+    _id: 'studio';
+    version: number;
+    target: number;
+    phase: Phase;
+    owner?: string;
+    until?: Date;
+    mutated?: boolean;
+    updatedAt: Date;
+}
+// oxlint-disable-next-line repo/no-direct-db-collection -- Shared installation state also used by the standalone worker and deployment agent.
+export const installation = (db: Db) => db.collection<Installation>('vizzyInstallation');
+export const readInstallation = (db: Db) =>
+    installation(db).findOne({ _id: 'studio' }, { readConcern: { level: 'majority' } });
+export function compatible(row: Installation | null) {
+    return (
+        row?.phase === 'ready' &&
+        row.version === installationVersion &&
+        row.target === installationVersion
+    );
+}
+export async function requireInstallation(db: Db, session?: ClientSession) {
+    const row = await installation(db).findOne({ _id: 'studio' }, { session });
+    if (!compatible(row)) throw Error('Studio installation upgrade incomplete or incompatible');
+}

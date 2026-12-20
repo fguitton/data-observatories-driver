@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import { db } from '@repo/db';
+import { compatible, readInstallation, requireInstallation } from '@repo/db/installation';
 import { ImageDeepZoomAsset } from '@repo/db/schema';
 import { env } from '@repo/env';
 import { ObjectId, type ChangeStream } from 'mongodb';
@@ -77,6 +78,7 @@ if (process.argv.includes('--healthcheck')) {
 
     const clearHealth = () => rm(healthFile, { force: true });
     const writeHealth = async () => {
+        await requireInstallation(db);
         await verifyDestination(db, objectStore()?.namespace, false);
         if (stopping) return;
         const temporary = `${healthFile}.${process.pid}`;
@@ -103,7 +105,11 @@ if (process.argv.includes('--healthcheck')) {
         if (!hello.setName && hello.msg !== 'isdbgrid')
             throw new Error('Image jobs require a MongoDB replica set or mongos.');
 
-        await verifyDestination(db, objectStore()?.namespace);
+        // Only a gateway can upgrade the database or adopt a storage destination.
+        while (!stopping && !compatible(await readInstallation(db)))
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+        if (stopping) return;
+        await verifyDestination(db, objectStore()?.namespace, false);
         const work = join(APP_DATA_DIR, 'image-tile-work');
         const tiles = join(APP_DATA_DIR, 'image-tiles');
         const previews = join(APP_DATA_DIR, 'previews');

@@ -17,6 +17,8 @@
         "./media-error": "./src/mediaError.ts",
         "./media-folders": "./src/mediaFolders.ts",
         "./project-library": "./src/collections/projectLibrary.collection.ts",
+        "./installation-upgrade": "./src/collections/installationUpgrade.ts",
+        "./installation": "./src/installation.ts",
         "./upgrade": "./src/collections/upgrade.ts",
         "./collections": "./src/collections/index.ts"
     },

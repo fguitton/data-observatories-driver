@@ -3,11 +3,12 @@ import { mkdirSync } from 'node:fs';
 import net from 'node:net';
 
 import { db } from '@repo/db';
+import { coordinateUpgrade } from '@repo/db/installation-upgrade';
 import { env, bootHealth } from '@repo/env';
 import handler, { createServerEntry } from '@tanstack/react-start/server-entry';
 import { MongoClient } from 'mongodb';
 
-import { objectStore } from '~/lib/assetStorage';
+import { objectStore, createObjectStore } from '~/lib/assetStorage';
 import { startMediaWorker } from '~/lib/jobs/mediaWorker';
 import { UPLOAD_DIR, TMP_DIR, ASSET_DIR } from '~/lib/serverVariables';
 import { getBootstrapStatus } from '~/server/bootstrap';
@@ -112,15 +113,25 @@ async function verifyMongoReplicaSet(): Promise<void> {
         // 2) mongos router topology (`msg: isdbgrid`) in front of a sharded cluster.
         if (hasReplicaSet || isMongos) {
             try {
+                await coordinateUpgrade(
+                    client.db(),
+                    {
+                        key: env.SERVER_CONFIG_ENCRYPTION_KEY,
+                        settings: process.env,
+                        namespace: (settings) => createObjectStore(settings)?.namespace
+                    },
+                    { stopping: () => shuttingDown }
+                );
                 await verifyDestination(
                     client.db(),
                     objectStore()?.namespace,
                     true,
                     env.SERVER_CONFIG_ENCRYPTION_KEY
                 );
-            } catch {
+            } catch (error) {
+                console.error('[Boot] Installation check failed', error);
                 bootIssues.push(
-                    'Unable to confirm storage destination. Check the database, S3 endpoint and bucket.'
+                    'Installation upgrade or storage verification failed. Check the gateway log.'
                 );
             }
         }
@@ -234,6 +245,7 @@ async function runStartupChecksOnce(): Promise<void> {
             if (bootIssues.length > 0) return;
             await verifyOutboundConnectivity();
             if (bootIssues.length > 0) return;
+            if (shuttingDown) return;
             await getBootstrapStatus();
             stopCluster = startGatewayCluster();
             // Bindings outlive the process; their revisions and release timers come from MongoDB.
