@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { MongoClient, ObjectId } from 'mongodb';
 
 import { createCollections } from './index';
+import { applyUpgrade, planUpgrade } from './upgrade';
 
 const uri = process.env.VIZZY_TEST_MONGO;
 test.skipIf(!uri)(
@@ -67,4 +68,80 @@ test.skipIf(!uri)(
             await client.close();
         }
     }
+);
+
+test.skipIf(!uri)(
+    'preflight refuses writes, numbers before compaction and resumes safely',
+    async () => {
+        const client = await MongoClient.connect(uri!);
+        const db = client.db('offline_' + crypto.randomUUID().replaceAll('-', ''));
+        try {
+            const projectId = new ObjectId(),
+                published = new ObjectId(),
+                historical = new ObjectId(),
+                head = new ObjectId();
+            const project = {
+                _id: projectId,
+                _version: 2,
+                defaultStageId: 'main',
+                stages: [{ id: 'main', publishedCommitId: published, headCommitId: head }]
+            };
+            await db.collection('projects').insertOne({ ...project });
+            const content = {
+                slides: [{ id: 'title', layers: [{ type: 'background', backgroundType: 'solid' }] }]
+            };
+            await db.collection('commits').insertMany(
+                [historical, published, head].map((_id, i) => ({
+                    _id,
+                    projectId,
+                    stageId: 'main',
+                    createdAt: i + 2,
+                    content,
+                    _version: 3,
+                    isMutableHead: _id === head
+                }))
+            );
+            await db.collection('audits').insertOne({
+                _version: 2,
+                createdAt: 1,
+                action: 'STAGE_PUBLISHED',
+                changes: { publishedCommitId: String(historical) }
+            });
+            await db.collection('walls').insertOne({
+                _version: 2,
+                wallId: 'broken',
+                boundProjectId: String(projectId),
+                boundSource: 'gallery'
+            });
+            await assert.rejects(applyUpgrade(db), /Incomplete binding/);
+            expect(await db.collection('projects').findOne({})).toEqual(project);
+            await db.collection('walls').deleteOne({ wallId: 'broken' });
+            expect(await planUpgrade(db)).toMatchObject({
+                releases: 2,
+                protectedBackgrounds: 2,
+                workingCopies: 1
+            });
+            const first = await applyUpgrade(db);
+            expect(first).toMatchObject({ releases: 0, workingCopies: 1 });
+            const compacted = await applyUpgrade(db, true);
+            expect(compacted.workingCopies).toBe(0);
+            expect(await applyUpgrade(db, true)).toEqual(compacted);
+            expect(await db.collection('commits').findOne({ _id: historical })).toMatchObject({
+                releaseNumber: 1,
+                content
+            });
+            expect(await db.collection('commits').findOne({ _id: published })).toMatchObject({
+                releaseNumber: 2,
+                content
+            });
+            expect(await db.collection('commits').findOne({ _id: head })).toMatchObject({
+                contentRevision: 1,
+                content: { slideSchema: 2 }
+            });
+        } finally {
+            await db.dropDatabase();
+            await client.close();
+        }
+    },
+    30000
 );

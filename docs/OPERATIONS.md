@@ -80,8 +80,24 @@ Run the [role migration rehearsal](ROLES.md#rehearse-an-upgrade) and verify the 
 
 1. Inventory the previous package or service, storage, what each display shows, external demos, active schedules and Git refs. Stop if any application depends on the port-based Serve gateway. Arrange and verify its migration first.
 2. Freeze writes and stop all old processes, including workers and schedulers. Preserve the original keys and take matching database and media backups. Verify a restore into empty isolated targets. [Backup coverage and exclusions](SHARED_STORAGE.md#offline-application-archive) explain what to save separately.
-3. Follow the [cutover checklist](STUDIO_RC.md#upgrade). Use setup once on new hosts or activation on previously configured hosts. Check one node before adding the rest. An active service can collect external inputs even with no viewers.
-4. Complete the [acceptance checks](#before-reopening-traffic) and record the chosen release, sign-off and recovery point.
+3. Run the [offline upgrade](#offline-upgrade) on the isolated restore, then repeat against the stopped installation.
+4. Follow the [cutover checklist](STUDIO_RC.md#upgrade). Use setup once on new hosts or activation on previously configured hosts. Check one node before adding the rest. An active service can collect external inputs even with no viewers.
+5. Complete the [acceptance checks](#before-reopening-traffic) and record the chosen release, sign-off and recovery point.
+
+### Offline upgrade
+
+Use a checkout of the exact release with dependencies installed and a replica set. Set `SERVER_DATABASE_URL` securely with an explicit database name. Run from the repository root. The first command only reads. Review its inventory and the account comparison before applying. Substitute the actual database name for NAME.
+
+```sh
+bun --no-env-file --conditions=production apps/web/tools/upgrade.ts
+bun --no-env-file --conditions=production apps/web/tools/upgrade.ts --apply --offline --database NAME
+```
+
+The offline flag confirms you stopped gateways, schedulers, Git, workers and external writers. Membership expiry alone cannot prove this. Resolve every refusal, including incomplete wall references, unsupported versions, remaining port routes and release ordering. Review any live bindings that will clear. Compare release counts against site records because expired publication audits cannot be reconstructed. Check disabled and archived projects too.
+
+The command migrates repository records, numbers known releases, migrates account roles and upgrades wall bindings. Project schema 3 adds the workspace marker. Signage schema 2 copies live entries into the draft and preserves the planner revision. Commit schema 3 now distinguishes slide content with `content.slideSchema: 2`. Existing backgrounds are translated when read. Saved slide content, checkpoints and stage pointers stay intact. Optional `--compact-backgrounds` rewrites only unpinned working copies and invalidates their undo history, index and affected checkpoints. Omit it for a normal upgrade. Protected and uncompacted counts can remain nonzero.
+
+The steps are resumable, without a single transaction covering the installation. On interruption keep all writers stopped. If a crashed run left the editing hold, verify the process is dead and delete only its exact `_id: "editing"` and matching `reason: "offline-upgrade-…"` record in `vizzyEditingHolds`. Re-run preflight and apply. Verify zero pending schemas, accounts, releases and bindings before starting one node. If recovery fails, restore the complete pre-upgrade database, objects, original keys and previous build together into empty targets before restarting. Never point the old binary at the upgraded data.
 
 ## Gateway readiness and maintenance
 

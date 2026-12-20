@@ -83,7 +83,7 @@ export async function numberExistingReleases(
         (await sequences.find({ _id: { $in: keys } }).toArray()).map((s) => [s._id, s.last])
     );
     const planned = planReleaseNumbers(candidates, counters);
-    if (!apply) return planned;
+    if (!apply || planned.refused.length) return planned;
     const plan: PlannedRelease[] = [];
     const refused = [...planned.refused];
     for (const key of new Set(planned.plan.map((r) => r.key))) {
@@ -127,10 +127,10 @@ export async function numberExistingReleases(
 async function releaseCandidates(db: Db, session?: ClientSession): Promise<ReleaseCandidate[]> {
     const projects = await db
         .collection('projects')
-        .find({}, { projection: { stages: 1 }, session })
+        .find({}, { projection: { stages: 1, publishedCommitId: 1 }, session })
         .toArray();
     const published = projects.flatMap((p) =>
-        ((p.stages ?? []) as { publishedCommitId?: unknown }[])
+        ((p.stages ?? [p]) as { publishedCommitId?: unknown }[])
             .map((s) => s.publishedCommitId)
             .filter((id) => !!id)
             .map(String)
@@ -174,7 +174,7 @@ async function releaseCandidates(db: Db, session?: ClientSession): Promise<Relea
     return rows.map((r) => ({
         id: r._id.toHexString(),
         projectId: String(r.projectId),
-        stageId: r.stageId,
+        stageId: r.stageId ?? 'main',
         firstPublishedAt: firstPublished.get(r._id.toHexString()),
         createdAt: r.createdAt instanceof Date ? r.createdAt.getTime() : Number(r.createdAt),
         ...(typeof r.releaseNumber === 'number' ? { releaseNumber: r.releaseNumber } : {})

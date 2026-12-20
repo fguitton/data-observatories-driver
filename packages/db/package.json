@@ -13,6 +13,7 @@
         "./documents": "./src/documents.ts",
         "./media-folders": "./src/mediaFolders.ts",
         "./project-library": "./src/collections/projectLibrary.collection.ts",
+        "./upgrade": "./src/collections/upgrade.ts",
         "./collections": "./src/collections/index.ts"
     },
     "dependencies": {
