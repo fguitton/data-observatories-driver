@@ -283,23 +283,19 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         await dialog.getByLabel('Recent samples').fill('12');
         await dialog.getByRole('button', { name: 'Apply settings' }).click();
         await expect(dialog).toBeHidden();
-        const review = async (version: number) => post('review', { version, stageCommit: head });
-        await expect
-            .poll(async () => JSON.stringify((await review(first.version)).content), {
-                timeout: 15000
-            })
-            .toContain('London tally');
-        // Only saved versions are published (decision 91): save the branch's slides as a
-        // version in Edit before each publication.
-        const saveBranchVersion = async () => {
-            if (!page.url().includes('/editor/')) {
-                await page.goto('/quarry/editor/' + project + '?branch=' + key);
-                await page.waitForURL('**/editor/*/*/**');
-                await expect(await layerRow(page, 'Editable harness layer')).toBeVisible();
-            }
-            await saveVersion(page);
-            await expect(page.getByRole('dialog', { name: 'Save version' })).toBeHidden();
-        };
+        // Only saved versions are reviewed and published (decision 91): save the branch's slides
+        // as a version in Edit, then review that version. It holds the new settings.
+        await saveVersion(page);
+        await expect(page.getByRole('dialog', { name: 'Save version' })).toBeHidden();
+        const branchHead = await db
+            .db()
+            .collection('commits')
+            .findOne({ _id: new ObjectId(head) });
+        const savedVersion = String(branchHead?.parentId);
+        expect(savedVersion).not.toBe(String(fork?.parentId ?? null));
+        const review = async (version: number) =>
+            post('review', { version, stageCommit: savedVersion });
+        expect(JSON.stringify((await review(first.version)).content)).toContain('London tally');
         // Versions on the paired branch: Publish… offers that branch's saved version.
         const stages = '/quarry/projects/' + project + '/versions?branch=' + key;
         // Lose the first acknowledgements after Mongo has committed. Retry the actual browser requests.
@@ -357,7 +353,6 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             await reviewing.getByRole('button', { name: 'Publish', exact: true }).click();
             await expect(reviewing).toBeHidden({ timeout: 20000 });
         }
-        await saveBranchVersion();
         await publish();
         // A saved version is already immutable, so the review pins it.
         expect([...replayed]).toEqual(['releases']);
