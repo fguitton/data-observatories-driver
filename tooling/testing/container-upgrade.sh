@@ -80,8 +80,10 @@ replace(){
     probe a "$1"
     "$engine" stop -t 30 "$name-a" >/dev/null
 }
+# Rehearse the forward transition from an earlier V2 database with a recorded destination.
+mongo 'db.vizzyInstallation.updateOne({_id:"studio"},{$set:{version:1,target:1}})'
 replace ready
-mongo 'eq(1,db.config.countDocuments({key:"auth.allowedDomains",value:[]}));eq(1,db.commits.countDocuments({contentRevision:1}));db.vizzyEditingHolds.insertOne({_id:"editing",reason:"offline-upgrade-test"})'
+mongo 'eq(1,db.vizzyInstallation.countDocuments({phase:"ready",version:2,target:2}));eq(1,db.config.countDocuments({key:"auth.allowedDomains",value:[]}));eq(1,db.commits.countDocuments({contentRevision:1}));db.vizzyEditingHolds.insertOne({_id:"editing",reason:"offline-upgrade-test"})'
 replace startup
 mongo 'db.vizzyEditingHolds.deleteMany({});eq(1,db.commits.countDocuments({legacyPublishedFrom:{$exists:true}}));db.releaseSequences.renameCollection("savedCounters")'
 replace startup
@@ -110,10 +112,30 @@ original='iVBORw0KGgoAAAANSUhEUgAAACAAAAAMCAIAAACMdijuAAAACXBIWXMAAAPoAAAD6AG1e1
 "$engine" volume create "$name-library" >/dev/null
 "$engine" run --rm --entrypoint bun -v "$name-library:/app/data/assets" "$image" \
     -e 'await Bun.write("/app/data/assets/photo.png",Buffer.from(process.argv.at(-1),"base64"))' "$original"
-mount=(-v "$name-library:/app/data/assets")
-replace ready
+# A completed video can lack a poster. A failed legacy transcode may only have the raw file.
+"$engine" run --rm --entrypoint ffmpeg -v "$name-library:/library" "$image" \
+    -v error -f lavfi -i color=size=64x48:duration=1 -c:v libx264 /library/movie.mp4
+"$engine" run --rm --entrypoint bun -v "$name-library:/library" "$image" \
+    -e 'await Bun.write("/library/failed_raw.mov",Bun.file("/library/movie.mp4"))'
+mongo '
+const video={_version:1,mimeType:"video/mp4",public:true,projectId:new ObjectId(),createdAt:1};
+db.assets.insertMany([{...video,url:"movie.mp4",name:"Movie",size:999999,previewUrl:"movie.jpg"},
+    {...video,url:"failed.mp4",name:"Recover",mediaFailed:true}]);
+db.jobs.insertOne({type:"process_video_asset",nodeId:"legacy",status:"failed",createdAt:new Date(),
+    payload:{uploadId:"failed",sourceFilename:"failed_raw.mov",sourceExt:".mov",duration:1,numericId:1}})'
+mount=(-v "$name-library:/app/data/assets" -e TMP_DIR=/app/data/assets)
+if [[ "$engine" != podman ]];then "$engine" rm -f "$name-a" >/dev/null;fi
+start a 3000
+probe a ready
+mongo '
+for(let i=0;i<90&&db.assets.findOne({url:"failed.mp4"}).mediaProcessing;i++)sleep(1000);
+const job=db.jobs.findOne({"payload.uploadId":"failed"});
+if(job.status!=="completed")throw Error(job.status+" "+job.error);
+eq(1,db.jobs.countDocuments({"payload.uploadId":"failed"}));
+eq(1,db.assets.countDocuments({url:"failed.mp4",_version:2,mediaProcessing:null,mediaFailure:null,"videoOriginal.file":"failed_raw.mov"}))'
 mongo 'eq(1,db.config.countDocuments({key:"storage.destination",value:/^s3:/}))'
 mount=()
+"$engine" stop -t 30 "$name-a" >/dev/null
 "$engine" rm -f "$name-a" >/dev/null
 start a 3000
 probe a ready
@@ -125,7 +147,10 @@ probe a ready
         if(!response.ok)throw Error(file+" HTTP "+response.status);
         return Buffer.from(await response.arrayBuffer());
     };
+    if((await read("movie.jpg")).readUInt16BE(0)!==0xffd8)throw Error("Missing video poster");
+    if((await read("failed.mp4")).toString("ascii",4,8)!=="ftyp")throw Error("Missing recovered movie");
     if((await read("photo.png")).toString("base64")!==original)throw Error("Different original");
     if((await read("photo_16.webp")).toString("ascii",8,12)!=="WEBP")throw Error("Missing generated variant");
 ' "$original"
+echo "PASS legacy poster regeneration and one pooled transcode from the retained raw input"
 echo "PASS automatic SeaweedFS import, missing volume refusal, variant regeneration and replacement without local files"
