@@ -744,3 +744,25 @@ rehearsal(
         expect((await planUpgrade(db, undefined, runtime)).legacyJobs).toEqual([]);
     }
 );
+
+rehearsal(
+    'ready restart refuses missing, foreign or cyclic visual ancestors without editing history',
+    async (db) => {
+        const { commits, head, published } = await fixture(db);
+        const other = await fixture(db);
+        const start = () => coordinateUpgrade(db, fixtureRuntime);
+        await start();
+        for (const [id, reason] of [
+            [new ObjectId(), /Missing parent/],
+            [other.head, /different project/],
+            [head, /Cycle/]
+        ] as const) {
+            await commits.updateOne({ _id: published }, { $set: { mergeParentId: id } });
+            const prior = await bytes(db, 'commits');
+            await assert.rejects(start(), reason);
+            expect(await bytes(db, 'commits')).toEqual(prior);
+        }
+        await commits.updateOne({ _id: published }, { $unset: { mergeParentId: '' } });
+        await start();
+    }
+);

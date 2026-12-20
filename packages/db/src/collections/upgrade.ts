@@ -473,6 +473,7 @@ export async function installationIntegrity(db: Db, runtime?: UpgradeRuntime, cu
                     'Unsupported schema in ' + repo.collectionName + ' on ' + String(bad._id)
                 );
         }
+        await inspectHistory(db, failures);
         if (freezePublications.length || references.bindings)
             failures.push('Legacy publications or bindings require offline upgrade');
     }
