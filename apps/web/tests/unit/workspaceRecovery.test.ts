@@ -23,7 +23,7 @@ test('ambiguous insertions, overlapping deletions and large changes require manu
     expect(mergeDraft('one', 'two', 'one')).toBe('two');
 });
 
-test('storage keeps records in other formats untouched', () => {
+test('storage reads only current records and leaves every other key untouched', () => {
     const values = new Map([['vizzy:browser:example', 'v9:future']]);
     const storage = browserStorage('localStorage', () => ({
         getItem: (key) => values.get(key) ?? null,
@@ -35,14 +35,13 @@ test('storage keeps records in other formats untouched', () => {
         }
     }));
     values.set('vizzy-upload-device', 'original');
-    expect(storage.getItem('vizzy-upload-device')).toBe('original');
-    expect(values.get('vizzy:browser:vizzy-upload-device')).toBe('v1:original');
-    expect(values.get('vizzy-upload-device')).toBe('original');
-    storage.removeItem('vizzy-upload-device');
     expect(storage.getItem('vizzy-upload-device')).toBeNull();
+    expect(values.has('vizzy:browser:vizzy-upload-device')).toBe(false);
+    storage.removeItem('vizzy-upload-device');
+    expect(values.get('vizzy-upload-device')).toBe('original');
     values.set('vizzy:browser:upgrade', 'v0:old');
-    expect(storage.getItem('upgrade')).toBe('old');
-    expect(values.get('vizzy:browser:upgrade')).toBe('v1:old');
+    expect(storage.getItem('upgrade')).toBeNull();
+    expect(values.get('vizzy:browser:upgrade')).toBe('v0:old');
     expect(storage.getItem('example')).toBeNull();
     storage.setItem('example', 'replace');
     storage.removeItem('example');

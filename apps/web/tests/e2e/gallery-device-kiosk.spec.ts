@@ -114,9 +114,9 @@ test('a signed-in person sent to sign in goes straight back to the Gallery scree
     }
 });
 
-// Flow review 11: the room Gallery is public. A Studio sign-in that carries over in the same
-// browser stays in the device menu and is never shown on the room surface.
-test('a room Gallery never shows who is signed in on its surface', async ({ browser }) => {
+// Decision 81: the room header keeps the logo, the wall's name and, when someone is signed in,
+// their avatar; the device menu can end that session.
+test('a room Gallery shows who is signed in beside the wall name', async ({ browser }) => {
     const manifest = readHarnessManifest();
     const context = await browser.newContext({
         baseURL: manifest.baseUrl,
@@ -132,12 +132,10 @@ test('a room Gallery never shows who is signed in on its surface', async ({ brow
         await page.goto(`/gallery?l=gallery&w=${manifest.fixtures.galleryWallId}&c=0&r=0`);
         const wallName = page.getByRole('button', { name: /Press and hold for the screen menu/ });
         await expect(wallName).toBeVisible();
+        await expect(page.getByRole('img', { name: /^Signed in as / })).toBeVisible();
         await wallName.focus();
         await page.keyboard.press('Enter');
-        // The device menu still knows the session, so it can be ended from here.
         await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible();
-        await page.keyboard.press('Escape');
-        await expect(page.getByRole('img', { name: /^Signed in as/ })).toHaveCount(0);
     } finally {
         await context.close();
     }
@@ -260,29 +258,20 @@ test('a room Gallery at 1920 × 1080 shows three large cards across', async ({ b
     }
 });
 
-// Flow review 16 (D03): the card opens large in place, with Preview beside Show on display.
-test('an opened card is large, with Preview and Show on display', async ({ browser }) => {
+// Flow review 16 (D03): the card opens large in place, with Show on display. There is no
+// Preview: the Gallery only shows on the wall (decision 50).
+test('an opened card is large, with Show on display and no Preview', async ({ browser }) => {
     const manifest = readHarnessManifest();
     const { page } = await openDevice(browser, manifest);
     try {
         await page.setViewportSize({ width: 1920, height: 1080 });
         await page.getByRole('button', { name: PROJECT, exact: true }).click();
         const card = page.getByRole('dialog').filter({ hasText: PROJECT });
-        const preview = card.getByRole('button', { name: 'Preview' });
-        await expect(preview).toBeVisible();
         await expect(card.getByRole('button', { name: 'Show on display' })).toBeVisible();
+        await expect(card.getByRole('button', { name: 'Preview' })).toHaveCount(0);
         await expect
             .poll(async () => (await card.boundingBox())?.width ?? 0)
             .toBeGreaterThanOrEqual(880);
-        if (await preview.isEnabled()) {
-            await preview.click();
-            await expect(card.getByRole('figure', { name: `Preview of ${PROJECT}` })).toBeVisible();
-            await expect(preview).toHaveAttribute('aria-pressed', 'true');
-        } else {
-            await expect(preview).toHaveAccessibleDescription(
-                'This presentation has no preview images yet.'
-            );
-        }
         await card.getByRole('button', { name: 'Close' }).click();
     } finally {
         await page.context().close();

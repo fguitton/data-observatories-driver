@@ -11,14 +11,18 @@ type Location = { directory: string; dataDir?: string; store: ObjectStore | null
 /** How many removed files the Trash page lists at once, newest first. */
 export const TRASH_PAGE = 200;
 
-/** Removed project media: soft-deleted, not shared or hidden (PLT-62, AUT-61). */
-const inTrash = { deletedAt: { $gt: 0 }, public: { $ne: true }, hidden: { $ne: true } };
+/** Removed media, from projects and shared media alike: soft-deleted, not hidden (PLT-62, AUT-61). */
+const inTrash = { deletedAt: { $gt: 0 }, hidden: { $ne: true } };
+/** A project's own media: shared media belongs to no project's Trash (decision 115). */
+const ownMedia = { public: { $ne: true } };
 
 export type TrashItem = {
     id: string;
     name: string;
     projectId: string;
     projectName: string | null;
+    /** Shared media: only operators and administrators restore it (decision 115). */
+    shared: boolean;
     size: number | null;
     deletedAt: number;
     deletedBy: string | null;
@@ -79,12 +83,19 @@ export async function trashList(
     projectId?: string
 ): Promise<{ count: number; items: TrashItem[] }> {
     const rows = retentionCollections(db);
-    const filter = projectId ? { ...inTrash, ...ofProject(projectId) } : inTrash;
+    const filter = projectId ? { ...inTrash, ...ownMedia, ...ofProject(projectId) } : inTrash;
     const [count, assets] = await Promise.all([
         rows.assets.countDocuments(filter),
         rows.assets
             .find(filter, {
-                projection: { name: 1, projectId: 1, size: 1, deletedAt: 1, deletedBy: 1 }
+                projection: {
+                    name: 1,
+                    projectId: 1,
+                    public: 1,
+                    size: 1,
+                    deletedAt: 1,
+                    deletedBy: 1
+                }
             })
             .sort({ deletedAt: -1, _id: -1 })
             .limit(TRASH_PAGE)
@@ -104,6 +115,7 @@ export async function trashList(
             name: String(a.name ?? ''),
             projectId: String(a.projectId),
             projectName: names.get(String(a.projectId)) ?? null,
+            shared: a.public === true,
             size: typeof a.size === 'number' ? a.size : null,
             deletedAt: Number(a.deletedAt),
             deletedBy: typeof a.deletedBy === 'string' ? a.deletedBy : null
@@ -119,9 +131,10 @@ export async function projectTrash(db: Db, person: Person, projectId: string) {
 }
 
 /**
- * Puts a removed file back in its project's Media: the project's owners and editors, or operators
- * and administrators. A file whose permanent deletion has started (a purge receipt exists) cannot
- * come back.
+ * Puts a removed file back where it was: a project's file in its Media, for the project's owners and
+ * editors or operators and administrators; shared media in shared media, for operators and
+ * administrators only (decision 115). A file whose permanent deletion has started (a purge receipt
+ * exists) cannot come back.
  */
 export async function restoreFromTrash(db: Db, id: string, person: Person) {
     const rows = retentionCollections(db);
@@ -129,10 +142,13 @@ export async function restoreFromTrash(db: Db, id: string, person: Person) {
     const _id = new ObjectId(id);
     const trashed = await rows.assets.findOne(
         { _id, ...inTrash },
-        { projection: { projectId: 1 } }
+        { projection: { projectId: 1, public: 1 } }
     );
     if (!trashed) throw Error('This file is no longer in Trash.');
-    if (!staff(person) && !(await editsProject(db, person, String(trashed.projectId))))
+    if (trashed.public === true) {
+        if (!staff(person))
+            throw Error('Only an operator or administrator can restore shared media.');
+    } else if (!staff(person) && !(await editsProject(db, person, String(trashed.projectId))))
         throw Error('Only this project’s owners and editors can restore it.');
     let project = '';
     await db.client.withSession((session) =>

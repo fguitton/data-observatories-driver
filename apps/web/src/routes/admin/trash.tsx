@@ -23,7 +23,7 @@ export const Route = createFileRoute('/admin/trash')({
 });
 
 /**
- * Trash (PLT-62, AUT-61): media removed from projects stays here, restorable, until an operator
+ * Trash (PLT-62, AUT-61): media removed from projects or shared media (decision 115) stays here, restorable, until an operator
  * empties it by hand (decisions 14 and 31). Nothing a release still uses is ever deleted.
  */
 function Trash() {
@@ -33,7 +33,11 @@ function Trash() {
         mutationFn: (item: TrashItem) => $restoreAsset({ data: item.id }),
         onSuccess: (_, item) => {
             void trash.refetch();
-            toast.success(item.name + ' is back in ' + (item.projectName ?? 'its project'));
+            toast.success(
+                item.name +
+                    ' is back in ' +
+                    (item.shared ? 'shared media' : (item.projectName ?? 'its project'))
+            );
         },
         onError: (e) => toast.error(e.message)
     });
@@ -55,7 +59,7 @@ function Trash() {
         <>
             <PageHead
                 title="Trash"
-                description="Media removed from projects. Owners and editors can undo a removal; you can restore any file. Nothing here is deleted until you empty Trash, and files a release still uses are never deleted."
+                description="Media removed from projects or shared media. Owners and editors can undo a removal from their project; you can restore any file. Nothing here is deleted until you empty Trash, and files a release still uses are never deleted."
                 actions={
                     <Button
                         variant="outline"
@@ -83,7 +87,7 @@ function Trash() {
                         getId={(item) => item.id}
                         empty={
                             <EmptyList title="Trash is empty">
-                                Media removed from a project appears here.
+                                Media removed from a project or shared media appears here.
                             </EmptyList>
                         }
                         columns={[
@@ -96,9 +100,11 @@ function Trash() {
                                 )
                             },
                             {
-                                header: 'Project',
+                                header: 'From',
                                 cell: ({ row: { original: item } }) =>
-                                    item.projectName ? (
+                                    item.shared ? (
+                                        <Link to="/admin/shared-media">Shared media</Link>
+                                    ) : item.projectName ? (
                                         <Link
                                             to="/quarry/projects/$projectId/media"
                                             params={{ projectId: item.projectId }}
