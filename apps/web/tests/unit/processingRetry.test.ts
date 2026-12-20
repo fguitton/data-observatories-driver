@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import assert from 'node:assert/strict';
 
 import type { AccountRole } from '@repo/db/permissions';
 import type { Db } from 'mongodb';
@@ -24,7 +25,8 @@ const failed = {
     _id: job,
     status: 'failed',
     type: 'process_video_asset',
-    payload: { uploadId: 'clip' }
+    nodeId: 'media:test',
+    payload: { uploadId: 'clip', pooled: true }
 };
 const db = {
     client: {
@@ -54,6 +56,29 @@ describe('who may retry failed media processing', () => {
         const operator = signedIn('operator@example.test', 'operator');
         expect(await retryAssetProcessing(db, operator, asset, editsProject)).toBe(job);
         expect(retried).toEqual([job]);
+    });
+    test('an authorized retry cannot queue a legacy video without its source', async () => {
+        retried.length = 0;
+        const legacy = {
+            client: db.client,
+            collection: () => ({
+                findOne: async () => ({
+                    ...failed,
+                    nodeId: 'old-host',
+                    payload: { uploadId: 'clip' }
+                })
+            })
+        } as unknown as Db;
+        await assert.rejects(
+            retryAssetProcessing(
+                legacy,
+                signedIn('operator@example.test', 'operator'),
+                asset,
+                editsProject
+            ),
+            /original video is unavailable/
+        );
+        expect(retried).toEqual([]);
     });
     test('a signed-in user who is not the uploader is refused', async () => {
         retried.length = 0;
