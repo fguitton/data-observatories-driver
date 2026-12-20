@@ -1,6 +1,7 @@
 import { lstat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 
+import type { AssetDocument } from '@repo/db/documents';
 import { projectLibraryCollections } from '@repo/db/project-library';
 import type { Db, ObjectId } from 'mongodb';
 import sharp from 'sharp';
@@ -66,7 +67,9 @@ export async function importLegacyAssets(
     // A single video can take longer than the idle lifetime of a Mongo cursor.
     let last: ObjectId | undefined;
     for (;;) {
-        const asset = await assets.findOne(last ? { _id: { $gt: last } } : {}, {
+        const asset = await assets.findOne<
+            Omit<AssetDocument, 'id' | 'projectId'> & { projectId: ObjectId }
+        >(last ? { _id: { $gt: last } } : {}, {
             sort: { _id: 1 }
         });
         if (!asset) break;

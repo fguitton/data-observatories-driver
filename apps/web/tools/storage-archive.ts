@@ -353,8 +353,10 @@ export async function verifyArchive(dir: string, expected: string) {
 export async function restore(db: Db, env: Env, dir: string, expected: string) {
     const entries = await verifyArchive(dir, expected);
     const config = entries.findIndex((e) => e.kind === 'collection' && e.name === 'config');
+    let pinned = false;
     if (config >= 0)
         for await (const item of documents(file(dir, config))) {
+            if (item.key === destinationKey) pinned = true;
             if (item.encrypted) decryptValue(item.secret, env.SERVER_CONFIG_ENCRYPTION_KEY ?? '');
         }
     const { store, keys } = await inventory(env);
@@ -394,11 +396,7 @@ export async function restore(db: Db, env: Env, dir: string, expected: string) {
             throw Error('Collection count mismatch');
         if (indexes.length) await collection.createIndexes(indexes);
     }
-    if (
-        entries.some((e) => e.kind === 'collection' && e.name === 'config') &&
-        (await db.collection('config').findOne({ key: destinationKey }))
-    )
-        await verifyDestination(db, store.namespace, false);
+    if (pinned) await verifyDestination(db, store.namespace, false);
     return entries.length;
 }
 if (import.meta.main) {

@@ -79,6 +79,7 @@
         "PROXY_FETCH_TIMEOUT_MS",
         "PROXY_MAX_BYTES",
         "FFMPEG_PATH",
+        "FFPROBE_PATH",
         "TRUSTED_ORIGINS",
         "STRICT_BLOCKING",
         "IMAGE_DEEP_ZOOM_UPLOADS_ENABLED",
