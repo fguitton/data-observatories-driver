@@ -1,9 +1,11 @@
 import { parseEnvironment } from '@repo/env';
 import type { Db } from 'mongodb';
+import { z } from 'zod';
 
 import { decryptValue } from '../configEnvelope';
 import { validMailSetting } from '../mailSettings';
 import { validateRing } from '../recoveryKeys';
+import { FIRST_ADMIN_EMAIL_KEY } from '../signIn';
 import { destinationId, destinationKey } from '../storageDestination';
 import { workspaceSettings } from '../workspaceSettings';
 
@@ -90,6 +92,35 @@ export async function inspectConfiguration(db: Db, failures: string[], runtime?:
             failures.push('Invalid studio.recovery key ring');
         }
     }
+    // A verified bootstrap can finish before Better Auth creates the first account.
+    // Keep the claimed address eligible across restarts, never reopen setup on a restore.
+    const admin = await db
+        .collection('user')
+        .findOne({ role: 'admin' }, { projection: { _id: 1 } });
+    const completed = values.get('bootstrap.completedAt');
+    if (seen.has('bootstrap.completedAt') && !completed)
+        failures.push(
+            'Invalid bootstrap.completedAt. Restore the original bootstrap configuration.'
+        );
+    if (completed && !admin) {
+        const claim = values.get(FIRST_ADMIN_EMAIL_KEY);
+        const verified = values.get('bootstrap.smtpVerifiedAt');
+        const pending =
+            typeof claim === 'string' &&
+            z.email().safeParse(claim).success &&
+            typeof verified === 'string' &&
+            Number.isFinite(Date.parse(verified)) &&
+            !(await db
+                .collection('user')
+                .findOne(
+                    { $or: [{ email: { $ne: claim.toLowerCase() } }, { banned: true }] },
+                    { projection: { _id: 1 } }
+                ));
+        if (!pending)
+            failures.push(
+                'Completed bootstrap without an administrator or verified first-admin claim. Restore the original administrator and configuration before startup.'
+            );
+    }
     const smtp = ['smtp.host', 'smtp.port', 'smtp.user', 'smtp.pass', 'smtp.from'];
     if ([...seen].some((k) => k.startsWith('smtp.')) || seen.has('bootstrap.completedAt')) {
         for (const k of smtp) if (!seen.has(k)) failures.push('Missing or invalid ' + k);
@@ -97,16 +128,13 @@ export async function inspectConfiguration(db: Db, failures: string[], runtime?:
     if (
         runtime?.verifyWorkspace &&
         !seen.has('bootstrap.completedAt') &&
-        !(await db.collection('user').findOne({ role: 'admin' }, { projection: { _id: 1 } })) &&
+        !admin &&
         (await db.collection('projects').findOne({}, { projection: { _id: 1 } }))
     )
         failures.push(
             'Existing projects without completed bootstrap or administrator. Restore configuration before startup.'
         );
     if (await db.collection('user').findOne({}, { projection: { _id: 1 } })) {
-        const admin = await db
-            .collection('user')
-            .findOne({ role: 'admin' }, { projection: { _id: 1 } });
         if (!smtp.every((k) => values.has(k)) || (!values.get('bootstrap.completedAt') && !admin))
             failures.push(
                 'Existing users without complete bootstrap or SMTP settings. Restore configuration before startup.'

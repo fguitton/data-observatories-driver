@@ -659,3 +659,38 @@ rehearsal(
         expect(await db.collection('releaseSequences').countDocuments()).toBe(0);
     }
 );
+
+rehearsal(
+    'completed bootstrap requires an administrator or outstanding verified claim, even with no accounts',
+    async (db) => {
+        const config = db.collection('config');
+        const now = new Date().toISOString();
+        await config.insertMany(
+            Object.entries({
+                'auth.allowedDomains': [],
+                'bootstrap.completedAt': now,
+                'smtp.host': 'mail',
+                'smtp.port': 1025,
+                'smtp.user': 'local',
+                'smtp.pass': 'local',
+                'smtp.from': 'test@example.test'
+            }).map(([key, value]) => ({ key, value, version: 1 }))
+        );
+        const start = () => coordinateUpgrade(db, fixtureRuntime);
+        const before = await bytes(db, 'config');
+        await assert.rejects(start(), /first-admin claim/);
+        expect(await bytes(db, 'config')).toEqual(before);
+        const email = 'owner@outside.test';
+        await config.insertOne({ key: 'bootstrap.firstAdminEmail', value: email });
+        await assert.rejects(start(), /first-admin claim/);
+        await config.insertOne({ key: 'bootstrap.smtpVerifiedAt', value: now });
+        await start();
+        await db.collection('user').insertOne({ email, role: 'user' });
+        await start();
+        await db.collection('user').insertOne({ email: 'another@outside.test', role: 'user' });
+        await assert.rejects(start(), /first-admin claim/);
+        await db.collection('user').updateOne({ email }, { $set: { role: 'admin' } });
+        await start();
+        expect((await config.findOne({ key: 'auth.allowedDomains' }))!.value).toEqual([]);
+    }
+);
