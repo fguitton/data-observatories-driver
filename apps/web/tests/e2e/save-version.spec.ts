@@ -302,3 +302,111 @@ test('Publish of a version with code, on a server that can’t run code, is refu
     );
     expect(await unpublished()).toBeNull();
 });
+
+test('a refused publish or withdrawal says why in the dialog that asked for it', async ({
+    page,
+    harnessDatabase: db
+}) => {
+    test.setTimeout(120_000);
+    const p = await newProject(page, 'Refused in the dialog ' + Date.now(), false);
+    await renameSlide(page, p.slide, 'First');
+    await saveVersion(page);
+    await expect(page.getByText(/^Saved as version 1/)).toBeVisible();
+    const version = await stored(db, 'versions').findOne({ projectId: p.project });
+    const project = { _id: new ObjectId(p.project) };
+    const published = async () =>
+        String((await stored(db, 'projects').findOne(project))!.stages[0].publishedCommitId ?? '');
+
+    // Its build fails after Preview opened: Publish is refused, and the Preview says why.
+    await page.goto('/quarry/projects/' + p.project + '/versions');
+    const releases = page.getByRole('region', { name: 'Releases' });
+    await releases.getByRole('button', { name: 'Publish…', exact: true }).click();
+    const chooser = page.getByRole('dialog', { name: /^Publish / });
+    await chooser.getByRole('button', { name: 'Preview…' }).click();
+    const reviewing = page.getByRole('dialog', { name: /· Preview of Version 1/ });
+    const publish = reviewing.getByRole('button', { name: 'Publish', exact: true });
+    await expect(publish).toBeEnabled({ timeout: 30_000 });
+    await stored(db, 'versions').updateOne(
+        { _id: version!._id },
+        { $set: { build: { status: 'failed', error: 'elements/Welcome.tsx:2: Unexpected token' } } }
+    );
+    await publish.click();
+    await expect(reviewing.getByRole('alert')).toHaveText(
+        'Version 1 didn’t build, so it can’t be published: elements/Welcome.tsx:2: Unexpected token Publish an earlier version, or fix the code and save a new version.'
+    );
+    expect(await published()).toBe('');
+
+    // Once it builds, it is published.
+    await stored(db, 'versions').updateOne(
+        { _id: version!._id },
+        { $set: { build: { status: 'passed' } } }
+    );
+    await publish.click();
+    await expect(reviewing).toBeHidden();
+    expect(await published()).toBe(version!.snapshots[0].commitId);
+
+    // The presentation is archived after Withdraw was asked: it is refused, and says why.
+    await releases.getByRole('button', { name: 'Publish…', exact: true }).click();
+    await chooser.getByRole('button', { name: 'Withdraw from Gallery…' }).click();
+    const withdrawing = page.getByRole('alertdialog', { name: /^Withdraw / });
+    const withdraw = withdrawing.getByRole('button', { name: 'Withdraw', exact: true });
+    await expect(withdraw).toBeEnabled();
+    await stored(db, 'projects').updateOne(project, {
+        $set: { 'stages.0.archivedAt': Date.now() }
+    });
+    await withdraw.click();
+    await expect(withdrawing.getByRole('alert')).toHaveText(
+        'This presentation is archived, so it can’t be published.'
+    );
+    expect(await published()).toBe(version!.snapshots[0].commitId);
+});
+
+test('a project that shows a web page is published as a saved version, and a refusal says why', async ({
+    page,
+    harnessDatabase: db
+}) => {
+    test.setTimeout(120_000);
+    const p = await newProject(page, 'Web page ' + Date.now(), false);
+    const project = { _id: new ObjectId(p.project) };
+    await stored(db, 'projects').updateOne(project, {
+        $set: { customRenderUrl: 'https://example.org/display' }
+    });
+    const stage = async () => (await stored(db, 'projects').findOne(project))!.stages[0];
+
+    await page.goto('/quarry/projects/' + p.project);
+    const bar = page.getByRole('region', { name: 'Presentation' });
+    const chooser = page.getByRole('dialog', { name: /^Publish / });
+    await bar.getByRole('button', { name: 'Publish…', exact: true }).click();
+    await expect(chooser).toContainText('Not in the Gallery yet');
+    const publish = chooser.getByRole('button', { name: 'Publish', exact: true });
+
+    // It stopped showing a web page after the dialog opened: refused before anything is saved,
+    // and the dialog says why.
+    await stored(db, 'projects').updateOne(project, { $unset: { customRenderUrl: '' } });
+    await publish.click();
+    await expect(chooser.getByRole('alert')).toHaveText(
+        'This project doesn’t show a web page instead of slides.'
+    );
+    expect(await stored(db, 'versions').countDocuments({ projectId: p.project })).toBe(0);
+    expect((await stage()).publishedCommitId ?? null).toBeNull();
+
+    // Published: the page is saved as a version without code, as Save version would.
+    await stored(db, 'projects').updateOne(project, {
+        $set: { customRenderUrl: 'https://example.org/display' }
+    });
+    await publish.click();
+    await expect(chooser).toBeHidden();
+    const live = String((await stage()).publishedCommitId);
+    const snapshot = await stored(db, 'commits').findOne({ _id: new ObjectId(live) });
+    expect(snapshot).toMatchObject({ isMutableHead: false, versionId: expect.any(String) });
+    const version = await stored(db, 'versions').findOne({
+        _id: new ObjectId(snapshot!.versionId as string)
+    });
+    expect(version).toMatchObject({
+        projectId: p.project,
+        kind: 'save',
+        sourceCommit: null,
+        build: { status: 'passed' },
+        snapshots: [{ stageId: (await stage()).id, commitId: live }]
+    });
+});
