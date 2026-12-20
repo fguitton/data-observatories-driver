@@ -113,6 +113,8 @@ try {
             .waitFor();
         const fixed = original.replace('votes{report}', 'reloaded{report}');
         assert.notEqual(fixed, original);
+        // Two quick saves can produce just one watcher event. The final text must win.
+        await save(original);
         await save(fixed);
         await screen.getByText('reloaded', { exact: false }).waitFor();
         await screen.getByText('0', { exact: true }).waitFor();

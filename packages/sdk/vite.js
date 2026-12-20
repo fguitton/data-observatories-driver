@@ -20,18 +20,27 @@ export function vizzy(options = {}) {
                 bun: options.bun,
                 client: server.config.server.hmr === false ? undefined : base + '@vite/client'
             });
+            // Vite suppresses repeated change events for the same path for 50 ms.
+            // Read the final file after that window, even if the last save emitted no event.
+            let pending;
             const change = (event, file) => {
                 if (
                     !['change', 'add', 'unlink'].includes(event) ||
                     !folders.includes(relative(root, file).split(sep)[0])
                 )
                     return;
-                invalidate();
-                server.ws.send({ type: 'custom', event: 'vizzy:changed', data: {} });
+                clearTimeout(pending);
+                pending = setTimeout(() => {
+                    invalidate();
+                    server.ws.send({ type: 'custom', event: 'vizzy:changed', data: {} });
+                }, 75);
             };
             server.watcher.add(folders.map((folder) => join(root, folder)));
             server.watcher.on('all', change);
-            server.httpServer?.once('close', () => server.watcher.off('all', change));
+            server.httpServer?.once('close', () => {
+                clearTimeout(pending);
+                server.watcher.off('all', change);
+            });
             server.middlewares.use(async (req, res, next) => {
                 const path = req.url?.split('?')[0];
                 const target = route(path ?? '');

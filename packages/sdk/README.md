@@ -88,7 +88,7 @@ export default defineConfig({
 });
 ```
 
-Start the usual Vite dev server and open its base URL. With a base of `/demo/`, the playground opens at `/demo/` and the tile route is `/demo/wall`. Use localhost or a loopback IP. The plugin adds development middleware and uses Vite's existing file watcher and hot update channel. It starts no additional HTTP listener. When HMR is off the preview polls for changes.
+Start the usual Vite dev server and open its base URL. With a base of `/demo/`, the playground opens at `/demo/` and the tile route is `/demo/wall`. Use localhost or a loopback IP. The plugin adds development middleware and uses Vite's existing file watcher and hot update channel. Rapid saves are grouped for 75 ms so the preview builds the final text. It starts no additional HTTP listener. When HMR is off the preview polls for changes.
 
 - `root` defaults to Vite's root. Set it to the directory containing the workspace folders above.
 - `entry` defaults to `project/screen.tsx`. Use forward slashes relative to the workspace.

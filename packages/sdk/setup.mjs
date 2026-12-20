@@ -59,9 +59,9 @@ async function checked(read) {
     );
     const digest = hash(entries);
     const published = '873d609ef1f2f94a4b5dfd408cd26ae25b14d053beca0d121a739b9c2b508e33';
-    // Explicit Studio archives carry the async mount fix pending the next SDK release.
+    // Explicit Studio archives carry the async mount and Vite reload fixes pending the next SDK release.
     // Default downloads and their cache must still match the published tag exactly.
-    const studio = 'f0d81ab7496ba91e559be1e3bdc29a626cd8e6d2229219c0015ad4a259359237';
+    const studio = 'a0e6d9f555d5678dec841e8995fff1ee1a1f512493fa02dca4fea4418d74f535';
     if (digest !== published && !(source && digest === studio))
         throw Error('SDK content differs from the pinned build');
     return [...entries, ['package.json', JSON.stringify(manifest, null, 2)]];

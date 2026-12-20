@@ -12,6 +12,8 @@ The [original signed tag run](https://github.com/dsi-icl/vizzy-studio/actions/ru
 
 The setup script checks the manifest and LF-normalised runtime files separately. Regenerate both digests when changing the package version or runtime sources.
 
+The integration branch also pins the Studio archive supplied via `VIZZY_SDK_SOURCE`. That build includes async mount handling and groups rapid Vite saves for 75 ms before refreshing the preview. Keep the default download pinned to the published tag until the next SDK release.
+
 ## Maintainer steps
 
 The playground HTML is excluded from automatic formatting because its exact contents are pinned in the SDK installer. When intentionally updating the playground, review its formatting and update the digest as part of a new SDK release.
