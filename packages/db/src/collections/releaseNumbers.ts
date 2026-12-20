@@ -49,6 +49,26 @@ export function planReleaseNumbers(
     const plan: PlannedRelease[] = [];
     const refused: RefusedFormat[] = [];
     for (const [key, rows] of byFormat) {
+        // The counter may legitimately lead surviving releases. It must never
+        // lag, even on a fully numbered restore with nothing to backfill.
+        const numbered = rows.flatMap((r) =>
+            r.releaseNumber === undefined ? [] : [r.releaseNumber]
+        );
+        const counter = counters.get(key);
+        let reason: string | undefined;
+        if (numbered.some((n) => !Number.isSafeInteger(n) || n < 1))
+            reason = 'invalid release number';
+        else if (new Set(numbered).size !== numbered.length) reason = 'duplicate release number';
+        else if (!counters.has(key)) {
+            if (numbered.length) reason = 'missing release counter';
+        } else if (counter === undefined || !Number.isSafeInteger(counter) || counter < 1)
+            reason = 'invalid release counter';
+        else if (numbered.some((n) => n > counter))
+            reason = 'release counter is behind a saved release';
+        if (reason) {
+            refused.push({ key, reason });
+            continue;
+        }
         rows.sort((a, b) => publishedAt(a) - publishedAt(b) || a.id.localeCompare(b.id));
         const unnumbered = rows.filter((r) => r.releaseNumber === undefined);
         if (!unnumbered.length) continue;
@@ -63,7 +83,11 @@ export function planReleaseNumbers(
             });
             continue;
         }
-        let last = Math.max(counters.get(key) ?? 0, ...rows.map((r) => r.releaseNumber ?? 0));
+        let last = counter ?? 0;
+        if (!Number.isSafeInteger(last + unnumbered.length)) {
+            refused.push({ key, reason: 'release counter exhausted' });
+            continue;
+        }
         for (const row of unnumbered) plan.push({ id: row.id, key, releaseNumber: ++last });
     }
     return { plan, refused };
@@ -82,12 +106,14 @@ export async function numberExistingReleases(
     apply: boolean
 ): Promise<{ plan: PlannedRelease[]; refused: RefusedFormat[] }> {
     const candidates = await releaseCandidates(db);
-    const keys = [...new Set(candidates.map((c) => releaseSequenceKey(c.projectId, c.stageId)))];
+
     const sequences = db.collection<ReleaseSequence>(RELEASE_SEQUENCES);
-    const counters = new Map(
-        (await sequences.find({ _id: { $in: keys } }).toArray()).map((s) => [s._id, s.last])
-    );
+    const counters = new Map((await sequences.find({}).toArray()).map((s) => [s._id, s.last]));
     const planned = planReleaseNumbers(candidates, counters);
+    const formats = new Set(candidates.map((c) => releaseSequenceKey(c.projectId, c.stageId)));
+    for (const [key, last] of counters)
+        if (!formats.has(key) && (!Number.isSafeInteger(last) || last < 1))
+            planned.refused.push({ key, reason: 'invalid release counter' });
     if (!apply || planned.refused.length) return planned;
     const plan: PlannedRelease[] = [];
     const refused = [...planned.refused];
@@ -181,7 +207,11 @@ async function releaseCandidates(db: Db, session?: ClientSession): Promise<Relea
             releaseNumber?: number;
         }>(
             {
-                _id: { $in: ids.map((id) => new ObjectId(id)) },
+                // Withdrawn publications can outlive their audit history.
+                $or: [
+                    { _id: { $in: ids.map((id) => new ObjectId(id)) } },
+                    { releaseNumber: { $exists: true } }
+                ],
                 isMutableHead: { $ne: true },
                 isAutoSave: { $ne: true }
             },
@@ -194,6 +224,6 @@ async function releaseCandidates(db: Db, session?: ClientSession): Promise<Relea
         stageId: r.stageId ?? 'main',
         firstPublishedAt: firstPublished.get(r._id.toHexString()),
         createdAt: r.createdAt instanceof Date ? r.createdAt.getTime() : Number(r.createdAt),
-        ...(typeof r.releaseNumber === 'number' ? { releaseNumber: r.releaseNumber } : {})
+        ...(Object.hasOwn(r, 'releaseNumber') ? { releaseNumber: r.releaseNumber ?? NaN } : {})
     }));
 }

@@ -433,3 +433,71 @@ test.skipIf(!uri)(
         }
     }
 );
+
+test.skipIf(!uri)(
+    'restore of numbered releases without a counter cannot silently reuse release 1',
+    async () => {
+        const client = await MongoClient.connect(uri!);
+        const db = client.db('audit_' + new ObjectId());
+        try {
+            const id = new ObjectId();
+            const pair = await db.collection('commits').insertMany(
+                ['first', 'next'].map((_, i) => ({
+                    _version: 3,
+                    projectId: id,
+                    stageId: 'wide',
+                    createdAt: i + 1,
+                    content: { slides: [] },
+                    isMutableHead: false,
+                    isAutoSave: false
+                }))
+            );
+            await db.collection('projects').insertOne({
+                _id: id,
+                _version: 2,
+                defaultStageId: 'wide',
+                stages: [{ id: 'wide', publishedCommitId: pair.insertedIds[0] }]
+            });
+            await applyUpgrade(db);
+            await db.collection('releaseSequences').deleteMany({});
+            const counters = db.collection<{ _id: string; last: number }>('releaseSequences');
+            const key = String(id) + ':wide';
+            const commits = createCollections(db).commits;
+            const next = () => commits.publishRelease(String(pair.insertedIds[1]), async () => {});
+            const failure = async () => (await planUpgrade(db)).failures.join(' ');
+            expect(await failure()).toContain('missing release counter');
+            expect(await applyUpgrade(db).catch((e: Error) => e.message)).toContain(
+                'missing release counter'
+            );
+            expect(await next().catch((e: Error) => e.message)).toContain('release counter');
+            expect(await counters.countDocuments()).toBe(0);
+            // Even after withdrawal, without a publish audit, release numbers stay reserved.
+            await db
+                .collection('projects')
+                .updateOne({ _id: id }, { $set: { 'stages.0.publishedCommitId': null } });
+            await db
+                .collection('commits')
+                .updateOne({ _id: pair.insertedIds[0] }, { $set: { releaseNumber: 3 } });
+            await counters.insertOne({ _id: key, last: 2 });
+            expect(await failure()).toContain('behind');
+            expect(await next().catch((e: Error) => e.message)).toContain('release counter');
+            expect((await counters.findOne({ _id: key }))!.last).toBe(2);
+            await counters.updateOne({ _id: key }, { $set: { last: 1.5 } });
+            expect(await failure()).toContain('invalid release counter');
+            await counters.updateOne({ _id: key }, { $set: { last: 8 } });
+            expect(await failure()).toBe('');
+            expect(await next()).toBe(9);
+            await db
+                .collection('commits')
+                .updateOne({ _id: pair.insertedIds[1] }, { $set: { releaseNumber: 3 } });
+            expect(await failure()).toContain('duplicate release number');
+            await db
+                .collection('commits')
+                .updateOne({ _id: pair.insertedIds[1] }, { $set: { releaseNumber: 0 } });
+            expect(await failure()).toContain('invalid release number');
+        } finally {
+            await db.dropDatabase();
+            await client.close();
+        }
+    }
+);

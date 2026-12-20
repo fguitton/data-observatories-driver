@@ -132,6 +132,10 @@ APT updates the installed package. Activation switches the running services to i
 
 ### Release numbers (decision 92)
 
+Restore **releaseSequences** from the same backup as the commits, projects and audits. Run upgrade preflight with writers stopped, even on a database already at the current schema. It checks numbered snapshots including withdrawn releases whose audit entries have expired. Each format needs distinct positive integer release numbers and a counter at least as high as its largest number. A higher counter preserves numbers that have already been issued. An unnumbered format needs no counter yet.
+
+If preflight reports missing, invalid or stale counters or duplicate numbers, keep writers stopped. Verify that the backup is complete and restore the matching collections into an empty target before retrying. Do not reset counters to the number of visible releases or renumber existing snapshots. If both the history and counter are missing, preflight cannot reconstruct them. Check the backup inventory separately.
+
 Release numbers are stored per format and given at publish, in the same transaction as the publish. Releases published before that change have none until the one-off backfill numbers them in the order they were first published (from the audit log, else the version's save time). A release is a version that is published now or has a publish record; a sealed artifact alone does not count. It is a dry run unless `--apply` is supplied, and repeating it changes nothing. Each format is numbered in one transaction with its counter, so a publish or a second backfill running meanwhile never shares a number or leaves a gap.
 
 A format is **refused** and left unchanged when a version still without a number was first published before one that already has a number (for example an old release published again after the upgrade). Numbering it would put releases out of publish order, and renumbering would change release names people already see. The run lists refused formats; decide for each whether to accept the order or renumber it by hand.

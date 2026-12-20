@@ -87,14 +87,34 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
                         session
                     });
                     if (!row) throw Error(SAVED_VERSIONS_ONLY);
-                    await publish(session);
-                    if (row.releaseNumber) return row.releaseNumber;
+                    if (row.releaseNumber !== undefined) {
+                        if (!Number.isSafeInteger(row.releaseNumber) || row.releaseNumber < 1)
+                            throw Error('Invalid release number. Check the restored database.');
+                        await publish(session);
+                        return row.releaseNumber;
+                    }
                     const counter = await this.releaseSequences.findOneAndUpdate(
                         { _id: releaseSequenceKey(String(row.projectId), row.stageId) },
                         { $inc: { last: 1 } },
                         { upsert: true, returnDocument: 'after', session }
                     );
                     const next = counter!.last;
+                    if (
+                        !Number.isSafeInteger(next) ||
+                        next < 1 ||
+                        (await this.raw.findOne(
+                            {
+                                projectId: row.projectId,
+                                stageId: row.stageId,
+                                releaseNumber: { $gte: next }
+                            },
+                            { session, projection: { _id: 1 } }
+                        ))
+                    )
+                        throw Error(
+                            'Missing or stale release counter. Check the restored database.'
+                        );
+                    await publish(session);
                     await this.raw.updateOne(
                         { ...saved, releaseNumber: { $exists: false } },
                         { $set: { releaseNumber: next } },

@@ -4,6 +4,14 @@ Start with [installation and recovery](OPERATIONS.md) and the [permissions revie
 
 Use `rc/studio-programmability.5.2` for staging the source of [PR #201](https://github.com/dsi-icl/vizzy-studio/pull/201). The integration base is `8a98d7f8`. This tag does not trigger the stable `v*` image, APT or Pages publication workflow. Verify the signed tag, record the full commit, and build from a clean checkout. Use [the deployment guide](DEBIAN.md) to prepare signed packages and record all three immutable image digests before any rollout. Keep the previous package and image digests available offline.
 
+## Pre-qualification checks after RC5.2
+
+Keep #201 in draft. The fixes below postdate the signed candidate. Record the tested source SHA and image digests. A run on the older tag alone cannot qualify the updated branch.
+
+- Rehearse [upgrade and recovery](OPERATIONS.md) against a disposable restore. Review recovered visual experiments and check the release counters, including withdrawn releases. Repeat the upgrade and compare saved content. Restore the original documents and indexes into an empty database for rollback.
+- Open the recovered and main drafts separately. Save the recovered one and check that only its history advances. Start an experiment from an older unpublished version after changing code and verify its Git source and all active saved formats.
+- Save on either side while a merge is being checked. Expect a retry and verify both histories. Remove a screen program used only in a second format from a Git experiment. Check that the merge stops, then restore the program and verify both snapshots in the resulting version.
+
 ## RC5 decision and candidate history
 
 **Keep #201 in draft. Stage RC5.2 only.** Obtain independent engineering review and physical qualification before merging. Never move a signed tag to include a fix. Resolve the tag to a commit, check the signature against a trusted signing key and compare all three image revisions with that commit. A tag on the integration fork publishes to the fork's GHCR namespace. It does not publish a stable installer or promote images in the DSI registry.
