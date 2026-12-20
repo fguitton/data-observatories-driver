@@ -12,6 +12,7 @@ const impact = (change: Partial<Impact>): Impact => ({
     primary: false,
     walls: 0,
     wallNames: [],
+    ending: [],
     published: null,
     defaultId: undefined,
     defaultCommit: null,
@@ -97,4 +98,12 @@ test('the Preview step says what changes for Gallery visitors, displays and serv
         'This presentation’s release decides which services run for every display.',
         'Services that start: scores'
     ]);
+});
+
+// Decision 121: unpublishing ends the Gallery's presentations of the format; others keep going.
+test('unpublishing names the displays whose Gallery presentation ends', () => {
+    const lines = impactLines(impact({ ending: ['Lobby'], walls: 1, wallNames: ['Atrium'] }));
+    expect(lines).toContain('Displays where the Gallery’s presentation of it ends: Lobby');
+    expect(lines).toContain('Displays that keep what they show: Atrium');
+    expect(impactLines(impact({})).join('\n')).not.toContain('presentation of it ends');
 });

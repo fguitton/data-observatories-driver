@@ -493,7 +493,7 @@ export function UnpublishDialog({
             open
             onOpenChange={(open) => !open && onClose(false)}
             title={`Withdraw ${stage.name} ${formatLabel(stage.layout)} from the Gallery?`}
-            description="It leaves the Gallery. Displays showing it finish, then return to their resting screen. The version is kept and you can publish it again."
+            description="It leaves the Gallery, and a presentation of it that the Gallery started on a display ends. The version is kept and you can publish it again."
             confirmLabel="Withdraw"
             pendingLabel="Withdrawing…"
             pending={mutation.isPending || impact.isPending}

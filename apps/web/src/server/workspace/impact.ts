@@ -1,4 +1,5 @@
 import { collections, dbCol } from '~/server/collections';
+import { galleryPresentations } from '~/server/galleryPresentations';
 
 import type { Release } from './runs';
 import { WorkspaceError } from './store';
@@ -23,14 +24,17 @@ export async function publicationImpact(
                   project
               })
             : null;
-    const [before, walls] = await Promise.all([
+    const [before, showing, ending] = await Promise.all([
         lookup(stage),
         dbCol.walls.find({
             boundProjectId: project,
             boundSource: { $in: ['gallery', 'signage'] },
             boundCommitId: { $ne: null }
-        })
+        }),
+        // Unpublished, the format's Gallery presentations end (decision 121).
+        action === 'unpublish' ? galleryPresentations(project, stageId) : []
     ]);
+    const walls = showing.filter((w) => !ending.some((e) => e.wallId === w.wallId));
     const next = action === 'publish' ? candidate : undefined;
     const old = primary ? Object.keys(before?.services ?? {}) : [];
     const names = primary ? Object.keys(next?.services ?? {}) : [];
@@ -47,6 +51,7 @@ export async function publicationImpact(
         primary,
         walls: walls.length,
         wallNames: walls.map((w) => w.name || w.wallId),
+        ending: ending.map((w) => w.name || w.wallId),
         published: stage.publishedCommitId ?? null,
         defaultId: row.defaultStageId,
         defaultCommit: authority?.publishedCommitId ?? null,

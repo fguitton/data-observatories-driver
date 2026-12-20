@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 
+import { installationVersion } from '@repo/db/installation';
 import { ObjectId } from 'mongodb';
 
 // A binding outlives the gateway that made it: MongoDB holds it, not memory. Against a real
@@ -635,4 +636,156 @@ run('Switch now relaunches a presentation on its newer release, asking the room'
     expect(await refusal(relaunchWall(id, request, requester))).toBe(
         'Someone else changed what this display shows. Try again.'
     );
+});
+
+// Decision 121: unpublishing a format closes it in the Gallery. A presentation of it that the
+// Gallery started ends; an author's live presentation and other projects are left alone, and
+// publishing another release disturbs nothing (decision 43).
+run('unpublishing ends the Gallery’s presentations of that format, and nothing else', async () => {
+    const { collections, db } = modules;
+    const { publishCommit } = await import('~/server/projects');
+    const walls = collections.dbCol.walls;
+    const project = new ObjectId();
+    const [first, second] = [new ObjectId(), new ObjectId()];
+    const [firstVersion, secondVersion] = [new ObjectId(), new ObjectId()];
+    const now = new Date();
+    // oxlint-disable-next-line repo/no-direct-db-collection -- Fixtures in the disposable database.
+    await db.collection('vizzyInstallation').updateOne(
+        { _id: 'studio' as never },
+        {
+            $set: {
+                version: installationVersion,
+                target: installationVersion,
+                phase: 'ready',
+                updatedAt: now
+            }
+        },
+        { upsert: true }
+    );
+    // oxlint-disable-next-line repo/no-direct-db-collection -- Fixtures in the disposable database.
+    await db.collection('versions').insertMany(
+        [
+            [firstVersion, first],
+            [secondVersion, second]
+        ].map(([_id, commit]) => ({
+            _id,
+            projectId: project.toHexString(),
+            branch: '',
+            kind: 'save',
+            git: false,
+            message: 'saved',
+            authorEmail: 'owner@example.test',
+            snapshots: [{ stageId: 'main', commitId: commit.toHexString() }],
+            sourceCommit: null,
+            build: { status: 'passed' },
+            createdAt: Date.now(),
+            _version: 1
+        }))
+    );
+    // oxlint-disable-next-line repo/no-direct-db-collection -- Fixtures in the disposable database.
+    await db.collection('commits').insertMany(
+        [
+            [first, firstVersion],
+            [second, secondVersion]
+        ].map(([_id, version]) => ({
+            _id,
+            projectId: project,
+            stageId: 'main',
+            parentId: null,
+            message: 'saved',
+            versionId: version.toHexString(),
+            content: { slides: [{ id: 'one', order: 0, name: 'One', layers: [] }] },
+            isAutoSave: false,
+            isMutableHead: false,
+            createdAt: now,
+            _version: 3
+        }))
+    );
+    // oxlint-disable-next-line repo/no-direct-db-collection -- Fixtures in the disposable database.
+    await db.collection('projects').insertOne({
+        _id: project,
+        name: 'Withdrawn',
+        visibility: 'public',
+        collaborators: [],
+        defaultStageId: 'main',
+        stages: [
+            {
+                id: 'main',
+                name: 'Main',
+                order: 0,
+                layout,
+                headCommitId: null,
+                publishedCommitId: first
+            }
+        ],
+        createdBy: 'owner@example.test',
+        createdAt: now,
+        updatedAt: now,
+        _version: 2
+    });
+    const showing = async (
+        wallId: string,
+        boundProject: ObjectId,
+        commit: ObjectId,
+        source: 'gallery' | 'live'
+    ) => {
+        await wall(wallId);
+        expect(
+            await walls.changeBinding(wallId, 0, {
+                projectId: boundProject.toHexString(),
+                commitId: commit.toHexString(),
+                slideId: 'one',
+                source,
+                ...(source === 'live' ? { boundByEmail: 'author@example.test' } : {})
+            })
+        ).toBe(true);
+    };
+    await showing('withdrawn-gallery', project, first, 'gallery');
+    await showing('withdrawn-live', project, first, 'live');
+    await showing('withdrawn-other', projectId, commitId, 'gallery');
+    const sources = async () =>
+        Promise.all(
+            ['withdrawn-gallery', 'withdrawn-live', 'withdrawn-other'].map(
+                async (wallId) => (await stored(wallId))?.boundSource ?? null
+            )
+        );
+
+    // A newer release as the default: what is showing keeps going.
+    const id = project.toHexString();
+    const email = 'owner@example.test';
+    expect(
+        await publishCommit(id, 'main', second.toHexString(), email, undefined, first.toHexString())
+    ).toBe(true);
+    expect(await sources()).toEqual(['gallery', 'live', 'gallery']);
+
+    // Unpublished: only the Gallery's presentation of this project ends, and Activity says so.
+    expect(await publishCommit(id, 'main', null, email, undefined, second.toHexString())).toBe(
+        false
+    );
+    expect(await sources()).toEqual([null, 'live', 'gallery']);
+    const stopped = await collections.dbCol.audits.find({
+        action: 'WALL_PRESENTATION_STOPPED',
+        resourceId: 'withdrawn-gallery'
+    });
+    expect(stopped).toEqual([
+        expect.objectContaining({
+            actorId: email,
+            projectId: id,
+            changes: expect.objectContaining({ cause: 'unpublished', source: 'gallery' })
+        })
+    ]);
+
+    // Archiving the project closes it in the Gallery too, whichever format was presented.
+    const { archiveProject } = await import('~/server/projects');
+    const revision = (await stored('withdrawn-gallery'))?.bindingRevision ?? 0;
+    expect(
+        await walls.changeBinding('withdrawn-gallery', revision, {
+            projectId: id,
+            commitId: second.toHexString(),
+            slideId: 'one',
+            source: 'gallery'
+        })
+    ).toBe(true);
+    await archiveProject(id, email);
+    expect(await sources()).toEqual([null, 'live', 'gallery']);
 });

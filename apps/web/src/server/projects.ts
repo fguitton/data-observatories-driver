@@ -23,6 +23,7 @@ import { unversioned } from '~/lib/versions';
 import type { AuditExecutionContextInput } from '~/server/audit';
 
 import { getCluster } from './cluster/access';
+import { endGalleryPresentations } from './galleryPresentations';
 import { retrySlideCopy } from './yjs/retrySlideCopy';
 import { recordSlides } from './yjs/slideHistory';
 
@@ -539,6 +540,8 @@ export async function archiveProject(
         changes: { deletedAt: true },
         ...withProjectAuditContext(auditContext)
     });
+    // Archived, it leaves the Gallery and its Gallery presentations end too (decision 121).
+    await endGalleryPresentations({ projectId: id, actorId: userEmail, cause: 'archived' });
 
     process.__BROADCAST_PROJECTS_CHANGED__?.(id);
 }
@@ -694,6 +697,16 @@ export async function publishCommit(
         },
         ...withProjectAuditContext(auditContext)
     });
+
+    // Unpublished, it closes in the Gallery: the Gallery's presentations of it end (decision
+    // 121). Publishing another release disturbs nothing; what is showing keeps going (decision 43).
+    if (!commitId)
+        await endGalleryPresentations({
+            projectId,
+            stageId,
+            actorId: userEmail,
+            cause: 'unpublished'
+        });
 
     process.__BROADCAST_PROJECTS_CHANGED__?.(projectId);
 

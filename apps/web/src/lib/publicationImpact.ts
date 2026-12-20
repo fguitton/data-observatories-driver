@@ -38,6 +38,8 @@ export function impactLines(i: Impact) {
                 ' → ' +
                 (i.tasksAfter.join(', ') || 'none')
         );
+    if (i.ending.length)
+        lines.push('Displays where the Gallery’s presentation of it ends: ' + i.ending.join(', '));
     if (i.walls) lines.push('Displays that keep what they show: ' + i.wallNames.join(', '));
     if (i.incompatible.length)
         lines.push(
@@ -63,7 +65,7 @@ export async function loadPublicationImpact(
     );
     if (impact.published !== expected || impact.primary !== primary)
         throw Error('Someone else published meanwhile. Choose Check again before publishing.');
-    if (!impact.before && !impact.after && !impact.walls) return null;
+    if (!impact.before && !impact.after && !impact.walls && !impact.ending.length) return null;
     return impactLines(impact);
 }
 

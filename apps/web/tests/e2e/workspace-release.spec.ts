@@ -402,7 +402,10 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             expect(response.ok(), await response.text()).toBeTruthy();
             const impact = await response.json();
             expect(impact.published).toBe(live.published);
-            expect(impact.wallNames.sort()).toEqual([...wallNames].sort());
+            // Unpublishing ends the Gallery's presentations of the format (decision 121).
+            const [ending, kept] = action === 'unpublish' ? [wallNames, []] : [[], wallNames];
+            expect(impact.ending.sort()).toEqual([...ending].sort());
+            expect(impact.wallNames.sort()).toEqual([...kept].sort());
             expect(impact.before).toBeTruthy();
             expect(impact.after).toBeNull();
             expect(impact.tasksBefore.sort()).toEqual(['Bound (bound)', 'Probe']);
