@@ -287,15 +287,24 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         // as a version in Edit, then review that version. It holds the new settings.
         await saveVersion(page);
         await expect(page.getByRole('dialog', { name: 'Save version' })).toBeHidden();
-        const branchHead = await db
-            .db()
-            .collection('commits')
-            .findOne({ _id: new ObjectId(head) });
-        const savedVersion = String(branchHead?.parentId);
+        // The snapshot a save just made: the parent of the branch's working copy.
+        const savedSnapshot = async () =>
+            String(
+                (
+                    await db
+                        .db()
+                        .collection('commits')
+                        .findOne({ _id: new ObjectId(head) })
+                )?.parentId
+            );
+        const savedVersion = await savedSnapshot();
         expect(savedVersion).not.toBe(String(fork?.parentId ?? null));
-        const review = async (version: number) =>
-            post('review', { version, stageCommit: savedVersion });
-        expect(JSON.stringify((await review(first.version)).content)).toContain('London tally');
+        // Each review names the saved snapshot of the version it reviews.
+        const review = async (version: number, stageCommit: string) =>
+            post('review', { version, stageCommit });
+        expect(JSON.stringify((await review(first.version, savedVersion)).content)).toContain(
+            'London tally'
+        );
         // Versions on the paired branch: Publish… offers that branch's saved version.
         const stages = '/quarry/projects/' + project + '/versions?branch=' + key;
         // Lose the first acknowledgements after Mongo has committed. Retry the actual browser requests.
@@ -356,7 +365,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         await publish();
         // A saved version is already immutable, so the review pins it.
         expect([...replayed]).toEqual(['releases']);
-        const live = await review(first.version);
+        const live = await review(first.version, savedVersion);
         expect(live.comparison.changes).toEqual([]);
         const media = async (name: string, input: unknown) =>
             (await post('call?entry=element/Chart&preview=' + live.artifact, { name, input }))
@@ -514,17 +523,19 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         expect(edit.ok(), await edit.text()).toBe(true);
         // Save version saves the changed code with the branch's slides as one version (VER-07).
         const second = (await post('versions', { message: 'Change chart label' })).tree;
+        const secondVersion = await savedSnapshot();
+        expect(secondVersion).not.toBe(savedVersion);
         await git('pull', '--ff-only');
         expect(await git('rev-parse', 'HEAD')).toBe(second.commit);
         expect(
             (await post('review', { version: second.version, stageCommit: live.published })).source
         ).toBe(sha);
-        const comparison = await review(second.version);
+        const comparison = await review(second.version, secondVersion);
         expect(comparison.comparison.changes).toContainEqual(
             expect.objectContaining({ action: 'Changed', label: 'element/Chart' })
         );
         await publish();
-        const next = (await review(second.version)).published;
+        const next = (await review(second.version, secondVersion)).published;
         expect(next).not.toBe(live.published);
         await walls.updateOne({ _id: wallIds[0] }, { $set: { boundCommitId: next } });
         await expect.poll(() => count(next, wallNames[0]), { timeout: 20000 }).toBeGreaterThan(0);
@@ -565,7 +576,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         await expect(restoring).toContainText('Changes since the current release');
         await restoring.getByRole('button', { name: 'Go back to this release' }).click();
         await expect(restoring).toBeHidden();
-        expect((await review(second.version)).published).toBe(live.published);
+        expect((await review(second.version, secondVersion)).published).toBe(live.published);
         await expect
             .poll(
                 async () =>
