@@ -47,8 +47,24 @@ const RawEnvSchema = z.object({
     FFMPEG_STATIC_SHA256: z.string().optional()
 });
 
-const parsedRaw = RawEnvSchema.safeParse(process.env);
-const raw = parsedRaw.success ? parsedRaw.data : {};
+// Blank optional map aliases should behave like omitted sample settings.
+const input: Record<string, string | undefined> = { ...process.env };
+for (const key of [
+    'MAP_TILE_BASE_URL',
+    'MAP_TILE_ARCHIVE',
+    'MAP_TILE_TIMEOUT_MS',
+    'MARTIN_BASE_URL',
+    'MARTIN_TILE_TIMEOUT_MS'
+])
+    input[key] = input[key]?.trim() || undefined;
+const parsedRaw = RawEnvSchema.safeParse(input);
+const invalid = new Set(
+    parsedRaw.success ? [] : parsedRaw.error.issues.map((i) => String(i.path[0]))
+);
+// Each field is optional. Keep valid values and identify the offending keys
+// without exposing any values on the boot error page.
+for (const key of invalid) delete input[key];
+const raw = parsedRaw.success ? parsedRaw.data : RawEnvSchema.parse(input);
 
 const criticalChecks = [
     {
@@ -68,7 +84,12 @@ const criticalChecks = [
     }
 ] as const;
 
-const issues = criticalChecks.filter((c) => !c.ok).map((c) => c.message);
+const issues = [
+    ...criticalChecks.filter((c) => !c.ok).map((c) => c.message),
+    ...[...invalid]
+        .filter((k) => !criticalChecks.some((c) => c.key === k))
+        .map((k) => 'Invalid ' + k + '. Check this setting.')
+];
 
 export const bootHealth = {
     ok: issues.length === 0,

@@ -112,7 +112,7 @@ The steps are resumable, without a single transaction covering the installation.
 
 ## Gateway readiness and maintenance
 
-Studio packages Chromium in the image. Browser installation requires internet access during the image build. The outbound connectivity diagnostic defaults to off. To enable it, set `BOOT_NETWORK_CHECK_ENABLED=true` and choose a reachable `BOOT_NETWORK_CHECK_HOST`.
+Studio packages Chromium in the image. Browser installation requires internet access during the image build. Existing `MARTIN_BASE_URL` and `MARTIN_TILE_TIMEOUT_MS` remain supported for vector tiles. A nonblank `MAP_TILE_BASE_URL` or `MAP_TILE_TIMEOUT_MS` overrides the matching legacy value. An archive takes precedence. Remove both URLs and the archive to disable maps. The timeout defaults to 8000 ms and must be a positive integer. The outbound connectivity diagnostic defaults to off. To enable it, set `BOOT_NETWORK_CHECK_ENABLED=true` and choose a reachable `BOOT_NETWORK_CHECK_HOST`.
 
 The agent requires HTTP 200 from `/api/ready` on port 3000. It also checks the peer listener, worker and configured supervisor. Remove the gateway from traffic before draining it. Send SIGUSR2 to the running Studio container and confirm readiness changes to HTTP 503. Allow in-flight work to finish before stopping the container. Quadlet allows 60 seconds for container shutdown and 90 seconds for the systemd stop operation. Check for the gateway shutdown completion message.
 
