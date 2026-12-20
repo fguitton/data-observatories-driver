@@ -579,6 +579,12 @@ export async function planUpgrade(
             reasons.push('custom roles ignored');
         if (reasons.length) accessReview.push({ id: String(user._id), reasons });
     }
+    const configuration = await inspectConfiguration(db, failures, runtime);
+    // A standalone preflight is read-only. The coordinator inventories once under its lease.
+    const mediaImport =
+        !ownHold && !failures.length && configuration.importMedia
+            ? await runtime?.importMedia?.(db, false, async () => {})
+            : undefined;
     const workingCopies = backgrounds.filter((r) => r.action === 'moved').length;
     return {
         database: db.databaseName,
@@ -591,7 +597,8 @@ export async function planUpgrade(
             repos.signageSlideshows.readForUpgrade(),
             freezePublications
         ),
-        configuration: await inspectConfiguration(db, failures, runtime),
+        configuration,
+        mediaImport,
         registration: await registrationPlan(
             db,
             failures,
@@ -648,6 +655,12 @@ export async function applyUpgrade(
         if (!isDeepStrictEqual(ordered(initial.backgrounds), ordered(before.backgrounds)))
             throw Error('Background conversion plan changed before apply');
         await ownership?.('applying');
+        if (before.configuration.importMedia) {
+            await runtime?.importMedia?.(db, true, async () => {
+                await ownership?.();
+            });
+            await ownership?.();
+        }
         if (before.registration.action === 'initialize') {
             const key = ALLOWED_DOMAINS_KEY;
             await db.collection('config').updateOne(

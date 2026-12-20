@@ -28,7 +28,9 @@ test.skipIf(!uri)('storage import, discovery, destination guard and worker isola
             JSON.stringify(await client.db().collection('config').findOne({ key: 'storage.s3' }))
         ).not.toContain('private-example');
         await expect(syncStorage(dir, true)).rejects.toThrow('already configured');
-        await client.db().collection('config').deleteOne({ key: 'storage.destination' });
+        expect(
+            await client.db().collection('config').countDocuments({ key: 'storage.destination' })
+        ).toBe(0);
         await expect(
             verifyDestination(client.db(), 'http://127.0.0.1:8333/other', true, 'example')
         ).rejects.toThrow('mismatch');

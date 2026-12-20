@@ -196,6 +196,7 @@ fixture for each structural change and assert the converted values as well as th
 The matrix checks every step, dry-run stability, repeated apply, future versions and BSON replay.
 Additional tests cover audit expiry, format identity, background conversion, invalid slides,
 configuration refusals, recovery of pending media work, upgrade leases and Git import races.
+The storage rehearsal exercises interrupted and concurrent gateway starts against a loopback object store, including missing variants, conflicting bytes and incomplete Deep Zoom archives.
 For the separate sign-in test, keep the test database running, start Mailpit with
 `docker compose -f docker-compose.test.yml up -d mail` and run
 `VIZZY_TEST_MONGO="$LIBRARY_TEST_MONGO" NODE_ENV=production bun --no-env-file --conditions=production apps/web/tools/first-admin.ts`

@@ -42,7 +42,7 @@ Create a dedicated private bucket. Use bucket-scoped read, head and write permis
 | VIZZY_S3_SECRET_KEY     | Inject at runtime   |
 | IMAGE_DEEP_ZOOM_NODE_ID | staging-image-pool  |
 
-The installation records a non-secret storage.destination value in MongoDB. It identifies local mode or hashes the normalized S3 endpoint origin and bucket. Credentials can rotate independently. For an existing environment-only installation verify these values before the first upgraded gateway or worker starts, since that first process establishes the record. For encrypted storage.s3, start the agent sync or gateway first to check the decrypted destination and establish the record. The worker needs only its resolved settings and a matching record. It checks again on health updates.
+The installation records a non-secret storage.destination value in MongoDB. It identifies local mode or hashes the normalized S3 endpoint origin and bucket. Credentials can rotate independently. For an existing environment-only installation verify these values before the first upgraded gateway or worker starts, since the elected gateway establishes the record after checking the library. For encrypted storage.s3, start the agent sync or gateway first to check the decrypted destination and establish the record. The worker needs only its resolved settings and a matching record. It checks again on health updates.
 
 This guard detects conflicting starts, including changes in environment files. It cannot detect two different local directories, a storage service replaced behind the same URL or protect against older running binaries. Stop writers for migration. The media copy tool alone does not migrate workspace objects or change the record. For S3 restore into a fresh database the archive tool rewrites the destination. Moving a pinned local installation to S3 requires a separately verified offline database and workspace migration.
 
@@ -66,17 +66,17 @@ Use a coordinated restart with protocol 5 on every gateway. Configure identical 
 
 Keep the mesh port private on an encrypted network. Tile bytes use signed HTTP requests and responses on that port, separate from the playback WebSocket. Signatures do not encrypt the payload. Keep the peer route off the public load balancers.
 
-## Copy existing data
+## Upgrade a legacy disk library to S3
 
-Pause writes and drain media jobs before the final pass. Use a fresh staging bucket first. From the repository root, build the tool for Node 26 and supply only Vizzy asset and image tile directories. Omit either directory flag if unused. Repeat for each host with unique files.
+On the first upgrade from main, configure the intended S3 bucket on the gateway **before its first start**. Vizzy runs the transfer as part of normal installation startup. No copy command or migration flag is required. An installation already pinned to local storage or to a different bucket refuses an environment-only switch. That is a separate relocation involving workspace objects and release pins.
 
-```sh
-bun build apps/web/tools/migrate-storage.ts --target=node --outfile=apps/web/.output/migrate-storage.mjs
-node apps/web/.output/migrate-storage.mjs --assets /data/assets --tiles /data/image-tiles
-node apps/web/.output/migrate-storage.mjs --assets /data/assets --tiles /data/image-tiles --apply
-```
+1. Rehearse on a copy and use a dedicated, private staging bucket. Back up MongoDB and the original volumes. Stop writers, finish transfers and drain old worker queues. Keep ingress closed.
+2. Mount the complete original asset directory at `ASSET_DIR` (default `APP_DATA_DIR/assets`) and the old worker archives at `APP_DATA_DIR/image-tiles`. Start one gateway with access to both. If several can start, give them the same complete volumes. A legacy tile server URL alone cannot supply the archives.
+3. Watch the gateway log for `[Upgrade] Shared media`. The coordinator reads the MongoDB library, including hidden screenshots and recoverable deletions. It copies originals, video outputs, posters and recorded variants, and converts complete Deep Zoom archives to individual XYZ WebP tiles. It never scans unrelated files. On main, a successful video transcode normally removed the raw input. Preserve the resulting MP4 even if a new encoding profile is available.
+4. A missing, unpinned WebP size can be rebuilt from its image or poster. Missing required source files, unavailable archives, missing protected variants and conflicting object bytes stop activation. Restore the indicated material and restart with the same settings. The gateway checks existing objects by SHA-256, creates absent objects conditionally, verifies them by reading them back, and preserves local files. A retry can repeat reads. Budget for upload, verification, and any regeneration during the maintenance window.
+5. Confirm readiness, sample actual image variants, tiles, fonts, video seeking and poster frames, then start the remaining gateways and workers. Keep the backups and original volumes until qualification. Once the destination is recorded, restarting cannot switch it back. For rollback restore matching data, configuration and binaries together.
 
-The default pass counts missing objects and checks existing objects by SHA-256. Apply requests conditional creation and reads back each new object for verification. A mismatch stops the run. It skips hidden asset files, symlinks and subdirectories and reads only image MBTiles archives in the tile directory. It never deletes source files or updates MongoDB. Repeat the dry run until it reports no missing objects. Verify real assets and tile sets before enabling S3 across the deployment. Rollback after new writes requires reconciling those objects back to the old storage.
+The optional read-only upgrade report includes `mediaImport` counts. The standalone copy utility is intended for diagnostics and staging. It cannot commit a destination or migrate a V2 workspace.
 
 ## Repeatable test
 

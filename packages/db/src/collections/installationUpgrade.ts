@@ -1,6 +1,7 @@
 import type { Db } from 'mongodb';
 
 import { installation, installationVersion, type Phase } from '../installation';
+import { destinationKey, verifyDestination } from '../storageDestination';
 import { reason, holds, live, key, inspectCoordinator } from './installationState';
 import { applyUpgrade, installationIntegrity, registrationPlan } from './upgrade';
 import { inspectConfiguration, type UpgradeRuntime } from './upgradeConfig';
@@ -9,7 +10,7 @@ const majority = { writeConcern: { w: 'majority' as const } };
 const ttl = 30000;
 const extend = { $add: ['$$NOW', ttl] };
 
-async function claim(db: Db, owner: string, force: boolean) {
+async function claim(db: Db, owner: string, force: boolean, shared: boolean) {
     return db.client.withSession((session) =>
         session.withTransaction(
             async () => {
@@ -17,7 +18,15 @@ async function claim(db: Db, owner: string, force: boolean) {
                 const report = await inspectCoordinator(db, session);
                 if (report.status === 'active') return 'wait';
                 if (report.failure) throw Error(report.failure);
-                if (report.status === 'ready' && !force) return 'ready';
+                if (report.status === 'ready' && !force) {
+                    if (
+                        !shared ||
+                        (await db
+                            .collection('config')
+                            .findOne({ key: destinationKey }, { session, projection: { _id: 1 } }))
+                    )
+                        return 'ready';
+                }
                 await state.updateOne(
                     key,
                     [
@@ -68,9 +77,10 @@ export async function coordinateUpgrade(
     } = {}
 ) {
     const owner = crypto.randomUUID();
+    const target = runtime.namespace(runtime.settings);
     for (;;) {
         if (options.stopping?.()) throw Error('Stopping during upgrade');
-        const status = await claim(db, owner, !!options.force).catch((err: unknown) => {
+        const status = await claim(db, owner, !!options.force, !!target).catch((err: unknown) => {
             if ((err as { code?: number }).code === 11000) return 'wait';
             throw err;
         });
@@ -143,7 +153,10 @@ export async function coordinateUpgrade(
             },
             reason(owner)
         );
-        await options.confirmStorage?.();
+        await renew();
+        if (options.confirmStorage) await options.confirmStorage();
+        else if (target && runtime.importMedia)
+            await verifyDestination(db, target, true, runtime.key);
         await finish(true);
     } catch (error) {
         await finish(false).catch(() => {});

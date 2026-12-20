@@ -1,0 +1,134 @@
+import { lstat } from 'node:fs/promises';
+import { extname, join } from 'node:path';
+
+import { projectLibraryCollections } from '@repo/db/project-library';
+import type { Db, ObjectId } from 'mongodb';
+import sharp from 'sharp';
+
+import { assetKey, type ObjectStore } from '../lib/assetStorage';
+import { publishTiles } from '../lib/jobs/publishTiles';
+import { verifiedCopy } from '../lib/verifiedCopy';
+import { pyramidPlan } from './tileRetention';
+
+async function regular(path: string) {
+    const info = await lstat(path).catch((e: NodeJS.ErrnoException) => {
+        if (e.code !== 'ENOENT') throw e;
+        return null;
+    });
+    if (info && (!info.isFile() || !info.size)) throw Error('Invalid or empty media file');
+    return !!info;
+}
+
+// Import only media named in MongoDB, including recoverable soft deletions.
+// Never traverse scratch directories, follow file links or upload unrelated files.
+export async function importLegacyAssets(
+    db: Db,
+    store: ObjectStore,
+    directory: string,
+    root: string,
+    apply: boolean,
+    check: () => Promise<void>
+) {
+    const assets = projectLibraryCollections(db).assets;
+    const report = { assets: 0, existing: 0, copied: 0, missing: 0, rebuilt: 0, bytes: 0 };
+    const total = await assets.countDocuments();
+    const copy = async (key: string, source: Blob) => {
+        const state = await verifiedCopy(store, key, source, apply);
+        report[state]++;
+        if (state !== 'existing') report.bytes += source.size;
+    };
+    function pathFor(name: string) {
+        if (typeof name !== 'string' || name.startsWith('.'))
+            throw Error('Invalid stored media name');
+        assetKey(name);
+        return join(directory, name);
+    }
+    async function original(name: string) {
+        const path = pathFor(name);
+        if (!(await regular(path))) throw Error('Missing local file ' + name);
+        await copy(assetKey(name), Bun.file(path));
+        return path;
+    }
+    // A single video can take longer than the idle lifetime of a Mongo cursor.
+    let last: ObjectId | undefined;
+    for (;;) {
+        const asset = await assets.findOne(last ? { _id: { $gt: last } } : {}, {
+            sort: { _id: 1 }
+        });
+        if (!asset) break;
+        last = asset._id;
+        await check();
+        try {
+            const file = await original(asset.url);
+            const source = asset.previewUrl ? await original(asset.previewUrl) : file;
+            const ext = extname(asset.url);
+            for (const width of new Set<number>(asset.sizes ?? [])) {
+                if (!Number.isSafeInteger(width) || width <= 0 || !ext)
+                    throw Error('Invalid image variant');
+                const name = asset.url.slice(0, -ext.length) + '_' + width + '.webp';
+                if (await regular(pathFor(name))) {
+                    await original(name);
+                    continue;
+                }
+                const meta = await sharp(source).metadata();
+                // WebP uploads use the original for the full width.
+                if (source === file && ext.toLowerCase() === '.webp' && meta.width === width)
+                    continue;
+                if (
+                    asset.mediaIndex ||
+                    asset.deepZoom ||
+                    !meta.width ||
+                    width > meta.width ||
+                    width > 16383
+                )
+                    throw Error('Missing protected or invalid variant ' + name);
+                // Match generateVariants. Rebuild only a missing, unpinned derivative.
+                const image = sharp(source).rotate();
+                const full = width === meta.width;
+                if (!full)
+                    image.resize(width, undefined, { fit: 'inside', withoutEnlargement: true });
+                const bytes = await image.webp({ quality: full ? 85 : 80 }).toBuffer();
+                await copy(
+                    assetKey(name),
+                    new Blob([new Uint8Array(bytes)], { type: 'image/webp' })
+                );
+                report.rebuilt++;
+            }
+            if (asset.deepZoom?.status === 'ready') {
+                const plan = pyramidPlan(
+                    String(asset._id),
+                    asset.deepZoomJobId,
+                    asset.deepZoom,
+                    asset.deepZoom,
+                    store
+                )!;
+                const archive = join(root, 'image-tiles', plan.sourceId + '.mbtiles');
+                if (!(await regular(archive)))
+                    throw Error('Missing Deep Zoom archive ' + plan.sourceId);
+                const count = await publishTiles(
+                    store,
+                    archive,
+                    plan.sourceId,
+                    new AbortController().signal,
+                    copy,
+                    plan.levels
+                );
+                if (count !== plan.count)
+                    throw Error('Incomplete Deep Zoom archive ' + plan.sourceId);
+            }
+        } catch (cause) {
+            throw Error(
+                'Cannot migrate library asset ' +
+                    String(asset._id) +
+                    '. Check the original asset and tile volumes and S3 bucket.',
+                { cause }
+            );
+        }
+        report.assets++;
+        if (apply && (report.assets === 1 || report.assets % 25 === 0 || report.assets === total))
+            console.info('[Upgrade] Shared media', report.assets, 'of', total, report);
+    }
+    await check();
+    if (report.assets !== total) throw Error('Library changed during storage migration');
+    return report;
+}

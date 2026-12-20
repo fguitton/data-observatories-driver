@@ -5,7 +5,11 @@ import {
     decryptValue,
     type SecretEnvelope
 } from '../../../packages/db/src/configEnvelope';
-import { verifyDestination, storageNamespace } from '../../../packages/db/src/storageDestination';
+import {
+    destinationKey,
+    verifyDestination,
+    storageNamespace
+} from '../../../packages/db/src/storageDestination';
 import { checkStorage, parse, storageKeys, save, read } from './deployment';
 
 const keys = [...storageKeys, 'VIZZY_S3_REGION'];
@@ -49,14 +53,20 @@ export async function resolveStorage(text: string, create = false) {
     const client = new MongoClient(env.SERVER_DATABASE_URL, { serverSelectionTimeoutMS: 6000 });
     try {
         const records = client.db().collection<RecordDoc>('config');
+        // Setup may run before any gateway has access to the old data volume.
+        // Only the elected gateway can commit the destination after copying it.
+        const checkExisting = async (values: Record<string, string>) => {
+            if (
+                await records.findOne(
+                    { key: destinationKey },
+                    { projection: { _id: 1 }, readConcern: { level: 'majority' } }
+                )
+            )
+                await verifyDestination(client.db(), storageNamespace(values), false);
+        };
         if (create) {
             const value = storage(env);
-            await verifyDestination(
-                client.db(),
-                storageNamespace(value),
-                true,
-                env.SERVER_CONFIG_ENCRYPTION_KEY
-            );
+            await checkExisting(value);
 
             const added = await records.updateOne(
                 { key },
@@ -94,12 +104,7 @@ export async function resolveStorage(text: string, create = false) {
             !env.VIZZY_S3_ENDPOINT
         )
             throw Error('Migrate local media before switching to shared storage');
-        await verifyDestination(
-            client.db(),
-            storageNamespace(resolved),
-            true,
-            env.SERVER_CONFIG_ENCRYPTION_KEY
-        );
+        await checkExisting(resolved);
         return render(env, resolved, true);
     } finally {
         await client.close();

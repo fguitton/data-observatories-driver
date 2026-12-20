@@ -9,13 +9,28 @@ export async function publishTiles(
     archive: string,
     sourceId: string,
     signal: AbortSignal,
-    write: (key: string, tile: Blob) => Promise<void> = (key, tile) => store.put(key, tile, signal)
+    write: (key: string, tile: Blob) => Promise<void> = (key, tile) => store.put(key, tile, signal),
+    levels?: { columns: number; rows: number }[]
 ) {
     const db = new DatabaseSync(archive, { readOnly: true });
     let count = 0;
     try {
+        if (levels) {
+            const meta = db.prepare("SELECT value FROM metadata WHERE name='name'").get();
+            if (meta?.value !== sourceId) throw Error('Wrong tile archive');
+            const coverage = db.prepare(
+                'SELECT count(*) AS n FROM (SELECT DISTINCT tile_column,tile_row FROM tiles WHERE zoom_level=? AND tile_column>=0 AND tile_column<? AND tile_row>=? AND tile_row<? AND length(tile_data) BETWEEN 12 AND 2097152)'
+            );
+            for (const [z, level] of levels.entries()) {
+                if (
+                    coverage.get(z, level.columns, 2 ** z - level.rows, 2 ** z)?.n !==
+                    level.columns * level.rows
+                )
+                    throw Error('Incomplete Deep Zoom archive ' + sourceId);
+            }
+        }
         const rows = db.prepare(
-            'SELECT zoom_level AS z,tile_column AS x,tile_row AS r,tile_data AS data FROM tiles'
+            'SELECT zoom_level AS z,tile_column AS x,tile_row AS r,CASE WHEN length(tile_data)<=2097152 THEN tile_data END AS data FROM tiles'
         );
         const batch: Array<() => Promise<void>> = [];
         async function flush() {
@@ -42,6 +57,7 @@ export async function publishTiles(
                 z > 30 ||
                 x >= 2 ** z ||
                 y >= 2 ** z ||
+                (levels && (!levels[z] || x >= levels[z]!.columns || y >= levels[z]!.rows)) ||
                 Buffer.from(bytes.subarray(8, 12)).toString() !== 'WEBP'
             )
                 throw Error('Invalid WebP tile in archive');

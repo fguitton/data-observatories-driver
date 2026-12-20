@@ -6,6 +6,7 @@ import type { Db } from 'mongodb';
 import { createObjectStore } from '../../lib/assetStorage';
 import { localLegacyMedia } from '../../lib/jobs/legacyMedia';
 import type { WorkspaceDocuments } from '../collections';
+import { importLegacyAssets } from '../importLegacyAssets';
 import { verifySourceHistory } from './git';
 import type { Release } from './runs';
 import { repository } from './store';
@@ -13,13 +14,15 @@ import { repository } from './store';
 export function upgradeRuntime(settings: Record<string, string | undefined>) {
     const store = createObjectStore(settings);
     const root = settings.APP_DATA_DIR ?? join(process.cwd(), '.data');
+    const assets = settings.ASSET_DIR || join(root, 'assets');
     return {
+        importMedia: store
+            ? (db: Db, apply: boolean, check: () => Promise<void>) =>
+                  importLegacyAssets(db, store, assets, root, apply, check)
+            : undefined,
         legacyMedia: store
             ? undefined
-            : localLegacyMedia(
-                  settings.ASSET_DIR || join(root, 'assets'),
-                  settings.TMP_DIR || join(root, 'tmp')
-              ),
+            : localLegacyMedia(assets, settings.TMP_DIR || join(root, 'tmp')),
         settings,
         key: settings.SERVER_CONFIG_ENCRYPTION_KEY,
         namespace: (values: Record<string, string | undefined>) =>

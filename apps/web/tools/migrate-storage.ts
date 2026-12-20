@@ -1,5 +1,3 @@
-// Build for Node 26 (node:sqlite). Dry run unless --apply is explicitly supplied.
-import { createHash } from 'node:crypto';
 import { openAsBlob } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -7,6 +5,8 @@ import { parseArgs } from 'node:util';
 
 import { assetKey, objectStore } from '../src/lib/assetStorage';
 import { publishTiles } from '../src/lib/jobs/publishTiles';
+// Build for Node 26 (node:sqlite). Dry run unless --apply is explicitly supplied.
+import { verifiedCopy } from '../src/lib/verifiedCopy';
 
 const { values } = parseArgs({
     options: { assets: { type: 'string' }, tiles: { type: 'string' }, apply: { type: 'boolean' } }
@@ -18,26 +18,13 @@ if (!store) throw Error('Set the VIZZY_S3 settings for the destination bucket');
 let existing = 0,
     missing = 0,
     bytes = 0;
-async function digest(body: ReadableStream<Uint8Array>) {
-    const hash = createHash('sha256');
-    for await (const part of body) hash.update(part);
-    return hash.digest('hex');
-}
-
 async function copy(key: string, source: Blob) {
-    const size = await store!.size(key);
-    if (size === null) {
+    const result = await verifiedCopy(store!, key, source, !!values.apply);
+    if (result === 'existing') existing++;
+    else {
         missing++;
         bytes += source.size;
-        if (!values.apply) return;
-        await store!.put(key, source, undefined, true);
-    } else {
-        if (size !== source.size) throw Error('Size conflict for ' + key);
-        existing++;
     }
-    const expected = await digest(source.stream());
-    const remote = await store!.read(key);
-    if ((await digest(remote.body!)) !== expected) throw Error('Content conflict for ' + key);
 }
 
 if (values.assets) {

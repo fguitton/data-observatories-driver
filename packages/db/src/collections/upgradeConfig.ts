@@ -11,6 +11,11 @@ import { workspaceSettings } from '../workspaceSettings';
 
 export interface UpgradeRuntime {
     acknowledgeSignage?: boolean;
+    importMedia?: (
+        db: Db,
+        apply: boolean,
+        check: () => Promise<void>
+    ) => Promise<Record<string, number>>;
     legacyMedia?: (
         input: { video: boolean; name: string },
         apply: boolean
@@ -203,5 +208,12 @@ export async function inspectConfiguration(db: Db, failures: string[], runtime?:
         warnings.push(
             'Review legacy vizzy.json in workspace ' + String(head._id) + ' before building.'
         );
-    return { storage, encrypted, checked, warnings, unverified };
+    const importMedia = storage === 'shared' && !seen.has(destinationKey);
+    if (
+        importMedia &&
+        !runtime?.importMedia &&
+        (await db.collection('assets').findOne({}, { projection: { _id: 1 } }))
+    )
+        failures.push('Cannot verify legacy assets without the gateway storage importer');
+    return { storage, importMedia, encrypted, checked, warnings, unverified };
 }
