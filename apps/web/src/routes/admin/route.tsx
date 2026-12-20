@@ -92,7 +92,7 @@ function OperationsLayout() {
     const search = useRouterState({ select: (s) => s.location.searchStr });
     const groups = opsGroupsFor(user);
     const current = opsLinkFor(groups, pathname);
-    const attention = useOperationsAttention();
+    const attention = useOperationsAttention(user);
     const container = useRef<HTMLDivElement>(null);
     useAdminScroll(container, pathname + search);
     return (

@@ -12,7 +12,8 @@ import { libraryId, reportOptions } from '~/lib/projectLibrary';
 import { z } from '~/lib/zod';
 
 import { logAudit } from './audit';
-import { dbCol } from './collections';
+import { auditFailureSignal, clearAuditFailures } from './auditFailures';
+import { collections, dbCol } from './collections';
 import { reportPage, operationHistory, recentActivity } from './governance';
 import { maintenance } from './libraryMaintenance';
 import { processingPage, processingStates, jobTypes, retryJob } from './operations';
@@ -132,3 +133,23 @@ export const $programHealth = createServerFn({ method: 'GET' })
 export const $contentAttention = createServerFn({ method: 'GET' })
     .middleware([operatorMiddleware])
     .handler(async () => (await import('./attention')).contentSignals(db));
+
+/** Audit entries that could not be written (OPS-44): for those who may read the audit log. */
+export const $auditAttention = createServerFn({ method: 'GET' })
+    .middleware([requirePermission('audit.view')])
+    .handler(() => auditFailureSignal(collections.auditFailures));
+/** Clear the lost audit entries someone has seen, and record who cleared them. */
+export const $clearAuditFailures = createServerFn({ method: 'POST' })
+    .middleware([requirePermission('audit.view')])
+    .validator(z.object({ count: z.number().int().min(1) }))
+    .handler(async ({ data, context }) => {
+        const cleared = await clearAuditFailures(collections.auditFailures, data.count);
+        if (!cleared) return false;
+        await logAudit({
+            action: 'AUDIT_FAILURES_CLEARED',
+            actorId: context.user.email,
+            authContext: context.authContext,
+            changes: { count: cleared.count, since: cleared.since, last: cleared.last }
+        });
+        return true;
+    });

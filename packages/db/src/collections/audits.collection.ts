@@ -172,7 +172,9 @@ export class AuditsCollection extends BaseCollection<AuditLogDocument> {
         options?: FindOptions
     ): Promise<PublicDoc<AuditLogDocument>[]> {
         await this.ensureIndexes();
-        return this.find({ projectId: new OID(projectId) }, options);
+        // Read without the base class's schema writeback: the application never changes an entry.
+        const docs = await this.raw.find({ projectId: new OID(projectId) }, options).toArray();
+        return docs.map((doc) => this.expose(this.fromDB(doc)));
     }
 
     async queryByProject(input: AuditProjectQueryInput): Promise<AuditProjectQueryResult> {
@@ -309,7 +311,8 @@ export class AuditsCollection extends BaseCollection<AuditLogDocument> {
     }
 
     /**
-     * Audit logs are append-only — no updates or soft-deletes.
+     * Audit logs are append-only (OPS-44): the application inserts and reads them, and only the
+     * installation upgrade rewrites older schema markers. `repo/no-audit-mutation` keeps it so.
      * Override insert to skip the `updatedAt` stamp that the base would add.
      */
     async insertLog(

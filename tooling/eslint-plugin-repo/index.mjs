@@ -25,6 +25,15 @@ function isAllowedAuditFile(filePath) {
     return normalized.endsWith(ALLOWED_AUDIT_FILE_SUFFIX);
 }
 
+function isTestFile(filePath) {
+    const normalized = normalizePath(filePath);
+    return (
+        /\.test\.[cm]?[jt]sx?$/.test(normalized) ||
+        normalized.includes('/tests/') ||
+        normalized.includes('/tooling/testing/')
+    );
+}
+
 function isWebAppSourceFile(filePath) {
     const normalized = normalizePath(filePath);
     return normalized.includes(WEB_APP_SRC_SEGMENT);
@@ -140,6 +149,82 @@ const noDirectAuditInsertRule = {
     }
 };
 
+// Audit entries are append-only (OPS-44): only the installation upgrade in the collection layer
+// rewrites their schema markers. Application code may insert and read them, never change them.
+const AUDIT_MUTATIONS = new Set([
+    'update',
+    'updateRaw',
+    'updateOne',
+    'updateMany',
+    'replaceOne',
+    'findOneAndUpdate',
+    'findOneAndReplace',
+    'findOneAndDelete',
+    'softDelete',
+    'delete',
+    'deleteOne',
+    'deleteMany',
+    'bulkWrite',
+    'drop',
+    'dropIndex',
+    'dropIndexes',
+    'rename'
+]);
+
+function isAuditsTarget(target) {
+    if (!target) return false;
+    if (target.type === 'Identifier') return target.name === 'audits';
+    if (target.type === 'MemberExpression' && !target.computed)
+        return target.property?.type === 'Identifier' && target.property.name === 'audits';
+    // db.collection('audits')
+    if (target.type === 'CallExpression') {
+        const callee = target.callee;
+        const name = target.arguments?.[0];
+        return (
+            callee?.type === 'MemberExpression' &&
+            !callee.computed &&
+            callee.property?.type === 'Identifier' &&
+            callee.property.name === 'collection' &&
+            name?.type === 'Literal' &&
+            name.value === 'audits'
+        );
+    }
+    return false;
+}
+
+export function isAuditMutationCall(node) {
+    if (!node || node.type !== 'CallExpression') return false;
+    const callee = node.callee;
+    if (!callee || callee.type !== 'MemberExpression' || callee.computed) return false;
+    if (callee.property?.type !== 'Identifier' || !AUDIT_MUTATIONS.has(callee.property.name))
+        return false;
+    return isAuditsTarget(callee.object);
+}
+
+const noAuditMutationRule = {
+    meta: {
+        type: 'problem',
+        docs: {
+            description: 'Disallow updating or deleting audit entries or their collection'
+        },
+        schema: [],
+        messages: {
+            noAuditMutation:
+                'Audit entries are append-only: insert them through ~/server/audit and never update or delete them.'
+        }
+    },
+    create(context) {
+        // Test fixtures may arrange stored audits, such as an older index, before a check runs.
+        if (isTestFile(context.filename)) return {};
+        return {
+            CallExpression(node) {
+                if (!isAuditMutationCall(node)) return;
+                context.report({ node, messageId: 'noAuditMutation' });
+            }
+        };
+    }
+};
+
 const noDirectZodImportRule = {
     meta: {
         type: 'problem',
@@ -221,6 +306,7 @@ export default {
     rules: {
         'no-direct-db-collection': noDirectDbCollectionRule,
         'no-direct-audit-insert': noDirectAuditInsertRule,
+        'no-audit-mutation': noAuditMutationRule,
         'no-direct-zod-import': noDirectZodImportRule,
         'e2e-shared-test': e2eSharedTestRule
     }

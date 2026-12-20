@@ -21,6 +21,7 @@ const TITLES: Record<string, string> = {
     ADMIN_USER_ROLE_UPDATED: 'Someone’s role changed',
     ADMIN_USER_TRUSTED_PUBLISHER_UPDATED: 'Trusted publisher changed',
     ASSET_READ_NOT_FOUND: 'Media file not found',
+    AUDIT_FAILURES_CLEARED: 'Lost audit entries marked as seen',
     AUTH_HANDLER_DENIED: 'Sign-in refused',
     AUTH_HANDLER_FAILED: 'Sign-in failed',
     AUTH_HANDLER_SUCCESS: 'Signed in',

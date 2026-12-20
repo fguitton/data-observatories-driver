@@ -11,6 +11,7 @@ import { CLUSTER_MEMBERS, type Member, type WallMonitor } from '~/server/cluster
 
 import type { StoredAccessToken } from './accessTokens';
 import type { StoredPreferences } from './accountPreferences';
+import { AUDIT_FAILURES, type AuditFailures } from './auditFailures';
 import type { Partition } from './workspace/persistence';
 import type { Release, Run } from './workspace/runs';
 import type { Activity, Head, Stored } from './workspace/store';
@@ -49,6 +50,7 @@ export const collections = {
     jobs: db.collection<JobDocument>('jobs'),
     preferences: db.collection<StoredPreferences>('accountPreferences'),
     accessTokens: db.collection<StoredAccessToken>('accessTokens'),
+    auditFailures: db.collection<AuditFailures>(AUDIT_FAILURES),
     publishRequests:
         db.collection<import('./publishRequestStore').StoredPublishRequest>('publishRequests')
 } as const;

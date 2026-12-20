@@ -1,10 +1,17 @@
-import { queryOptions, useQuery } from '@tanstack/react-query';
+import { hasPermission, type Account } from '@repo/db/permissions';
+import { queryOptions, useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
 import type { $adminDevicesList, $adminListWalls } from '~/server/admin.fns';
 import { adminDevicesQueryOptions, adminWallsQueryOptions } from '~/server/admin.queries';
-import { $contentAttention, $programHealth } from '~/server/operations.fns';
+import {
+    $auditAttention,
+    $clearAuditFailures,
+    $contentAttention,
+    $programHealth
+} from '~/server/operations.fns';
 
+import { auditAttention } from './auditAttention';
 import { CONTENT_FAILED, contentAttention } from './contentAttention';
 import { groupCounts } from './nav';
 import { heldAttention, partialCounts, wallAttention, type AttentionItem } from './wallAttention';
@@ -162,6 +169,14 @@ export const contentAttentionQueryOptions = () =>
         retry: false
     });
 
+export const auditAttentionQueryOptions = () =>
+    queryOptions({
+        queryKey: ['audit-attention'],
+        queryFn: () => $auditAttention(),
+        refetchInterval: 30000,
+        retry: false
+    });
+
 type RailCounts = ReturnType<typeof groupCounts>;
 /** The rail's last answered counts, kept in the shell so a page loading never changes them. */
 let lastAnswered: RailCounts | undefined;
@@ -181,26 +196,39 @@ export function railCounts(
 
 /**
  * Everything Operations lists under Needs attention, on top of Facility (decision 56): the
- * facility's own items, the programmable services check and Content's (OPS-13), with each
- * group's count for the rail (OPS-72). Content failing to load is said apart from the facility.
+ * facility's own items, the programmable services check, Content's (OPS-13) and, for those who
+ * may read the audit log, lost audit entries (OPS-44), with each group's count for the rail
+ * (OPS-72). Content failing to load is said apart from the facility.
  */
-export function useOperationsAttention() {
+export function useOperationsAttention(user: Account | null | undefined) {
     const walls = useQuery({ ...adminWallsQueryOptions(), refetchInterval: 30000 });
     const devices = useQuery({ ...adminDevicesQueryOptions(), refetchInterval: 30000 });
     const health = useQuery(programHealthQueryOptions());
     const content = useQuery(contentAttentionQueryOptions());
+    // Lost audit entries are for those who may read the audit log: Administrators (OPS-44).
+    const auditor = hasPermission(user, 'audit.view');
+    const audit = useQuery({ ...auditAttentionQueryOptions(), enabled: auditor });
+    const clearAudit = useMutation({
+        mutationFn: (count: number) => $clearAuditFailures({ data: { count } }),
+        onSettled: () => audit.refetch()
+    });
     const facility = facilityAttention(walls, devices, health);
     const order = { error: 0, warn: 1, info: 2 } as const;
-    const items = [...facility.items, ...contentAttention(content.data)].sort(
-        (a, b) => order[a.level] - order[b.level]
-    );
-    const loading = facility.state === 'loading' || content.isPending;
+    const items = [
+        ...facility.items,
+        ...contentAttention(content.data),
+        ...(auditor ? auditAttention(audit.data, audit.isError) : [])
+    ].sort((a, b) => order[a.level] - order[b.level]);
+    const loading =
+        facility.state === 'loading' || content.isPending || (auditor && audit.isPending);
     const rail = railCounts(loading, groupCounts(items), lastAnswered);
     useEffect(() => {
         if (!loading) lastAnswered = rail;
     }, [loading, rail]);
     return {
         items,
+        /** Any check still waiting for its first answer. */
+        loading,
         /** The facility's checks: walls, devices and the programmable services check. */
         state: facility.state,
         groups: groupCounts(items),
@@ -213,11 +241,17 @@ export function useOperationsAttention() {
         contentFailed: CONTENT_FAILED,
         recheck: () => void health.refetch(),
         rechecking: health.isFetching,
+        /** Mark the lost audit entries shown as seen; a newer loss keeps them listed. */
+        clear: () => {
+            if (audit.data?.count) clearAudit.mutate(audit.data.count);
+        },
+        clearing: clearAudit.isPending,
         retry: () => {
             void walls.refetch();
             void devices.refetch();
             void content.refetch();
+            if (auditor) void audit.refetch();
         },
-        retrying: walls.isFetching || devices.isFetching || content.isFetching
+        retrying: walls.isFetching || devices.isFetching || content.isFetching || audit.isFetching
     };
 }

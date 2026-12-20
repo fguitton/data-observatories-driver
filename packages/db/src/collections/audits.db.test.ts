@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { MongoClient } from 'mongodb';
+import { MongoClient, ObjectId } from 'mongodb';
 
 import { AuditsCollection } from './audits.collection';
 
@@ -48,6 +48,30 @@ test.skipIf(!uri)('audit entries never expire, and the old expiry index goes', a
                 (index) => index.expireAfterSeconds !== undefined
             )
         ).toEqual([]);
+    } finally {
+        await db.dropDatabase();
+        await client.close();
+    }
+});
+
+// OPS-44: the application reads audit entries without rewriting them, even an older schema.
+test.skipIf(!uri)('reading a project’s audits leaves stored entries unchanged', async () => {
+    const client = await MongoClient.connect(uri!);
+    const db = client.db('audits_' + crypto.randomUUID().replaceAll('-', ''));
+    try {
+        const projectId = new ObjectId();
+        const stored = {
+            _id: new ObjectId(),
+            projectId,
+            action: 'STAGE_PUBLISHED',
+            outcome: 'success',
+            createdAt: 1000,
+            _version: 1
+        };
+        await db.collection('audits').insertOne(stored);
+        const [entry] = await new AuditsCollection(db).findByProject(projectId);
+        expect(entry).toMatchObject({ action: 'STAGE_PUBLISHED', projectId: String(projectId) });
+        expect(await db.collection('audits').findOne({ _id: stored._id })).toEqual(stored);
     } finally {
         await db.dropDatabase();
         await client.close();

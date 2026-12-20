@@ -166,8 +166,8 @@ function Facility() {
 }
 
 function AttentionSection() {
-    const attention = useOperationsAttention();
     const { data: user } = useSuspenseQuery(authQueryOptions());
+    const attention = useOperationsAttention(user);
     return (
         <section aria-labelledby="h-attention">
             <SectionHead
@@ -214,9 +214,11 @@ function AttentionSection() {
                             item={item}
                             recheck={attention.recheck}
                             rechecking={attention.rechecking}
+                            clear={attention.clear}
+                            clearing={attention.clearing}
                         />
                     ))}
-                    {attention.state === 'loading' || attention.contentState === 'loading' ? (
+                    {attention.loading ? (
                         <li className="py-3">
                             <Skeleton className="h-5 w-1/2" />
                         </li>
@@ -240,11 +242,15 @@ function AttentionSection() {
 function AttentionRow({
     item,
     recheck,
-    rechecking
+    rechecking,
+    clear,
+    clearing
 }: {
     item: AttentionItem;
     recheck: () => void;
     rechecking: boolean;
+    clear: () => void;
+    clearing: boolean;
 }) {
     return (
         <li className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
@@ -263,6 +269,10 @@ function AttentionRow({
                 <Button variant="outline" onClick={recheck} disabled={rechecking}>
                     <ArrowClockwiseIcon className={rechecking ? 'animate-spin' : undefined} />
                     Check again
+                </Button>
+            ) : item.clear ? (
+                <Button variant="outline" onClick={clear} disabled={clearing}>
+                    Mark as seen
                 </Button>
             ) : item.to ? (
                 <Button

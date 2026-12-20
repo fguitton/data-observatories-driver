@@ -7,7 +7,9 @@ mock.module('../../src/server/admin.queries', () => ({
 }));
 mock.module('../../src/server/operations.fns', () => ({
     $programHealth: () => null,
-    $contentAttention: () => null
+    $contentAttention: () => null,
+    $auditAttention: () => null,
+    $clearAuditFailures: () => null
 }));
 
 const { facilityAttention, railCounts } = await import('../../src/components/operations/attention');

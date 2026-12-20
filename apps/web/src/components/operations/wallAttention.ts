@@ -3,7 +3,7 @@ import type { WallScreenCounts } from '~/server/cluster/presence';
 export type AttentionItem = {
     id: string;
     /** The Operations group it belongs to, whose rail item counts it (OPS-72); Facility if unset. */
-    group?: 'facility' | 'content' | 'execution';
+    group?: 'facility' | 'content' | 'execution' | 'activity';
     level: 'error' | 'warn' | 'info';
     /** Since when, where Vizzy knows it: "The oldest failed" and a time, said as "2 days ago". */
     since?: { text: string; at: number };
@@ -14,6 +14,8 @@ export type AttentionItem = {
     action?: string;
     /** Run the check again (programmable services). */
     recheck?: boolean;
+    /** Mark it as seen, which clears it (lost audit entries). */
+    clear?: boolean;
 };
 
 type WallScreens = {

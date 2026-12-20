@@ -8,8 +8,12 @@ import { isAccountRole } from '@repo/db/permissions';
 import type { ClientSession } from 'mongodb';
 
 import { buildInfo } from '~/lib/buildInfo';
-import { dbCol } from '~/server/collections';
+import { auditFailureCounter } from '~/server/auditFailures';
+import { collections, dbCol } from '~/server/collections';
 import { getClientIpFromHeaders } from '~/server/rateLimit';
+
+/** Audit entries this gateway could not write, counted for Needs attention (OPS-44). */
+const auditFailures = auditFailureCounter(() => collections.auditFailures);
 
 export type AuditOutcome = 'success' | 'denied' | 'failure' | 'error';
 
@@ -225,10 +229,13 @@ export async function logAudit(input: AuditLogInput, session?: ClientSession): P
             },
             session
         );
+        if (auditFailures.pending) void auditFailures.flush();
     } catch (error) {
         if (session) throw error;
-        // Best-effort reporting outside a mutation transaction.
-        console.error('[Audit] Failed to write audit log:', error);
+        // Outside a mutation transaction the action stands without its entry: count the loss
+        // for Needs attention (OPS-44) and name it in the log.
+        console.error('[Audit] Could not write audit entry ' + input.action + ':', error);
+        void auditFailures.record();
     }
 }
 
