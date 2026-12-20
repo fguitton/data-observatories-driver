@@ -565,6 +565,15 @@ export async function planUpgrade(
     const { failures, bindings, clearLive, legacyPublications, freezePublications, releases } =
         await installationIntegrity(db, runtime);
     if (installation.failure) failures.push(installation.failure);
+    if (
+        installation.version > 0 &&
+        !(await db
+            .collection('config')
+            .findOne({ key: 'storage.destination' }, { projection: { _id: 1 } }))
+    )
+        failures.push(
+            'Missing storage destination on an upgraded installation. Restore the original configuration.'
+        );
     const auditExpiry = await repos.audits.expiryPlan();
     failures.push(...auditExpiry.failures);
     const signage = await repos.signageSlideshows.checkUpgrade();

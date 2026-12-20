@@ -838,3 +838,18 @@ rehearsal(
         await assert.rejects(start(), /Invalid layer/);
     }
 );
+
+rehearsal('a partial restore never initializes a missing storage destination again', async (db) => {
+    await coordinateUpgrade(db, fixtureRuntime);
+    const config = db.collection('config');
+    expect((await config.deleteOne({ key: 'storage.destination' })).deletedCount).toBe(1);
+    for (const force of [false, true])
+        await assert.rejects(
+            coordinateUpgrade(db, fixtureRuntime, { force }),
+            /Missing storage destination/
+        );
+    expect((await planUpgrade(db, undefined, fixtureRuntime)).failures.join(' ')).toContain(
+        'Missing storage destination'
+    );
+    expect(await config.countDocuments({ key: 'storage.destination' })).toBe(0);
+});

@@ -10,7 +10,7 @@ const majority = { writeConcern: { w: 'majority' as const } };
 const ttl = 30000;
 const extend = { $add: ['$$NOW', ttl] };
 
-async function claim(db: Db, owner: string, force: boolean, shared: boolean) {
+async function claim(db: Db, owner: string, force: boolean) {
     return db.client.withSession((session) =>
         session.withTransaction(
             async () => {
@@ -18,15 +18,16 @@ async function claim(db: Db, owner: string, force: boolean, shared: boolean) {
                 const report = await inspectCoordinator(db, session);
                 if (report.status === 'active') return 'wait';
                 if (report.failure) throw Error(report.failure);
-                if (report.status === 'ready' && !force) {
-                    if (
-                        !shared ||
-                        (await db
-                            .collection('config')
-                            .findOne({ key: destinationKey }, { session, projection: { _id: 1 } }))
-                    )
-                        return 'ready';
-                }
+                if (
+                    report.version > 0 &&
+                    !(await db
+                        .collection('config')
+                        .findOne({ key: destinationKey }, { session, projection: { _id: 1 } }))
+                )
+                    throw Error(
+                        'Missing storage destination on an upgraded installation. Restore the original configuration.'
+                    );
+                if (report.status === 'ready' && !force) return 'ready';
                 await state.updateOne(
                     key,
                     [
@@ -80,13 +81,13 @@ export async function coordinateUpgrade(
     const target = runtime.namespace(runtime.settings);
     for (;;) {
         if (options.stopping?.()) throw Error('Stopping during upgrade');
-        const status = await claim(db, owner, !!options.force, !!target).catch((err: unknown) => {
+        const status = await claim(db, owner, !!options.force).catch((err: unknown) => {
             if ((err as { code?: number }).code === 11000) return 'wait';
             throw err;
         });
         if (status === 'ready') {
             await checkCurrent(db, runtime);
-            await options.confirmStorage?.();
+            await verifyDestination(db, target, false);
             return;
         }
         if (status === 'owned') break;
@@ -154,9 +155,8 @@ export async function coordinateUpgrade(
             reason(owner)
         );
         await renew();
-        if (options.confirmStorage) await options.confirmStorage();
-        else if (target && runtime.importMedia)
-            await verifyDestination(db, target, true, runtime.key);
+        await options.confirmStorage?.();
+        await verifyDestination(db, target, true, runtime.key);
         await finish(true);
     } catch (error) {
         await finish(false).catch(() => {});

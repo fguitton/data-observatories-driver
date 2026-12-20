@@ -19,7 +19,6 @@ import { flushLastSeen } from '~/server/user-last-seen';
 import { startWorkspaceRuntime } from '~/server/workspace/runtime';
 import { upgradeRuntime } from '~/server/workspace/upgradeRuntime';
 
-import { verifyDestination } from '../../../packages/db/src/storageDestination';
 import { drainGateway } from './server/drain';
 
 const bootIssues: string[] = [...bootHealth.issues];
@@ -116,14 +115,7 @@ async function verifyMongoReplicaSet(): Promise<void> {
             try {
                 const database = client.db();
                 await coordinateUpgrade(database, upgradeRuntime(process.env), {
-                    stopping: () => shuttingDown,
-                    confirmStorage: () =>
-                        verifyDestination(
-                            database,
-                            objectStore()?.namespace,
-                            true,
-                            env.SERVER_CONFIG_ENCRYPTION_KEY
-                        )
+                    stopping: () => shuttingDown
                 });
             } catch (error) {
                 console.error('[Boot] Installation check failed', error);
