@@ -23,6 +23,8 @@ export type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue
 // Timestamps remain as Date — Better Auth controls the format.
 
 export interface UserDocument {
+    /** Historical migration input only. Never a V2 permission. */
+    canManageSignage?: boolean | null;
     roleIds?: string[];
     permissionsVersion?: number;
     _id: ObjectId;

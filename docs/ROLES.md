@@ -49,7 +49,7 @@ and controller connections. You cannot change your own role.
 ## Rehearse an upgrade
 
 Provide a read-only source URI in VIZZY_UPGRADE_SOURCE and a separate disposable MongoDB replica set. The rehearsal
-reads only role and trustedPublisher. It copies those fields into a random database with synthetic
+reads the role, legacy signage and publishing flags, role IDs and permission version. It copies those fields into a random database with synthetic
 identities, runs two concurrent migrations and checks each resolved permission set against the ladder above. It drops
 only its scratch database. Use the test port shown below only if it belongs to your disposable instance.
 
@@ -58,7 +58,7 @@ export VIZZY_TEST_MONGO='mongodb://127.0.0.1:29478/?directConnection=true'
 bun --no-env-file --conditions=production tooling/testing/roles-rehearsal.ts
 ```
 
-Require zero differences.
+Require zero unexpected policy mismatches. Review the reported main-to-V2 differences separately. The offline upgrade inventory lists affected MongoDB IDs. Keep it private. Users may now edit loops they own or collaborate on. A legacy signage grant no longer grants publishing. Assign Trusted explicitly where appropriate. Operators still remove shared media but lose the override on walls that reject drafts. No account is automatically promoted. Project membership and wall approval still apply.
 
 ## Deployment and recovery
 

@@ -41,13 +41,14 @@ export class RolesCollection {
             { $setOnInsert: { revision: 0 } },
             { upsert: true }
         );
-        let changed = await this.retireRoles();
+        let changed = 0;
         for await (const u of this.users.find(
             { permissionsVersion: { $exists: false } },
-            { projection: { role: 1, trustedPublisher: 1 } }
+            { projection: { role: 1, canManageSignage: 1, trustedPublisher: 1 } }
         )) {
             const legacy = {
                 role: u.role ?? null,
+                canManageSignage: u.canManageSignage ?? null,
                 trustedPublisher: u.trustedPublisher ?? null
             };
             const result = await this.users.updateOne(
@@ -63,7 +64,7 @@ export class RolesCollection {
             );
             changed += result.modifiedCount;
         }
-        return changed;
+        return changed + (await this.retireRoles());
     }
     /**
      * Decision 107: the platform Viewer is gone and User replaces Editor, so a stored `viewer` or
@@ -73,7 +74,14 @@ export class RolesCollection {
         let changed = 0;
         for await (const u of this.users.find(
             { role: { $in: RETIRED_ROLES } },
-            { projection: { role: 1, trustedPublisher: 1, permissionsVersion: 1 } }
+            {
+                projection: {
+                    role: 1,
+                    canManageSignage: 1,
+                    trustedPublisher: 1,
+                    permissionsVersion: 1
+                }
+            }
         )) {
             const next = { ...u, role: NEW_ACCOUNT_ROLE };
             const result = await this.users.updateOne(
@@ -103,6 +111,7 @@ export class RolesCollection {
                 projection: {
                     role: 1,
                     trustedPublisher: 1,
+                    canManageSignage: 1,
                     roleIds: 1,
                     permissionsVersion: 1
                 }
@@ -119,6 +128,7 @@ export class RolesCollection {
                         roleIds: ids,
                         roleMigration: {
                             role: current.role ?? null,
+                            canManageSignage: current.canManageSignage ?? null,
                             trustedPublisher: current.trustedPublisher ?? null,
                             at: Date.now()
                         }

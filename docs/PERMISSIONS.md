@@ -43,9 +43,9 @@ See [workspace operations](../apps/web/src/server/workspace/api.ts), [program se
 
 **Decisions after RC1.** Visual editors retain Code access. Operators retain collaborator and trusted publisher management. Granting signage management alone no longer enables publishing. In **Admin → Users**, choose **Trusted** under Publishing for people who need both. Check existing grants before changing a staff role. A role can supply access even when there is no individual grant.
 
-### Custom roles
+### Account roles
 
-Administrators can use [Admin → Roles](ROLES.md) to compose and assign additional permissions. Role grants are additive. The [catalogue](../packages/db/src/permissions.ts) defines the delegable operations. Project membership, device assignment, publication state and impersonation checks remain separate. See [migration and rollback](ROLES.md#rehearse-an-upgrade) before enabling additional grants.
+[People → Roles](ROLES.md) shows the fixed role ladder. Custom assignments from interim builds are ignored. Review the [migration comparison](ROLES.md#rehearse-an-upgrade) before cutover.
 
 | Evidence available                                                                                                                                                                                                       | Scope and remaining sign-off                                                                                                                                                                                                                                                                                                                                                                               |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

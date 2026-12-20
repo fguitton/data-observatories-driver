@@ -65,7 +65,7 @@ RC3 includes the RC2 migration below. Upgrading from RC2 requires a fresh frozen
 
 ## RC2 upgrade checks
 
-Review [role assignments](ROLES.md) and the [publishing and signage changes](OPERATIONS.md) before opening writes. Run the role rehearsal against a copy of the existing installation. Investigate any difference before rollout. Test a second gateway after changing an assignment and keep the previous binaries offline while custom roles are in use.
+Review [role assignments](ROLES.md) and the [publishing and signage changes](OPERATIONS.md) before opening writes. Run the role rehearsal against a copy of the existing installation. Investigate any difference before rollout. Test a second gateway after changing an assignment and keep the previous binaries offline after the upgrade.
 
 Build with Bun 1.4.5, Node 26.15 and the checked-in lockfile. The development stack uses MongoDB 7.0.50 and SeaweedFS 4.58. Back up both stores before upgrading. Schedule any MongoDB major upgrade separately and keep the current data directory on its supported major. Restoring the application alone does not roll back storage changes.
 
@@ -107,7 +107,7 @@ bun --no-env-file --conditions=production tooling/testing/roles-rehearsal.ts
 
 This small-installation check copies six collections into a randomly named database in memory-sized batches, runs concurrent wall upgrades and repository reads twice, checks BSON stability and replays the original documents. It drops its scratch database on exit. Destroy the disposable replica set afterwards. It loads whole collections into memory. Use the [offline archive and restore procedure](SHARED_STORAGE.md#offline-application-archive) for a full rehearsal including indexes and objects.
 
-Project v2 reads add `workspaceVersion: 1` and advance to v3. Older records first pass through the existing timestamp and stage migrations. Commit schema remains v3. The presentation DAG and Git refs are separate. A first clone can initialise an empty workspace. Check existing nonempty refs before cloning. Old experimental workspaces may import a recognised `vizzy.json` once into settings, creating a housekeeping commit on a clean head. Inspect dirty drafts, branch settings and schedules separately. Media remain in storage. [Copy local assets and MBTiles](SHARED_STORAGE.md#copy-existing-data) explicitly if changing storage. Do not combine this release with a storage move unless that move has also been rehearsed.
+Project v2 reads add `workspaceVersion: 1` and advance to v3. Older records first pass through the existing timestamp and stage migrations. Commit schema remains v3 with separately versioned slide content. Run the [offline upgrade](OPERATIONS.md#offline-upgrade) before startup. The presentation DAG and Git refs are separate. A first clone can initialise an empty workspace. Check existing nonempty refs before cloning. Old experimental workspaces may import a recognised `vizzy.json` once into settings, creating a housekeeping commit on a clean head. Inspect dirty drafts, branch settings and schedules separately. Media remain in storage. [Copy local assets and MBTiles](SHARED_STORAGE.md#copy-existing-data) explicitly if changing storage. Do not combine this release with a storage move unless that move has also been rehearsed.
 
 ## Browser data during upgrades
 

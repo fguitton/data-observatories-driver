@@ -1,4 +1,4 @@
-// Read just the two legacy access fields. No identities or credentials leave the source.
+// Compare main 8a98d7f8 access gates with the migrated V2 account. Only synthetic identities enter the target.
 import assert from 'node:assert/strict';
 
 import { MongoClient } from 'mongodb';
@@ -44,15 +44,57 @@ function baseline(row: Account) {
     if (admin) result.push('audit.view', 'inputs.manage');
     return result.sort();
 }
+
+type Legacy = Account & {
+    canManageSignage?: boolean | null;
+    roleIds?: string[];
+    permissionsVersion?: number;
+};
+/** main authz, signageAccess and admin.fns gates before project membership checks. */
+function differences(before: Legacy, after: Permission[], role: unknown) {
+    const staff = before.role === 'admin' || before.role === 'operator';
+    const signage = before.canManageSignage === true;
+    const edit = after.includes('projects.edit');
+    const gates: [string, boolean, boolean][] = [
+        [
+            'publish',
+            staff || signage || before.trustedPublisher === true,
+            edit && after.includes('project.publish')
+        ],
+        ['edit own or collaborated loop', staff || signage, edit],
+        ['manage all loops', staff, after.includes('signage.manage')],
+        ['wall draft override', staff, edit && role === 'admin'],
+        ['remove shared media', staff, after.includes('media.public')],
+        ['project audit', staff, after.includes('project.audit.view')]
+    ];
+    return gates
+        .filter(([, old, next]) => old !== next)
+        .map(([gate, old]) => (old ? 'lost ' : 'gained ') + gate);
+}
 try {
-    const rows: Account[] = await source
+    const rows: Legacy[] = await source
         .db()
         .collection('user')
-        .find<Account>({}, { projection: { _id: 0, role: 1, trustedPublisher: 1 } })
+        .find<Legacy>(
+            {},
+            {
+                projection: {
+                    _id: 0,
+                    role: 1,
+                    trustedPublisher: 1,
+                    canManageSignage: 1,
+                    roleIds: 1,
+                    permissionsVersion: 1
+                }
+            }
+        )
         .toArray();
     const real = rows.length;
     for (const role of ['viewer', 'editor', 'user', 'operator', 'admin', 'superuser', null])
-        for (const trustedPublisher of [false, true]) rows.push({ role, trustedPublisher });
+        for (const trustedPublisher of [false, true])
+            for (const canManageSignage of [false, true])
+                rows.push({ role, trustedPublisher, canManageSignage });
+    const ids = rows.map((row) => row.roleIds);
     const users = database.collection('user');
     await users.insertMany(
         rows.map((row, i) => ({ ...row, email: 'account' + i + '@example.invalid' }))
@@ -62,14 +104,26 @@ try {
     assert.equal(await users.countDocuments({ role: { $in: ['viewer', 'editor'] } }), 0);
     const migrated = await database.collection<UserDocument>('user').find().toArray();
     for (const row of migrated) {
-        assert.deepEqual(row.roleIds, assigned(row));
-        assert.deepEqual(effective(row.roleIds!).sort(), baseline(row));
-        assert.deepEqual((await repo.resolve(row)).permissions.sort(), baseline(row));
+        const i = Number(row.email.split('@')[0]!.slice(7));
+        const before = rows[i]!;
+        assert.equal(row.canManageSignage, before.canManageSignage);
+        assert.equal(row.trustedPublisher, before.trustedPublisher);
+        if (!before.permissionsVersion) assert.deepEqual(row.roleIds, assigned(row));
+        assert.deepEqual(effective(assigned(row)).sort(), baseline(row));
+        const actual = (await repo.resolve(row)).permissions.sort();
+        assert.deepEqual(actual, baseline(before));
+        const changes = differences(before, actual, row.role);
+        if (before.role === 'user' && before.canManageSignage && !before.trustedPublisher)
+            assert(changes.includes('lost publish'));
+        if (before.role === 'operator') assert.deepEqual(changes, ['lost wall draft override']);
+        if (ids[i]?.some((id) => !assigned(row).includes(id)))
+            changes.push('review ignored role assignments');
+        if (i < real && changes.length) console.log('Source row', i + 1, changes.join(', '));
     }
     console.log(
         'PASS',
         real,
-        'development accounts, 14 fixtures, two migrators and replay. Zero permission differences.'
+        'source accounts, 28 fixtures, two migrators and replay. V2 policy verified. Review main access changes above.'
     );
 } finally {
     try {

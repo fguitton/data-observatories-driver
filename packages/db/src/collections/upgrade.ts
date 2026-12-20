@@ -95,11 +95,39 @@ export async function planUpgrade(db: Db) {
     const accounts = await db.collection('user').countDocuments({
         $or: [{ permissionsVersion: { $exists: false } }, { role: { $in: ['viewer', 'editor'] } }]
     });
+    // Local identifiers let an operator find affected accounts without printing email addresses.
+    const accessReview = [];
+    for await (const user of db
+        .collection('user')
+        .find(
+            {},
+            { projection: { role: 1, roleIds: 1, canManageSignage: 1, trustedPublisher: 1 } }
+        )) {
+        const staff = ['admin', 'operator'].includes(user.role);
+        const reasons = [];
+        if (!staff && user.canManageSignage === true && user.trustedPublisher !== true)
+            reasons.push('legacy publishing grant lost');
+        if (
+            !staff &&
+            !user.canManageSignage &&
+            [undefined, null, '', 'viewer', 'editor', 'user'].includes(user.role)
+        )
+            reasons.push('can now edit own and collaborated loops');
+        if (user.role === 'operator') reasons.push('wall draft override removed');
+        if (
+            user.roleIds?.some(
+                (id: string) => !['admin', 'operator', 'user', 'publisher'].includes(id)
+            )
+        )
+            reasons.push('custom roles ignored');
+        if (reasons.length) accessReview.push({ id: String(user._id), reasons });
+    }
     const workingCopies = backgrounds.filter((r) => r.action === 'moved').length;
     return {
         database: db.databaseName,
         schemas,
         accounts,
+        accessReview,
         bindings,
         clearLive,
         releases: releases.plan.length,
