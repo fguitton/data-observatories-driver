@@ -749,16 +749,44 @@ export async function publishCustomRenderProject(
     // If already published, no-op
     if (stage.publishedCommitId) return true;
 
-    const sentinel = await dbCol.commits.insert({
-        projectId,
-        stageId: stage.id,
-        parentId: null,
-        authorEmail: userEmail,
-        message: 'Published (custom render)',
-        content: firstSlideContent(),
-        isAutoSave: false,
-        isMutableHead: false
-    });
+    // The web page is what shows, so the saved version holds one empty slide and no code. Only
+    // saved versions are published (decision 91): it is saved as one, as Save version would.
+    const message = 'Published (custom render)';
+    const versionId = dbCol.versions.newId();
+    await dbCol.versions.ensureIndexes();
+    const sentinel = await collections.workspace.client.withSession((session) =>
+        session.withTransaction(
+            async () => {
+                const commit = await dbCol.commits.insert(
+                    {
+                        projectId,
+                        stageId: stage.id,
+                        parentId: null,
+                        authorEmail: userEmail,
+                        message,
+                        content: firstSlideContent(),
+                        isAutoSave: false,
+                        isMutableHead: false,
+                        versionId
+                    },
+                    session
+                );
+                await dbCol.versions.stage(session, versionId, {
+                    projectId,
+                    branch: '',
+                    kind: 'save',
+                    git: false,
+                    message,
+                    authorEmail: userEmail,
+                    snapshots: [{ stageId: stage.id, commitId: commit.id }],
+                    sourceCommit: null,
+                    build: { status: 'passed' }
+                });
+                return commit;
+            },
+            { writeConcern: { w: 'majority' } }
+        )
+    );
 
     return publishCommit(projectId, stage.id, sentinel.id, userEmail, auditContext, null, true);
 }
