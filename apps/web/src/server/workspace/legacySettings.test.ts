@@ -159,3 +159,52 @@ test.skipIf(!uri)(
     },
     30000
 );
+
+test.skipIf(!uri)(
+    'unpublished workspace verification checks main, named branches and uncommitted files',
+    async () => {
+        const client = await MongoClient.connect(uri!);
+        const db = client.db('unpublished_' + new ObjectId());
+        const stored = workspaceCollections<WorkspaceDocuments>(db);
+        const id = String(new ObjectId());
+        const repo = repository(stored, null, id);
+        const runtime = upgradeRuntime({
+            SERVER_DATABASE_URL: uri,
+            SERVER_AUTH_SECRET: 'test',
+            SERVER_CONFIG_ENCRYPTION_KEY: 'test'
+        });
+        const inspect = async () => (await planUpgrade(db, undefined, runtime)).failures;
+        try {
+            const draft = await repo.save(await repo.head(), {
+                dirty: true,
+                files: [await repo.entry('notes.md', 'main')]
+            });
+            await commitFiles(repo, draft, 'Main');
+            const head = await repo.head();
+            const created = await repo.createNamed('experiment', head);
+            const branch = repository(stored, null, id, created._id.slice(25));
+            const edit = await branch.save(await branch.head(), {
+                dirty: true,
+                files: [await branch.entry('notes.md', 'edited')]
+            });
+            await commitFiles(branch, edit, 'Branch');
+            const saved = await branch.head();
+            const dirty = await branch.entry('notes.md', 'unsaved');
+            await branch.save(saved, { dirty: true, files: [dirty] });
+            expect(await inspect()).toEqual([]);
+            for (const hash of [head.pack, saved.pack, dirty.hash]) {
+                const object = await stored.objects.findOneAndDelete({
+                    _id: 'workspaces/' + id + '/objects/' + hash
+                });
+                assert(object);
+                expect((await inspect()).join()).toContain('Missing or invalid workspace');
+                await stored.objects.insertOne(object);
+            }
+            expect(await inspect()).toEqual([]);
+        } finally {
+            await db.dropDatabase();
+            await client.close();
+        }
+    },
+    30000
+);

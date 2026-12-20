@@ -722,6 +722,7 @@ export async function verifySourceHistory(
                 throw Error('Invalid Git reference');
             await loadBranch(repo, git, root, 'refs/verify/' + i++, loaded);
         }
+        if (roots.length) await git(['fsck', '--connectivity-only', '--no-dangling']);
         const reachable = new Set((await git(['rev-list', '--all'])).toString().trim().split('\n'));
         if (sources.some((s) => !reachable.has(s))) throw Error('Unreachable source');
     });

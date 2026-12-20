@@ -9,7 +9,7 @@ import type { WorkspaceDocuments } from '../collections';
 import { importLegacyAssets } from '../importLegacyAssets';
 import { verifySourceHistory } from './git';
 import type { Release } from './runs';
-import { repository } from './store';
+import { repository, validateTree } from './store';
 
 export function upgradeRuntime(settings: Record<string, string | undefined>) {
     const store = createObjectStore(settings);
@@ -36,6 +36,30 @@ export function upgradeRuntime(settings: Record<string, string | undefined>) {
             const { heads, objects } = workspaceCollections<WorkspaceDocuments>(db);
             const repo = repository({ client: db.client, heads, objects }, store, project);
             const refs = await heads.find({ _id: { $regex: '^' + project + '(:|$)' } }).toArray();
+            const sizes = new Map<string, number>();
+            for (const ref of refs) {
+                if (
+                    !Array.isArray(ref.files) ||
+                    typeof ref.commit !== 'string' ||
+                    typeof ref.pack !== 'string' ||
+                    !!ref.commit !== !!ref.pack
+                )
+                    throw Error('Invalid workspace head');
+                validateTree(ref.files);
+                // The working tree can contain changes that are not in any Git pack.
+                for (let i = 0; i < ref.files.length; i += 8) {
+                    await Promise.all(
+                        ref.files.slice(i, i + 8).map(async (file) => {
+                            if (!/^[a-f0-9]{64}$/.test(file.hash))
+                                throw Error('Invalid workspace object');
+                            const size =
+                                sizes.get(file.hash) ?? (await repo.read(file.hash)).length;
+                            if (file.size !== size) throw Error('Workspace file size mismatch');
+                            sizes.set(file.hash, size);
+                        })
+                    );
+                }
+            }
             for (const pin of pins) {
                 if (!/^[a-f0-9]{64}$/.test(pin.artifact)) throw Error('Invalid artifact');
                 const bundle = JSON.parse((await repo.read(pin.artifact)).toString());

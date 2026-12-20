@@ -148,6 +148,21 @@ export async function checkVersions(
         if (row.versionId == null && published.has(id))
             legacyPublications.push({ snapshot: id, source: pin?.source ?? null });
     }
+    // Unpublished projects and dirty branches may have no saved version or release pin.
+    // The namespace revision document is not a branch.
+    if (runtime?.verifyWorkspace) {
+        for await (const head of db
+            .collection<{ _id: string }>('workspaceHeads')
+            .find({}, { projection: { _id: 1 } })) {
+            if (typeof head._id === 'string' && /^[a-f0-9]{24}#refs$/.test(head._id)) continue;
+            if (typeof head._id !== 'string' || !/^[a-f0-9]{24}(:[a-f0-9]{32})?$/.test(head._id)) {
+                failures.push('Invalid workspace branch identifier');
+                continue;
+            }
+            const project = head._id.slice(0, 24);
+            if (!sources.has(project)) sources.set(project, new Set());
+        }
+    }
     for (const [project, ids] of sources) {
         if (!runtime) continue;
         if (!runtime.verifyWorkspace) {
