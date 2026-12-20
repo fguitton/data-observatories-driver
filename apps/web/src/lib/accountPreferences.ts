@@ -172,3 +172,15 @@ export function undeliveredPart(
     if (panes.length) rest.panes = panes;
     return Object.keys(rest).length ? rest : null;
 }
+
+/** A sequence is scoped to one outbox. Replays after a reload keep the same receipt. */
+export const PreferenceReceipt = z.object({
+    writer: z.uuid(),
+    sequence: z.number().int().positive()
+});
+export type PreferenceReceipt = z.infer<typeof PreferenceReceipt>;
+export const PreferenceRequest = z.object({
+    owner: z.string(),
+    receipt: PreferenceReceipt,
+    change: PreferenceChange
+});

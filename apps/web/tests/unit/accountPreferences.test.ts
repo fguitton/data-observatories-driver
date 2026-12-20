@@ -152,3 +152,20 @@ describe('the account store', () => {
         });
     });
 });
+
+test('the same writer cannot regress settings when a keepalive wins the race', async () => {
+    const { store, docs } = memoryStore();
+    const writer = crypto.randomUUID();
+    await changePreferences(store, 'ada', { theme: 'light' }, { writer, sequence: 2 });
+    await changePreferences(store, 'ada', { theme: 'dark' }, { writer, sequence: 1 });
+    await changePreferences(store, 'ada', { theme: 'light' }, { writer, sequence: 2 });
+    expect(docs.get('ada')?.revision).toBe(1);
+    expect((await readPreferences(store, 'ada')).theme).toBe('light');
+    await changePreferences(
+        store,
+        'ada',
+        { theme: 'dark' },
+        { writer: crypto.randomUUID(), sequence: 1 }
+    );
+    expect((await readPreferences(store, 'ada')).theme).toBe('dark');
+});

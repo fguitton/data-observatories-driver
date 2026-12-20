@@ -34,6 +34,15 @@ test('storage keeps records in other formats untouched', () => {
             values.delete(key);
         }
     }));
+    values.set('vizzy-upload-device', 'original');
+    expect(storage.getItem('vizzy-upload-device')).toBe('original');
+    expect(values.get('vizzy:browser:vizzy-upload-device')).toBe('v1:original');
+    expect(values.get('vizzy-upload-device')).toBe('original');
+    storage.removeItem('vizzy-upload-device');
+    expect(storage.getItem('vizzy-upload-device')).toBeNull();
+    values.set('vizzy:browser:upgrade', 'v0:old');
+    expect(storage.getItem('upgrade')).toBe('old');
+    expect(values.get('vizzy:browser:upgrade')).toBe('v1:old');
     expect(storage.getItem('example')).toBeNull();
     storage.setItem('example', 'replace');
     storage.removeItem('example');

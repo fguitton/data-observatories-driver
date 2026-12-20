@@ -2,6 +2,7 @@ import {
     type AccountPreferences,
     mergePreferenceChanges,
     PreferenceChange,
+    PreferenceReceipt,
     undeliveredPart
 } from '~/lib/accountPreferences';
 
@@ -13,7 +14,8 @@ export type OutboxKeep = {
 };
 export type OutboxSend = (
     change: PreferenceChange,
-    leaving: boolean
+    leaving: boolean,
+    receipt: PreferenceReceipt
 ) => Promise<AccountPreferences>;
 
 const KEPT = 'preferences:pending';
@@ -41,6 +43,9 @@ export function preferenceOutbox(
         failed: () => void;
     }
 ) {
+    let writer = crypto.randomUUID() as string;
+    let sequence = 0;
+    let latest = 0;
     let pending = restore();
     let sending = false;
     const listeners = new Set<() => void>();
@@ -49,10 +54,18 @@ export function preferenceOutbox(
         try {
             const kept = JSON.parse(keep.getItem(KEPT) ?? 'null') as {
                 owner?: unknown;
+                receipt?: unknown;
                 change?: unknown;
             } | null;
             const change = PreferenceChange.safeParse(kept?.change);
-            if (kept?.owner === owner && change.success) return change.data;
+            if (kept?.owner === owner && change.success) {
+                const saved = PreferenceReceipt.safeParse(kept.receipt);
+                if (saved.success) {
+                    writer = saved.data.writer;
+                    sequence = saved.data.sequence;
+                } else sequence = 1; // pending records written before receipts
+                return change.data;
+            }
         } catch {
             /* An unreadable record is dropped below. */
         }
@@ -61,17 +74,29 @@ export function preferenceOutbox(
     }
     function update(next: PreferenceChange | null) {
         pending = next;
-        if (pending) keep.setItem(KEPT, JSON.stringify({ owner, change: pending }));
+        if (pending)
+            keep.setItem(
+                KEPT,
+                JSON.stringify({ owner, change: pending, receipt: { writer, sequence } })
+            );
         else keep.removeItem(KEPT);
         for (const listener of listeners) listener();
     }
     function transmit(change: PreferenceChange, leaving: boolean) {
-        return send(change, leaving).then(
+        const ticket = ++latest;
+        const sent = sequence;
+        return send(change, leaving, { writer, sequence }).then(
             (preferences) => {
+                if (ticket !== latest) return;
                 update(pending && undeliveredPart(pending, change));
                 stored(preferences);
             },
-            () => {
+            (error: unknown) => {
+                if (ticket !== latest) return;
+                if (error instanceof TypeError && sent === sequence) {
+                    failed();
+                    return;
+                }
                 update(pending && undeliveredPart(pending, change));
                 failed();
             }
@@ -80,9 +105,10 @@ export function preferenceOutbox(
     function deliver() {
         if (sending || !pending) return;
         sending = true;
-        void transmit(pending, false).finally(() => {
+        const sent = pending;
+        void transmit(sent, false).finally(() => {
             sending = false;
-            deliver();
+            if (pending && pending !== sent) deliver();
         });
     }
     return {
@@ -92,6 +118,7 @@ export function preferenceOutbox(
             return () => listeners.delete(listener);
         },
         change: (change: PreferenceChange) => {
+            sequence++;
             update(pending ? mergePreferenceChanges(pending, change) : change);
             deliver();
         },

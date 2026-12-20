@@ -40,9 +40,9 @@ function outboxOf(owner: string, queryClient: QueryClient) {
     if (outbox) return outbox;
     const { queryKey } = preferencesQueryOptions(owner);
     outbox = preferenceOutbox(owner, {
-        send: (data, leaving) =>
+        send: (change, leaving, receipt) =>
             $changePreferences({
-                data,
+                data: { owner, receipt, change },
                 // A change sent on leaving outlives the page (keepalive), like a beacon.
                 ...(leaving
                     ? { fetch: (input, init) => fetch(input, { ...init, keepalive: true }) }
@@ -78,9 +78,11 @@ function useAccountStore(): PreferenceStore {
         if (!outbox) return;
         outbox.deliver();
         const hidden = () => document.visibilityState === 'hidden' && outbox.leave();
+        window.addEventListener('online', outbox.deliver);
         window.addEventListener('pagehide', outbox.leave);
         document.addEventListener('visibilitychange', hidden);
         return () => {
+            window.removeEventListener('online', outbox.deliver);
             window.removeEventListener('pagehide', outbox.leave);
             document.removeEventListener('visibilitychange', hidden);
         };

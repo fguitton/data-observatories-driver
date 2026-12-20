@@ -1,7 +1,7 @@
 import { authMiddleware } from '@repo/auth/tanstack/middleware';
 import { createServerFn } from '@tanstack/react-start';
 
-import { PreferenceChange } from '~/lib/accountPreferences';
+import { PreferenceRequest } from '~/lib/accountPreferences';
 
 import { changePreferences, readPreferences } from './accountPreferences';
 import { collections } from './collections';
@@ -13,7 +13,13 @@ export const $getPreferences = createServerFn({ method: 'GET' })
 
 export const $changePreferences = createServerFn({ method: 'POST' })
     .middleware([authMiddleware])
-    .validator(PreferenceChange)
-    .handler(({ context, data }) =>
-        changePreferences(collections.preferences, context.user.id, data)
-    );
+    .validator(PreferenceRequest)
+    .handler(({ context, data }) => {
+        if (data.owner !== context.user.id) throw Error('Account changed. Reload the page.');
+        return changePreferences(
+            collections.preferences,
+            context.user.id,
+            data.change,
+            data.receipt
+        );
+    });

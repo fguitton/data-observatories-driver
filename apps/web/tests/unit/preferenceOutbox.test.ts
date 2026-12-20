@@ -206,3 +206,37 @@ describe('merged changes', () => {
         expect(PreferenceChange.safeParse({ pane: panes(1)[0] }).success).toBe(false);
     });
 });
+
+test('a late acknowledgement cannot replace a newer keepalive response', async () => {
+    const { requests, send } = server();
+    const box = outbox('ada', tab(), send);
+    box.change({ theme: 'dark' });
+    box.change({ theme: 'light' });
+    box.leave();
+    requests[1]!.reply();
+    await settle();
+    requests[0]!.reply();
+    await settle();
+    expect(box.calls.stored).toBe(1);
+    expect(box.pending()).toBeNull();
+});
+test('a network failure keeps the change for a single replay on reconnect', async () => {
+    const keep = tab();
+    let count = 0;
+    const box = preferenceOutbox('ada', {
+        keep,
+        send: async () => {
+            if (!count++) throw new TypeError('network');
+            return NO_PREFERENCES;
+        },
+        stored: () => {},
+        failed: () => {}
+    });
+    box.change({ theme: 'light' });
+    await settle();
+    expect(count).toBe(1);
+    expect(box.pending()).toEqual({ theme: 'light' });
+    box.deliver();
+    await settle();
+    expect(box.pending()).toBeNull();
+});
