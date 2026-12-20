@@ -8,7 +8,7 @@ import { ScreenVeil } from './ScreenVeil';
 
 /**
  * The application frame: the acting banner (every screen but the wall, decision 46), the global
- * bar and the footer (desk pages but the landing, which offers only *Step inside*), with the page filling the space between them. A page fills
+ * bar and the footer (desk pages only), with the page filling the space between them. A page fills
  * it with `h-full` and scrolls inside itself, or grows and lets the frame scroll.
  *
  * The desk Gallery and the landing get the clear bar (no fill or border, decision 80). The landing
@@ -46,7 +46,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 >
                     {children}
                 </div>
-                {desk && !landing ? <Footer /> : null}
+                {desk ? <Footer /> : null}
             </div>
             <ScreenVeil />
         </>
