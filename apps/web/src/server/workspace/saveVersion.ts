@@ -210,11 +210,30 @@ export async function saveVersion(
             const codeMoved = (await deps.versions.findByIds([...savedWith])).some(
                 (v) => v.sourceCommit !== sourceCommit
             );
-            if (!commit && !codeMoved && !heads.some((h) => h.changed)) return null;
+            const unchanged = !commit && !codeMoved && !heads.some((h) => h.changed);
             const id = deps.versions.newId();
             return deps.workspace.client.withSession((session) =>
                 session.withTransaction(
                     async () => {
+                        await repo.assertHead(code, session);
+                        if (
+                            !(await deps.commits.workingSetMatches(
+                                session,
+                                project.id,
+                                project.stages,
+                                branch,
+                                heads.map((h) => ({
+                                    stageId: h.stageId,
+                                    head: h.head,
+                                    revision: h.row.contentRevision ?? 0
+                                }))
+                            ))
+                        )
+                            throw new WorkspaceError(
+                                'The working copies changed. Reload and save again.',
+                                409
+                            );
+                        if (unchanged) return null;
                         const moved = commit
                             ? await repo.stage(code, commit, session, { by: actor })
                             : null;
@@ -262,7 +281,7 @@ export async function saveVersion(
                             slides: heads.map((h) => h.row.content)
                         };
                     },
-                    { writeConcern: { w: 'majority' } }
+                    { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } }
                 )
             );
         }

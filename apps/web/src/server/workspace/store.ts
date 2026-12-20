@@ -152,6 +152,19 @@ export function repository(
             ({ _id: headId, version: 0, files: [], dirty: false, pack: '', commit: '' } as Head)
         );
     }
+    /** A clean source does not call stage(), but must still be part of the save snapshot. */
+    async function assertHead(expected: Head, session: ClientSession) {
+        const actual = await db.heads.findOne(
+            { _id: headId },
+            { session, projection: { version: 1, commit: 1, dirty: 1 } }
+        );
+        if (
+            (actual?.version ?? 0) !== expected.version ||
+            (actual?.commit ?? '') !== expected.commit ||
+            !!actual?.dirty !== !!expected.dirty
+        )
+            throw conflict();
+    }
     async function activity(before: number) {
         if (!db.activity) return [];
         return db.activity
@@ -394,6 +407,7 @@ export function repository(
         id,
         branch,
         head,
+        assertHead,
         activity,
         save,
         stage,

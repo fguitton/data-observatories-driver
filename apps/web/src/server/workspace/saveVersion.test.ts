@@ -107,6 +107,13 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
             { id: 'tall', name: 'Tall', headCommitId: heads.tall }
         ]
     };
+    // oxlint-disable-next-line repo/no-direct-db-collection -- seed only the persisted stage pointers in this disposable database
+    await db.collection('projects').insertOne({
+        _id: new ObjectId(project),
+        _version: 3,
+        workspaceVersion: 1,
+        stages: info.stages.map((s) => ({ ...s, headCommitId: new ObjectId(s.headCommitId) }))
+    });
     async function edit(stage: string, slides: Slides) {
         const row = (await commits.findById(heads[stage]))!;
         await commits.updateSlides(heads[stage], slides, row.contentRevision ?? 0);
@@ -376,3 +383,41 @@ test('Publish says plainly why a version with code can’t be built now', () => 
         'Couldn’t build Version 2 right now: Git is busy. Nothing was published. Try again.'
     );
 });
+
+test.skipIf(!uri)(
+    'a clean Git head and all working copies must still agree when the save queue drains',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            let raced = false;
+            t.deps.serialize = async (_id, task) => {
+                if (!raced) {
+                    raced = true;
+                    await commitFiles(
+                        t.repo,
+                        {
+                            ...(await t.repo.head()),
+                            files: [await t.repo.entry('src/a.ts', 'advanced')],
+                            dirty: true
+                        },
+                        'External advance'
+                    );
+                    await t.edit('wide', [slide('intro', 'After push')]);
+                }
+                return task();
+            };
+            expect(await t.save('Stale save').catch((e) => e)).toBeInstanceOf(WorkspaceError);
+            expect(await t.versions.count()).toBe(0);
+            const saved = await t.save('Retry');
+            expect(saved?.sourceCommit).toBe((await t.repo.head()).commit);
+            // oxlint-disable-next-line repo/no-direct-db-collection -- seed only the persisted stage pointers in this disposable database
+            await db
+                .collection('projects')
+                .updateOne(
+                    { _id: new ObjectId(t.info.id) },
+                    { $set: { 'stages.0.headCommitId': new ObjectId() } }
+                );
+            expect(await t.save('Wrong pointer').catch((e) => e)).toBeInstanceOf(WorkspaceError);
+            expect(await t.versions.count()).toBe(1);
+        })
+);

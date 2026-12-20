@@ -44,6 +44,7 @@ export type MergeDeps = {
     workspace: WorkspaceDB;
     storage: ObjectStore | null;
     commits: {
+        workingSetMatches: import('@repo/db/collections').CommitsCollection['workingSetMatches'];
         findByProjectStage(project: string, stage: string): Promise<Commit[]>;
         readCanvasHead(
             id: string
@@ -439,6 +440,19 @@ export async function mergeIntoMain(
             return deps.workspace.client.withSession((session) =>
                 session.withTransaction(
                     async () => {
+                        await main.assertHead(mainCode, session);
+                        await branch.assertHead(branchCode, session);
+                        if (
+                            !(await deps.commits.workingSetMatches(
+                                session,
+                                project.id,
+                                project.stages,
+                                ''
+                            ))
+                        )
+                            throw new MergeRefused(
+                                'The working copies changed. Reload before merging.'
+                            );
                         const ids: string[] = [];
                         for (const p of prepared)
                             ids.push(
@@ -500,7 +514,7 @@ export async function mergeIntoMain(
                         await input.record?.(session);
                         return { ids, moved, prepared };
                     },
-                    { writeConcern: { w: 'majority' } }
+                    { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } }
                 )
             );
         }

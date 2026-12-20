@@ -386,6 +386,55 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
             throw error;
         }
     }
+    /** Validate the working set in the same Mongo snapshot as the source and saved rows. */
+    async workingSetMatches(
+        session: ClientSession,
+        projectId: string,
+        stages: readonly { id: string; headCommitId?: string | null; archivedAt?: unknown }[],
+        branch: string,
+        copies?: readonly { stageId: string; head: string; revision: number }[]
+    ) {
+        const project = await this.database
+            .collection('projects')
+            .findOne(
+                { _id: new OID(projectId), deletedAt: null },
+                { session, projection: { stages: 1 } }
+            );
+        if (!project) return false;
+        const active = (items: typeof stages) =>
+            items
+                .filter((s) => !s.archivedAt && s.headCommitId)
+                .map((s) => [s.id, String(s.headCommitId)]);
+        if (JSON.stringify(active(project.stages)) !== JSON.stringify(active(stages))) return false;
+        if (!copies) return true;
+        const rows = await this.raw
+            .find(
+                {
+                    projectId: new OID(projectId),
+                    isMutableHead: true,
+                    ...(branch
+                        ? {
+                              workspaceBranch: branch,
+                              stageId: { $in: active(stages).map(([id]) => id) }
+                          }
+                        : { _id: { $in: copies.map((c) => new OID(c.head)) } })
+                },
+                { session, projection: { stageId: 1, contentRevision: 1 } }
+            )
+            .toArray();
+        return (
+            rows.length === copies.length &&
+            copies.every((c) =>
+                rows.some(
+                    (r) =>
+                        String(r._id) === c.head &&
+                        r.stageId === c.stageId &&
+                        (r.contentRevision ?? 0) === c.revision
+                )
+            )
+        );
+    }
+
     async readCanvasHead(id: string) {
         const stored = await this.raw.findOne({ _id: new OID(id) });
         if (!stored) return null;

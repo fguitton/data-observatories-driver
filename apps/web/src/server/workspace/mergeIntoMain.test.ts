@@ -140,6 +140,13 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
         id: project,
         stages: [{ id: 'wide', name: 'Wide', headCommitId: mainHead.id }]
     };
+    // oxlint-disable-next-line repo/no-direct-db-collection -- seed only the persisted stage pointers in this disposable database
+    await db.collection('projects').insertOne({
+        _id: new ObjectId(project),
+        _version: 3,
+        workspaceVersion: 1,
+        stages: info.stages.map((s) => ({ ...s, headCommitId: new ObjectId(s.headCommitId) }))
+    });
     const expected = async () => ({
         main: (await main.head()).version,
         branch: (await main.at(key).head()).version
