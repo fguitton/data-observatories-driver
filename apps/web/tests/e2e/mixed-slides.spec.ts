@@ -291,6 +291,17 @@ test('author a background, review a Linux build and publish a saved version', as
             data: { version, stageCommit: String(published), artifact: (await built.json()).hash }
         });
         expect(stale.status()).toBe(409);
+        // A fresh review during an unsaved edit still uses the original saved pair.
+        const retry = await page.request.post(api + 'review', {
+            headers,
+            data: { version: (await edit.json()).version, stageCommit: String(published) }
+        });
+        expect(retry.ok(), await retry.text()).toBe(true);
+        expect(await retry.json()).toMatchObject({
+            source: code.commit,
+            artifact: (await built.json()).hash,
+            pinned: true
+        });
         const advance = await page.request.post(api + 'versions', {
             headers,
             data: { message: 'Later code' }

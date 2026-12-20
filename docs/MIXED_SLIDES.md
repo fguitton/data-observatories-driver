@@ -80,7 +80,7 @@ Test forward, backward, direct entry, rapid skipping, repeated hydration, reconn
 
 **Save version** checks the Git head and the working copies together. If they changed while waiting for another editor, reload the latest state and retry. The first save can open an older format for editing without moving its publication. An immutable snapshot stays in the history as the parent.
 
-**Review** and **Publish** use the Git commit recorded with the selected snapshot, even after another push. A slide-only save checks every format against an empty program list. A slide that needs a missing program fails validation. Publishing retries interrupted slide-only checks and requires a passed result. Save a new version to include newer code.
+**Review** and **Publish** use the Git commit recorded with the selected snapshot, even after another push. If edits arrive between review and pinning, review the same version again to confirm the workspace change. A slide-only save checks every format against an empty program list. A slide that needs a missing program fails validation. Publishing retries interrupted slide-only checks and requires a passed result. Save a new version to include newer code.
 
 Studio presents one action with step-by-step progress and retry feedback. Offer an isolated unpublished preview on a selected wall before publishing.
 

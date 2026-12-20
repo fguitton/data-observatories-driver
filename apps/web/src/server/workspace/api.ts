@@ -821,13 +821,9 @@ async function handleRequest(
                 })
                 .parse(JSON.parse(raw));
             const resolving = !!file && method === 'PUT' && body.resolve && body.text !== undefined;
-            // Releases are fenced by immutable snapshot ID, source and artifact, independently of newer edits.
-            const savedRelease =
-                method === 'POST' &&
-                !!body.stageCommit &&
-                (path === 'review' || path === 'releases');
-            if (!savedRelease && !(resolving && body.revision) && body.version !== base.version)
-                throw conflict();
+            // Keep the client's optimistic concurrency check. The saved version independently
+            // selects the source to build, even when the user reviews an older snapshot again.
+            if (!(resolving && body.revision) && body.version !== base.version) throw conflict();
             if (path === 'initialize' && method === 'POST') {
                 if (branch || auth.user?.impersonatedBy)
                     return json(
