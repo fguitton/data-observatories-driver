@@ -1,6 +1,8 @@
 import type { GSMessage } from './types';
 type Update = Extract<GSMessage, { type: 'update_slides' }>;
 
+const UNCONFIRMED = 'Your latest slide list changes weren’t confirmed. Try again.';
+
 /** Coalesce recovery to the newest list. Never replay a superseded rename. */
 export class SlideUpdates {
     private pending?: Update;
@@ -44,10 +46,13 @@ export class SlideUpdates {
             requestId: crypto.randomUUID()
         };
         this.pending = message;
+        this.unconfirmed = false;
         const retry = () => {
             if (this.pending === message && current()) this.send(update, send, failed, current);
         };
         this.failure = () => {
+            this.unconfirmed = true;
+            this.release(false);
             if (this.pending === message && current()) failed(retry);
         };
         this.timer = setTimeout(this.failure, this.timeoutMs);
@@ -62,6 +67,26 @@ export class SlideUpdates {
         else {
             this.pending = undefined;
             this.failure = undefined;
+            this.release(true);
         }
+    }
+
+    private unconfirmed = false;
+    private waiting: Array<{ resolve: () => void; reject: (error: Error) => void }> = [];
+    /**
+     * Settles once the server has stored the newest slide list sent, so *Save version* includes
+     * it; fails when that list was not confirmed.
+     */
+    stored(): Promise<void> {
+        if (!this.pending) return Promise.resolve();
+        if (this.unconfirmed) return Promise.reject(Error(UNCONFIRMED));
+        return new Promise((resolve, reject) => this.waiting.push({ resolve, reject }));
+    }
+    private release(stored: boolean) {
+        const waiting = this.waiting;
+        this.waiting = [];
+        for (const w of waiting)
+            if (stored) w.resolve();
+            else w.reject(Error(UNCONFIRMED));
     }
 }

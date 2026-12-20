@@ -69,3 +69,34 @@ test('unconfirmed adds survive a later rename, excluding removed entries', () =>
     expect(send([a, b], 'b')).toEqual(['a', 'b']);
     expect(send([{ ...b, name: 'Changed' }])).toEqual(['b']);
 });
+test('Save version waits until the newest slide list is stored, and fails if it is not', async () => {
+    const updates = new SlideUpdates(50);
+    await updates.stored();
+    const sent: string[] = [];
+    const send = () =>
+        updates.send(
+            update,
+            (m) => sent.push(m.requestId!) > 0,
+            () => {},
+            () => true
+        );
+    send();
+    let stored = false;
+    const waiting = updates.stored().then(() => (stored = true));
+    send();
+    updates.settle(sent[0], true);
+    await Bun.sleep(0);
+    expect(stored).toBe(false);
+    updates.settle(sent[1], true);
+    await waiting;
+    expect(stored).toBe(true);
+
+    send();
+    const refused = updates.stored();
+    await expect(refused).rejects.toThrow('Your latest slide list changes weren’t confirmed.');
+    await expect(updates.stored()).rejects.toThrow('weren’t confirmed');
+    send();
+    const retried = updates.stored();
+    updates.settle(sent[3], true);
+    await retried;
+});

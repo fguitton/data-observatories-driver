@@ -1,7 +1,7 @@
 import { ObjectId, type Db, type Document } from 'mongodb';
 
 import { actorStorageState, saveVersion } from '../support/harness';
-import { expect, test, type Page } from '../support/test';
+import { expect, test, type Page, type Request } from '../support/test';
 
 test.use({ storageState: actorStorageState('user_admin') });
 
@@ -179,21 +179,23 @@ test('Publish refuses a version that didn’t build, and says why (VER-12)', asy
     );
     await expect(chooser.getByRole('button', { name: 'Preview…' })).toBeDisabled();
 
-    // The server refuses it too: version 1's publish request, sent again naming version 2.
+    // The server refuses it too: version 1's publish request, held back so nothing is
+    // published yet, then sent naming version 2.
+    const isPublish = (request: Request) =>
+        request.method() === 'POST' &&
+        request.url().includes('/_serverFn/') &&
+        (request.postData() ?? '').includes('expectedPublished');
+    await page.route('**/_serverFn/**', (route) =>
+        isPublish(route.request()) ? route.abort() : route.fallback()
+    );
     await chooser.getByRole('radio', { name: /^Version 1/ }).check();
     await chooser.getByRole('button', { name: 'Preview…' }).click();
     const reviewing = page.getByRole('dialog', { name: /· Preview of Version 1/ });
-    const publishing = page.waitForRequest(
-        (request) =>
-            request.method() === 'POST' &&
-            request.url().includes('/_serverFn/') &&
-            (request.postData() ?? '').includes('expectedPublished')
-    );
+    const publishing = page.waitForRequest(isPublish);
     await reviewing.getByRole('button', { name: 'Publish', exact: true }).click({
         timeout: 30_000
     });
     const request = await publishing;
-    await expect(reviewing).toBeHidden({ timeout: 20_000 });
     const good = request.postData()!;
     const first = await stored(db, 'versions').findOne(
         { projectId: p.project },
@@ -201,6 +203,10 @@ test('Publish refuses a version that didn’t build, and says why (VER-12)', asy
     );
     const version1 = first!.snapshots[0].commitId as string;
     expect(good).toContain(version1);
+    const unpublished = async () =>
+        (await stored(db, 'projects').findOne({ _id: new ObjectId(p.project) }))!.stages[0]
+            .publishedCommitId ?? null;
+    expect(await unpublished()).toBeNull();
     const replay = await page.request.post(request.url(), {
         headers: request.headers(),
         data: good.replaceAll(version1, failedCommit)
@@ -208,7 +214,5 @@ test('Publish refuses a version that didn’t build, and says why (VER-12)', asy
     expect(await replay.text()).toMatch(
         /Version 2 didn(’|\\u2019)t build, so it can(’|\\u2019)t be published/
     );
-    const stage = (await stored(db, 'projects').findOne({ _id: new ObjectId(p.project) }))!
-        .stages[0];
-    expect(String(stage.publishedCommitId)).toBe(version1);
+    expect(await unpublished()).toBeNull();
 });

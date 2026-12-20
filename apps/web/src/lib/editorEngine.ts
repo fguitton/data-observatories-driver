@@ -606,6 +606,12 @@ export class EditorEngine {
                 )
             );
         if (!this.currentProjectId) return Promise.resolve();
+        // Slide list changes are stored as the server answers them, after this socket's
+        // other messages: wait for them, then confirm the rest.
+        return this.slideUpdates.stored().then(() => this.confirmSent());
+    }
+
+    private confirmSent(): Promise<void> {
         return new Promise((resolve, reject) => {
             const requestId = crypto.randomUUID();
             const timer = setTimeout(() => {
