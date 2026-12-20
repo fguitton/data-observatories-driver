@@ -31,7 +31,23 @@ try {
         .collection('projects')
         .countDocuments({ customPort: { $ne: null } });
     assert.equal(ports, 0, 'Review port-based Serve projects before upgrading');
+    const indexes = new Map<string, import('mongodb').IndexDescription[]>();
     for (const n of names) {
+        const specs = (
+            await source
+                .db()
+                .collection(n)
+                .listIndexes()
+                .toArray()
+                .catch((e: unknown) => {
+                    if ((e as { code?: number }).code === 26) return [];
+                    throw e;
+                })
+        )
+            .filter((i) => i.name !== '_id_')
+            .map(({ v: _v, ns: _ns, ...spec }) => spec as import('mongodb').IndexDescription);
+        indexes.set(n, specs);
+        if (specs.length) await scratch(n).createIndexes(specs);
         const rows = await source.db().collection(n).find().toArray();
         if (rows.length) await scratch(n).insertMany(rows);
         console.log(
@@ -76,7 +92,10 @@ try {
         defaultGapDurationMs: 200,
         gapMode: 'hold'
     };
-    await scratch('signageSlideshows').insertOne(playlist);
+    await scratch('signageSlideshows').insertMany([
+        playlist,
+        { ...playlist, _id: new ObjectId(), targetWallIds: [scope + '-second'] }
+    ]);
     const before = await snapshot();
     const samples = ['gallery', 'signage', 'live', 'incomplete'].map((s, i) => ({
         _id: new ObjectId(),
@@ -89,6 +108,7 @@ try {
     }));
     await scratch('walls').insertMany(samples);
     const migrate = async () => {
+        await repos.signageSlideshows.ensureIndexes();
         const upgraded = await Promise.all([
             repos.walls.upgradeLegacyBindings(),
             repos.walls.upgradeLegacyBindings()
@@ -183,6 +203,8 @@ try {
         await scratch(n).deleteMany({});
         const original = BSON.deserialize(before[i]!).docs;
         if (original.length) await scratch(n).insertMany(original);
+        const specs = indexes.get(n)!;
+        if (specs.length) await scratch(n).createIndexes(specs);
     }
     assert(
         (await snapshot()).every((bytes, i) => Buffer.from(bytes).equals(before[i]!)),

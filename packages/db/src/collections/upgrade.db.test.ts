@@ -158,3 +158,57 @@ test.skipIf(!uri)(
     },
     30000
 );
+
+test.skipIf(!uri)(
+    'offline upgrade retires only the main signage index before removing targets',
+    async () => {
+        const client = await MongoClient.connect(uri!);
+        const db = client.db('index_' + crypto.randomUUID().replaceAll('-', ''));
+        try {
+            const loops = db.collection('signageSlideshows');
+            const name = 'enabled_target_wall_unique';
+            await loops.createIndex({ name: 1 }, { name });
+            await assert.rejects(applyUpgrade(db), /Unexpected enabled/);
+            expect(await loops.indexExists(name)).toBe(true);
+            await loops.dropIndex(name);
+            await loops.createIndex(
+                { targetWallIds: 1 },
+                { name, unique: true, partialFilterExpression: { enabled: true, deletedAt: null } }
+            );
+            await loops.insertMany(
+                ['a', 'b', 'a', 'a'].map((wall, i) => ({
+                    _version: 1,
+                    name: String(i),
+                    updatedAt: 2,
+                    enabled: i !== 2,
+                    deletedAt: i === 3 ? 3 : null,
+                    targetWallIds: [wall]
+                }))
+            );
+            expect((await planUpgrade(db)).retireSignageIndex).toBe(true);
+            expect(await loops.indexExists(name)).toBe(true);
+            const after = await applyUpgrade(db);
+            expect(await loops.indexExists(name)).toBe(false);
+            expect(await loops.countDocuments({ _version: 3, 'schedule.0.toMinute': 1440 })).toBe(
+                4
+            );
+            expect(await applyUpgrade(db)).toEqual(after);
+            const duplicate = await loops.insertOne({
+                _version: 1,
+                name: 'extra',
+                enabled: true,
+                targetWallIds: ['a']
+            });
+            await assert.rejects(applyUpgrade(db), /Signage overlap/);
+            await loops.updateOne(
+                { _id: duplicate.insertedId },
+                { $set: { targetWallIds: ['c'] } }
+            );
+            expect((await applyUpgrade(db)).schemas.signageSlideshows).toBe(0);
+        } finally {
+            await db.dropDatabase();
+            await client.close();
+        }
+    },
+    30000
+);

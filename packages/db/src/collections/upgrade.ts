@@ -70,6 +70,8 @@ export async function planUpgrade(db: Db) {
     for (const repo of Object.values(repos))
         schemas[repo.collectionName] = await repo.upgradeSchema();
     const { failures, bindings, clearLive } = await checkReferences(db);
+    const signage = await repos.signageSlideshows.checkUpgrade();
+    failures.push(...signage.failures);
     const unsupported = await db.collection('commits').findOne(
         {
             $or: [
@@ -126,6 +128,7 @@ export async function planUpgrade(db: Db) {
     return {
         database: db.databaseName,
         schemas,
+        retireSignageIndex: signage.retire,
         accounts,
         accessReview,
         bindings,
@@ -150,6 +153,7 @@ export async function applyUpgrade(db: Db, compact = false) {
     try {
         await check();
         const repos = createCollections(db);
+        await repos.signageSlideshows.ensureIndexes();
         for (const repo of Object.values(repos)) await repo.upgradeSchema(true);
         const releases = await numberExistingReleases(db, true);
         if (releases.refused.length) throw Error('Release numbering refused');
@@ -159,6 +163,7 @@ export async function applyUpgrade(db: Db, compact = false) {
         const after = await check();
         if (
             Object.values(after.schemas).some(Boolean) ||
+            after.retireSignageIndex ||
             after.releases ||
             after.accounts ||
             after.bindings ||

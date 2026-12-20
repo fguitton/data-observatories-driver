@@ -123,7 +123,12 @@ async function plan(show: Slideshow, active: readonly Slideshow[]) {
     return Math.min(playback.deadline.getTime() - now, boundary) - spent;
 }
 
+let indexesReady = false;
 async function reconcile() {
+    if (!indexesReady) {
+        await dbCol.signageSlideshows.ensureIndexes();
+        indexesReady = true;
+    }
     const active = await dbCol.signageSlideshows.findActive();
     const now = Date.now();
     targets.clear();
@@ -265,9 +270,7 @@ export function startSignageRunner() {
 function runSignageRunner() {
     started = true;
     process.__SIGNAGE_CONFIG_CHANGED__ = () => void reconcileSignageRuntimes();
-    void dbCol.signageSlideshows
-        .ensureIndexes()
-        .catch((error) => console.error('[Signage] Index setup failed', error));
+    indexesReady = false;
     void reconcileSignageRuntimes();
     return async () => {
         started = false;
