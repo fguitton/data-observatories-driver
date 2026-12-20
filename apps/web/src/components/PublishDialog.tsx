@@ -87,8 +87,7 @@ export function PublishDialog({
                     ' who may publish. They get an email.'
             );
             onClose();
-        },
-        onError: (e) => toast.error(e.message)
+        }
     });
     const [chosen, setChosen] = useState<string | undefined>(request?.versionId ?? undefined);
     const [showAll, setShowAll] = useState(false);
@@ -279,6 +278,7 @@ export function PublishDialog({
                                 {refusal && (
                                     <ErrorNotice title={refusal.title} body={refusal.body} />
                                 )}
+                                <Refused error={ask.error ?? refusedBy(publish)} />
                             </DialogBody>
                             <DialogFooter>
                                 <Button variant="outline" onClick={onClose}>
@@ -401,9 +401,6 @@ function usePublish(projectId: string, stageId: string) {
                 now: 'custom' in input ? (stage?.publishedCommitId ?? null) : input.commitId,
                 before: 'custom' in input ? null : input.expected
             });
-        },
-        onError: (e) => {
-            if (!(e as { cancelled?: boolean }).cancelled) toast.error(e.message);
         }
     });
     const confirm = ask ? (
@@ -427,6 +424,17 @@ function usePublish(projectId: string, stageId: string) {
         </ConfirmDialog>
     ) : null;
     return Object.assign(mutation, { confirm });
+}
+
+/** Why the server refused to publish, when it did. Choosing not to publish is not a refusal. */
+function refusedBy(publish: ReturnType<typeof usePublish>) {
+    const error = publish.error as (Error & { cancelled?: boolean }) | null;
+    return error?.cancelled ? null : error;
+}
+
+/** A refused publish or withdrawal, said in the dialog that asked for it. */
+function Refused({ error }: { error: Error | null }) {
+    return error ? <ErrorNotice title={error.message} /> : null;
 }
 
 export function ImpactList({ lines }: { lines: string[] }) {
@@ -477,8 +485,7 @@ export function UnpublishDialog({
             toast.success(`${stage?.name ?? 'The presentation'} withdrawn from the Gallery`);
             void queryClient.invalidateQueries({ queryKey: ['projects'] });
             onClose(true);
-        },
-        onError: (e) => toast.error(e.message)
+        }
     });
     if (!stage) return null;
     return (
@@ -500,6 +507,7 @@ export function UnpublishDialog({
             ) : impact.data ? (
                 <ImpactList lines={impact.data} />
             ) : null}
+            <Refused error={mutation.error} />
         </ConfirmDialog>
     );
 }
@@ -571,6 +579,7 @@ function SlidesPreview({
                             lines={consequences({ version: name, current, impact: impact.data })}
                         />
                     )}
+                    <Refused error={refusedBy(publish)} />
                 </div>
             </DialogBody>
             <DialogFooter>
