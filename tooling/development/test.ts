@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 
-import { MongoClient } from 'mongodb';
+import { MongoClient, ObjectId } from 'mongodb';
 import sharp from 'sharp';
 
 import { assetKey, tileKey, type ObjectStore } from '../../apps/web/src/lib/assetStorage';
@@ -117,6 +117,21 @@ try {
     }
     const release = await records.workspaceReleases.findOne({ _id: String(published._id) });
     assert(release);
+    // Every published example is a saved version: its record names it, as Save version writes.
+    const saved = await records.commits.find({ isMutableHead: false }).toArray();
+    assert.equal(saved.length, 8);
+    for (const snapshot of saved) {
+        const version = await records.versions.findOne({ _id: new ObjectId(snapshot.versionId) });
+        assert.deepEqual(version?.snapshots, [
+            { stageId: snapshot.stageId, commitId: String(snapshot._id) }
+        ]);
+        assert.equal(version.projectId, String(snapshot.projectId));
+        assert.deepEqual(version.build, { status: 'passed' });
+        assert.equal(
+            version.sourceCommit,
+            snapshot._id.equals(published._id) ? release.source : null
+        );
+    }
     const blob = files.get('workspaces/' + lab._id + '/objects/' + release.artifact);
     assert(blob);
     const bundle = JSON.parse(await blob.text());

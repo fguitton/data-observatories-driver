@@ -9,6 +9,7 @@ export function developmentCollections(db: Db) {
         config: db.collection('config'),
         projects: db.collection('projects'),
         commits: db.collection('commits'),
+        versions: db.collection('versions'),
         walls: db.collection('walls'),
         devices: db.collection('devices'),
         assets: db.collection('assets'),

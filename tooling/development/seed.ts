@@ -434,17 +434,41 @@ export async function seed(
                     _version: 3,
                     ...marker
                 };
-                if (published)
+                if (published) {
+                    // Only saved versions are published (decision 91): the published example is
+                    // saved as one, as Save version would. The Screen Sync Lab's sits on the code
+                    // its release built; the others have no code.
+                    const versionId = id('version/' + key);
                     await records.commits.insertOne(
                         {
                             ...common,
                             _id: published,
                             parentId: null,
                             message: 'Published example',
-                            isMutableHead: false
+                            isMutableHead: false,
+                            versionId: versionId.toHexString()
                         },
                         { session }
                     );
+                    await records.versions.insertOne(
+                        {
+                            _id: versionId,
+                            projectId: projectId.toHexString(),
+                            branch: '',
+                            kind: 'save',
+                            git: false,
+                            message: 'Published example',
+                            authorEmail: owner,
+                            snapshots: [{ stageId: 'main', commitId: published.toHexString() }],
+                            sourceCommit: release?.source ?? null,
+                            build: { status: 'passed' },
+                            createdAt: now,
+                            _version: 1,
+                            ...marker
+                        },
+                        { session }
+                    );
+                }
                 await records.commits.insertOne(
                     {
                         ...common,
