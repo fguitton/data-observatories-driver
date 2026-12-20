@@ -38,11 +38,20 @@ export class NoChanges extends WorkspaceError {
 }
 
 /** The branch's working copy in each format that has one, newest first per format. */
-async function workingCopies(deps: MergeDeps, project: Project, branch: string) {
+async function workingCopies(deps: MergeDeps, project: Project, branch: string, actor?: string) {
     const found: { stageId: string; head: string }[] = [];
     for (const stage of project.stages) {
         if (stage.archivedAt || !stage.headCommitId) continue;
         if (!branch) {
+            if (actor)
+                stage.headCommitId = (
+                    await deps.commits.ensureMainHead(
+                        project.id,
+                        stage.id,
+                        stage.headCommitId,
+                        actor
+                    )
+                ).id;
             found.push({ stageId: stage.id, head: stage.headCommitId });
             continue;
         }
@@ -52,6 +61,16 @@ async function workingCopies(deps: MergeDeps, project: Project, branch: string) 
         if (own) found.push({ stageId: stage.id, head: own.id });
     }
     return found;
+}
+
+/** A slide-only version can be fully validated before the transaction commits. */
+export function canvasBuild(slides: StageContent[]): VersionBuild {
+    try {
+        for (const content of slides) checkPrograms(content, []);
+        return { status: 'passed' };
+    } catch (error) {
+        return { status: 'failed', error: (error as Error).message.slice(0, 600) };
+    }
 }
 
 /**
@@ -83,8 +102,8 @@ export async function buildVersion(
 
 /**
  * A version's build, building it now when it is still pending (VER-12): Publish builds a version
- * with code that couldn't be built when it was saved, and waits for it. A version without code
- * has nothing to build. Stays pending when the code still can't run here.
+ * with code that couldn't be built when it was saved, and waits for it. Retry older interrupted slide-only saves with an empty
+ * program catalogue. Stays pending when the code still can't run here.
  */
 export async function ensureBuilt(
     deps: MergeDeps,
@@ -93,7 +112,8 @@ export async function ensureBuilt(
     slides: StageContent[],
     pending?: (error: WorkspaceError) => void
 ): Promise<VersionBuild> {
-    if (version.build.status !== 'pending' || !version.sourceCommit) return version.build;
+    if (version.build.status !== 'pending') return version.build;
+    if (!version.sourceCommit) return deps.versions.setBuild(version.id, canvasBuild(slides));
     const build = await buildVersion(
         deps,
         repo,
@@ -101,8 +121,7 @@ export async function ensureBuilt(
         slides,
         pending
     );
-    if (build.status !== 'pending') await deps.versions.setBuild(version.id, build);
-    return build;
+    return deps.versions.setBuild(version.id, build);
 }
 
 /**
@@ -160,7 +179,7 @@ export async function saveVersion(
     if (message.length > 500) throw new WorkspaceError('Keep the note under 500 characters.');
     await deps.versions.ensureIndexes();
     const repo = repository(deps.workspace, deps.storage, project.id, branch || undefined);
-    const copies = await workingCopies(deps, project, branch);
+    const copies = await workingCopies(deps, project, branch, actor);
     for (const { head } of copies)
         if (!(await deps.flush(head)))
             throw new WorkspaceError(
@@ -215,6 +234,10 @@ export async function saveVersion(
                 );
             const codeMoved = versions.some((v) => v.sourceCommit !== sourceCommit);
             const unchanged = !commit && !codeMoved && !heads.some((h) => h.changed);
+            const slides = heads.map((h) => h.row.content);
+            const initial: VersionBuild = sourceCommit
+                ? { status: 'pending' }
+                : canvasBuild(slides);
             const id = deps.versions.newId();
             return deps.workspace.client.withSession((session) =>
                 session.withTransaction(
@@ -273,7 +296,7 @@ export async function saveVersion(
                             authorEmail: actor,
                             snapshots,
                             sourceCommit,
-                            build: { status: 'pending' }
+                            build: initial
                         });
                         await input.record?.(session);
                         return {
@@ -282,7 +305,8 @@ export async function saveVersion(
                             sourceCommit,
                             snapshots,
                             code: moved,
-                            slides: heads.map((h) => h.row.content)
+                            slides,
+                            build: initial
                         };
                     },
                     { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } }
@@ -292,9 +316,9 @@ export async function saveVersion(
     );
     if (!result) return null;
     const { slides, ...version } = result;
-    const build = await buildVersion(deps, repo, version.code ?? code, slides);
-    if (build.status !== 'pending') await deps.versions.setBuild(version.id, build);
-    return { ...version, build };
+    if (!version.sourceCommit) return version;
+    const resultBuild = await buildVersion(deps, repo, version.code ?? code, slides);
+    return { ...version, build: await deps.versions.setBuild(version.id, resultBuild) };
 }
 
 /**

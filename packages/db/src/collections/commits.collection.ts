@@ -4,6 +4,7 @@ import { ObjectId as OID } from 'mongodb';
 
 import type { CommitDocument } from '../documents';
 import { type MigrationMap, type PublicDoc, toEpoch, BaseCollection } from './_base';
+import { ProjectsCollection } from './projects.collection';
 import { projectSlides } from './slideBackgrounds';
 import { migrateCommitV2ToV3 } from './stageMigrations';
 
@@ -386,6 +387,71 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
             throw error;
         }
     }
+    /** Concurrent first opens and Save version must all follow the same main pointer. */
+    async ensureMainHead(
+        projectId: string,
+        stageId: string,
+        expected: string | null,
+        authorEmail: string,
+        initial?: CommitDocument['content']
+    ) {
+        const project = new OID(projectId);
+        if (
+            expected &&
+            (await this.raw.findOne(
+                {
+                    _id: new OID(expected),
+                    projectId: project,
+                    stageId,
+                    isMutableHead: true,
+                    workspaceBranch: null,
+                    ...this.supportedSchema
+                },
+                { projection: { _id: 1 } }
+            ))
+        )
+            return { id: expected, created: false };
+        const projects = new ProjectsCollection(this.database);
+        return this.database.client.withSession((session) =>
+            session.withTransaction(
+                async () => {
+                    const stage = await projects.stageForEdit(session, projectId, stageId);
+                    const id = stage.headCommitId ? String(stage.headCommitId) : null;
+                    const stored = id
+                        ? await this.raw.findOne(
+                              { _id: new OID(id), projectId: project },
+                              { session }
+                          )
+                        : null;
+                    const head = stored ? this.fromDB(stored) : null;
+                    if (id && (!head || head.stageId !== stageId || head.workspaceBranch))
+                        throw new SlideRevisionConflict();
+                    if (head?.isMutableHead && (id === expected || head.parentId === expected))
+                        return { id: head.id, created: false };
+                    const content = head?.content ?? initial;
+                    if (id !== expected || !content || head?.isAutoSave || head?.isMutableHead)
+                        throw new SlideRevisionConflict();
+                    const next = await this.insert(
+                        {
+                            projectId,
+                            stageId,
+                            parentId: id,
+                            content,
+                            authorEmail,
+                            message: 'HEAD',
+                            isMutableHead: true,
+                            isAutoSave: false
+                        },
+                        session
+                    );
+                    await projects.setStageHeadCommit(projectId, stageId, next.id, session);
+                    return { id: next.id, created: true };
+                },
+                { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } }
+            )
+        );
+    }
+
     /** Validate the working set in the same Mongo snapshot as the source and saved rows. */
     async workingSetMatches(
         session: ClientSession,

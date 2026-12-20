@@ -136,10 +136,25 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
         });
     }
 
-    /** Set a stage's mutable HEAD pointer. Accepts a string commit ID. */
-    async setStageHeadCommit(projectId: string, stageId: string, commitId: string): Promise<void> {
+    /** Read the pointer and replace it in one transaction so Mongo retries competing opens. */
+    async stageForEdit(session: ClientSession, projectId: string, stageId: string) {
+        const row = await this.raw.findOne(
+            { ...(await this.currentId(projectId, session)), deletedAt: null },
+            { session, projection: { stages: 1 } }
+        );
+        const stage = row?.stages.find((s: Document) => s.id === stageId);
+        if (!stage || stage.archivedAt) throw Error('This format is no longer available.');
+        return stage as ProjectStage;
+    }
+
+    async setStageHeadCommit(
+        projectId: string,
+        stageId: string,
+        commitId: string,
+        session?: ClientSession
+    ): Promise<void> {
         await this.raw.updateOne(
-            { ...(await this.currentId(projectId)), 'stages.id': stageId },
+            { ...(await this.currentId(projectId, session)), 'stages.id': stageId },
             {
                 $set: {
                     'stages.$[stage].headCommitId': new OID(commitId),
@@ -147,7 +162,7 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
                     _version: this.currentVersion
                 }
             },
-            { arrayFilters: [{ 'stage.id': stageId }] }
+            { session, arrayFilters: [{ 'stage.id': stageId }] }
         );
     }
 

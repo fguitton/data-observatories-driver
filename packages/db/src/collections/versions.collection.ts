@@ -4,6 +4,7 @@ import { ObjectId as OID } from 'mongodb';
 
 import type { CommitDocument, VersionBuild, VersionDocument } from '../documents';
 import { type MigrationMap, type PublicDoc, BaseCollection } from './_base';
+import type { CommitsCollection } from './commits.collection';
 
 type VersionInsertData = Omit<VersionDocument, '_id' | 'id' | 'createdAt' | '_version'>;
 
@@ -30,6 +31,24 @@ export function matchesSnapshot(
         version.snapshots.filter((s) => s.stageId === snapshot.stageId).length === 1 &&
         version.snapshots.some((s) => s.commitId === snapshot.id && s.stageId === snapshot.stageId)
     );
+}
+
+/** Validate every format, including those not selected in the publication dialog. */
+export async function versionSlides(
+    commits: Pick<CommitsCollection, 'findById'>,
+    version: PublicDoc<VersionDocument>,
+    selected: PublicDoc<CommitDocument>
+) {
+    if (!matchesSnapshot(version, selected)) return null;
+    const slides = [];
+    for (const link of version.snapshots) {
+        const snapshot =
+            link.commitId === selected.id ? selected : await commits.findById(link.commitId);
+        if (!snapshot || snapshot.stageId !== link.stageId || !matchesSnapshot(version, snapshot))
+            return null;
+        slides.push(snapshot.content);
+    }
+    return slides;
 }
 
 /** Paired versions (VER-01): one row per *Save version* or merge, holding slides and code. */
@@ -83,10 +102,20 @@ export class VersionsCollection extends BaseCollection<VersionDocument> {
 
     /** Records how the version built. A build result is written once, after a pending start. */
     async setBuild(id: string, build: VersionBuild) {
-        await this.raw.updateOne(
-            { _id: new OID(id), 'build.status': 'pending' },
-            { $set: { build } },
-            { writeConcern: { w: 'majority' } }
-        );
+        const filter = { _id: new OID(id), _version: this.currentVersion };
+        if (build.status !== 'pending') {
+            const written = await this.raw.updateOne(
+                { ...filter, 'build.status': 'pending' },
+                { $set: { build } },
+                { writeConcern: { w: 'majority' } }
+            );
+            if (written.matchedCount) return build;
+        }
+        const winner = await this.raw.findOne<{ build: VersionBuild }>(filter, {
+            projection: { build: 1 },
+            readConcern: { level: 'majority' }
+        });
+        if (!winner) throw Error('Saved version missing or unsupported schema');
+        return winner.build;
     }
 }

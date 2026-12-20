@@ -1,4 +1,4 @@
-import { matchesSnapshot } from '@repo/db/collections';
+import { versionSlides } from '@repo/db/collections';
 import { getConfigValue } from '@repo/db/config';
 import type {
     AuthContext,
@@ -625,8 +625,12 @@ export async function publishCommit(
         const name = (await publishVersionName(projectId, stageId, commitId)) ?? 'This version';
         const version = commit.versionId ? await dbCol.versions.findById(commit.versionId) : null;
         if (!version) throw Error(unversioned(name));
-        if (!matchesSnapshot(version, commit))
-            throw Error('The saved version does not match these slides.');
+        const slides = await versionSlides(dbCol.commits, version, commit);
+        if (!slides) throw Error('The saved version does not match these slides.');
+        if (version.sourceCommit === null && version.build.status === 'pending') {
+            const { canvasBuild } = await import('./workspace/saveVersion');
+            version.build = await dbCol.versions.setBuild(version.id, canvasBuild(slides));
+        }
         if (version.build.status === 'failed')
             throw Error(
                 name +
@@ -634,7 +638,7 @@ export async function publishCommit(
                     version.build.error +
                     ' Publish an earlier version, or fix the code and save a new version.'
             );
-        if (version.sourceCommit && version.build.status !== 'passed')
+        if (version.build.status !== 'passed')
             throw Error(
                 name +
                     ' hasn’t built yet, so it can’t be published. Preview it in Publish… to build it.'
@@ -812,60 +816,27 @@ export async function ensureMutableHead(
     const stage = getProjectStage(project, stageId);
     if (stage.archivedAt) throw new Error('This presentation is archived, so it can’t be changed.');
 
-    // Case 1: HEAD exists and is already mutable
-    if (stage.headCommitId) {
-        const head = await dbCol.commits.findById(stage.headCommitId);
-        if (head?.isMutableHead && head.stageId === stageId) {
-            return stage.headCommitId;
-        }
-
-        // Case 2: HEAD exists but is immutable (legacy) — create mutable HEAD on top
-        const newHead = await dbCol.commits.insert({
-            projectId,
-            stageId,
-            parentId: stage.headCommitId,
-            workspaceBranch: head?.workspaceBranch,
-            authorEmail: userEmail,
-            message: 'HEAD',
-            content: head?.content ?? { slides: [] },
-            isAutoSave: false,
-            isMutableHead: true
-        });
-        await dbCol.projects.setStageHeadCommit(projectId, stageId, newHead.id);
+    const head = await dbCol.commits.ensureMainHead(
+        projectId,
+        stageId,
+        stage.headCommitId ?? null,
+        userEmail,
+        stage.headCommitId ? undefined : firstSlideContent()
+    );
+    if (head.created)
         await logAuditSuccess({
             action: 'MUTABLE_HEAD_ENSURED',
             actorId: userEmail,
             projectId,
             resourceType: 'commit',
-            resourceId: newHead.id,
-            changes: { source: 'legacy-head-migration', stageId },
+            resourceId: head.id,
+            changes: {
+                source: stage.headCommitId ? 'legacy-head-migration' : 'head-created',
+                stageId
+            },
             ...withProjectAuditContext(auditContext)
         });
-        return newHead.id;
-    }
-
-    // Case 3: No HEAD at all — create fresh mutable HEAD with a default slide
-    const newHead = await dbCol.commits.insert({
-        projectId,
-        stageId,
-        parentId: null,
-        authorEmail: userEmail,
-        message: 'HEAD',
-        content: firstSlideContent(),
-        isAutoSave: false,
-        isMutableHead: true
-    });
-    await dbCol.projects.setStageHeadCommit(projectId, stageId, newHead.id);
-    await logAuditSuccess({
-        action: 'MUTABLE_HEAD_ENSURED',
-        actorId: userEmail,
-        projectId,
-        resourceType: 'commit',
-        resourceId: newHead.id,
-        changes: { source: 'head-created', stageId },
-        ...withProjectAuditContext(auditContext)
-    });
-    return newHead.id;
+    return head.id;
 }
 
 /**

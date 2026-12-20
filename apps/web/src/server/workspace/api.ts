@@ -57,6 +57,7 @@ async function mergeDeps(): Promise<MergeDeps> {
         workspace: collections.workspace,
         storage: objectStore(),
         commits: {
+            ensureMainHead: (...args) => dbCol.commits.ensureMainHead(...args),
             workingSetMatches: (...args) => dbCol.commits.workingSetMatches(...args),
             findByProjectStage: (project, stage) =>
                 dbCol.commits.findByProjectStage(project, stage),

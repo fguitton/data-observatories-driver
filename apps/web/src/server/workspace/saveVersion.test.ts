@@ -34,7 +34,7 @@ async function withDb(work: (db: ReturnType<MongoClient['db']>) => Promise<void>
 }
 
 /** A project with two formats on main, each with a saved first version, and code. */
-async function setUp(db: ReturnType<MongoClient['db']>) {
+async function setUp(db: ReturnType<MongoClient['db']>, withCode = true) {
     const commits = new CommitsCollection(db);
     const versions = new VersionsCollection(db);
     const stored = workspaceCollections<WorkspaceDocuments>(db);
@@ -98,11 +98,12 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
         snapshots.push({ stageId: stage, commitId });
         heads[stage] = head.id;
     }
-    await commitFiles(
-        repo,
-        { ...(await repo.head()), files: [await repo.entry('src/a.ts', 'one\n')], dirty: true },
-        'Start'
-    );
+    if (withCode)
+        await commitFiles(
+            repo,
+            { ...(await repo.head()), files: [await repo.entry('src/a.ts', 'one\n')], dirty: true },
+            'Start'
+        );
     await db.client.withSession(async (session) =>
         versions.stage(session, versionId, {
             projectId: project,
@@ -112,7 +113,7 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
             message: 'Start',
             authorEmail: 'editor@example.test',
             snapshots,
-            sourceCommit: (await repo.head()).commit,
+            sourceCommit: (await repo.head()).commit || null,
             build: { status: 'passed' }
         })
     );
@@ -457,4 +458,74 @@ test.skipIf(!uri)('a missing paired record is not a successful unchanged save', 
         await t.versions.delete(t.versionId);
         await expect(t.save('Save')).rejects.toThrow('broken version link');
     })
+);
+
+test.skipIf(!uri)(
+    'Save creates one working copy for an unopened legacy format even when two editors open it',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            const tall = t.info.stages[1]!;
+            const legacy = (await t.commits.findById(tall.headCommitId))!.parentId!;
+            const original = await t.commits.findById(legacy);
+            await t.commits.delete(tall.headCommitId);
+            tall.headCommitId = legacy;
+            // oxlint-disable-next-line repo/no-direct-db-collection -- recreate a main stage pointing at its immutable publication
+            const projects = db.collection('projects');
+            await projects.updateOne(
+                {},
+                {
+                    $set: {
+                        'stages.1.headCommitId': new ObjectId(legacy),
+                        'stages.1.publishedCommitId': new ObjectId(legacy)
+                    }
+                }
+            );
+            await t.edit('wide', [slide('intro', 'Edited')]);
+            const open = () =>
+                t.commits.ensureMainHead(t.info.id, 'tall', legacy, 'test@example.test');
+            const [version, a, b] = await Promise.all([t.save('Two formats'), open(), open()]);
+            expect(a.id).toBe(b.id);
+            expect(tall.headCommitId).toBe(a.id);
+            expect(await t.commits.count({ stageId: 'tall', isMutableHead: true })).toBe(1);
+            expect((await projects.findOne({}))!.stages[1].publishedCommitId).toEqual(
+                new ObjectId(legacy)
+            );
+            expect(await t.commits.findById(legacy)).toEqual(original);
+            const snapshot = version!.snapshots.find((s) => s.stageId === 'tall')!;
+            expect(await t.commits.findById(snapshot.commitId)).toMatchObject({
+                parentId: legacy,
+                content: original!.content
+            });
+            expect(await t.commits.findById(a.id)).toMatchObject({ parentId: snapshot.commitId });
+        })
+);
+test.skipIf(!uri)(
+    'slide-only validation is atomic, restartable and returns the persisted winner',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db, false);
+            const slides = [
+                { ...slide('intro', 'Intro'), program: { kind: 'slide' as const, name: 'Missing' } }
+            ];
+            await t.edit('wide', slides);
+            const saved = (await t.save('No code'))!;
+            expect(saved.sourceCommit).toBeNull();
+            expect(saved.build.status).toBe('failed');
+            expect((await t.versions.findById(saved.id))!.build).toEqual(saved.build);
+            // oxlint-disable-next-line repo/no-direct-db-collection -- simulate a crash in the previous two-step implementation
+            await db
+                .collection('versions')
+                .updateOne(
+                    { _id: new ObjectId(saved.id) },
+                    { $set: { build: { status: 'pending' } } }
+                );
+            const pending = (await t.versions.findById(saved.id))!;
+            const recover = () => ensureBuilt(t.deps, t.repo, pending, [{ slides }]);
+            expect(await Promise.all([recover(), recover()])).toEqual([saved.build, saved.build]);
+            expect(await t.versions.setBuild(saved.id, { status: 'passed' })).toEqual(saved.build);
+            expect(t.build.runs).toBe(0);
+            await t.edit('wide', [slide('intro', 'Fixed')]);
+            expect((await t.save('Fixed'))!.build.status).toBe('passed');
+        })
 );

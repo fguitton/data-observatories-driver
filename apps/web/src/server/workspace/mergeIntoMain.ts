@@ -14,6 +14,7 @@ import { editIndex } from '../yjs/slideIndex';
 import { divergence as codeDivergence, mergeSource } from './git';
 import {
     buildVersion,
+    canvasBuild,
     holding,
     numbers,
     same,
@@ -44,6 +45,7 @@ export type MergeDeps = {
     workspace: WorkspaceDB;
     storage: ObjectStore | null;
     commits: {
+        ensureMainHead: import('@repo/db/collections').CommitsCollection['ensureMainHead'];
         workingSetMatches: import('@repo/db/collections').CommitsCollection['workingSetMatches'];
         findByProjectStage(project: string, stage: string): Promise<Commit[]>;
         readCanvasHead(
@@ -509,7 +511,9 @@ export async function mergeIntoMain(
                                 commitId: ids[i]!
                             })),
                             sourceCommit: (moved ?? mainCode).commit || null,
-                            build: { status: 'pending' }
+                            build: (moved ?? mainCode).commit
+                                ? { status: 'pending' }
+                                : canvasBuild(prepared.map((p) => ({ slides: p.slides })))
                         });
                         await input.record?.(session);
                         return { ids, moved, prepared };
@@ -520,13 +524,15 @@ export async function mergeIntoMain(
         }
     );
     for (const p of prepared) for (const delta of p.deltas) deps.relay(delta);
-    const build = await buildVersion(
-        deps,
-        main,
-        moved ?? mainCode,
-        prepared.map((p) => ({ slides: p.slides }))
-    );
-    if (build.status !== 'pending') await deps.versions.setBuild(versionId, build);
+    if ((moved ?? mainCode).commit) {
+        const build = await buildVersion(
+            deps,
+            main,
+            moved ?? mainCode,
+            prepared.map((p) => ({ slides: p.slides }))
+        );
+        await deps.versions.setBuild(versionId, build);
+    }
     await deps
         .announce({
             project: project.id,

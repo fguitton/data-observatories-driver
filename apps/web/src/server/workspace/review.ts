@@ -1,4 +1,4 @@
-import { matchesSnapshot } from '@repo/db/collections';
+import { versionSlides } from '@repo/db/collections';
 
 import { objectStore } from '~/lib/assetStorage';
 import { checkPrograms, type StageContent } from '~/lib/releaseChecks';
@@ -55,22 +55,10 @@ export async function builtVersion(
     const name = (await publishVersionName(repo.id, commit.stageId, commit.id)) ?? 'This version';
     const version = commit.versionId ? await dbCol.versions.findById(commit.versionId) : null;
     if (!version) throw new WorkspaceError(unversioned(name), 409);
-    if (!matchesSnapshot(version, commit))
-        throw new WorkspaceError('The saved version does not match these slides.', 409);
+    const snapshots = await versionSlides(dbCol.commits, version, commit);
+    if (!snapshots) throw new WorkspaceError('The saved version does not match these slides.', 409);
     if (!version.sourceCommit)
         throw new WorkspaceError('This version has no code. Publish it as slides only.', 409);
-    const snapshots = await Promise.all(
-        version.snapshots.map(async (s) => {
-            const row =
-                s.commitId === commit.id ? commit : await dbCol.commits.findById(s.commitId);
-            if (!row || row.stageId !== s.stageId || !matchesSnapshot(version, row))
-                throw new WorkspaceError(
-                    'A slide snapshot is missing or belongs to a different version.',
-                    409
-                );
-            return row.content;
-        })
-    );
     let reason: WorkspaceError | undefined;
     const build = await ensureBuilt(deps, repo, version, snapshots, (error) => (reason = error));
     if (build.status === 'failed')
