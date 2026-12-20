@@ -78,7 +78,7 @@ jobs:
                   docker compose -f docker-compose.test.yml run --rm mongo-init
                   until docker compose -f docker-compose.test.yml exec -T mongo mongosh --quiet --eval 'db.hello().isWritablePrimary' | grep -q true; do sleep 1; done
 
-            - name: Run unit suite
+            - name: Run unit and migration compatibility suites
               env:
                   LIBRARY_TEST_MONGO: mongodb://127.0.0.1:37017/?replicaSet=rs0&directConnection=true
               run: bun run test:unit

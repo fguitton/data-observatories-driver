@@ -8,6 +8,8 @@ import { planUpgrade, applyUpgrade } from './upgrade';
 import { fixtureRuntime } from './upgradeFixture';
 
 const uri = process.env.VIZZY_TEST_MONGO ?? process.env.LIBRARY_TEST_MONGO;
+if ((process.env.CI || process.env.REQUIRE_MIGRATION_DB) && !uri)
+    throw Error('Set LIBRARY_TEST_MONGO to a disposable replica set');
 function rehearsal(name: string, run: (db: Db) => Promise<void>) {
     test.skipIf(!uri)(
         name,
@@ -281,5 +283,106 @@ rehearsal(
         expect(await bytes(db, 'projects')).toEqual(original);
         expect(await bytes(db, 'config')).toEqual(configBefore);
         expect(await db.collection('vizzyEditingHolds').countDocuments()).toBe(0);
+    }
+);
+
+// A new collection or version must get an explicit historical baseline. Exercise
+// the real persisted migration for every supported starting version, not just a
+// schema constant or a migration function called in isolation.
+rehearsal(
+    'every registered collection migrates its full history and refuses future records',
+    async (db) => {
+        const collections = createCollections(db);
+        const baseline: Record<keyof typeof collections, number> = {
+            projects: 0,
+            commits: 0,
+            versions: 1,
+            assets: 0,
+            audits: 0,
+            devices: 0,
+            walls: 0,
+            ydocs: 0,
+            signageSlideshows: 0
+        };
+        expect(Object.keys(collections).sort()).toEqual(Object.keys(baseline).sort());
+        const stage = { id: 'main', layout, headCommitId: null, publishedCommitId: null };
+        for (const key of Object.keys(collections) as (keyof typeof collections)[]) {
+            const repo = collections[key];
+            const rows = db.collection(repo.collectionName);
+            const supported = repo.currentVersion;
+            const inputs = [];
+            for (let v = baseline[key]; v <= supported; v++) {
+                const common = {
+                    _version: v,
+                    createdAt: v ? 1234 : new Date(1234),
+                    updatedAt: v ? 1234 : new Date(1234),
+                    sentinel: {
+                        id: new ObjectId(),
+                        payload: new BSON.Binary(new Uint8Array([0, 128, 255]))
+                    }
+                };
+                const fixture = {
+                    projects:
+                        v < 2
+                            ? { headCommitId: null, publishedCommitId: null }
+                            : {
+                                  stages: [stage],
+                                  defaultStageId: 'main',
+                                  ...(v >= 3 ? { workspaceVersion: 1 } : {})
+                              },
+                    commits: {
+                        projectId: new ObjectId(),
+                        content: { slides: [] },
+                        ...(v >= 3 ? { stageId: 'main' } : {})
+                    },
+                    versions: { branch: '', snapshots: [], sourceCommit: 'a'.repeat(40) },
+                    assets: { url: 'test.jpg' },
+                    audits: { action: 'STAGE_PUBLISHED' },
+                    devices: { assignedAt: 1234 },
+                    walls: { wallId: 'test-' + v },
+                    ydocs: { scope: 'test-' + v, data: common.sentinel.payload },
+                    signageSlideshows: {
+                        layout,
+                        entries: [],
+                        enabled: false,
+                        ...(v < 3 ? { targetWallIds: ['test'] } : { schedule: [] }),
+                        ...(v >= 2 ? { draft: { entries: [], layout }, liveRevision: 1234 } : {})
+                    }
+                }[key];
+                inputs.push({ ...common, ...fixture });
+            }
+            if (baseline[key] === 0) {
+                const { _version: _ignore, ...absent } = inputs[0]!;
+                await rows.insertOne(absent);
+            }
+            await rows.insertMany(inputs);
+            const original = await bytes(db, repo.collectionName);
+            const count = await rows.countDocuments({ _version: { $ne: supported } });
+            expect(await repo.upgradeSchema()).toBe(count);
+            expect(await bytes(db, repo.collectionName)).toEqual(original);
+            expect(await repo.upgradeSchema(true)).toBe(count);
+            const migrated = await bytes(db, repo.collectionName);
+            expect(await repo.upgradeSchema(true)).toBe(0);
+            expect(await bytes(db, repo.collectionName)).toEqual(migrated);
+            const prior = BSON.deserialize(original).rows;
+            const current = await rows.find().sort({ _id: 1 }).toArray();
+            expect(current.length).toBe(prior.length);
+            current.forEach((row, i) => {
+                expect(row._version).toBe(supported);
+                expect(row.createdAt).toBe(1234);
+                expect(row.sentinel).toEqual(prior[i].sentinel);
+                if (key === 'ydocs') expect(row.data).toEqual(prior[i].data);
+            });
+            const future = await rows.insertOne({ _version: supported + 1 });
+            await assert.rejects(repo.upgradeSchema(true), /unsupported schema/);
+            expect(await rows.findOne({ _id: future.insertedId })).toEqual({
+                _id: future.insertedId,
+                _version: supported + 1
+            });
+            // Replay the pre-upgrade BSON into an empty, separate collection.
+            const rollback = db.collection('rollback_' + key);
+            await rollback.insertMany(prior);
+            expect(await bytes(db, rollback.collectionName)).toEqual(original);
+        }
     }
 );

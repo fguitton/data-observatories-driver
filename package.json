@@ -161,6 +161,7 @@
         "lint:fix": "oxlint --type-aware --type-check --fix",
         "prepare": "husky",
         "test": "bun run test:unit",
+        "test:migrations": "REQUIRE_MIGRATION_DB=1 bun test --conditions=production --timeout 30000 ./packages/db/src/collections ./apps/web/src/server/workspace/legacySettings.test.ts ./apps/web/tests/unit/mapEnvironment.test.ts ./apps/web/tests/unit/slideBackgrounds.test.ts",
         "test:unit": "bun test --conditions=production apps/web/src apps/web/tests/unit packages/db/src",
         "test:e2e": "bunx playwright test --config apps/web/tests/playwright.config.ts",
         "test:ui": "bun run test:e2e application-posture.spec.ts ui-regression.spec.ts project-surfaces.visual.spec.ts surface-smoke.spec.ts public-smoke.spec.ts project-library.spec.ts",
