@@ -5,7 +5,9 @@ import { hasPermission } from '@repo/db/permissions';
  * clear a wall from its page; only an administrator stops a presentation from Studio to show their
  * own project there. Both name the wall and who is presenting before they confirm, end exactly the
  * presentation they were shown, and are recorded in Activity with who stopped whose presentation.
- * A wall a signage loop plays is the operators' to manage, so neither path ends it.
+ * A wall showing a signage loop is the operators' to manage, so neither path ends it. A
+ * presentation started between a loop's times can run past the loop's start (decision 112): the
+ * usual stoppers may end it, and the loop then takes the display at once (decision 120).
  */
 export type StopPath = 'wall' | 'studio';
 
@@ -20,6 +22,8 @@ export interface Presenter {
     /** Who presents from Studio; a Gallery presentation is the room's, with no one person. */
     presenterEmail: string | null;
     presenterName: string | null;
+    /** The loop scheduled on the display now, which plays there once the presentation ends. */
+    loopResumes: string | null;
 }
 
 export interface WallForStop {
@@ -35,8 +39,11 @@ export interface StopSources {
     liveOwner(wallId: string, revision: number): Promise<string | null>;
     personName(email: string): Promise<string | null>;
     projectName(projectId: string): Promise<string | null>;
-    playsSignage(wallId: string): Promise<boolean>;
+    /** The name of the loop whose scheduled time covers now on the display, if any. */
+    loopNow(wallId: string): Promise<string | null>;
     release(wallId: string, revision: number): Promise<boolean>;
+    /** Has the signage runner take the display at once rather than at its next check. */
+    resumeLoop(): void;
     record(entry: {
         actorId: string;
         wallId: string;
@@ -47,6 +54,7 @@ export interface StopSources {
             source: Presenter['source'];
             presenter: string;
             presenterName: string | null;
+            loopResumes: string | null;
         };
     }): Promise<void>;
 }
@@ -62,19 +70,23 @@ export function mayStopPresentation(actor: Actor, via: StopPath): boolean {
     return hasPermission(actor, 'walls.manage');
 }
 
-const SIGNAGE = 'This display plays a signage loop. Take it out of the loop to clear it.';
+const SIGNAGE = 'This display is showing a signage loop. Take it out of the loop to clear it.';
 const CHANGED = 'What this display shows has just changed. Refresh and try again.';
 
 /** What the wall shows and who presents it, or null when it shows nothing a stop may end. */
 export async function presenterOf(wallId: string, sources: StopSources): Promise<Presenter | null> {
-    const wall = await sources.wall(wallId);
+    return describe(await sources.wall(wallId), sources);
+}
+
+async function describe(wall: WallForStop | null, sources: StopSources) {
     if (!wall?.boundProjectId || !wall.boundSource || wall.boundSource === 'signage') return null;
     const revision = wall.bindingRevision ?? 0;
     const email =
         wall.boundSource === 'live' ? await sources.liveOwner(wall.wallId, revision) : null;
-    const [projectName, presenterName] = await Promise.all([
+    const [projectName, presenterName, loopResumes] = await Promise.all([
         sources.projectName(wall.boundProjectId),
-        email ? sources.personName(email) : Promise.resolve(null)
+        email ? sources.personName(email) : Promise.resolve(null),
+        sources.loopNow(wall.wallId)
     ]);
     return {
         wallId: wall.wallId,
@@ -84,8 +96,9 @@ export async function presenterOf(wallId: string, sources: StopSources): Promise
         projectId: wall.boundProjectId,
         projectName,
         presenterEmail: email,
-        presenterName
-    };
+        presenterName,
+        loopResumes
+    } satisfies Presenter;
 }
 
 export async function stopPresentation(
@@ -94,8 +107,9 @@ export async function stopPresentation(
     sources: StopSources
 ): Promise<Presenter> {
     if (!mayStopPresentation(actor, input.via)) throw new PresentationStopRefused('Forbidden');
-    if (await sources.playsSignage(input.wallId)) throw new PresentationStopRefused(SIGNAGE);
-    const presenter = await presenterOf(input.wallId, sources);
+    const wall = await sources.wall(input.wallId);
+    if (wall?.boundSource === 'signage') throw new PresentationStopRefused(SIGNAGE);
+    const presenter = await describe(wall, sources);
     if (!presenter || presenter.revision !== input.revision) throw new Error(CHANGED);
     if (!(await sources.release(presenter.wallId, presenter.revision))) throw new Error(CHANGED);
     await sources.record({
@@ -107,8 +121,10 @@ export async function stopPresentation(
             roomAsked: false,
             source: presenter.source,
             presenter: presenter.presenterEmail ?? 'gallery',
-            presenterName: presenter.presenterName
+            presenterName: presenter.presenterName,
+            loopResumes: presenter.loopResumes
         }
     });
+    if (presenter.loopResumes) sources.resumeLoop();
     return presenter;
 }

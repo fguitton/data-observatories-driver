@@ -1,4 +1,11 @@
-import { actorStorageState, readHarnessManifest, type HarnessManifest } from '../support/harness';
+import {
+    actorStorageState,
+    installDeviceIdentity,
+    readHarnessManifest,
+    waitForCanvasReady,
+    waitForWallBusReady,
+    type HarnessManifest
+} from '../support/harness';
 import { expect, test, type Browser, type Page } from '../support/test';
 
 // Signage schedules (GAL-64, decision 4): which loop plays on which display, and when. An
@@ -134,6 +141,88 @@ test('an operator’s schedule plays on the display at once (GAL-64)', async ({ 
     } finally {
         if (id) await removeLoop(operator, id);
         await operatorContext.close();
+    }
+});
+
+test('a presentation running past its loop’s start is cleared by an operator, and the loop plays at once (decision 120)', async ({
+    browser
+}) => {
+    test.setTimeout(150_000);
+    const manifest = readHarnessManifest();
+    const {
+        ownershipWallId: wallId,
+        editorProjectId,
+        editorCommitId,
+        editorSlideId
+    } = manifest.fixtures;
+    const screenContext = await browser.newContext({ baseURL: manifest.baseUrl });
+    await installDeviceIdentity(screenContext, {
+        kind: 'wall',
+        device: manifest.devices.dev_wall_ownership,
+        wallId
+    });
+    const editorContext = await context(browser, manifest, 'user_editor');
+    const operatorContext = await context(browser, manifest, 'user_operator');
+    const operator = await operatorContext.newPage();
+    const name = `Evening loop ${Date.now()}`;
+    let id: string | null = null;
+    try {
+        const screen = await screenContext.newPage();
+        await screen.goto(`/wall?w=${wallId}&c=0&r=0`);
+        await waitForWallBusReady(screen);
+        id = await loopWithSlides(operator, name, wallId);
+        await operator.getByRole('button', { name: 'Publish loop' }).click();
+        await expect(operator.getByText('Published', { exact: true })).toBeVisible();
+        await operator.goto(`/admin/signage/${id}`);
+        await turnOn(operator);
+
+        // Nothing is scheduled yet, so the editor shows their slide without asking anyone.
+        const editor = await editorContext.newPage();
+        await editor.goto(`/quarry/editor/${editorProjectId}/${editorCommitId}/${editorSlideId}`);
+        await waitForCanvasReady(editor, '#slate canvas');
+        await editor.locator('button[title="Show on display"]').click();
+        const wall = editor.getByRole('button', { name: new RegExp(WALL) });
+        await wall.click();
+        const live = editor.getByText(`LIVE on ${WALL}`);
+        const offline = editor.getByText(
+            'No screens are connected. Click again to show on this display anyway; it appears when the screens come back.'
+        );
+        await expect(live.or(offline)).toBeVisible({ timeout: 15_000 });
+        if (await offline.isVisible()) await wall.click();
+        await expect(live).toBeVisible({ timeout: 15_000 });
+
+        // The loop's time starts while the presentation runs: the presentation keeps the display.
+        await addAllDay(operator);
+        await expect(
+            operator.getByText('Schedule saved. The displays follow it now.')
+        ).toBeVisible();
+        await operator.goto(`/admin/walls/${wallId}`);
+        await expect(startedFrom(operator)).not.toHaveText('Signage loop');
+        await expect(live).toBeVisible();
+
+        // An operator may still end it, and the loop takes the display straight away.
+        await operator.getByRole('button', { name: `Actions for ${WALL}` }).click();
+        await operator.getByRole('menuitem', { name: 'Clear what it shows' }).click();
+        const confirm = operator.getByRole('alertdialog', { name: `Clear what ${WALL} shows?` });
+        await expect(confirm).toContainText(
+            `The ${name} loop is scheduled now and plays on it straight away.`
+        );
+        await confirm.getByRole('button', { name: 'Clear display' }).click();
+        await expect(operator.getByText(`The ${name} loop plays on ${WALL} again`)).toBeVisible();
+        await expect(live).toBeHidden({ timeout: 15_000 });
+        await expect(startedFrom(operator)).toHaveText('Signage loop', { timeout: 15_000 });
+
+        // The loop itself is the operators' to take out of the loop, not to clear.
+        await operator.getByRole('button', { name: `Actions for ${WALL}` }).click();
+        await expect(
+            operator.getByRole('menuitem', { name: 'A signage loop controls this display' })
+        ).toBeDisabled();
+        await operator.keyboard.press('Escape');
+    } finally {
+        if (id) await removeLoop(operator, id);
+        await operatorContext.close();
+        await editorContext.close();
+        await screenContext.close();
     }
 });
 
