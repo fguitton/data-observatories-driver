@@ -143,7 +143,15 @@ async function main() {
         if (!existsSync(home + '/studio.env')) throw Error('Run vizzy setup first');
         const text = read(command === 'rollback' ? home + '/previous' : release);
         if (command === 'activate') await syncStorage(home);
-        await activate(home, text);
+        await activate(
+            home,
+            text,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            command === 'rollback'
+        );
         console.log('Active release', text.split('\n')[0]);
         return;
     }

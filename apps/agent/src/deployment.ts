@@ -14,6 +14,14 @@ import { isIPv4, createConnection } from 'node:net';
 import { dirname } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
+import { MongoClient } from 'mongodb';
+
+import {
+    readInstallation,
+    installationVersion,
+    compatible,
+    type Installation
+} from '../../../packages/db/src/installation';
 import { exchangeChannel, hello, socketPath, readStatus } from '../../../packages/runtime-protocol';
 
 export const home = '/var/lib/vizzy';
@@ -222,6 +230,52 @@ export function serviceNames(dir: string) {
         : services;
 }
 export const systemctl = (...args: string[]) => run('systemctl', '--user', ...args);
+async function stateOf(dir: string) {
+    const client = new MongoClient(parse(read(dir + '/studio.env')).SERVER_DATABASE_URL!, {
+        serverSelectionTimeoutMS: 5000
+    });
+    try {
+        return await readInstallation(client.db());
+    } finally {
+        await client.close();
+    }
+}
+
+export function checkTransition(row: Installation | null, labels: string[], rollback: boolean) {
+    if (labels.length !== 2 || labels.some((label) => label !== String(installationVersion)))
+        throw Error('Install a compatible Studio and worker image pair before activation.');
+    if (rollback && !compatible(row))
+        throw Error('Rollback requires a verified compatible installation.');
+    if (row && (row.target !== installationVersion || row.version > installationVersion))
+        throw Error('Incompatible database. Restore a matching backup before switching binaries.');
+}
+
+async function checkImages(dir: string, text: string, rollback: boolean) {
+    const labels = images(text)
+        .slice(0, 2)
+        .map((ref) => {
+            const result = spawnSync(
+                'podman',
+                [
+                    'image',
+                    'inspect',
+                    '--format',
+                    '{{ index .Labels "io.vizzy.installation-version" }}',
+                    ref
+                ],
+                { encoding: 'utf8' }
+            );
+            if (result.status !== 0) throw Error('Cannot verify image compatibility.');
+            return result.stdout.trim();
+        });
+    checkTransition(await stateOf(dir), labels, rollback);
+}
+
+function stopFailed(dir: string) {
+    systemctl('stop', ...serviceNames(dir));
+    units(dir);
+    systemctl('daemon-reload');
+}
 export async function install(dir: string, text?: string) {
     if (!text || !images(text)[2]) {
         if (existsSync(dir + '/.config/systemd/user/' + supervisor)) systemctl('stop', supervisor);
@@ -233,7 +287,7 @@ export async function install(dir: string, text?: string) {
     if (runtime) systemctl('restart', supervisor);
     systemctl('restart', ...services);
     const address = parse(read(dir + '/studio.env')).VIZZY_CLUSTER_HOST;
-    const deadline = Date.now() + 120000;
+    let deadline = Date.now() + 120000;
     let error: unknown;
     while (Date.now() < deadline) {
         try {
@@ -263,6 +317,11 @@ export async function install(dir: string, text?: string) {
             return;
         } catch (e) {
             error = e;
+            if (Date.now() + 10000 >= deadline) {
+                const row = await stateOf(dir);
+                if (row?.owner && row.until && row.until.getTime() > Date.now())
+                    deadline = Date.now() + 120000;
+            }
             await delay(2000);
         }
     }
@@ -274,19 +333,33 @@ export async function activate(
     apply = install,
     ensure = (ref: string) => {
         if (spawnSync('podman', ['image', 'exists', ref]).status !== 0) run('podman', 'pull', ref);
-    }
+    },
+    check = checkImages,
+    stop = stopFailed,
+    rollback = false
 ) {
     const active = dir + '/active';
     const old = existsSync(active) ? read(active) : undefined;
     for (const ref of images(text)) ensure(ref);
+    await check(dir, text, rollback);
     try {
         await apply(dir, text);
         if (old && old !== text) save(dir + '/previous', old);
         save(active, text);
     } catch (e) {
-        console.error('Activation failed. Restoring previous deployment.');
-        if (!old) spawnSync('systemctl', ['--user', 'stop', ...services]);
-        await apply(dir, old);
+        // Stop the failed writer before checking whether the previous binary is safe.
+        stop(dir);
+        if (old && old !== text) {
+            try {
+                await check(dir, old, true);
+            } catch (cause) {
+                throw new AggregateError(
+                    [e, cause],
+                    'Activation failed. Services stopped. Resume the upgrade or restore matching data before rollback.'
+                );
+            }
+            await apply(dir, old);
+        }
         throw e;
     }
 }

@@ -3,7 +3,15 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, statSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 
-import { activate, configure, read, units, discover, images } from '../src/deployment';
+import {
+    checkTransition,
+    activate,
+    configure,
+    read,
+    units,
+    discover,
+    images
+} from '../src/deployment';
 
 const refs = ['studio', 'image-worker', 'runtime'].map(
     (name) => 'ghcr.io/test/vizzy-' + name + '@sha256:' + '1'.repeat(64)
@@ -35,9 +43,23 @@ test('activation restores the previous pair, supports legacy releases and keeps 
         const unit = dir + '/.config/containers/systemd/vizzy-studio.container';
         const service = dir + '/.config/systemd/user/vizzy-supervisor.service';
         const legacy = first.slice(0, first.lastIndexOf('\n'));
-        await activate(dir, legacy, apply, ensure);
+        await activate(
+            dir,
+            legacy,
+            apply,
+            ensure,
+            async () => {},
+            () => {}
+        );
         expect(existsSync(service)).toBeFalse();
-        await activate(dir, first, apply, ensure);
+        await activate(
+            dir,
+            first,
+            apply,
+            ensure,
+            async () => {},
+            () => {}
+        );
         expect(read(unit)).toContain('StopTimeout=60');
         expect(read(unit)).toContain('TimeoutStopSec=90');
         expect(read(unit)).toContain('192.0.2.5:43100:43100');
@@ -51,14 +73,30 @@ test('activation restores the previous pair, supports legacy releases and keeps 
                     units(path, text);
                     if (text === next) throw Error('unhealthy');
                 },
-                ensure
+                ensure,
+                async () => {},
+                () => {}
             ),
             /unhealthy/
         );
         expect(read(dir + '/active')).toBe(first);
         expect(read(dir + '/previous')).toBe(legacy);
-        await activate(dir, next, apply, ensure);
-        await activate(dir, read(dir + '/previous'), apply, ensure);
+        await activate(
+            dir,
+            next,
+            apply,
+            ensure,
+            async () => {},
+            () => {}
+        );
+        await activate(
+            dir,
+            read(dir + '/previous'),
+            apply,
+            ensure,
+            async () => {},
+            () => {}
+        );
         expect(read(dir + '/active')).toBe(first);
         expect(read(dir + '/previous')).toBe(next);
     } finally {
@@ -86,4 +124,22 @@ test('setup validates the tile backend before saving either environment', () => 
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
+});
+
+test('activation and rollback refuse unknown images and partial database upgrades', () => {
+    const labels = ['1', '1'];
+    const ready = {
+        _id: 'studio' as const,
+        phase: 'ready' as const,
+        target: 1,
+        version: 1,
+        updatedAt: new Date()
+    };
+    checkTransition(ready, labels, true);
+    checkTransition(null, labels, false);
+    for (const phase of ['checking', 'applying', 'verifying', 'blocked'] as const)
+        expect(() => checkTransition({ ...ready, phase }, labels, true)).toThrow();
+    expect(() => checkTransition(null, labels, true)).toThrow();
+    expect(() => checkTransition({ ...ready, version: 2 }, labels, false)).toThrow();
+    expect(() => checkTransition(ready, ['1', ''], false)).toThrow();
 });
