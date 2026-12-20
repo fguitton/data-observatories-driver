@@ -31,7 +31,10 @@ function compose(action) {
     });
 }
 compose('stop');
-execFileSync(process.execPath, ['tooling/testing/seed.mjs'], { stdio: 'inherit' });
+execFileSync(process.execPath, ['tooling/testing/seed.mjs'], {
+    stdio: 'inherit',
+    env: { ...process.env, TEST_SMTP_HOST: 'mail' }
+});
 compose('start');
 await waitForWeb();
 process.exit(0);

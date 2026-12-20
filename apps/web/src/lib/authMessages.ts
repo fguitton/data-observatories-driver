@@ -21,6 +21,8 @@ export function authFailureMessage(step: AuthStep, error: AuthFailure): string {
         if (code === 'TOO_MANY_ATTEMPTS') return 'Too many tries with this code. Send a new one.';
         return "We couldn't check the code. Try again.";
     }
+    if (code === 'OTP_UNAVAILABLE')
+        return 'We couldn’t send your sign-in email. Try again later or contact an administrator.';
     if (error?.status === 429 || /^Too many /.test(error?.message ?? ''))
         return 'Too many codes were requested. Wait a few minutes, then try again.';
     return "We couldn't send a code. Try again.";

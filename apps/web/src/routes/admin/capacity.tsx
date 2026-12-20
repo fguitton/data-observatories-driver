@@ -127,6 +127,16 @@ function Capacity() {
                 title="Capacity"
                 description="How busy Vizzy’s servers are: project code, connected screens and controllers, and how display images are delivered. Use it to investigate slow or failing displays."
             />
+            {h?.mail && (
+                <output className="block text-sm">
+                    Sign-in email on this gateway · {new Date(h.mail.at).toLocaleString()} ·{' '}
+                    {h.mail.delivered
+                        ? 'Mail server accepted the last message.'
+                        : 'Delivery failed. Check the mail settings and server connection.'}{' '}
+                    {h.mail.shared &&
+                        'Sign-ins share one rate limit because the client address is unavailable.'}
+                </output>
+            )}
             {isRefetchError && (
                 <Notice state="delayed" retry={() => void refetch()}>
                     Showing the last successful sample.

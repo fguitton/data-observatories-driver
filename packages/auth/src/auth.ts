@@ -11,6 +11,7 @@ import { render } from 'react-email';
 
 import { accountAdmin } from './accountRoles';
 import { allowedDomains } from './allowedDomains';
+import { dispatchCode, handleSignIn, peerHeader } from './dispatch';
 import { buildAllowedHosts, buildTrustedOrigins } from './origins';
 import { createSmtpTransport } from './smtp';
 
@@ -29,31 +30,6 @@ const development = env.NODE_ENV !== 'production';
 const safeAllowedHosts = buildAllowedHosts(allowedHosts, env.VITE_BASE_URL, development);
 const trustedOriginSeeds = buildTrustedOrigins(trustedOrigins, env.VITE_BASE_URL, development);
 
-async function sendAuthEmail(input: {
-    to: string;
-    subject: string;
-    html: string;
-    fallbackLog: string;
-}) {
-    try {
-        const smtp = await getSmtpConfig();
-        if (!smtp) {
-            console.warn(`[AuthMail] SMTP config missing in DB. ${input.fallbackLog}`);
-            return;
-        }
-
-        const transporter = await createSmtpTransport(smtp);
-
-        await transporter.sendMail({
-            from: smtp.from,
-            to: input.to,
-            subject: input.subject,
-            html: input.html
-        });
-    } catch (err) {
-        console.error('[AuthMail] send failed', err, input.fallbackLog);
-    }
-}
 const otpRateLimitMap = new Map<string, number[]>();
 const OTP_WINDOW_MS = 5 * 60 * 1000;
 const OTP_MAX_PER_WINDOW = 3;
@@ -118,59 +94,8 @@ function checkOtpGlobalRateLimit(): boolean {
     return true;
 }
 
-function getClientIpFromAuthContext(ctx: unknown): string {
-    if (!ctx || typeof ctx !== 'object') return 'unknown';
-    const c = ctx as {
-        headers?: Headers | Record<string, unknown>;
-        request?: { headers?: Headers | Record<string, unknown> };
-    };
-    const rawHeaders = c.headers ?? c.request?.headers;
-    if (!rawHeaders) return 'unknown';
-
-    if (typeof (rawHeaders as Headers).get === 'function') {
-        const h = rawHeaders as Headers;
-        const cf = h.get('cf-connecting-ip');
-        if (cf) return cf.trim();
-        const realIp = h.get('x-real-ip');
-        if (realIp) return realIp.trim();
-        const xff = h.get('x-forwarded-for');
-        if (xff) {
-            const parts = xff
-                .split(',')
-                .map((s) => s.trim())
-                .filter(Boolean);
-            const candidate = parts[parts.length - 1];
-            if (candidate) return candidate;
-        }
-        return 'unknown';
-    }
-
-    const rec = rawHeaders as Record<string, unknown>;
-    const pick = (name: string): string | null => {
-        const val = rec[name] ?? rec[name.toLowerCase()];
-        if (typeof val === 'string') return val.trim();
-        if (Array.isArray(val) && typeof val[0] === 'string') return val[0].trim();
-        return null;
-    };
-
-    const cf = pick('cf-connecting-ip');
-    if (cf) return cf;
-    const realIp = pick('x-real-ip');
-    if (realIp) return realIp;
-    const xff = pick('x-forwarded-for');
-    if (xff) {
-        const parts = xff
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean);
-        const candidate = parts[parts.length - 1];
-        if (candidate) return candidate;
-    }
-
-    return 'unknown';
-}
-
-export const auth = betterAuth({
+const core = betterAuth({
+    advanced: { ipAddress: { ipAddressHeaders: [peerHeader] } },
     baseURL: {
         allowedHosts: safeAllowedHosts,
         fallback: safeAllowedHosts[0]
@@ -228,47 +153,26 @@ export const auth = betterAuth({
         allowedDomains(db),
         ...(env.NODE_ENV === 'test' ? [testUtils()] : []),
         emailOTP({
-            sendVerificationOTP: async ({ email, otp, type }, ctx) => {
-                if (env.NODE_ENV !== 'test') {
-                    if (!checkOtpRateLimit(email)) {
-                        console.warn(`[Auth] OTP dispatch rate limited for email: ${email}`);
-                        throw new Error(
-                            'Too many OTP requests for this email. Please wait a few minutes before trying again.'
-                        );
+            sendVerificationOTP: async ({ email, otp }) =>
+                dispatchCode(
+                    (ip) =>
+                        env.NODE_ENV === 'test' ||
+                        (checkOtpRateLimit(email) &&
+                            checkOtpIpRateLimit(ip) &&
+                            checkOtpGlobalRateLimit()),
+                    async () => {
+                        const smtp = await getSmtpConfig();
+                        if (!smtp) throw Error('SMTP configuration missing');
+                        const transport = await createSmtpTransport(smtp);
+                        const html = await render(OtpEmail({ otp }));
+                        await transport.sendMail({
+                            from: smtp.from,
+                            to: email,
+                            subject: 'Your Vizzy Studio sign-in code',
+                            html
+                        });
                     }
-                    const ip = getClientIpFromAuthContext(ctx);
-                    if (env.NODE_ENV === 'production' && (!ip || ip === 'unknown')) {
-                        console.warn(
-                            '[Auth] OTP dispatch rejected: unknown client IP in production'
-                        );
-                        throw new Error(
-                            'Unable to verify client IP address for security. Please try again later.'
-                        );
-                    }
-                    if (!checkOtpIpRateLimit(ip)) {
-                        console.warn(`[Auth] OTP dispatch rate limited for IP: ${ip}`);
-                        throw new Error(
-                            'Too many OTP requests from this IP address. Please wait a few minutes before trying again.'
-                        );
-                    }
-                    if (!checkOtpGlobalRateLimit()) {
-                        console.warn('[Auth] OTP dispatch global rate limit reached');
-                        throw new Error(
-                            'Too many OTP requests overall. Please wait a minute before trying again.'
-                        );
-                    }
-                }
-                const html = await render(OtpEmail({ otp }));
-                await sendAuthEmail({
-                    to: email,
-                    subject: 'Your Vizzy Studio sign-in code',
-                    html,
-                    fallbackLog:
-                        env.NODE_ENV === 'production'
-                            ? `OTP to ${email} (${type})`
-                            : `OTP to ${email} : ${otp} (${type})`
-                });
-            }
+                )
         }),
         tanstackStartCookies()
     ],
@@ -281,3 +185,5 @@ export const auth = betterAuth({
         }
     }
 });
+
+export const auth = { ...core, handler: (request: Request) => handleSignIn(request, core.handler) };

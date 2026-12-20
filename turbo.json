@@ -63,6 +63,7 @@
         "SOURCE_VERSION",
         "PROD",
         "TEST_BASE_URL",
+        "TEST_SMTP_HOST",
         "TEST_SECOND_GATEWAY",
         "TEST_WORKSPACE_RUNNER",
         "LIBRARY_TEST_MONGO",

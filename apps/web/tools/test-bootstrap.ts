@@ -22,7 +22,7 @@ export async function markBootstrapComplete(db: Db, now: number) {
             version: 1
         },
         ...Object.entries({
-            'smtp.host': '127.0.0.1',
+            'smtp.host': process.env.TEST_SMTP_HOST || '127.0.0.1',
             'smtp.port': 1025,
             'smtp.user': 'local',
             'smtp.pass': 'local',

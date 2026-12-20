@@ -70,6 +70,16 @@ export function facilityAttention(
             to: { to: '/admin/capacity' },
             action: 'Investigate'
         });
+    if (health.data?.mail?.delivered === false)
+        items.push({
+            group: 'execution',
+            id: 'sign-in-mail',
+            level: 'error',
+            title: 'Sign-in email failed',
+            body: 'Check the mail settings and connection on this gateway.',
+            to: { to: '/admin/capacity' },
+            action: 'Investigate'
+        });
     const stopped = health.data?.stopped ?? [];
     if (stopped.length)
         items.push({

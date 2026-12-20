@@ -1,3 +1,5 @@
+import { signInHealth } from '@repo/auth/dispatch';
+
 import { dbCol } from '~/server/collections';
 
 import { compile } from './build';
@@ -34,7 +36,7 @@ async function stoppedPrograms() {
 async function check() {
     const mode = executionMode();
     const { free } = runtimeSlots();
-    const engine = await stoppedPrograms();
+    const engine = { ...(await stoppedPrograms()), mail: signInHealth() };
     if (!free) return { mode, free, ...engine, state: 'busy' };
     try {
         const bundle = await compile(

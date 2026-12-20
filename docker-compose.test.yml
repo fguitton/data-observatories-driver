@@ -1,6 +1,15 @@
 name: vizzy-studio-test
 
 services:
+    mail:
+        image: axllent/mailpit:v1.35.1
+        command: ['--smtp-auth-accept-any', '--smtp-auth-allow-insecure']
+        networks:
+            - vizzy_network
+        ports:
+            - '127.0.0.1:29654:1025'
+            - '127.0.0.1:29655:8025'
+
     external-site:
         image: oven/bun:1.4.5
         command: ['bun', 'run', '/fixture/server.mjs']
