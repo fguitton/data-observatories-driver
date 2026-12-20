@@ -6,8 +6,10 @@ import type { Db, ObjectId } from 'mongodb';
 import sharp from 'sharp';
 
 import { assetKey, type ObjectStore } from '../lib/assetStorage';
+import { checkImage } from '../lib/jobs/mediaIntegrity';
 import { publishTiles } from '../lib/jobs/publishTiles';
 import { verifiedCopy } from '../lib/verifiedCopy';
+import { checkSource } from './legacySource';
 import { pyramidPlan } from './tileRetention';
 
 async function regular(path: string) {
@@ -43,9 +45,10 @@ export async function importLegacyAssets(
         assetKey(name);
         return join(directory, name);
     }
-    async function original(name: string) {
+    async function original(name: string, inspect: (path: string) => Promise<void> = checkImage) {
         const path = pathFor(name);
         if (!(await regular(path))) throw Error('Missing local file ' + name);
+        await inspect(path);
         await copy(assetKey(name), Bun.file(path));
         return path;
     }
@@ -59,7 +62,7 @@ export async function importLegacyAssets(
         last = asset._id;
         await check();
         try {
-            const file = await original(asset.url);
+            const file = await original(asset.url, (path) => checkSource(path, asset));
             const source = asset.previewUrl ? await original(asset.previewUrl) : file;
             const ext = extname(asset.url);
             for (const width of new Set<number>(asset.sizes ?? [])) {
@@ -67,8 +70,16 @@ export async function importLegacyAssets(
                     throw Error('Invalid image variant');
                 const name = asset.url.slice(0, -ext.length) + '_' + width + '.webp';
                 if (await regular(pathFor(name))) {
-                    await original(name);
-                    continue;
+                    const valid = await checkImage(pathFor(name)).then(
+                        () => true,
+                        () => false
+                    );
+                    if (valid) {
+                        await copy(assetKey(name), Bun.file(pathFor(name)));
+                        continue;
+                    }
+                    if (asset.mediaIndex || asset.deepZoom)
+                        throw Error('Corrupt protected variant ' + name);
                 }
                 const meta = await sharp(source).metadata();
                 // WebP uploads use the original for the full width.

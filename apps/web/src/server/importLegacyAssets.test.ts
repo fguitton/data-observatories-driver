@@ -66,7 +66,19 @@ test.skipIf(!uri)(
             await mkdir(dir);
             await writeFile(join(dir, 'photo.png'), original);
             await writeFile(join(dir, 'unrelated.bin'), 'private');
-            await assets.insertOne({ _version: 1, url: 'photo.png', sizes: [16] });
+            await assets.insertOne({
+                _version: 1,
+                url: 'photo.png',
+                size: original.length,
+                sizes: [16]
+            });
+            await writeFile(join(dir, 'photo.png'), original.subarray(0, 12));
+            await assert.rejects(start(), /Cannot migrate library asset/);
+            expect(objects.size).toBe(0);
+            await writeFile(join(dir, 'photo.png'), Buffer.alloc(original.length));
+            await assert.rejects(start(), /Cannot migrate library asset/);
+            expect(objects.size).toBe(0);
+            await writeFile(join(dir, 'photo.png'), original);
             const plan = await planUpgrade(db, undefined, runtime);
             expect(plan.mediaImport).toMatchObject({ assets: 1, missing: 2, rebuilt: 1 });
             expect(objects.size).toBe(0);
@@ -77,12 +89,12 @@ test.skipIf(!uri)(
             expect(await destination()).toBeNull();
             expect(objects.get(key)).toEqual(Buffer.alloc(original.length));
             objects.delete(key);
-            await assets.insertOne({ _version: 1, url: 'clip.mp4', previewUrl: 'clip.jpg' });
-            await writeFile(join(dir, 'clip.mp4'), 'only surviving video');
+            await assets.insertOne({ _version: 1, url: 'second.png', previewUrl: 'poster.png' });
+            await writeFile(join(dir, 'second.png'), original);
             await assert.rejects(start(), /Cannot migrate library asset/);
             expect(await destination()).toBeNull();
             expect(objects.get(key)).toEqual(original);
-            await writeFile(join(dir, 'clip.jpg'), 'poster');
+            await writeFile(join(dir, 'poster.png'), original);
 
             const id = new ObjectId();
             const sourceId = 'img_' + id + '_v1';
@@ -93,8 +105,8 @@ test.skipIf(!uri)(
                 deepZoomJobId: String(id),
                 deepZoom: {
                     status: 'ready',
-                    width: 20,
-                    height: 20,
+                    width: 32,
+                    height: 12,
                     schemaVersion: 1,
                     tiles: { format: 'webp', tileSize: 512, sourceId, maxZoom: 0 }
                 }
@@ -123,8 +135,8 @@ test.skipIf(!uri)(
             await Promise.all([start(), start()]);
             expect((await destination())?.value).toMatch(/^s3:/);
             expect(objects.get('/test/tiles/' + sourceId + '/0/0/0.webp')).toEqual(tile);
-            expect(objects.get('/test/assets/clip.mp4')?.toString()).toBe('only surviving video');
-            expect(objects.get('/test/assets/clip.jpg')?.toString()).toBe('poster');
+            expect(objects.get('/test/assets/second.png')).toEqual(original);
+            expect(objects.get('/test/assets/poster.png')).toEqual(original);
             expect((await sharp(objects.get('/test/assets/photo_16.webp')).metadata()).width).toBe(
                 16
             );
