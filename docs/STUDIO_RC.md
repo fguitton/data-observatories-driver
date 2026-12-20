@@ -25,6 +25,8 @@ Keep #201 in draft. The fixes below postdate the signed candidate. Record the te
 
 ### Upgrade rehearsal and review
 
+The follow-up migration rehearsal used a disposable copy of 34 development collections and 39 non-default indexes. Apply converted nine eligible working copies, left seven saved commits with legacy backgrounds intact, and preserved all 26 backgrounds across 60 slides. A second apply made no changes. Restoring the original BSON and indexes into an empty target passed. The permanent [compatibility suite](DEVELOPMENT.md#migration-compatibility) also exercises historical schemas absent from that copy. Repeat with the production backup and the exact build before qualification.
+
 The post-RC5 upgrade checks include the main signage index and two enabled loops, publication and version integrity, concurrent saves and recovery of interrupted validation. Repeat the [offline upgrade](OPERATIONS.md#offline-upgrade) with the exact candidate and a complete site backup. Check `accessReview` with the operator. In the development rehearsal three of four accounts gained the ability to edit loops they own or collaborate on. Confirm site grants independently. Keep physical qualification and rollback sign-off open.
 
 On 20 December 2026 an isolated copy of all 34 development collections and 39 non-default indexes passed dry run, apply, replay and restoration into an empty database. Eight legacy publications were inventoried. Saved content was unchanged. A second rehearsal used main’s actual signage repository and index, interrupted migration after one conversion and resumed with the remaining three loops. These checks cover MongoDB. Verify the site object store, original binaries and external services separately.

@@ -177,3 +177,23 @@ Run `bun run test:unit` and `bun run lint`. Install Chromium with `bunx playwrig
 For the managed development database only, pass an explicit array of approved public WSS bindings over stdin with **bun run dev:import bitcoin --inputs**. The Bitcoin README contains the transaction and relay array. In PowerShell copy only that JSON array to the clipboard and run **Get-Clipboard -Raw | bun run dev:import bitcoin --inputs**. No input is enabled by a normal import. Never paste API keys into the catalogue. Only enable sources you trust the gateway to reach.
 
 The command merges into the normal configuration collection and grants only the named development project access. It refuses conflicting definitions, revoked grants and more than four total inputs. An identical rerun leaves grants unchanged. Project import and feed setup are separate transactions. A feed conflict leaves the imported private draft intact. Review or revoke grants in Runtime → Tasks and feeds. Import does not publish the project or launch a wall.
+
+## Migration compatibility
+
+Use a disposable MongoDB replica set. Start the test database from the repository root with
+`docker compose -f docker-compose.test.yml run --rm mongo-init`. Wait for a writable primary.
+Set `LIBRARY_TEST_MONGO` to `mongodb://127.0.0.1:37017/?replicaSet=rs0&directConnection=true`
+in the test shell. Leave `VIZZY_TEST_MONGO` unset so it cannot override that target.
+
+Run `bun run test:migrations`. This command fails without a test database. The same tests
+run as part of the CI unit job. They create uniquely named databases and drop them after use.
+Stop the test stack with `docker compose -f docker-compose.test.yml down` if you started it.
+
+When adding a collection, update the baseline in
+[the compatibility suite](../packages/db/src/collections/migrationCompatibility.db.test.ts).
+Start with the earliest real schema. Include unversioned rows where applicable. Add a real
+fixture for each structural change and assert the converted values as well as the schema marker.
+The matrix checks every step, dry-run stability, repeated apply, future versions and BSON replay.
+Additional tests cover audit expiry, format identity, background conversion, invalid slides,
+configuration refusals and Git import races. A site-specific [upgrade rehearsal](OPERATIONS.md#offline-upgrade)
+is still required for retained objects, actual indexes, sign-in, worker access and playback.

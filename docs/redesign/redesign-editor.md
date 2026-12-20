@@ -118,13 +118,10 @@ it hides the panel (within 0.01 px from the panes' fractional widths).
 - _Background style_ is no longer a layer kind: gone from the layers list and the inspector, and
   send to back no longer stops above it. The slide's `program` field now holds either a screen
   program (`kind: 'slide'`) or a built-in (`kind: 'builtin'`).
-- Stored commits are moved once by `apps/web/tools/move-slide-backgrounds.ts` (a dry run unless
-  `--apply`; it lists each commit and counts commits and slides). A visible background-style layer
-  becomes the slide's built-in background, hidden ones are dropped, and a slide that already runs a
-  screen program keeps it. A rewritten working copy drops the canvas checkpoints of those slides
-  and its undo history. Readers accept only the moved format; there is no conversion on read.
-  Harness and development fixtures are regenerated with slide backgrounds. Not yet run on any
-  database.
+- The [offline upgrade](../OPERATIONS.md#offline-upgrade) moves visible background layers into
+  built-in slide programs on eligible working copies. Ambiguous settings require review.
+  Saved slide content stays immutable and converts on read. Restoring a working copy from the
+  original backup also restores its pre-conversion undo history and checkpoints.
 - _Add from Code_ shares the screen program fields with the Slide tab.
 - Checked in the built-in browser: picking Waves shows its still, a seed change persists after
   reload, and a slide that had an old style layer came back with an I pattern background. Unit
