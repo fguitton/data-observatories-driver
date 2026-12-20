@@ -182,7 +182,25 @@ async function releaseCandidates(db: Db, session?: ClientSession): Promise<Relea
                         'changes.publishedCommitId': { $type: 'string' }
                     }
                 },
-                { $group: { _id: '$changes.publishedCommitId', at: { $min: '$createdAt' } } }
+                {
+                    $group: {
+                        _id: '$changes.publishedCommitId',
+                        at: {
+                            $min: {
+                                $convert: {
+                                    input: {
+                                        $cond: [
+                                            { $eq: [{ $type: '$createdAt' }, 'string'] },
+                                            { $toDate: '$createdAt' },
+                                            '$createdAt'
+                                        ]
+                                    },
+                                    to: 'long'
+                                }
+                            }
+                        }
+                    }
+                }
             ],
             { session }
         )

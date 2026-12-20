@@ -117,7 +117,7 @@ export type MovedBackgrounds = {
 };
 
 /** Ids of commits that are or were published, pinned by a workspace release or bound to a wall. */
-async function protectedCommits(db: Db) {
+async function protectedCommits(db: Db, clearLegacyLive: boolean) {
     const ids = new Set<string>();
     const add = (id: unknown) => {
         if (typeof id === 'string' || id instanceof ObjectId) ids.add(String(id));
@@ -137,9 +137,23 @@ async function protectedCommits(db: Db) {
         .collection<{ _id: string }>('workspaceReleases')
         .find({}, { projection: { _id: 1 } }))
         add(release._id);
-    for await (const wall of db
-        .collection('walls')
-        .find({ boundCommitId: { $nin: [null, ''] } }, { projection: { boundCommitId: 1 } }))
+    for await (const wall of db.collection('walls').find(
+        {
+            boundCommitId: { $nin: [null, ''] },
+            ...(clearLegacyLive
+                ? {
+                      $nor: [
+                          {
+                              bindingRevision: { $exists: false },
+                              boundProjectId: { $ne: null },
+                              boundSource: 'live'
+                          }
+                      ]
+                  }
+                : {})
+        },
+        { projection: { boundCommitId: 1 } }
+    ))
         add(wall.boundCommitId);
     for await (const audit of db
         .collection('audits')
@@ -166,9 +180,13 @@ export function projectSlides(row: Document): Document {
 }
 
 /** Offline conversion of unambiguous working copies. All saved versions, including unaudited history, stay immutable. */
-export async function moveStoredBackgrounds(db: Db, apply: boolean): Promise<MovedBackgrounds[]> {
+export async function moveStoredBackgrounds(
+    db: Db,
+    apply: boolean,
+    clearLegacyLive = false
+): Promise<MovedBackgrounds[]> {
     const commits = db.collection('commits');
-    const kept = await protectedCommits(db);
+    const kept = await protectedCommits(db, clearLegacyLive);
     const moved: MovedBackgrounds[] = [];
     for await (const row of commits.find({ 'content.slides.layers.type': 'background' })) {
         const plan = moveCommitBackgrounds(row);

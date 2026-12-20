@@ -170,8 +170,15 @@ export async function inspectSignage(
 export async function inspectSlides(db: Db, failures: string[]) {
     for await (const row of db
         .collection('commits')
-        .find({}, { projection: { content: 1, projectId: 1 } })) {
+        .find({}, { projection: { content: 1, projectId: 1, contentRevision: 1 } })) {
         const where = 'commit ' + String(row._id) + ' in ' + String(row.projectId);
+        if (
+            row.contentRevision !== undefined &&
+            (!Number.isSafeInteger(row.contentRevision) ||
+                row.contentRevision < 0 ||
+                row.contentRevision >= Number.MAX_SAFE_INTEGER)
+        )
+            failures.push('Invalid content revision on ' + where);
         const slides = row.content?.slides;
         if (!Array.isArray(slides) || slides.some((s) => !s || !Array.isArray(s.layers))) {
             failures.push('Invalid slide list on ' + where);

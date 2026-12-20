@@ -1,8 +1,10 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { inspectMedia, recordMediaFailures } from './upgradeMedia';
 export { recordMediaFailures };
 import { type Db, type Document, ObjectId } from 'mongodb';
 
-import { StageLayout } from '../schema';
+import { StageLayout, stageLayoutsEqual } from '../schema';
 import { ALLOWED_DOMAINS_KEY, parseAllowedDomains } from '../signIn';
 import { createCollections, numberExistingReleases, moveStoredBackgrounds } from './index';
 import { RolesCollection } from './roles.collection';
@@ -227,7 +229,8 @@ async function checkReferences(db: Db) {
         id: unknown,
         stage?: string,
         slide?: string,
-        publication = false
+        publication = false,
+        wall?: Document
     ) {
         const key = String(id);
         const found =
@@ -252,17 +255,42 @@ async function checkReferences(db: Db) {
             (slide && !found.content?.slides?.some((s: Document) => s.id === slide))
         )
             failures.push('Unresolved reference ' + key + ' in ' + String(project));
-        else if (publication) {
-            if (found.isMutableHead || found.isAutoSave)
-                failures.push('Publication must be an immutable saved snapshot ' + key);
-            else published.add(key);
-        } else if (stage && (found.isAutoSave || found.workspaceBranch))
-            failures.push('Invalid main working copy ' + key);
+        else {
+            if (wall) {
+                const owner = await db
+                    .collection('projects')
+                    .findOne({ _id: new ObjectId(String(project)) });
+                const projected =
+                    owner && ((owner._version ?? 0) < 2 ? migrateProjectV1ToV2(owner) : owner);
+                const format = projected?.stages?.find(
+                    (s: Document) => s.id === commitStage(found)
+                );
+                const target = wall.layoutTemplate && StageLayout.safeParse(wall.layoutTemplate);
+                if (
+                    !format?.layout ||
+                    format.archivedAt ||
+                    (target && (!target.success || !stageLayoutsEqual(format.layout, target.data)))
+                )
+                    failures.push(
+                        'Invalid bound format or layout on ' + wall.wallId + ' for ' + key
+                    );
+            }
+            if (publication) {
+                if (found.isMutableHead || found.isAutoSave)
+                    failures.push('Publication must be an immutable saved snapshot ' + key);
+                else published.add(key);
+            } else if (stage && (found.isAutoSave || found.workspaceBranch))
+                failures.push('Invalid main working copy ' + key);
+        }
     }
     for await (const row of db.collection('projects').find({})) {
         if (row.customPort != null) failures.push('Replace customPort on ' + String(row._id));
         const project = (row._version ?? 0) < 2 ? migrateProjectV1ToV2(row) : row;
-        if (!project.stages?.some((stage: Document) => stage.id === project.defaultStageId))
+        if (
+            !project.stages?.some(
+                (stage: Document) => !stage.archivedAt && stage.id === project.defaultStageId
+            )
+        )
             failures.push('Invalid default stage on ' + String(row._id));
         const ids = new Set<string>();
         for (const stage of project.stages ?? []) {
@@ -307,7 +335,8 @@ async function checkReferences(db: Db) {
                 wall.boundCommitId,
                 undefined,
                 wall.boundSlideId,
-                wall.boundSource !== 'live'
+                wall.boundSource !== 'live',
+                wall
             );
     }
     return {
@@ -390,7 +419,7 @@ export async function planUpgrade(db: Db, registrationChoice?: string, runtime?:
     const releases = await numberExistingReleases(db, false);
     for (const refusal of releases.refused) failures.push(refusal.key + ' ' + refusal.reason);
     await inspectSlides(db, failures);
-    const backgrounds = await moveStoredBackgrounds(db, false);
+    const backgrounds = await moveStoredBackgrounds(db, false, true);
     for (const row of backgrounds)
         if (row.action === 'review') {
             for (const issue of row.review)
@@ -483,12 +512,16 @@ export async function applyUpgrade(
             throw Error('Supply the resolved gateway settings before applying the upgrade.');
         return plan;
     };
-    await check();
+    const initial = await check();
+    const ordered = (rows: typeof initial.backgrounds) =>
+        rows.slice().sort((a, b) => a.id.localeCompare(b.id));
     const holds = db.collection<{ _id: string; reason: string }>('vizzyEditingHolds');
     const lock = { _id: 'editing', reason: 'offline-upgrade-' + crypto.randomUUID() };
     if (!ownership) await holds.insertOne(lock, { writeConcern: { w: 'majority' } });
     try {
         const before = await check();
+        if (!isDeepStrictEqual(ordered(initial.backgrounds), ordered(before.backgrounds)))
+            throw Error('Background conversion plan changed before apply');
         await ownership?.('applying');
         if (before.registration.action === 'initialize') {
             const key = ALLOWED_DOMAINS_KEY;
@@ -525,7 +558,13 @@ export async function applyUpgrade(
         await new RolesCollection(db).migrate();
         await repos.walls.upgradeLegacyBindings();
         await ownership?.();
-        if (compact) await moveStoredBackgrounds(db, true);
+        if (compact) {
+            const actual = await moveStoredBackgrounds(db, false);
+            if (!isDeepStrictEqual(ordered(actual), ordered(before.backgrounds)))
+                throw Error('Background invalidations changed during upgrade');
+            await ownership?.();
+            await moveStoredBackgrounds(db, true);
+        }
         await ownership?.('verifying');
         const after = await check();
         if (
