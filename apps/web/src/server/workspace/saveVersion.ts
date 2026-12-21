@@ -14,14 +14,16 @@ type Commit = PublicDoc<CommitDocument>;
 export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 export const saved = (c: GraphNode) => !c.isMutableHead && !c.isAutoSave;
 
-/** Saved versions are numbered per format, oldest first (as the Versions page numbers them). */
-export function numbers(commits: Commit[]) {
-    return new Map(
-        commits
-            .filter(saved)
-            .sort((a, b) => Number(a.createdAt) - Number(b.createdAt))
-            .map((c, i) => [c.id, i + 1])
-    );
+/** Permanent numbers belong to the project. Unpaired snapshots retain their historical labels. */
+export async function numbers(deps: MergeDeps, commits: Commit[]) {
+    const rows = commits
+        .filter(saved)
+        .sort((a, b) => Number(a.createdAt) - Number(b.createdAt) || a.id.localeCompare(b.id));
+    const versions = await deps.versions.findByIds([
+        ...new Set(rows.flatMap((c) => (c.versionId ? [c.versionId] : [])))
+    ]);
+    const lookup = new Map(versions.map((v) => [v.id, v.number]));
+    return new Map(rows.map((c, i) => [c.id, c.versionId ? lookup.get(c.versionId) : i + 1]));
 }
 
 /** Runs `task` while holding every working copy's save queue, in one order to avoid deadlock. */
@@ -84,10 +86,13 @@ export async function buildVersion(
     code: Head,
     slides: StageContent[],
     /** Told why the build couldn't run, when it stays pending. */
-    pending?: (error: WorkspaceError) => void
+    pending?: (error: WorkspaceError) => void,
+    configuration?: VersionDocument['configuration']
 ): Promise<VersionBuild> {
     try {
-        const programs: ProgramInfo[] = code.commit ? await deps.build(repo, code) : [];
+        const programs: ProgramInfo[] = code.commit
+            ? await deps.build(repo, code, configuration)
+            : [];
         for (const content of slides) checkPrograms(content, programs);
         return { status: 'passed' };
     } catch (error) {
@@ -108,7 +113,7 @@ export async function buildVersion(
 export async function ensureBuilt(
     deps: MergeDeps,
     repo: ReturnType<typeof repository>,
-    version: Pick<VersionDocument, 'id' | 'sourceCommit' | 'build'>,
+    version: Pick<VersionDocument, 'id' | 'sourceCommit' | 'build' | 'configuration'>,
     slides: StageContent[],
     pending?: (error: WorkspaceError) => void
 ): Promise<VersionBuild> {
@@ -119,7 +124,8 @@ export async function ensureBuilt(
         repo,
         await codeAt(repo, version.sourceCommit),
         slides,
-        pending
+        pending,
+        version.configuration
     );
     return deps.versions.setBuild(version.id, build);
 }
@@ -195,12 +201,8 @@ export async function saveVersion(
     const code = await repo.head();
     if (branch && (!code.version || code.gitHidden))
         throw new WorkspaceError('This experiment is archived or no longer exists. Reload.', 409);
-    if (branch && !code.version)
-        throw new WorkspaceError(
-            'This experiment no longer exists. Reload to see the current experiments.',
-            404
-        );
     // The Git objects are written before the transaction; only the head moves inside it.
+    const configuration = await deps.versions.configuration(project.id, branch);
     const commit = code.dirty ? await prepareCommit(repo, code, message) : null;
 
     const result = await holding(
@@ -241,7 +243,17 @@ export async function saveVersion(
                     409
                 );
             const codeMoved = versions.some((v) => v.sourceCommit !== sourceCommit);
-            const unchanged = !commit && !codeMoved && !heads.some((h) => h.changed);
+            const settingsMoved = versions.some(
+                (v) => !same(v.configuration?.value, configuration.value)
+            );
+            const formatChange =
+                versions.length > 1 || versions.some((v) => v.snapshots.length !== heads.length);
+            const unchanged =
+                !commit &&
+                !codeMoved &&
+                !settingsMoved &&
+                !formatChange &&
+                !heads.some((h) => h.changed);
             const slides = heads.map((h) => h.row.content);
             const initial: VersionBuild = sourceCommit
                 ? { status: 'pending' }
@@ -305,6 +317,7 @@ export async function saveVersion(
                             authorEmail: actor,
                             snapshots,
                             sourceCommit,
+                            configuration,
                             build: initial
                         });
                         await input.record?.(session);
@@ -326,13 +339,20 @@ export async function saveVersion(
     if (!result) return null;
     const { slides, ...version } = result;
     if (!version.sourceCommit) return version;
-    const resultBuild = await buildVersion(deps, repo, version.code ?? code, slides);
+    const resultBuild = await buildVersion(
+        deps,
+        repo,
+        version.code ?? code,
+        slides,
+        undefined,
+        configuration
+    );
     return { ...version, build: await deps.versions.setBuild(version.id, resultBuild) };
 }
 
 /**
  * Why *Save version* had nothing to save, in the words the Versions page uses: "No changes since
- * version 6", numbered in the format on screen.
+ * version 6", using the permanent project number.
  */
 export async function noChanges(
     deps: MergeDeps,
@@ -344,7 +364,9 @@ export async function noChanges(
     if (copy) {
         const commits = await deps.commits.findByProjectStage(project.id, copy.stageId);
         const head = commits.find((c) => c.id === copy.head);
-        const number = head?.parentId ? numbers(commits).get(head.parentId) : undefined;
+        const number = head?.parentId
+            ? (await numbers(deps, commits)).get(head.parentId)
+            : undefined;
         if (number) return new NoChanges('No changes since version ' + number + '.');
     }
     return new NoChanges('No changes since the last version.');

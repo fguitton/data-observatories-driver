@@ -58,6 +58,9 @@ function useSaveSettings(project: string, done: () => void) {
         mutationFn: (body: RecordVersion) => workspace(project, 'settings', 'PUT', body),
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: ['workspace-settings', project] });
+            void queryClient.invalidateQueries({
+                queryKey: ['workspace-branches', project.split(':')[0]]
+            });
             done();
         }
     });
@@ -160,7 +163,7 @@ function ServiceModesForm({
     const settings = useSettings(project);
     const [draft, setDraft] = useState<ServiceDraft>();
     const save = useSaveSettings(project, () => {
-        toast.success('Service settings saved. They apply when you next publish.');
+        toast.success('Service settings saved to the draft. Save a version before publishing.');
         close();
     });
     if (settings.isPending)
@@ -294,7 +297,7 @@ export function TaskSchedules({
     const settings = useSettings(project);
     const [draft, setDraft] = useState<TaskDraft>();
     const save = useSaveSettings(project, () => {
-        toast.success('Schedules saved. They apply when you next publish.');
+        toast.success('Schedules saved to the draft. Save a version before publishing.');
         close();
     });
     if (settings.isPending) return <Skeleton className="h-40" />;

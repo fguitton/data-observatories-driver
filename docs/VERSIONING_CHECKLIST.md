@@ -87,3 +87,12 @@ Starting point [dc8b65bc](https://github.com/dsi-icl/vizzy-studio/pull/201). Eac
 - VER-60. A Git merge checks the exact saved source and destination, flushes and fences both working sets and validates the combined result before changing slides or archiving a source. Ambiguous tips, later edits, missing programs and conflicting slides leave the source open. The push records the review outcome. Durable shared review and settings checks remain open.
 
 Focused evidence lives in the workspace merge, pushed merge and save tests, plus the version graph, slide merge, branch state and version list unit tests. A checked entry requires the whole requirement, including its user-facing behaviour.
+
+## Project version storage milestone
+
+- VER-01, VER-02 and VER-03. Paired versions now have project-scoped numbers, explicit parent IDs derived from saved snapshot edges, and recorded program settings. Unknown ancestry remains null. The format set still needs completion for experiments that have only some working copies.
+- VER-04 to VER-06. Installation schema 3 automatically upgrades paired versions to schema 2. The previous per-format labels remain available. Interrupted startup, a previous installation 2, missing counters and repeated upgrades have focused regression coverage. Unpaired historical snapshots still require the separate provenance and owner-review work.
+- VER-10, VER-12 and VER-24. Settings-only edits produce a new version with the same Git source. Studio and pushed merges use the same three-way settings comparison and check both inputs again before committing. The merged configuration is the input to validation. Review, preview and publication use recorded settings for new versions and retain existing pins. Run the browser acceptance flows again before closure.
+- VER-38 and VER-63. Release numbers continue to belong to individual formats. Numbers allocated for project saves roll back on transaction failure. Separate publication event history is still outstanding.
+
+Focused evidence includes migrationCompatibility.db, upgrade.db, the versioning workspace tests, deployment transitions on Linux, and the development seed rehearsal. No physical qualification is implied by these checks.

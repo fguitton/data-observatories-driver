@@ -15,6 +15,7 @@ import { RolesCollection } from './roles.collection';
 import { commitStage, migrateProjectV1ToV2 } from './stageMigrations';
 import { inspectConfiguration, type UpgradeRuntime } from './upgradeConfig';
 import { inspectHistory, inspectSignage, inspectSlides } from './upgradeReferences';
+import { numberVersions } from './versionNumbers';
 import { matchesSnapshot } from './versions.collection';
 
 /** Inspect both sides of every saved pair, without loading slide payloads or guessing a Git ref. */
@@ -551,11 +552,15 @@ export async function installationIntegrity(db: Db, runtime?: UpgradeRuntime, cu
         );
     if (inconsistent)
         failures.push('Unknown or inconsistent slide schema on ' + String(inconsistent._id));
+    const versions = await numberVersions(db);
+    failures.push(...versions.failures);
+    if (current && versions.pending)
+        failures.push('Unnumbered project versions require installation upgrade');
     const releases = await numberExistingReleases(db, false, freezePublications);
     for (const refusal of releases.refused) failures.push(refusal.key + ' ' + refusal.reason);
     if (current && releases.plan.length)
         failures.push('Unnumbered releases require offline upgrade');
-    return { ...references, releases };
+    return { ...references, releases, unnumberedVersions: versions.pending };
 }
 
 /** Main to Studio, offline only. The plan is derived from durable data on every retry. */
@@ -570,8 +575,15 @@ export async function planUpgrade(
     const schemas: Record<string, number> = {};
     for (const repo of Object.values(repos))
         schemas[repo.collectionName] = await repo.upgradeSchema();
-    const { failures, bindings, clearLive, legacyPublications, freezePublications, releases } =
-        await installationIntegrity(db, runtime);
+    const {
+        failures,
+        bindings,
+        clearLive,
+        legacyPublications,
+        freezePublications,
+        releases,
+        unnumberedVersions
+    } = await installationIntegrity(db, runtime);
     if (installation.failure) failures.push(installation.failure);
     if (
         installation.version > 0 &&
@@ -665,6 +677,7 @@ export async function planUpgrade(
             runtime?.settings.VITE_BASE_URL
         ),
         schemas,
+        unnumberedVersions,
         retireAuditExpiry: auditExpiry.retire,
         retireSignageIndex: signage.retire,
         accounts,
@@ -762,6 +775,10 @@ export async function applyUpgrade(
             await recoverDraft(db, draft);
         }
         await ownership?.();
+        const numbered = await numberVersions(db, true);
+        if (numbered.failures.length) throw Error(numbered.failures.join('\n'));
+        await repos.versions.ensureIndexes();
+        await ownership?.();
         const releases = await numberExistingReleases(db, true);
         if (releases.refused.length) throw Error('Release numbering refused');
         await new RolesCollection(db).migrate();
@@ -786,6 +803,7 @@ export async function applyUpgrade(
             after.retireSignageIndex ||
             after.freezePublications.length ||
             after.recoverDrafts.length ||
+            after.unnumberedVersions ||
             after.releases ||
             after.accounts ||
             after.bindings ||

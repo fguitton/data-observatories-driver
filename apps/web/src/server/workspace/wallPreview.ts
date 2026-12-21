@@ -7,8 +7,7 @@ import { getCluster } from '../cluster/access';
 import { buildRevision } from './build';
 import { codeAt } from './git';
 import type { MergeDeps } from './mergeIntoMain';
-import { builtVersion, validatePinned } from './review';
-import { settings } from './settings';
+import { builtVersion, validatePinned, recordedSettings } from './review';
 import { WorkspaceError, type Repository } from './store';
 
 async function refresh(wall: string) {
@@ -92,7 +91,7 @@ export async function previewWall(
         return current;
     };
     await available();
-    const { source } = await builtVersion(deps, repo, target);
+    const { source, configuration } = await builtVersion(deps, repo, target);
     const pinned = await collections.workspace.releases.findOne({ _id: commit, project: repo.id });
     if (pinned) {
         if (
@@ -103,7 +102,11 @@ export async function previewWall(
             throw new WorkspaceError('The published release changed. Review again.', 409);
         await validatePinned(repo.id, target.content, pinned);
     } else {
-        const build = await buildRevision(repo, await codeAt(repo, source), await settings(repo));
+        const build = await buildRevision(
+            repo,
+            await codeAt(repo, source),
+            recordedSettings(configuration)
+        );
         if (build.hash !== artifact || build.commit !== source)
             throw new WorkspaceError('The code changed. Review again.', 409);
         checkPrograms(target.content, build.programs);

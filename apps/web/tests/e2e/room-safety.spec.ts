@@ -813,9 +813,20 @@ test('Switch now asks the room, then relaunches the display on the newer release
  */
 async function savedVersion(db: Db, project: string, snapshot: ObjectId, source: string | null) {
     // oxlint-disable-next-line repo/no-direct-db-collection -- Playwright has no in-process gateway.
+    const counter = await db
+        .collection<{ _id: string; last: number }>('versionSequences')
+        .findOneAndUpdate(
+            { _id: project },
+            { $inc: { last: 1 } },
+            { upsert: true, returnDocument: 'after' }
+        );
+    // oxlint-disable-next-line repo/no-direct-db-collection -- Playwright has no in-process gateway.
     await db.collection('versions').insertOne({
         _id: snapshot,
-        _version: 1,
+        _version: 2,
+        number: counter!.last,
+        parents: [],
+        configuration: { version: 0, value: { sdk: 1, schedules: {} } },
         projectId: project,
         branch: '',
         kind: 'save',

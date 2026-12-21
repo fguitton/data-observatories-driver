@@ -16,6 +16,7 @@ import { editIndex } from '../yjs/slideIndex';
 import { divergence as codeDivergence, mergeSource } from './git';
 import { holding, numbers, same, saveVersion, type SavedVersion } from './saveVersion';
 import { CodeUnavailable, repository, WorkspaceError, type Head, type WorkspaceDB } from './store';
+import { settingsPlan } from './versionSettings';
 
 type Slides = CommitDocument['content']['slides'];
 type Checkpoint = { slideId: string; fingerprint: string; update: string };
@@ -65,7 +66,14 @@ export type MergeDeps = {
     };
     versions: Pick<
         VersionsCollection,
-        'ensureIndexes' | 'newId' | 'stage' | 'setBuild' | 'findByIds' | 'latest'
+        | 'mergeSettings'
+        | 'configuration'
+        | 'ensureIndexes'
+        | 'newId'
+        | 'stage'
+        | 'setBuild'
+        | 'findByIds'
+        | 'latest'
     >;
     /** Confirms every gateway has stored its open editors' slide edits for a working copy. */
     flush(commitId: string): Promise<boolean>;
@@ -74,7 +82,11 @@ export type MergeDeps = {
     /** Sends a slide's canvas change to the editors that have it open, on every gateway. */
     relay(delta: CanvasDelta): void;
     /** Builds code and returns its programs; throws with the first problem when it fails. */
-    build(repo: ReturnType<typeof repository>, head: Head): Promise<ProgramInfo[]>;
+    build(
+        repo: ReturnType<typeof repository>,
+        head: Head,
+        configuration?: import('@repo/db/documents').VersionDocument['configuration']
+    ): Promise<ProgramInfo[]>;
     /**
      * Tells everyone showing main what the merge changed, as a slide or code save does: editors
      * and controllers get the slide list, displays get changed slide programs and the new code.
@@ -134,7 +146,7 @@ export async function branchDivergence(deps: MergeDeps, project: Project, stageI
     const code = await codeDivergence(main, mainCode, heads);
     const { main: mainHead, branches } = workingCopies(commits, stage.headCommitId ?? '');
     const byId = new Map(commits.map((c) => [c.id, c]));
-    const numbered = numbers(commits);
+    const numbered = await numbers(deps, commits);
     return refs.map(({ key }) => {
         const head = branches.get(key!);
         const slides: Divergence | null = head
@@ -314,6 +326,7 @@ export async function mergeIntoMain(
     const conflicts: MergeConflict[] = [];
     const plans: Plan[] = [];
     const unchanged: Plan[] = [];
+    const bases = new Set<string>();
     for (const stage of project.stages) {
         if (stage.archivedAt || !stage.headCommitId) continue;
         const commits = await deps.commits.findByProjectStage(project.id, stage.id);
@@ -345,6 +358,8 @@ export async function mergeIntoMain(
                     stage.name +
                     ' have no unique shared version. Review their history before merging.'
             );
+        const baseVersion = split?.base ? byId.get(split.base)?.versionId : undefined;
+        if (split?.base) bases.add(baseVersion ?? 'unknown');
         if (!split?.ahead) {
             unchanged.push({
                 stage,
@@ -385,6 +400,8 @@ export async function mergeIntoMain(
             merged: result.slides
         });
     }
+    const config = await settingsPlan(deps, project.id, '', input.branch, bases, choices);
+    conflicts.push(...config.conflicts);
     // A conflict decision belongs to one review, even across gateway changes.
     // Slide-only saves need not advance either Git ref.
     const review = createHash('sha256')
@@ -396,6 +413,8 @@ export async function mergeIntoMain(
                 mainCode.commit,
                 branchCode.version,
                 branchCode.commit,
+                config.left,
+                config.right,
                 mainCopies,
                 branchCopies
             ])
@@ -427,7 +446,7 @@ export async function mergeIntoMain(
             conflicts,
             review
         );
-    if (!plans.length && source.kind === 'in-main')
+    if (!plans.length && !config.changed && source.kind === 'in-main')
         throw new MergeRefused(name + ' has nothing main doesn’t have. Archive it instead.');
 
     // The merged code must build, and have every program the merged slides use (VER-12).
@@ -441,7 +460,7 @@ export async function mergeIntoMain(
     let programs: ProgramInfo[] = [];
     if (code.commit) {
         try {
-            programs = await deps.build(main, code);
+            programs = await deps.build(main, code, config.candidate);
         } catch (error) {
             if (error instanceof CodeUnavailable)
                 throw new MergeRefused(
@@ -491,6 +510,10 @@ export async function mergeIntoMain(
                     async () => {
                         await main.assertHead(mainCode, session);
                         await branch.assertHead(branchCode, session);
+                        if (!(await config.stage(session, actor)))
+                            throw new MergeRefused(
+                                'Program settings changed. Review both branches before merging.'
+                            );
                         if (
                             !(await deps.commits.workingSetMatches(
                                 session,
@@ -569,6 +592,7 @@ export async function mergeIntoMain(
                                 stageId: p.plan.stage.id,
                                 commitId: ids[i]!
                             })),
+                            configuration: config.candidate,
                             sourceCommit: (moved ?? mainCode).commit || null,
                             build: { status: 'passed' }
                         });
@@ -595,7 +619,10 @@ export async function mergeIntoMain(
         .catch((error) => console.error('[Merge] Could not tell displays about the merge', error));
     const versions = [];
     for (const [i, plan] of plans.entries()) {
-        const number = numbers(await deps.commits.findByProjectStage(project.id, plan.stage.id));
+        const number = await numbers(
+            deps,
+            await deps.commits.findByProjectStage(project.id, plan.stage.id)
+        );
         versions.push({ stage: plan.stage.id, id: ids[i]!, number: number.get(ids[i]!) ?? null });
     }
     return { name, versions, code: moved ? source.kind : null, head: moved };

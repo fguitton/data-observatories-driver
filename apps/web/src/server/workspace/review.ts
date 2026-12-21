@@ -12,8 +12,19 @@ import { publicationImpact } from './impact';
 import type { MergeDeps } from './mergeIntoMain';
 import { readBundle, type Release } from './runs';
 import { ensureBuilt, unbuilt } from './saveVersion';
-import { settings } from './settings';
 import { CodeUnavailable, repository, WorkspaceError, type Repository, type Head } from './store';
+
+/** A pinned release already has a validated bundle. Never silently rebuild history with today's branch settings. */
+export function recordedSettings(
+    config: import('@repo/db/documents').VersionDocument['configuration']
+) {
+    if (!config)
+        throw new WorkspaceError(
+            'This version predates saved program settings. Start an experiment from it, review the settings and save a new version.',
+            409
+        );
+    return config;
+}
 
 export async function validatePinned(id: string, content: StageContent, release: Release) {
     const bundle = await readBundle(
@@ -59,17 +70,18 @@ export async function builtVersion(
     if (!snapshots) throw new WorkspaceError('The saved version does not match these slides.', 409);
     if (!version.sourceCommit)
         throw new WorkspaceError('This version has no code. Publish it as slides only.', 409);
+    if (version.build.status === 'pending') recordedSettings(version.configuration);
     let reason: WorkspaceError | undefined;
     const build = await ensureBuilt(deps, repo, version, snapshots, (error) => (reason = error));
     if (build.status === 'failed')
         throw new WorkspaceError(name + ' didn’t build: ' + build.error, 422);
     if (build.status === 'pending') throw new WorkspaceError(unbuilt(name, reason), 503);
-    return { source: version.sourceCommit, name };
+    return { source: version.sourceCommit, name, configuration: version.configuration };
 }
 
 export async function review(deps: MergeDeps, repo: Repository, base: Head, id: string) {
     const commit = await load(repo, id);
-    const { name, source } = await builtVersion(deps, repo, commit);
+    const { name, source, configuration } = await builtVersion(deps, repo, commit);
     const release = await collections.workspace.releases.findOne({
         _id: id,
         project: repo.id,
@@ -79,13 +91,15 @@ export async function review(deps: MergeDeps, repo: Repository, base: Head, id: 
         throw new WorkspaceError('The release source differs from the saved version.', 409);
     const build = release
         ? await validatePinned(repo.id, commit.content, release)
-        : await buildRevision(repo, await codeAt(repo, source), await settings(repo)).catch(
-              (error: unknown) => {
-                  if (error instanceof CodeUnavailable)
-                      throw new WorkspaceError(unbuilt(name, error), 503);
-                  throw error;
-              }
-          );
+        : await buildRevision(
+              repo,
+              await codeAt(repo, source),
+              recordedSettings(configuration)
+          ).catch((error: unknown) => {
+              if (error instanceof CodeUnavailable)
+                  throw new WorkspaceError(unbuilt(name, error), 503);
+              throw error;
+          });
     try {
         checkPrograms(commit.content, build.programs);
     } catch (e) {

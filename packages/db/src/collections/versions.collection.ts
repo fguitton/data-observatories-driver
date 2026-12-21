@@ -1,10 +1,14 @@
 import '@tanstack/react-start/server-only';
+import { isDeepStrictEqual } from 'node:util';
+
 import type { ClientSession, Db } from 'mongodb';
 import { ObjectId as OID } from 'mongodb';
 
 import type { CommitDocument, VersionBuild, VersionDocument } from '../documents';
+import { workspaceSettings } from '../workspaceSettings';
 import { type MigrationMap, type PublicDoc, BaseCollection } from './_base';
 import type { CommitsCollection } from './commits.collection';
+import { sequences, validNumber, versionParents } from './versionNumbers';
 
 type VersionInsertData = Omit<VersionDocument, '_id' | 'id' | 'createdAt' | '_version'>;
 
@@ -54,13 +58,15 @@ export async function versionSlides(
 /** Paired versions (VER-01): one row per *Save version* or merge, holding slides and code. */
 export class VersionsCollection extends BaseCollection<VersionDocument> {
     readonly collectionName = 'versions';
-    readonly currentVersion = 1;
+    readonly currentVersion = 2;
 
-    protected readonly migrations: MigrationMap = {};
+    protected readonly migrations: MigrationMap = {
+        1: (row) => ({ ...row, configuration: null, parents: null })
+    };
     private indexes?: Promise<unknown>;
 
-    constructor(db: Db) {
-        super(db.collection('versions'));
+    constructor(private readonly database: Db) {
+        super(database.collection('versions'));
     }
 
     /** Creates the indexes once; call before a transaction writes the first version. */
@@ -68,7 +74,14 @@ export class VersionsCollection extends BaseCollection<VersionDocument> {
         this.indexes ??= this.raw
             .createIndexes([
                 { key: { projectId: 1, branch: 1, createdAt: -1 }, name: 'branch_history' },
-                { key: { projectId: 1, sourceCommit: 1 }, name: 'source_commit' }
+                { key: { projectId: 1, sourceCommit: 1 }, name: 'source_commit' },
+                {
+                    key: { projectId: 1, number: 1 },
+                    unique: true,
+                    partialFilterExpression: { number: { $exists: true } },
+                    name: 'project_version'
+                },
+                { key: { projectId: 1, branch: 1, number: -1 }, name: 'branch_versions' }
             ])
             .catch((error) => {
                 this.indexes = undefined;
@@ -82,11 +95,77 @@ export class VersionsCollection extends BaseCollection<VersionDocument> {
         return new OID().toHexString();
     }
 
+    /** Only project-owned, validated settings belong to the immutable version. */
+    async configuration(project: string, branch: string, session?: ClientSession) {
+        const projectId = branch ? project + ':' + branch : project;
+        const row = await this.database
+            .collection('config')
+            .findOne(
+                { scope: 'workspace', projectId, key: 'workspace.' + projectId },
+                { session, projection: { version: 1, value: 1 } }
+            );
+        if (row && !validNumber(row.version)) throw Error('Invalid program settings revision');
+        return {
+            version: row?.version ?? 0,
+            value: workspaceSettings.parse(row ? row.value : { sdk: 1, schedules: {} })
+        };
+    }
+
+    async mergeSettings(
+        session: ClientSession,
+        project: string,
+        branch: string,
+        version: number,
+        value: import('../workspaceSettings').Settings,
+        actor: string
+    ) {
+        const projectId = branch ? project + ':' + branch : project;
+        const result = await this.database.collection('config').updateOne(
+            { scope: 'workspace', projectId, key: 'workspace.' + projectId, version },
+            {
+                $set: {
+                    value: workspaceSettings.parse(value),
+                    updatedBy: actor,
+                    updatedAt: new Date().toISOString(),
+                    encrypted: false
+                },
+                $inc: { version: 1 }
+            },
+            { session, upsert: version === 0 }
+        );
+        return !!(result.matchedCount || result.upsertedCount);
+    }
+
     /** Writes a version inside the caller's transaction, with its slides and code. */
     async stage(session: ClientSession, id: string, data: VersionInsertData) {
+        const project = data.projectId;
+        const sequence = await sequences(this.database).findOneAndUpdate(
+            { _id: project },
+            { $inc: { last: 1 } },
+            { upsert: true, returnDocument: 'after', session }
+        );
+        if (
+            !sequence ||
+            !validNumber(sequence.last) ||
+            (await this.raw.findOne(
+                {
+                    projectId: project,
+                    $or: [{ number: { $gte: sequence.last } }, { number: { $exists: false } }]
+                },
+                { session, projection: { _id: 1 } }
+            ))
+        )
+            throw Error('Missing or stale project version sequence. Check the restored database.');
+        const configuration = await this.configuration(project, data.branch, session);
+        if (data.configuration && !isDeepStrictEqual(data.configuration, configuration))
+            throw Error('Program settings changed. Review the changes and try again.');
+        const parents = await versionParents(this.database, session, project, data.snapshots);
         await this.raw.insertOne(
             {
                 ...this.toRaw(data),
+                number: sequence.last,
+                parents,
+                configuration,
                 _id: new OID(id),
                 _version: this.currentVersion,
                 createdAt: Date.now()
@@ -99,21 +178,54 @@ export class VersionsCollection extends BaseCollection<VersionDocument> {
     async latest(projectId: string, branch: string): Promise<PublicDoc<VersionDocument> | null> {
         const [found] = await this.find(
             { projectId, branch },
-            { sort: { createdAt: -1, _id: -1 }, limit: 1 }
+            { sort: { number: -1, createdAt: -1, _id: -1 }, limit: 1 }
         );
         return found ?? null;
     }
 
-    /** One query for the Versions list, including branches with the same Git tip. */
+    /** Compare each branch to its own save even when two branches share a Git tip. */
     async latestSources(projectId: string) {
         const rows = await this.raw
-            .aggregate<{ _id: string; commit: string | null }>([
+            .aggregate<{
+                _id: string;
+                commit: string | null;
+                settings?: import('../workspaceSettings').Settings;
+            }>([
                 { $match: { ...this.supportedSchema, projectId } },
-                { $sort: { branch: 1, createdAt: -1, _id: -1 } },
-                { $group: { _id: '$branch', commit: { $first: '$sourceCommit' } } }
+                { $sort: { branch: 1, number: -1, createdAt: -1, _id: -1 } },
+                {
+                    $group: {
+                        _id: '$branch',
+                        commit: { $first: '$sourceCommit' },
+                        settings: { $first: '$configuration.value' }
+                    }
+                }
             ])
             .toArray();
-        return new Map(rows.map((row) => [row._id, row.commit]));
+        const saved = new Map(rows.map((row) => [row._id, row]));
+        const changed = new Set<string>();
+        const defaults = { sdk: 1, schedules: {} };
+        const current = await this.database
+            .collection('config')
+            .find(
+                { scope: 'workspace', projectId: { $regex: '^' + projectId + '(?::|$)' } },
+                { projection: { projectId: 1, value: 1 } }
+            )
+            .toArray();
+        const configs = new Map(
+            current.map((row) => [row.projectId.slice(projectId.length + 1), row.value])
+        );
+        for (const branch of new Set([...saved.keys(), ...configs.keys()])) {
+            const latest = saved.get(branch);
+            if (
+                !isDeepStrictEqual(
+                    latest ? latest.settings : defaults,
+                    configs.get(branch) ?? defaults
+                )
+            )
+                changed.add(branch);
+        }
+        return { saved, changed };
     }
 
     async findByIds(ids: string[]): Promise<PublicDoc<VersionDocument>[]> {

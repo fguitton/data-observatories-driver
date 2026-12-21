@@ -413,7 +413,7 @@ rehearsal('simultaneous startup and a stale lease resume only the owned migratio
     expect((await inspect()).status).toBe('resume');
     expect(await holds.countDocuments({ reason: 'installation-upgrade-dead' })).toBe(1);
     await Promise.all([1, 2, 3].map(() => coordinateUpgrade(db, fixtureRuntime)));
-    expect(await state.countDocuments({ phase: 'ready', version: 2 })).toBe(1);
+    expect(await state.countDocuments({ phase: 'ready', version: 3 })).toBe(1);
     expect(await holds.countDocuments()).toBe(0);
     expect(
         await db.collection('config').countDocuments({ key: 'auth.allowedDomains', value: [] })
@@ -424,7 +424,7 @@ rehearsal('simultaneous startup and a stale lease resume only the owned migratio
     await db.collection('commits').updateOne({ _id: head }, { $set: { _version: 4 } });
     await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Unsupported schema/);
     await db.collection('commits').updateOne({ _id: head }, { $set: { _version: 3 } });
-    await state.updateOne({}, { $set: { version: 3 } });
+    await state.updateOne({}, { $set: { version: 4 } });
     expect((await inspect()).status).toBe('invalid');
     await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Unsupported installation/);
 });
@@ -878,8 +878,79 @@ rehearsal(
             deepZoom: { status: 'queued' },
             mediaFailure: { code: 'unknown' }
         });
-        expect(await state.findOne({})).toMatchObject({ phase: 'ready', version: 2, target: 2 });
+        expect(await state.findOne({})).toMatchObject({ phase: 'ready', version: 3, target: 3 });
         await assets.updateOne({ _id: id }, { $set: { 'deepZoom.schemaVersion': 2 } });
         await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Unsupported Deep Zoom/);
+    }
+);
+
+rehearsal(
+    'version schema 1 acquires permanent project numbering without guessing settings on restart',
+    async (db) => {
+        const { projectId, published, commits } = await fixture(db);
+        const version = new ObjectId();
+        const versions = db.collection('versions');
+        await commits.updateOne({ _id: published }, { $set: { versionId: String(version) } });
+        await versions.insertOne({
+            _id: version,
+            _version: 1,
+            projectId: String(projectId),
+            branch: '',
+            kind: 'save',
+            createdAt: 123,
+            snapshots: [{ stageId: 'main', commitId: String(published) }],
+            sourceCommit: null,
+            build: { status: 'passed' }
+        });
+        expect((await planUpgrade(db)).unnumberedVersions).toBe(1);
+        expect(await db.collection('versionSequences').countDocuments()).toBe(0);
+        await apply(db);
+        expect(await versions.findOne({ _id: version })).toMatchObject({
+            _version: 2,
+            number: 1,
+            parents: [],
+            legacyNumbers: [{ stageId: 'main', number: 1 }],
+            configuration: null,
+            sourceCommit: null
+        });
+        const saved = await bytes(db, 'versions');
+        await apply(db);
+        expect(await bytes(db, 'versions')).toEqual(saved);
+        await db.collection('versionSequences').deleteMany({});
+        await assert.rejects(apply(db), /Missing or stale version sequence/);
+        expect(await bytes(db, 'versions')).toEqual(saved);
+    }
+);
+
+rehearsal(
+    'a ready installation 2 automatically upgrades paired history to installation 3 once',
+    async (db) => {
+        await coordinateUpgrade(db, fixtureRuntime);
+        const state = installation(db);
+        await state.updateOne({}, { $set: { version: 2, target: 2 } });
+        const { projectId, commits, published } = await fixture(db);
+        const version = new ObjectId();
+        await commits.updateOne({ _id: published }, { $set: { versionId: String(version) } });
+        await db.collection('versions').insertOne({
+            _id: version,
+            _version: 1,
+            projectId: String(projectId),
+            sourceCommit: null,
+            branch: '',
+            kind: 'save',
+            createdAt: 40,
+            snapshots: [{ stageId: 'main', commitId: String(published) }],
+            build: { status: 'passed' }
+        });
+        await coordinateUpgrade(db, fixtureRuntime);
+        expect(await state.findOne({})).toMatchObject({ version: 3, target: 3, phase: 'ready' });
+        const snapshot = await bytes(db, 'versions');
+        await coordinateUpgrade(db, fixtureRuntime);
+        expect(await bytes(db, 'versions')).toEqual(snapshot);
+        expect(await db.collection('versions').findOne({ _id: version })).toMatchObject({
+            _version: 2,
+            number: 1,
+            configuration: null
+        });
     }
 );

@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import type { AuthContext } from '@repo/db/documents';
 import { hasPermission } from '@repo/db/permissions';
 import { env } from '@repo/env';
@@ -42,7 +44,7 @@ import { landPush } from './pushedMerge';
 import { review } from './review';
 import { runsProjectCode, startsTestRuns } from './runAccess';
 import { controlTask } from './runs';
-import { noChanges, numbers, saveVersion } from './saveVersion';
+import { noChanges, saveVersion } from './saveVersion';
 import { openWorkspace, settings, updateSettings } from './settings';
 import { repository, WorkspaceError, conflict, digest, editorLimit, type Head } from './store';
 import { workspaceWriteRefusal } from './writeAccess';
@@ -75,8 +77,8 @@ async function mergeDeps(): Promise<MergeDeps> {
             getCluster()?.relay(delta);
             receiveCanvas(delta);
         },
-        build: async (repo, head) =>
-            (await buildRevision(repo, head, await settings(repo))).programs,
+        build: async (repo, head, configuration) =>
+            (await buildRevision(repo, head, configuration ?? (await settings(repo)))).programs,
         announce: announceMerge
     };
 }
@@ -381,7 +383,8 @@ async function handleRequest(
                 name,
                 commit,
                 dirty,
-                versioned: !!commit && !dirty && sources.get(key ?? '') === commit,
+                versioned: !!commit && !dirty && sources.saved.get(key ?? '')?.commit === commit,
+                settingsChanged: sources.changed.has(key ?? ''),
                 archived: !!gitHidden
             }));
             if (!rows.some((r) => !r.key))
@@ -391,6 +394,7 @@ async function handleRequest(
                     commit: '',
                     dirty: false,
                     versioned: false,
+                    settingsChanged: sources.changed.has(''),
                     archived: false
                 });
             return json(
@@ -635,11 +639,14 @@ async function handleRequest(
             }
             if (path === 'sessions') return json(await (await import('./live')).sessions(repo));
             if (path === 'tree') {
+                const key = branch?.[1] ?? '';
+                const latest = await dbCol.versions.latest(id, key);
                 const versioned =
-                    !!base.commit &&
-                    !base.dirty &&
-                    (await dbCol.versions.latest(id, branch?.[1] ?? ''))?.sourceCommit ===
-                        base.commit;
+                    !!base.commit && !base.dirty && latest?.sourceCommit === base.commit;
+                const settingsChanged = !isDeepStrictEqual(
+                    latest ? latest.configuration?.value : { sdk: 1, schedules: {} },
+                    (await dbCol.versions.configuration(id, key)).value
+                );
                 if (
                     new URL(request.url).searchParams.has('recovery') &&
                     !auth.user?.impersonatedBy
@@ -652,10 +659,11 @@ async function handleRequest(
                         return json({
                             ...summary(base),
                             versioned,
+                            settingsChanged,
                             scope: digest(String(account._id) + '/' + base._id)
                         });
                 }
-                return json({ ...summary(base), versioned });
+                return json({ ...summary(base), versioned, settingsChanged });
             }
             if (path === 'activity') {
                 const before = Number(
@@ -843,13 +851,10 @@ async function handleRequest(
                         version: saved.code.version
                     });
                 process.__BROADCAST_PROJECTS_CHANGED__?.(id);
-                const snapshot = saved.snapshots.find((s) => s.stageId === input.format);
-                const commits = snapshot
-                    ? await dbCol.commits.findByProjectStage(id, snapshot.stageId)
-                    : [];
+                const paired = await dbCol.versions.findById(saved.id);
                 return json({
                     id: saved.id,
-                    number: snapshot ? (numbers(commits).get(snapshot.commitId) ?? null) : null,
+                    number: paired?.number ?? null,
                     git: saved.git,
                     build: saved.build,
                     tree: saved.code ? { ...summary(saved.code), versioned: true } : null

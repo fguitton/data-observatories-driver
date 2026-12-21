@@ -824,7 +824,9 @@ function CodeWorkspace({
                 : 'Saved'
             : tree.commit
               ? tree.versioned
-                  ? 'Saved as a version'
+                  ? tree.settingsChanged
+                      ? 'Settings not yet saved as a version'
+                      : 'Saved as a version'
                   : tree.lastPush?.commit === tree.commit
                     ? 'Pushed by ' + tree.lastPush.by + ' · Not yet saved as a version'
                     : 'In Git · Not yet saved as a version'

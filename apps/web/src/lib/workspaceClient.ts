@@ -8,9 +8,11 @@ export type SourceBranch = {
     dirty: boolean;
     archived: boolean;
     versioned?: boolean;
+    settingsChanged?: boolean;
 };
 export type Tree = {
     versioned?: boolean;
+    settingsChanged?: boolean;
     lastPush?: {
         by: string;
         commit: string;

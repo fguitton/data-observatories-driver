@@ -15,6 +15,7 @@ import {
 } from './mergeIntoMain';
 import { buildVersion, holding, same } from './saveVersion';
 import { repository, WorkspaceError, type Head, type PushedSlides } from './store';
+import { settingsPlan } from './versionSettings';
 
 type Session<T> = (session: ClientSession) => Promise<T>;
 
@@ -112,6 +113,7 @@ export async function landPush(
     const sources: typeof copies = [];
     const plans: Plan[] = [];
     let conflicts = 0;
+    const bases = new Set<string>();
     let destinationId: string | undefined;
     for (const stage of stages) {
         const { commits, own, other } = await owned(stage);
@@ -155,6 +157,7 @@ export async function landPush(
         });
         const split = divergence(commits, own.parentId, theirs);
         if (!split.known) return unmerged('No unique shared slide version could be established.');
+        if (split.base) bases.add(commits.find((c) => c.id === split.base)?.versionId ?? 'unknown');
         if (!split.ahead) {
             plans.push(unchanged(stage, own));
             continue;
@@ -177,11 +180,21 @@ export async function landPush(
         });
     }
     if (conflicts) return unmerged(undefined, conflicts);
+    const config = await settingsPlan(deps, project.id, landing.branch, from.key, bases);
+    const [destination] = await deps.versions.findByIds([destinationId!]);
+    if (
+        !same(destination?.configuration?.value, config.left.value) ||
+        !same(version.configuration?.value, config.right.value) ||
+        config.conflicts.length
+    )
+        return unmerged('Program settings have changed. Review them in Studio.');
     const validation = await buildVersion(
         deps,
         target,
         landing.candidate,
-        plans.map((p) => ({ slides: p.merged }))
+        plans.map((p) => ({ slides: p.merged })),
+        undefined,
+        config.candidate
     );
     if (validation.status !== 'passed')
         return unmerged(
@@ -192,7 +205,7 @@ export async function landPush(
 
     const slides: PushedSlides = { from: from.name, merged: true, conflicts: 0, archived: archive };
     // Nothing of the merged branch's slides is new here: the push lands as it is, archiving it.
-    const merging = plans.some((p) => p.branchTip) ? plans : [];
+    const merging = config.changed || plans.some((p) => p.branchTip) ? plans : [];
     const message = 'Merged ' + from.name;
     const versionId = deps.versions.newId();
     if (merging.length) await deps.versions.ensureIndexes();
@@ -208,6 +221,7 @@ export async function landPush(
                     const head = await landing.write(session, slides);
                     if (
                         !(await source.fenceHead(sourceHead, session)) ||
+                        !(await config.stage(session, landing.by)) ||
                         !(await deps.commits.workingSetMatches(
                             session,
                             project.id,
@@ -262,6 +276,7 @@ export async function landPush(
                             message,
                             authorEmail: landing.by,
                             snapshots,
+                            configuration: config.candidate,
                             sourceCommit: head.commit || null,
                             build: validation
                         });

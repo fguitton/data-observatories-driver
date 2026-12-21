@@ -78,7 +78,7 @@ Test forward, backward, direct entry, rapid skipping, repeated hydration, reconn
 
 **A release pairs one immutable stage revision with at most one workspace build.** A stage can reuse a build across many slides. A release never follows the latest draft or Git branch. Keep the existing separate revision histories and workspace release collection.
 
-**Start an experiment from here** copies the selected version’s saved code and all its active formats together. Published versions use their pinned settings. For an unpublished save, the code comes from the save and the settings come from the source branch as they are today. A slide-only save starts without code.
+**Start an experiment from here** copies the selected version’s saved code and all its active formats together. Published versions use their pinned settings. New versions include their program settings, so a later schedule change on the source branch does not change the version. Earlier unpublished versions may lack a settings record. A slide-only save starts without code.
 
 If either side changes while you choose how to resolve conflicts, Studio clears the old choices. Review the updated slides or code before choosing again.
 
@@ -87,6 +87,8 @@ If either side changes while you choose how to resolve conflicts, Studio clears 
 Slide-only merges also save the unchanged active formats that have a working copy on main. Independent changes to parameters of the same screen program combine automatically. If two people changed several of the same layer fields, choose each field separately.
 
 Changing code affects every active format, even if the experiment was created in Git and has no slides. Studio checks the resulting slides against the compiled programs before applying the merge. If a slide needs a missing program, restore the program or change the slide and try again. A successful code change saves the active formats together with the merged code.
+
+**Save version** assigns one permanent number across formats. A settings-only save keeps the Git commit and creates a new project version. Each format keeps its own release sequence.
 
 **Save version** checks the Git head and the working copies together. If they changed while waiting for another editor, reload the latest state and retry. The first save can open an older format for editing without moving its publication. An immutable snapshot stays in the history as the parent.
 

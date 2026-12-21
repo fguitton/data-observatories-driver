@@ -19,7 +19,13 @@ export function aheadOf(d?: BranchDivergence) {
  * its change reaches main (VER-59). Unsaved slides or code are said first, as its history says them.
  */
 export function branchState(
-    branch: { key: string; dirty: boolean; commit: string; versioned?: boolean },
+    branch: {
+        key: string;
+        dirty: boolean;
+        commit: string;
+        versioned?: boolean;
+        settingsChanged?: boolean;
+    },
     divergence?: BranchDivergence,
     slidesUnsaved = false
 ) {
@@ -27,6 +33,7 @@ export function branchState(
     if (branch.dirty) return 'Unsaved code changes · not a version yet';
     if (slidesUnsaved) return 'Unsaved slide changes · not a version yet';
     if (branch.commit && branch.versioned === false) return 'Code not yet saved as a version';
+    if (branch.settingsChanged) return 'Program settings not yet saved as a version';
     if (!branch.key || !divergence)
         return branch.commit
             ? branch.versioned

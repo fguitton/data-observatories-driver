@@ -925,7 +925,10 @@ async function seed() {
             isMutableHead: false,
             ...(versionId ? { versionId: versionId.toHexString() } : {})
         });
-        if (versionId)
+        if (versionId) {
+            await db
+                .collection('versionSequences')
+                .insertOne({ _id: draft.projectId.toHexString(), last: 1 });
             await db.collection('versions').insertOne({
                 _id: versionId,
                 projectId: draft.projectId.toHexString(),
@@ -938,8 +941,12 @@ async function seed() {
                 sourceCommit: null,
                 build: { status: 'passed' },
                 createdAt: now,
-                _version: 1
+                number: 1,
+                parents: [],
+                configuration: { version: 0, value: { sdk: 1, schedules: {} } },
+                _version: 2
             });
+        }
         await db.collection('commits').updateOne({ _id: head }, { $set: { parentId: release } });
         await db
             .collection('projects')

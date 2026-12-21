@@ -374,7 +374,7 @@ test.skipIf(!uri)(
                 expect(await rows.findOne({ _id: id })).toEqual(future);
             }
             const docs = {
-                versions: { _id: id, _version: 2, build: { status: 'pending' } },
+                versions: { _id: id, _version: 3, build: { status: 'pending' } },
                 signageSlideshows: { _id: id, _version: 4, enabled: true, planner: { owner: 'a' } },
                 walls: { _id: id, _version: 3, wallId: 'w', bindingRevision: 1 },
                 assets: { _id: id, _version: 3, url: 'test', mediaIndexOwner: 'test' },

@@ -49,6 +49,8 @@ async function setUp(db: ReturnType<MongoClient['db']>, withCode = true) {
         commits,
         versions: {
             ensureIndexes: () => versions.ensureIndexes(),
+            mergeSettings: (...args) => versions.mergeSettings(...args),
+            configuration: (p, b, s) => versions.configuration(p, b, s),
             newId: () => versions.newId(),
             setBuild: (id, result) => versions.setBuild(id, result),
             findByIds: (ids) => versions.findByIds(ids),
@@ -546,4 +548,86 @@ test.skipIf(!uri)('Save refuses an editor head outside the selected branch', asy
         ).rejects.toThrow('selected branch');
         expect(await t.versions.count()).toBe(1);
     })
+);
+
+test.skipIf(!uri)(
+    'changing settings alone creates one numbered project version on the existing source',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            const first = await t.versions.findById(t.versionId);
+            expect(first).toMatchObject({
+                number: 1,
+                parents: [],
+                configuration: { version: 0, value: { sdk: 1, schedules: {} } }
+            });
+            const projectId = t.info.id;
+            // oxlint-disable-next-line repo/no-direct-db-collection -- seed the isolated workspace settings
+            const config = db.collection('config');
+            await config.insertOne({
+                scope: 'workspace',
+                projectId,
+                key: 'workspace.' + projectId,
+                version: 1,
+                value: { sdk: 1, schedules: { Report: 120 } }
+            });
+            expect((await t.versions.latestSources(projectId)).changed.has('')).toBe(true);
+            const saved = (await t.save('Report schedule'))!;
+            expect((await t.versions.latestSources(projectId)).changed.has('')).toBe(false);
+            expect(saved.git).toBeFalse();
+            expect(await t.versions.findById(saved.id)).toMatchObject({
+                number: 2,
+                parents: [first!.id],
+                sourceCommit: first!.sourceCommit,
+                configuration: { version: 1, value: { sdk: 1, schedules: { Report: 120 } } }
+            });
+            expect(saved.snapshots).toHaveLength(2);
+            expect(await t.save('Same settings')).toBeNull();
+            await config.updateOne(
+                { projectId },
+                { $set: { version: 2, 'value.schedules.Report': 300 } }
+            );
+            expect(
+                (await t.versions.findById(saved.id))!.configuration?.value.schedules.Report
+            ).toBe(120);
+            expect(
+                (await t.versions.findById(t.versionId))!.configuration?.value.schedules
+            ).toEqual({});
+        })
+);
+
+test.skipIf(!uri)(
+    'a failed save rolls back its number and a missing sequence cannot reuse history',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            await t.edit('wide', [slide('intro', 'Keep my draft')]);
+            await saveVersion(t.deps, {
+                project: t.info,
+                branch: '',
+                actor: 'author@example.test',
+                message: 'Broken audit',
+                record: async () => {
+                    throw Error('Audit blocked');
+                }
+            }).then(
+                () => {
+                    throw Error('Unexpected save');
+                },
+                (e: Error) => expect(e.message).toBe('Audit blocked')
+            );
+            const saved = await t.save('Recovered');
+            expect((await t.versions.findById(saved!.id))!.number).toBe(2);
+            // oxlint-disable-next-line repo/no-direct-db-collection -- partial restore fixture
+            await db.collection('versionSequences').deleteMany({});
+            await t.edit('wide', [slide('intro', 'Preserve this too')]);
+            const failure = await t.save('Do not reuse').catch((e: unknown) => e);
+            expect(failure).toMatchObject({
+                message: expect.stringContaining('stale project version sequence')
+            });
+            expect(await t.versions.count()).toBe(2);
+            expect((await t.commits.findById(t.heads.wide))!.content.slides[0]!.name).toBe(
+                'Preserve this too'
+            );
+        })
 );

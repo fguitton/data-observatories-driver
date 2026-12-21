@@ -729,15 +729,26 @@ export async function publishCommit(
 }
 
 /**
- * "Version 3", as Versions numbers a format's saved versions. A working copy is never published,
+ * "Version 3", using the project's permanent version number. A working copy is never published,
  * so it has no name here.
  */
 export async function publishVersionName(projectId: string, stageId: string, commitId: string) {
     const rows = await dbCol.commits.findByProjectStage(projectId, stageId, {
-        projection: { _id: 1, createdAt: 1, isMutableHead: 1, isAutoSave: 1, projectId: 1 }
+        projection: {
+            _id: 1,
+            versionId: 1,
+            createdAt: 1,
+            isMutableHead: 1,
+            isAutoSave: 1,
+            projectId: 1
+        }
     });
     const target = rows.find((c) => c.id === commitId);
-    if (!target || target.isMutableHead) return null;
+    if (!target || target.isMutableHead || target.isAutoSave) return null;
+    if (target.versionId) {
+        const paired = await dbCol.versions.findById(target.versionId);
+        if (paired?.projectId === projectId && paired.number) return 'Version ' + paired.number;
+    }
     const number = rows.filter(
         (c) => !c.isMutableHead && !c.isAutoSave && c.createdAt <= target.createdAt
     ).length;
@@ -960,14 +971,17 @@ export async function openBranchHead(
 /** `from-version-7`, or `from-version-7-2` and on when an experiment already has that name. */
 async function versionExperimentName(
     projectId: string,
-    version: { id: string; stageId: string; createdAt: number }
+    version: { id: string; stageId: string; createdAt: number; versionId?: string }
 ) {
     const saved = await dbCol.commits.findByProjectStage(projectId, version.stageId, {
         projection: { _id: 1, createdAt: 1, isMutableHead: 1, isAutoSave: 1, projectId: 1 }
     });
+    const paired = version.versionId ? await dbCol.versions.findById(version.versionId) : null;
     const number =
-        saved.filter((c) => !c.isMutableHead && !c.isAutoSave && c.createdAt <= version.createdAt)
-            .length || 1;
+        paired?.number ??
+        (saved.filter((c) => !c.isMutableHead && !c.isAutoSave && c.createdAt <= version.createdAt)
+            .length ||
+            1);
     const { repository } = await import('./workspace/store');
     const taken = new Set(
         (await repository(collections.workspace, null, projectId).refs()).map((r) =>
@@ -1046,6 +1060,15 @@ export async function getProjectCommits(projectId: string, stageId: string) {
         sourceName: commit.workspaceBranch ? names.get(commit.workspaceBranch) : undefined,
         authorName: commit.authorEmail ? authors.get(commit.authorEmail) : undefined,
         pinnedBuild: builds.get(commit.id),
+        settingsRecorded: commit.versionId
+            ? !!versions.get(commit.versionId)?.configuration
+            : undefined,
+        versionNumber: commit.versionId ? versions.get(commit.versionId)?.number : undefined,
+        legacyNumber: commit.versionId
+            ? versions
+                  .get(commit.versionId)
+                  ?.legacyNumbers?.find((n) => n.stageId === commit.stageId)?.number
+            : undefined,
         build: commit.versionId ? versions.get(commit.versionId)?.build : undefined,
         code: commit.versionId
             ? versions.has(commit.versionId)

@@ -11,10 +11,9 @@ import { invokeForProject } from './isolate';
 import { libraryCall } from './library';
 import type { MergeDeps } from './mergeIntoMain';
 import { persistRelease } from './pin';
-import { builtVersion, validatePinned } from './review';
+import { builtVersion, validatePinned, recordedSettings } from './review';
 import { routing } from './routing';
 import { publicSnapshot, readBundle, type Release } from './runs';
-import { settings } from './settings';
 import { editorLimit, digest, WorkspaceError, type Repository } from './store';
 import { observe } from './trace';
 
@@ -38,7 +37,7 @@ export async function pin(
         content.isAutoSave
     )
         throw new WorkspaceError('Choose a saved version of the presentation.');
-    const { source } = await builtVersion(deps, repo, content);
+    const { source, configuration } = await builtVersion(deps, repo, content);
     const prior = await collections.workspace.releases.findOne(
         { _id: commit },
         { readConcern: { level: 'majority' } }
@@ -64,7 +63,7 @@ export async function pin(
         (await dbCol.walls.count({ boundCommitId: commit }))
     )
         throw new WorkspaceError('Choose a version that hasn’t been published yet.', 409);
-    const config = await settings(repo);
+    const config = recordedSettings(configuration);
     const head = await codeAt(repo, source);
     const built = await buildRevision(repo, head, config);
     if (!artifact || built.hash !== artifact)
@@ -77,7 +76,7 @@ export async function pin(
     } catch (error) {
         throw new WorkspaceError((error as Error).message, 422);
     }
-    if (built.commit !== source || (await settings(repo)).version !== config.version)
+    if (built.commit !== source)
         throw new WorkspaceError(
             'The code or its settings changed. Review the preview again.',
             409

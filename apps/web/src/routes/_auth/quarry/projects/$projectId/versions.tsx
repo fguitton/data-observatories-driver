@@ -784,7 +784,19 @@ function BranchHistory({
                                 <span className="block text-text-2">
                                     {v.authorEmail ?? 'Someone'} ·{' '}
                                     <DateDisplay value={v.updatedAt ?? v.createdAt} fallback="-" />
+                                    {v.legacyNumber &&
+                                        v.legacyNumber !== v.number &&
+                                        ' · Formerly version ' + v.legacyNumber + ' in this format'}
                                     {v.pinnedBuild && <>{' · includes code'}</>}
+                                    {!v.working &&
+                                        !v.pinnedBuild &&
+                                        !v.versionId &&
+                                        ' · Source not recorded'}
+                                    {!v.working &&
+                                        v.code &&
+                                        !v.pinnedBuild &&
+                                        v.settingsRecorded === false &&
+                                        ' · Program settings not recorded'}
                                     {v.working && ' · unsaved changes'}
                                     {v.build?.status === 'failed' && (
                                         <span className="text-err">{' · didn’t build'}</span>

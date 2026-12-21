@@ -849,3 +849,49 @@ test.skipIf(!uri)('an archived experiment refuses new drafts even with a fresh r
         expect(await repo.head()).toEqual(current);
     })
 );
+
+test.skipIf(!uri)(
+    'a settings conflict is reviewed alongside slides and the exact resolved settings are saved',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            const project = t.info.id;
+            // oxlint-disable-next-line repo/no-direct-db-collection -- two isolated branch configuration fixtures
+            const config = db.collection('config');
+            const configure = (projectId: string, schedules: Record<string, number>) =>
+                config.insertOne({
+                    scope: 'workspace',
+                    key: 'workspace.' + projectId,
+                    projectId,
+                    version: 1,
+                    value: { sdk: 1, schedules }
+                });
+            await configure(project, { Report: 120, Main: 600 });
+            await configure(project + ':' + t.key, { Report: 180, Experiment: 300 });
+            const input = {
+                project: t.info,
+                branch: t.key,
+                expected: await t.expected(),
+                actor: 'test@example.test'
+            };
+            const review = await mergeIntoMain(t.deps, input).then(
+                () => null,
+                (e: { review: string; conflicts: { key: string }[] }) => e
+            );
+            expect(review?.conflicts.map((c) => c.key)).toEqual(['settings:Schedule/Report']);
+            expect((await t.main.at(t.key).head()).gitHidden).toBeFalsy();
+            const result = await mergeIntoMain(t.deps, {
+                ...input,
+                review: review!.review,
+                choices: { 'settings:Schedule/Report': 'branch' }
+            });
+            const saved = await t.deps.versions.latest(project, '');
+            expect(saved?.parents).toHaveLength(2);
+            expect(saved?.configuration).toEqual({
+                version: 2,
+                value: { sdk: 1, schedules: { Report: 180, Main: 600, Experiment: 300 } }
+            });
+            expect(await t.deps.versions.configuration(project, '')).toEqual(saved!.configuration!);
+            expect(result.versions[0]?.number).toBe(saved!.number!);
+        })
+);

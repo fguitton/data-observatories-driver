@@ -42,6 +42,7 @@ export async function updateSettings(
 ) {
     if (base.gitHidden)
         throw new WorkspaceError('Restore this experiment before changing its settings.', 409);
+    if (session && base.version) await repo.assertHead(base, session);
     const services = new Set(
         discover(base.files.map((f) => f.path))
             .filter((e) => e.kind === 'service')

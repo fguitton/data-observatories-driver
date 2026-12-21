@@ -2,6 +2,9 @@ import type { PublicDoc } from '@repo/db/collections';
 import type { CommitDocument, ProjectStage, VersionBuild } from '@repo/db/documents';
 
 export type Commit = PublicDoc<CommitDocument> & {
+    versionNumber?: number;
+    legacyNumber?: number;
+    settingsRecorded?: boolean;
     sourceName?: string;
     /** The author's display name, when they have one. */
     authorName?: string;
@@ -16,7 +19,7 @@ export type Commit = PublicDoc<CommitDocument> & {
 };
 
 export type Version = Commit & {
-    /** Saved versions count up from 1 per format, oldest first. Working copies have none. */
+    /** Saved versions have one permanent project number across formats. Working copies have none. */
     number: number | null;
     /** The branch the version belongs to, by name; 'main' when it has no branch. */
     branchName: string;
@@ -36,7 +39,7 @@ function differs(head: Commit, byId: Map<string, Commit>) {
 }
 
 /**
- * A format's versions, newest first: saved snapshots numbered per format, and the working copies
+ * A format's versions, newest first: saved snapshots with project numbers, and the working copies
  * (the format's own and each branch's). Autosaves are not versions.
  */
 export function versionsOf(
@@ -46,7 +49,7 @@ export function versionsOf(
     const saved = commits
         .filter((c) => !c.isMutableHead && !c.isAutoSave)
         .sort((a, b) => Number(a.createdAt) - Number(b.createdAt));
-    const numbers = new Map(saved.map((c, i) => [c.id, i + 1]));
+    const numbers = new Map(saved.map((c, i) => [c.id, c.versionNumber ?? i + 1]));
     const byId = new Map(commits.map((c) => [c.id, c]));
     return commits
         .filter((c) => !c.isAutoSave)
@@ -65,8 +68,7 @@ export function versionsOf(
 }
 
 /**
- * A format's published version, found among that format's own versions: each format numbers its
- * versions separately, so another format's list cannot name it.
+ * A format's published version, found among that format's own versions: a project's version can contain different snapshots for each format.
  */
 export function publishedVersion(
     stage: Pick<ProjectStage, 'headCommitId' | 'publishedCommitId'>,

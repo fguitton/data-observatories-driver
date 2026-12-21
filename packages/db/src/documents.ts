@@ -151,6 +151,14 @@ export type VersionBuild =
  * commit it found (slides and settings only). Projects with no code have no commit.
  */
 export interface VersionDocument {
+    /** Allocated once per project. Absent only while upgrading schema 1. */
+    number?: number;
+    /** Null means earlier history cannot be established from the snapshot links. */
+    parents?: string[] | null;
+    /** Old, per-format labels retained for people following pre-upgrade history. */
+    legacyNumbers?: { stageId: string; number: number }[];
+    /** No current settings or operator credentials are inferred for a historical save. */
+    configuration?: { version: number; value: import('./workspaceSettings').Settings } | null;
     _id: ObjectId;
     id: string;
     projectId: string;

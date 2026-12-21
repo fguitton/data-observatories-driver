@@ -451,6 +451,10 @@ export async function seed(
                         },
                         { session }
                     );
+                    await records.versionSequences.insertOne(
+                        { _id: String(projectId), last: 1, ...marker },
+                        { session }
+                    );
                     await records.versions.insertOne(
                         {
                             _id: versionId,
@@ -464,7 +468,10 @@ export async function seed(
                             sourceCommit: release?.source ?? null,
                             build: { status: 'passed' },
                             createdAt: now,
-                            _version: 1,
+                            _version: 2,
+                            number: 1,
+                            parents: [],
+                            configuration: { version: 0, value: { sdk: 1, schedules: {} } },
                             ...marker
                         },
                         { session }

@@ -127,6 +127,9 @@ try {
         ]);
         assert.equal(version.projectId, String(snapshot.projectId));
         assert.deepEqual(version.build, { status: 'passed' });
+        assert.equal(version.number, 1);
+        assert.equal(version._version, 2);
+        assert.equal((await records.versionSequences.findOne({ _id: version.projectId }))?.last, 1);
         assert.equal(
             version.sourceCommit,
             snapshot._id.equals(published._id) ? release.source : null

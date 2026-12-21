@@ -7,7 +7,6 @@ import { collections, dbCol } from '~/server/collections';
 
 import { forkSource } from './git';
 import { readBundle } from './runs';
-import { settings } from './settings';
 import { repository, WorkspaceError } from './store';
 
 /** Create the ref, settings and all saved format bases together. No working tree is a fallback. */
@@ -40,9 +39,7 @@ export async function branchWorkspace(
     const base = pinned ?? (version?.sourceCommit ? { source: version.sourceCommit } : null);
     const config = pinned
         ? await readBundle(source, pinned.artifact)
-        : base
-          ? (await settings(source)).value
-          : null;
+        : (version?.configuration?.value ?? null);
     const links = version?.snapshots ?? [{ commitId: commit, stageId: snapshot.stageId }];
     let headId = '';
     const created = await forkSource(source, name, base, async (key, session) => {

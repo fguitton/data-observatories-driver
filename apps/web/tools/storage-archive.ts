@@ -231,7 +231,7 @@ async function coverage(dir: string, entries: Entry[], expected?: string, versio
                     if (doc._id === 'studio') {
                         if (
                             doc.phase !== 'ready' ||
-                            ![1, installationVersion].includes(doc.version) ||
+                            ![1, 2, installationVersion].includes(doc.version) ||
                             doc.target !== doc.version
                         )
                             throw Error('Archive requires a ready compatible installation');

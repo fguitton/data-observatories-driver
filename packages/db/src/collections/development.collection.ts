@@ -10,6 +10,9 @@ export function developmentCollections(db: Db) {
         projects: db.collection('projects'),
         commits: db.collection('commits'),
         versions: db.collection('versions'),
+        versionSequences: db.collection<{ _id: string; last: number; devSeed?: number }>(
+            'versionSequences'
+        ),
         walls: db.collection('walls'),
         devices: db.collection('devices'),
         assets: db.collection('assets'),
