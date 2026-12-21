@@ -119,8 +119,8 @@ export async function reopenExperiment(
                         copy.start
                     );
                 const next = await ref.stage(
-                    { ...open, reopened },
-                    { ...patch, dirty: false, moves: [] },
+                    open,
+                    { ...patch, dirty: false, moves: [], reopened },
                     session,
                     { by }
                 );

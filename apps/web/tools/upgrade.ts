@@ -5,10 +5,13 @@ import { coordinateUpgrade } from '@repo/db/installation-upgrade';
 import { planUpgrade } from '@repo/db/upgrade';
 import { MongoClient } from 'mongodb';
 
+import { createObjectStore } from '../src/lib/assetStorage';
+import { reclaimGitObjects } from '../src/server/workspace/gitRetention';
 import { upgradeRuntime } from '../src/server/workspace/upgradeRuntime';
 
 const { values } = parseArgs({
     options: {
+        'reclaim-git': { type: 'boolean' },
         'acknowledge-signage': { type: 'boolean' },
         apply: { type: 'boolean' },
         offline: { type: 'boolean' },
@@ -27,11 +30,24 @@ try {
         throw Error('Stop all writers and confirm --offline --database NAME');
     const runtime = {
         acknowledgeSignage: values['acknowledge-signage'],
+        reclaimGit: values['reclaim-git']
+            ? async (database: import('mongodb').Db, renew: () => Promise<void>) => {
+                  console.log(
+                      'Reclaimed Git objects',
+                      await reclaimGitObjects(database, createObjectStore(process.env), renew)
+                  );
+              }
+            : undefined,
         ...upgradeRuntime(process.env)
     };
     const before = await planUpgrade(db, values.registration, runtime);
     console.log(JSON.stringify(before, null, 2));
     if (before.failures.length) throw Error('Resolve preflight failures before upgrading');
+    if (values['reclaim-git'])
+        console.log(
+            'Unreferenced Git objects',
+            await reclaimGitObjects(db, createObjectStore(process.env))
+        );
     if (values.apply) {
         await coordinateUpgrade(db, runtime, { force: true, registration: values.registration });
         console.log('Verified', await planUpgrade(db, undefined, runtime));

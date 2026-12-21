@@ -159,6 +159,14 @@ export async function coordinateUpgrade(
         await renew();
         await options.confirmStorage?.();
         await verifyDestination(db, target, true, runtime.key);
+        // Explicit maintenance only. Never collect during an ordinary restart,
+        // before verifying all sources and the pinned storage destination, or
+        // while other gateways have permission to publish references.
+        if (options.force && runtime.reclaimGit) {
+            await renew();
+            await runtime.reclaimGit(db, renew);
+            await renew();
+        }
         await finish(true);
     } catch (error) {
         await finish(false).catch(() => {});

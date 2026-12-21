@@ -127,7 +127,7 @@ function create(git: Command, repo: Repository, dir: string) {
         for (const name of output.toString().trim().split('\n')) {
             if (!oid.test(name)) throw new WorkspaceError('Git did not produce a pack', 503);
             const raw = await readFile(path(name) + '.pack');
-            const key = await repo.put(raw);
+            const key = await repo.put(raw, 'pack');
             size += raw.length;
             remember(key, await readFile(path(name) + '.idx'));
             parts.push(key);
@@ -139,7 +139,8 @@ function create(git: Command, repo: Repository, dir: string) {
                     schema: 1,
                     segments: [...segments, { tip, parts, depth, size }]
                 } satisfies Index)
-            )
+            ),
+            'index'
         );
     }
     return { load, save };

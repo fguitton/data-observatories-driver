@@ -75,6 +75,7 @@ export type WorkspaceDB = {
     reviews?: Collection<import('./mergeReviews').Review>;
     activity?: Collection<Activity>;
     heads: Collection<Head>;
+    gitReceipts?: Collection<import('@repo/db/project-library').GitObjectReceipt>;
     objects: Collection<Stored>;
 };
 export class WorkspaceError extends Error {
@@ -146,10 +147,21 @@ export function repository(
             );
     }
     if (!/^[a-f0-9]{24}$/.test(id)) throw new WorkspaceError('Invalid project');
-    async function put(data: Uint8Array) {
+    async function put(data: Uint8Array, git?: 'pack' | 'index') {
         const hash = digest(data);
         const key = 'workspaces/' + id + '/objects/' + hash;
         if (data.length > 10000000) throw new WorkspaceError('Object exceeds 10 MB', 413);
+        // Record the allocation before writing any pack bytes. A failed CAS or a
+        // crashed process may leave an object without any reachable ref.
+        if (git && db.gitReceipts)
+            await db.gitReceipts.updateOne(
+                { _id: id + ':' + hash, schema: 1 },
+                {
+                    $set: { project: id, kind: git, bytes: data.length },
+                    $currentDate: { written: true }
+                },
+                { upsert: true, ...majority }
+            );
         if (storage) await storage.put(key, new Blob([new Uint8Array(data)]));
         else
             await db.objects.updateOne(
@@ -261,7 +273,9 @@ export function repository(
      */
     async function stage(
         base: Head,
-        patch: Partial<Pick<Head, 'files' | 'pack' | 'commit' | 'dirty' | 'lastPush' | 'moves'>>,
+        patch: Partial<
+            Pick<Head, 'files' | 'pack' | 'commit' | 'dirty' | 'lastPush' | 'moves' | 'reopened'>
+        >,
         session: ClientSession,
         event: { by: string; path?: string; merged?: string; initialize?: boolean }
     ) {

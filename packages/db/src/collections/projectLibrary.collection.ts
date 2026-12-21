@@ -85,6 +85,15 @@ export function operationsCollections<Job extends Document = Document>(db: Db) {
     };
 }
 
+export type GitObjectReceipt = {
+    _id: string;
+    schema: 1;
+    project: string;
+    kind: 'pack' | 'index';
+    bytes: number;
+    written: Date;
+};
+
 /** Allow isolated restore checks to open the same collection set on a separate database. */
 export function workspaceCollections<
     T extends {
@@ -107,6 +116,7 @@ export function workspaceCollections<
         reviews: db.collection<NonNullable<T['reviews']>>('workspaceMergeReviews'),
         activity: db.collection<T['activity']>('workspaceActivity'),
         heads: db.collection<T['heads']>('workspaceHeads'),
+        gitReceipts: db.collection<GitObjectReceipt>('workspaceGitReceipts'),
         objects: db.collection<T['objects']>('workspaceObjects')
     };
 }
