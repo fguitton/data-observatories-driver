@@ -74,7 +74,7 @@ export function ServiceDetails({ service }: { service: Service }) {
             <div>
                 <dt>Checkpoint</dt>
                 <dd>
-                    {run?.updated ? (
+                    {run?.checkpointAt ? (
                         <>
                             Checkpoint {time(run.updated)} from{' '}
                             <span className="font-mono">
@@ -108,6 +108,7 @@ export function ServiceDetails({ service }: { service: Service }) {
 }
 
 function lease(r: Run) {
+    if (r.gaveUpAt) return <Status tone="err">Stopped {time(r.gaveUpAt)}</Status>;
     if (r.status === 'cancelled') return <Status tone="warn">Stopped</Status>;
     if (r.active)
         return (
@@ -142,7 +143,7 @@ export function Leases({ runs }: { runs: Run[] }) {
                         {r.pending > 0 && <span className="block">{r.pending} pending</span>}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap text-text-2">
-                        {time(r.updated)}
+                        {time(r.checkpointAt)}
                         {r.durationMs !== null && ' · ' + r.durationMs + ' ms'}
                     </td>
                     <td className="px-4 py-3 text-text-2 tabular-nums">

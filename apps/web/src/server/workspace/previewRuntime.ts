@@ -3,12 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { objectStore } from '~/lib/assetStorage';
 
 import { collections, dbCol } from '../collections';
-import type { FeedSamples } from './feed';
+import { lastKnown, type FeedSamples } from './feed';
+import { approvedInputs } from './inputs';
 import { isolate, hasRuntimeCapacity } from './isolate';
 import { prepareLiveDraft, sessions } from './live';
 import { valid, type PreviewSession } from './previewSession';
 import { publishSnapshots } from './publicBus';
-import { routing, type Invocation, type Snapshot } from './routing';
+import { routing, type Invocation } from './routing';
 import { leaseMs, readBundle } from './runs';
 import { repository, WorkspaceError } from './store';
 import { announce, coordinate, studioSnapshot } from './studioBus';
@@ -102,9 +103,7 @@ export function createPreviewRuntime(available: () => boolean) {
             const fn = bundle.programs.find((entry) =>
                 call.wall
                     ? entry.kind === 'backend' && call.name === 'wall:' + call.wall
-                    : row.mode !== 'live' &&
-                      entry.kind === 'service' &&
-                      call.name === 'service:' + entry.name
+                    : entry.kind === 'service' && call.name === 'service:' + entry.name
             );
             if (!fn) throw new WorkspaceError('Invalid preview entry', 422);
             let slot = overflow.get(key);
@@ -146,7 +145,7 @@ export function createPreviewRuntime(available: () => boolean) {
         source: string,
         targets: Target[],
         inputs: FeedSamples | undefined,
-        views: Map<string, Snapshot>
+        expectedGeneration: string
     ) {
         if (!available() || running.has(source)) return;
         running.add(source);
@@ -155,6 +154,7 @@ export function createPreviewRuntime(available: () => boolean) {
             const row = await rows.findOneAndUpdate(
                 {
                     _id: source,
+                    generation: expectedGeneration,
                     ...valid,
                     $or: [
                         { owner },
@@ -230,14 +230,14 @@ export function createPreviewRuntime(available: () => boolean) {
                     row.checkpoint ?? '{"states":{},"records":[],"slides":{}}'
                 );
                 const services: Record<string, unknown> = Object.create(null);
-                const feeds =
-                    row.mode === 'sandbox'
-                        ? (inputs ?? {})
-                        : row.mode === 'replay'
-                          ? JSON.parse(row.samples ?? '{}')
-                          : {};
+                const feeds = inputs ?? {};
+                const dataTimes = Object.entries(feeds).map(([name, value]) => ({
+                    name,
+                    updated: value?.updated ?? 0,
+                    stale: value?.stale ?? true
+                }));
                 const now = Date.now();
-                const waitingFor: string[] = [];
+
                 const delegated: string[] = [];
                 const commands = row.commands.map((s) => JSON.parse(s));
                 const outputs: PreviewSession['outputs'] = [];
@@ -301,12 +301,7 @@ export function createPreviewRuntime(available: () => boolean) {
                     return (state as { public?: unknown } | null)?.public ?? null;
                 }
                 for (const p of bundle.programs.filter((p) => p.kind === 'service')) {
-                    if (row.mode === 'live') {
-                        const view = views.get(project + ':service:' + p.name);
-                        if (view?.contract && view.contract === bundle.services?.[p.name]?.version)
-                            services[p.name] = view.value;
-                        else waitingFor.push(p.name);
-                    } else services[p.name] = await execute('service:' + p.name, p.code, {});
+                    services[p.name] = await execute('service:' + p.name, p.code, {});
                 }
                 const backend = bundle.programs.find((p) => p.kind === 'backend');
                 if (backend)
@@ -360,7 +355,7 @@ export function createPreviewRuntime(available: () => boolean) {
                     [
                         {
                             $set: {
-                                waitingFor: { $literal: waitingFor },
+                                dataTimes: { $literal: dataTimes },
                                 delegated: { $literal: delegated },
                                 active: hash,
                                 updated: '$$NOW',
@@ -465,8 +460,7 @@ export function createPreviewRuntime(available: () => boolean) {
         async discover(
             active: Map<string, () => Promise<void>>,
             projects: Set<string>,
-            inputs: Map<string, FeedSamples>,
-            views: Map<string, Snapshot>
+            inputs: Map<string, FeedSamples>
         ) {
             reap();
             if (!recovered) {
@@ -524,8 +518,16 @@ export function createPreviewRuntime(available: () => boolean) {
                 }
                 sources.add(s._id);
                 if (s.mode === 'sandbox') projects.add(s.project);
+                const saved =
+                    s.mode === 'sandbox'
+                        ? undefined
+                        : await approvedInputs(s.project)
+                              .then((bindings) =>
+                                  lastKnown(collections.workspace.runs, s.project, bindings)
+                              )
+                              .catch(() => ({}));
                 active.set('preview/' + s._id, () =>
-                    tick(s._id, targets, inputs.get(s.project), views)
+                    tick(s._id, targets, saved ?? inputs.get(s.project), s.generation)
                 );
             }
             for (const id of known) if (!sources.has(id)) close(id + '\0');

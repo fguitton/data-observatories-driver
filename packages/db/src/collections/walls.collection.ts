@@ -354,7 +354,7 @@ export class WallsCollection extends BaseCollection<WallDocument> {
                               roomHistory: { $each: [room], $slice: -64 }
                           }
                         : {}),
-                    ...(next?.launchId && next.source === 'gallery'
+                    ...(next?.launchId && (next.source === 'gallery' || next.source === 'signage')
                         ? {
                               navigationLog: {
                                   $each: [

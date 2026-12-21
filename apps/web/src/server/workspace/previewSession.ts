@@ -7,18 +7,10 @@ import { z } from '~/lib/zod';
 import { collections } from '../collections';
 import { digest, WorkspaceError } from './store';
 
-const samples = z.record(
-    z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]*$/),
-    z.object({
-        updated: z.number(),
-        messages: z.array(z.object({ sequence: z.number().int(), data: z.unknown() })).max(64)
-    })
-);
 export const control = z
     .object({
-        action: z.enum(['live', 'sandbox', 'replay', 'stop', 'renew', 'reset']),
-        generation: z.uuid().optional(),
-        samples: samples.optional()
+        action: z.enum(['last-known', 'sandbox', 'stop', 'renew', 'reset']),
+        generation: z.uuid().optional()
     })
     .strict();
 export type PreviewSession = {
@@ -26,7 +18,7 @@ export type PreviewSession = {
     _id: string;
     project: string;
     generation: string;
-    mode: 'live' | 'sandbox' | 'replay';
+    mode: 'last-known' | 'sandbox';
     expires: Date;
     requested: string;
     version: number;
@@ -36,12 +28,12 @@ export type PreviewSession = {
     updated?: Date;
     owner?: string;
     epoch?: number;
-    waitingFor?: string[];
+
     delegated?: string[];
     until?: Date;
     sequence: number;
     checkpoint?: string;
-    samples?: string;
+    dataTimes?: { name: string; updated: number; stale: boolean }[];
     commands: string[];
     receipts: string[];
     outputs?: { wall: string; commit: string; value: string }[];
@@ -62,7 +54,7 @@ export async function status(source: string) {
                 rejected: 1,
                 updated: 1,
                 error: 1,
-                waitingFor: 1,
+                dataTimes: 1,
                 delegated: 1,
                 sequence: 1
             }
@@ -91,11 +83,7 @@ export async function updateSession(
         prior &&
         prior.expires > new Date() &&
         prior.generation !== generation &&
-        !(
-            prior.automatic &&
-            !generation &&
-            (action === 'replay' || action === 'live' || action === 'sandbox')
-        )
+        !(prior.automatic && !generation && (action === 'last-known' || action === 'sandbox'))
     )
         throw new WorkspaceError('Preview changed. Refresh first.', 409);
     if (action === 'stop') {
@@ -105,7 +93,10 @@ export async function updateSession(
     const draft = await collections.draftPreviews.findOne({ _id: source }, { session });
     if (!draft?.hash || draft.error || draft.owner)
         throw new WorkspaceError('Wait until the preview works, then start.', 409);
-    const mode = action === 'reset' ? prior?.mode : action;
+    const mode =
+        action === 'reset'
+            ? prior?.mode && (prior.mode === 'sandbox' ? 'sandbox' : 'last-known')
+            : action;
     if (!mode) throw new WorkspaceError('No preview to reset', 409);
     const row: PreviewSession = {
         _id: source,
@@ -117,8 +108,7 @@ export async function updateSession(
         version: draft.version,
         sequence: 0,
         commands: [],
-        receipts: [],
-        samples: action === 'reset' ? prior?.samples : JSON.stringify(body.samples ?? {})
+        receipts: []
     };
     await sessions.replaceOne({ _id: source }, row, { upsert: true, session });
     return { ok: true };

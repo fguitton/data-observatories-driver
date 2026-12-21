@@ -1,6 +1,8 @@
 /** What a service run reports to the Run page; `diagnostics` reads these fields. */
 type ServiceRun = {
     paused?: boolean;
+    gaveUpAt?: number | null;
+    faultCount?: number;
     error: boolean;
     active: boolean;
     updated: number | null;
@@ -23,14 +25,18 @@ export function serviceState(
         ? 'Paused'
         : config.mode === 'demand' && !onWalls
           ? 'Waiting for display'
-          : run?.error
-            ? 'Crashed'
-            : !run?.active
-              ? run?.updated
-                  ? 'Stopped responding'
-                  : 'Waiting for a free server slot'
-              : run.release !== release || !run.ready
-                ? 'Starting'
-                : 'Running';
+          : run?.gaveUpAt
+            ? 'Stopped after repeated failures'
+            : run?.error && run.faultCount
+              ? 'Retrying'
+              : run?.error
+                ? 'Crashed'
+                : !run?.active
+                  ? run?.updated
+                      ? 'Stopped responding'
+                      : 'Waiting for a free server slot'
+                  : run.release !== release || !run.ready
+                    ? 'Starting'
+                    : 'Running';
     return { status, restarts: run?.recoveries ?? 0 };
 }

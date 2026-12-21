@@ -6,6 +6,7 @@ export type Snapshot = {
     commit: string;
     generation: string;
     sequence: number;
+    staleInputs?: { name: string; updated: number }[];
     updated: number;
     value: unknown;
 };

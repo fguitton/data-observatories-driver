@@ -5,7 +5,11 @@ import type { Collection } from 'mongodb';
 import { claim, leaseMs, yieldLease, type Run } from './runs';
 
 export type Binding = { name: string; url: string; subscribe?: string; digest: string };
-type Snapshot = { messages: Array<{ sequence: number; data: unknown }>; updated: number };
+type Snapshot = {
+    stale?: boolean;
+    messages: Array<{ sequence: number; data: unknown }>;
+    updated: number;
+};
 export type FeedSamples = Record<string, Snapshot | undefined>;
 function append(data: Snapshot, raw: unknown) {
     if (typeof raw !== 'string' || raw.length > 16384 || Buffer.byteLength(raw) > 16384) return;
@@ -25,7 +29,7 @@ type Session = {
     opened: number;
     failures: number;
     retryAt?: number;
-    socket: WebSocket;
+    socket?: WebSocket;
     attempt: string;
     data: Snapshot;
     timer: ReturnType<typeof setTimeout>;
@@ -45,7 +49,7 @@ export function feedBroker(
         if (!s) return;
         sessions.delete(project);
         clearTimeout(s.timer);
-        s.socket.close();
+        s.socket?.close();
         void yieldLease(runs, project, owner, s.attempt).catch(() => {});
     }
     function schedule(session: Session) {
@@ -77,51 +81,87 @@ export function feedBroker(
             if (s && sessions.get(id) !== s) s = undefined;
             // Keep renewing the lease and checkpoint while the provider is unavailable.
             // Base retries on disconnect time, not the age of the old connection.
-            if (s && s.socket.readyState === 0 && now() - s.opened >= 15000 && !s.retryAt) {
+            if (s?.socket?.readyState === 0 && now() - s.opened >= 15000 && !s.retryAt) {
                 schedule(s);
-                s.socket.close();
+                s.socket?.close();
             }
-            if (s && s.socket.readyState >= 2) schedule(s);
+            if (s?.socket && s.socket.readyState >= 2) schedule(s);
+            // Retain a disconnected provider's backoff across a move to another gateway.
+            if (!s && run.reconnectAt && run.claimed && run.reconnectAt > run.claimed) {
+                s = {
+                    opened: now(),
+                    failures: run.reconnects ?? 1,
+                    retryAt:
+                        now() + Math.min(60000, run.reconnectAt.getTime() - run.claimed.getTime()),
+                    attempt: run.attempt,
+                    data: run.state ? JSON.parse(run.state) : { messages: [], updated: 0 },
+                    timer: setTimeout(() => close(id), leaseMs - 250)
+                };
+                sessions.set(id, s);
+            }
             if (!s || (s.retryAt !== undefined && now() >= s.retryAt)) {
                 const data: Snapshot =
                     s?.data ?? (run.state ? JSON.parse(run.state) : { messages: [], updated: 0 });
-                const failures = s?.failures ?? 0;
+                const failures = s?.failures ?? run.reconnects ?? 0;
                 if (s) close(id);
-                const socket = open(binding);
-                socket.onopen = () => {
-                    if (binding.subscribe && sessions.get(id)?.socket === socket)
-                        socket.send(binding.subscribe);
-                };
-                socket.onclose = () => {
-                    const current = sessions.get(id);
-                    if (current?.socket === socket) schedule(current);
-                };
-                socket.onerror = () => socket.close();
-                socket.onmessage = ({ data: raw }) => {
-                    if (sessions.get(id)?.socket !== socket) return;
-                    const current = sessions.get(id)!;
-                    if (current.retryAt !== undefined) return;
-                    const prior = data.messages;
-                    append(data, raw);
-                    if (prior !== data.messages) current.failures = 0;
-                };
                 s = {
                     opened: now(),
                     failures,
-                    socket,
                     attempt: run.attempt,
                     data,
                     timer: setTimeout(() => close(id), leaseMs - 250)
                 };
+                try {
+                    const socket = open(binding);
+                    s.socket = socket;
+                    socket.onopen = () => {
+                        if (binding.subscribe && sessions.get(id)?.socket === socket)
+                            socket.send(binding.subscribe);
+                    };
+                    socket.onclose = () => {
+                        const current = sessions.get(id);
+                        if (current?.socket === socket) schedule(current);
+                    };
+                    socket.onerror = () => socket.close();
+                    socket.onmessage = ({ data: raw }) => {
+                        if (sessions.get(id)?.socket !== socket) return;
+                        const current = sessions.get(id)!;
+                        if (current.retryAt !== undefined) return;
+                        const prior = data.messages;
+                        append(data, raw);
+                        if (prior !== data.messages) {
+                            current.failures = 0;
+                            data.stale = false;
+                        }
+                    };
+                } catch {
+                    schedule(s);
+                    s.socket?.close();
+                }
                 sessions.set(id, s);
             }
             clearTimeout(s.timer);
             s.timer = setTimeout(() => close(id), leaseMs - 250 - (performance.now() - start));
             s.attempt = run.attempt;
+            const disconnected =
+                s.retryAt !== undefined || !s.socket || s.socket.readyState !== 1 || s.failures > 0;
+            s.data.stale = disconnected;
             const state = JSON.stringify(s.data);
+            const remaining = s.retryAt === undefined ? 0 : Math.max(0, s.retryAt - now());
             const saved = await runs.updateOne(
                 { _id: id, attempt: run.attempt, owner, $expr: { $gt: ['$until', '$$NOW'] } },
-                { $set: { state }, $currentDate: { updated: true } },
+                [
+                    {
+                        $set: {
+                            state: { $literal: state },
+                            updated: '$$NOW',
+                            inputAt: s.data.updated ? new Date(s.data.updated) : '$$REMOVE',
+                            disconnected,
+                            reconnects: s.failures,
+                            reconnectAt: remaining ? { $add: ['$$NOW', remaining] } : '$$REMOVE'
+                        }
+                    }
+                ],
                 { writeConcern: { w: 'majority' } }
             );
             if (!saved.matchedCount) {
@@ -161,4 +201,28 @@ export function feedBroker(
             prune(new Set());
         }
     };
+}
+
+// Callers supply the current approvals. A renamed, revoked or reconfigured source
+// cannot inherit data by name. Reading last-known messages never opens a socket.
+export async function lastKnown(
+    runs: Collection<Run>,
+    project: string,
+    bindings: Binding[]
+): Promise<FeedSamples> {
+    if (!bindings.length) return {};
+    const ids = bindings.map((b) => 'input:' + project + ':' + b.name + ':' + b.digest);
+    const rows = await runs
+        .find(
+            { _id: { $in: ids }, project },
+            { projection: { state: 1 }, readConcern: { level: 'majority' } }
+        )
+        .toArray();
+    return Object.fromEntries(
+        bindings.map((b, i) => {
+            const state = rows.find((r) => r._id === ids[i])?.state;
+            const value: Snapshot = state ? JSON.parse(state) : { messages: [], updated: 0 };
+            return [b.name, { ...value, stale: true }];
+        })
+    );
 }

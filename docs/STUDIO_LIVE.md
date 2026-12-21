@@ -80,17 +80,12 @@ Binding a live wall starts an isolated preview for a project with a server entry
 
 ### Test a controller without a wall
 
-To try a button like **Vote**, open the controller in Code and choose **Test server code → Start server test**. Leave the default selected. Try the button in the preview. You need publishing access to start or stop a test. A live wall already starts a test automatically.
+Open your controller in Source and choose **Test run → Start test run**. Project editors can start and stop tests. A live display starts a test automatically. Both choices run your own draft services.
 
-Choose a different data source only if your code needs it.
+- **Last known data** reads the most recently saved messages for each currently approved source. The test opens no provider connections. Check the timestamp in the menu. An empty input has no messages and an update time of zero.
+- **Live sources** uses the shared broker and requires permission to manage inputs.
 
-- **Test without external data** runs your draft services without connecting to providers. Expand **Use sample data (optional)** to simulate a feed with a fixed JSON snapshot.
-- **Read results from published services** appears when your project defines services. It skips the draft services and reads public results from published services with matching names and contract versions. Studio lists missing or incompatible services.
-- **Use live data sources** runs your draft services with the project's approved feeds. This requires the **Approve project inputs** permission.
-
-Keep the starting tab open. It renews the test every 12 seconds. After 45 seconds without renewal the test expires. **Stop server test** ends the shared test immediately. **Reset test data** clears records, command receipts and checkpoints for everyone on this branch.
-
-For example, the sample data field accepts `{"price":{"updated":1,"messages":[{"sequence":1,"data":42}]}}`. It repeats the same snapshot, so use sequence numbers to detect new messages.
+Keep the starting tab open. It renews the test every 12 seconds. After 45 seconds without renewal the test expires. **Stop test run** ends the shared test immediately. **Reset test data** clears records, command receipts and checkpoints for everyone on this branch. After upgrading, stop and start any existing test to discard earlier sample state. The old pasted JSON and published-results choices have been retired.
 
 One project and source branch share a session across tabs and gateways. One eligible worker owns its MongoDB lease. Each draft service runs once per session when enabled. The Studio preview shares one virtual wall. Each live wall gets separate backend state. Elements, backgrounds, full pages and controllers consume the same backend on their wall. Project-scoped preview records are shared within the session. Scheduled tasks remain off. The production service, task schedule and records remain independent.
 

@@ -32,7 +32,10 @@ import { workspace } from '~/lib/workspaceClient';
  * Run page settings (S17): feeds an administrator turns on, service modes and task schedules.
  * Modes and schedules live in the branch's source settings and apply from its next release.
  */
-type Inputs = { admin: boolean; inputs: Array<{ name: string; enabled: boolean }> };
+type Inputs = {
+    admin: boolean;
+    inputs: Array<{ name: string; enabled: boolean; updated?: number }>;
+};
 type RecordVersion = { version: number; value: Settings };
 type Mode = 'off' | 'demand' | 'always';
 type ServiceDraft = Record<string, { mode: Mode; version: number; warm: boolean }>;
@@ -71,6 +74,7 @@ export function ProjectFeeds({ project }: { project: string }) {
     const queryClient = useQueryClient();
     const feeds = useQuery({
         queryKey: ['workspace-inputs', project],
+        refetchInterval: 10000,
         queryFn: () => workspace<Inputs>(project, 'inputs')
     });
     const toggle = useMutation({
@@ -106,6 +110,13 @@ export function ProjectFeeds({ project }: { project: string }) {
                     <li key={input.name} className="flex items-center gap-3 px-4 py-3">
                         <DatabaseIcon className="size-4.5 shrink-0 text-text-2" aria-hidden />
                         <span className="min-w-0 flex-1 truncate font-mono">{input.name}</span>
+                        {input.enabled && (
+                            <span className="text-ui text-text-2">
+                                {input.updated
+                                    ? 'Last received ' + new Date(input.updated).toLocaleString()
+                                    : 'No data yet'}
+                            </span>
+                        )}
                         <Switch
                             aria-label={'Allow data source ' + input.name}
                             checked={input.enabled}

@@ -10,7 +10,9 @@ import { useMemo, useState } from 'react';
 import { Notice } from '~/components/library/AdminFeedback';
 import { programHealthQueryOptions } from '~/components/operations/attention';
 import { Metric } from '~/components/operations/parts';
+import { isAdmin } from '~/lib/authz';
 import { adminStatsQueryOptions } from '~/server/admin.queries';
+import { $programRuns } from '~/server/operations.fns';
 import { $retryCapture, $refreshPublishedStills, $captureProjects } from '~/server/operations.fns';
 
 export const Route = createFileRoute('/admin/capacity')({
@@ -125,6 +127,13 @@ function Capacity() {
     );
     const h = health.data;
     const { user } = Route.useRouteContext();
+    const runs = useQuery({
+        queryKey: ['operations-program-runs', user?.email],
+        queryFn: () => $programRuns(),
+        enabled: isAdmin(user?.role),
+        refetchInterval: 15000
+    });
+    const [filter, setFilter] = useState('');
     const captures = h?.captures;
     const refresh = useMutation({
         mutationFn: (id: string) => $refreshPublishedStills({ data: id })
@@ -280,6 +289,55 @@ function Capacity() {
                               ? 'Project code is at capacity. New previews wait until a slot is free.'
                               : 'Project code can run.'}
                     </p>
+                )}
+                {runs.isError && <p role="alert">Couldn’t load project runs.</p>}
+                {isAdmin(user?.role) && runs.data && (
+                    <details className="rounded-box border border-line px-4 py-3">
+                        <summary className="cursor-pointer font-medium">
+                            Gateway slots and project runs
+                        </summary>
+                        {runs.data.gateways.map((g) => (
+                            <p key={g.node}>
+                                {g.node} · {g.free} of {g.capacity} slots free{' '}
+                                {g.previews !== undefined ? ' · ' + g.previews + ' in preview' : ''}
+                                {g.pressure ? ' · under load' : ''}
+                            </p>
+                        ))}
+                        <p className="py-2 text-text-2">
+                            Up to 100 active leases and recorded problems, including older releases.
+                            Times show the last checkpoint or input.
+                        </p>
+                        <input
+                            className="w-full rounded border bg-bg px-3 py-2"
+                            placeholder="Filter by project ID, program, state or gateway"
+                            aria-label="Filter project runs"
+                            value={filter}
+                            onChange={(e) => setFilter(e.target.value)}
+                        />
+                        <ul className="divide-y divide-line">
+                            {runs.data.rows
+                                .filter((row) =>
+                                    [row.project, row.name, row.node, row.state, row.kind]
+                                        .join(' ')
+                                        .toLowerCase()
+                                        .includes(filter.toLowerCase())
+                                )
+                                .map((r, i) => (
+                                    <li className="py-2" key={r.project + r.name + i}>
+                                        <Link
+                                            className="underline"
+                                            to="/quarry/projects/$projectId/run"
+                                            params={{ projectId: r.project }}
+                                        >
+                                            {r.project}
+                                        </Link>{' '}
+                                        · {r.kind} {r.name} · {r.state} · {r.node ?? 'Unassigned'} ·{' '}
+                                        {r.at ? new Date(r.at).toLocaleString() : 'No data yet'} ·{' '}
+                                        {r.restarts} recoveries
+                                    </li>
+                                ))}
+                        </ul>
+                    </details>
                 )}
                 {!!h?.stopped.length && (
                     <ul

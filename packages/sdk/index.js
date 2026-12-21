@@ -493,7 +493,7 @@ export function subscribe(field, listener) {
                 : Object.hasOwn(data.value ?? {}, field)
                   ? data.value[field]
                   : null;
-        const encoded = JSON.stringify(value);
+        const encoded = JSON.stringify([value, data.staleInputs]);
         sequence = data.sequence;
         if (generation === data.generation && encoded === previous) return;
         generation = data.generation;
@@ -502,6 +502,7 @@ export function subscribe(field, listener) {
             generation,
             sequence,
             updated: data.updated,
+            staleInputs: data.staleInputs ?? [],
             clockOffset: clock.offset
         });
     }

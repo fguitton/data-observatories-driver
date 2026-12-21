@@ -809,11 +809,25 @@ async function handleRequest(
         if (method === 'GET' && path === 'runtime')
             return json(deploymentOverview(await deployment(id, 'overview')));
         if (
-            (method === 'GET' && path === 'run') ||
-            (method === 'POST' && (path === 'runtime/services' || path === 'runtime/tasks'))
+            (method === 'GET' && (path === 'run' || path === 'run/logs')) ||
+            (method === 'POST' &&
+                (path === 'runtime/services' ||
+                    path === 'runtime/tasks' ||
+                    path === 'runtime/retry'))
         ) {
             if (!runsProjectCode(auth))
                 return json({ error: 'Administrator access required' }, 403);
+            if (path === 'run/logs') {
+                const path = z
+                    .string()
+                    .regex(/^server\/(?:services|tasks)\/[A-Za-z][A-Za-z0-9_-]*\.ts$/)
+                    .parse(new URL(request.url).searchParams.get('path'));
+                return json(
+                    await (
+                        await import('./trace')
+                    ).programEvents(collections.workspace.journal, id, path)
+                );
+            }
             if (method === 'GET') return json(await deployment(id, 'run'));
         }
         if (path === 'runtime/services' && method === 'POST') {
@@ -979,6 +993,24 @@ async function handleRequest(
                 )
             );
         }
+        if (path === 'runtime/retry' && method === 'POST') {
+            const { run, controlVersion } = z
+                .object({
+                    run: z.string().regex(/^[a-f0-9]{24}:backend:[A-Za-z0-9_-]{1,128}$/),
+                    controlVersion: z.uuid()
+                })
+                .strict()
+                .parse(JSON.parse((await limitedBody(request, 1024)).toString()));
+            await mutate({ run, action: 'retry' }, async (session) => {
+                if (
+                    !(await (
+                        await import('./runs')
+                    ).retryBackend(collections.workspace.runs, id, run, controlVersion, session))
+                )
+                    throw conflict();
+            });
+            return json({ ok: true });
+        }
         if (path === 'runtime/tasks' && method === 'POST') {
             const { run, controlVersion, action } = z
                 .object({
@@ -1015,16 +1047,21 @@ async function handleRequest(
                     .parse(JSON.parse((await limitedBody(request, 256)).toString()));
                 change = { name, enabled, email: actor.email };
             } else if (method !== 'GET') return json({ error: 'Method not allowed' }, 405);
+            const settings = change
+                ? await mutate({ name: change.name, enabled: change.enabled }, (session) =>
+                      inputSettings(id, change, session)
+                  )
+                : await inputSettings(id);
+            const approved = settings.filter((s) => s.enabled);
+            const last = await (
+                await import('./feed')
+            ).lastKnown(collections.workspace.runs, id, approved);
             return json({
                 admin,
-                inputs: (change
-                    ? await mutate({ name: change.name, enabled: change.enabled }, (session) =>
-                          inputSettings(id, change, session)
-                      )
-                    : await inputSettings(id)
-                ).map(({ name, enabled }) => ({
+                inputs: settings.map(({ name, enabled }) => ({
                     name,
-                    enabled
+                    enabled,
+                    updated: enabled ? last[name]?.updated : undefined
                 }))
             });
         }

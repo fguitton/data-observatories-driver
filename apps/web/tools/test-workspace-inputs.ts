@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { MongoClient } from 'mongodb';
 
 import { librarySuggestions } from '../src/lib/librarySuggestions';
-import { feedBroker } from '../src/server/workspace/feed';
+import { feedBroker, lastKnown } from '../src/server/workspace/feed';
 import { type Run } from '../src/server/workspace/runs';
 
 assert.deepEqual(
@@ -146,6 +146,47 @@ try {
         assert.notEqual(sockets.at(-1), hanging);
     } finally {
         retry.stop();
+    }
+    const refused = feedBroker(
+        runs,
+        async () => bindings,
+        () => {
+            throw Error('provider unavailable');
+        }
+    );
+    try {
+        const sample = await refused.sample('refused');
+        assert.equal(sample.ticker?.stale, true);
+        assert.ok((await runs.findOne({ _id: 'input:refused:ticker:fixture' }))?.reconnectAt);
+    } finally {
+        refused.stop();
+    }
+    const retained = await lastKnown(runs, 'retry', bindings);
+    assert.equal(retained.ticker?.messages[0].data, 456);
+    assert.equal(retained.ticker?.stale, true);
+    assert.equal(
+        (await lastKnown(runs, 'retry', [{ ...bindings[0], digest: 'changed' }])).ticker?.updated,
+        0
+    );
+    assert.deepEqual(await lastKnown(runs, 'retry', []), {});
+    const owner = feedBroker(runs, async () => bindings, open);
+    const replacement = feedBroker(runs, async () => bindings, open);
+    try {
+        await owner.sample('outage');
+        const closing = sockets.at(-1)!;
+        send(closing, '789');
+        closing.close();
+        const before = (await owner.sample('outage')).ticker!;
+        assert.equal(before.stale, true);
+        await runs.updateOne(
+            { _id: 'input:outage:ticker:fixture' },
+            { $set: { until: new Date(0) } }
+        );
+        assert.deepEqual((await replacement.sample('outage')).ticker, before);
+        assert.equal(sockets.at(-1), closing);
+    } finally {
+        owner.stop();
+        replacement.stop();
     }
     console.log(
         'PASS named inputs, bounds, reconnect backoff, handshake timeout, competing owners, recovery, stale callbacks, revocation and independent projects'

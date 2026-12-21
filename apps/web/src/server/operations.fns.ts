@@ -209,3 +209,75 @@ export const $clearAuditFailures = createServerFn({ method: 'POST' })
         });
         return true;
     });
+
+/** A bounded administrative view. Never send input payloads or guest state. */
+export const $programRuns = createServerFn({ method: 'GET' })
+    .middleware([operatorMiddleware])
+    .handler(async ({ context }) => {
+        if (!(await import('./workspace/runAccess')).runsProjectCode(context.authContext))
+            return null;
+        const { routing } = await import('./workspace/routing');
+        const rows = await collections.workspace.runs
+            .aggregate<{
+                project: string;
+                name: string;
+                kind: string;
+                state: string;
+                node?: string;
+                at?: number;
+                restarts: number;
+            }>([
+                {
+                    $match: {
+                        project: { $exists: true },
+                        $or: [
+                            { gaveUpAt: { $type: 'date' } },
+                            { error: true },
+                            { disconnected: true },
+                            { paused: true },
+                            { $expr: { $gt: ['$until', '$$NOW'] } }
+                        ]
+                    }
+                },
+                { $sort: { gaveUpAt: -1, error: -1, disconnected: -1, claimed: -1 } },
+                { $limit: 100 },
+                {
+                    $project: {
+                        _id: 0,
+                        project: 1,
+                        node: '$workerNode',
+                        restarts: { $ifNull: ['$recoveries', 0] },
+                        kind: {
+                            $cond: [
+                                { $eq: [{ $substrCP: ['$_id', 0, 6] }, 'input:'] },
+                                'input',
+                                { $arrayElemAt: [{ $split: ['$_id', ':'] }, 1] }
+                            ]
+                        },
+                        name: { $arrayElemAt: [{ $split: ['$_id', ':'] }, 2] },
+                        state: {
+                            $switch: {
+                                branches: [
+                                    { case: '$paused', then: 'Paused' },
+                                    { case: '$gaveUpAt', then: 'Retries stopped' },
+                                    { case: '$error', then: 'Retrying' },
+                                    { case: '$disconnected', then: 'Last known data' }
+                                ],
+                                default: 'Active lease'
+                            }
+                        },
+                        at: {
+                            $toLong: {
+                                $cond: [
+                                    { $eq: [{ $substrCP: ['$_id', 0, 6] }, 'input:'] },
+                                    '$inputAt',
+                                    { $ifNull: ['$checkpointAt', '$updated'] }
+                                ]
+                            }
+                        }
+                    }
+                }
+            ])
+            .toArray();
+        return { rows, gateways: routing.capacity() };
+    });

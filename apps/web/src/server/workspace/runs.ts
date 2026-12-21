@@ -8,7 +8,7 @@ import type { FeedSamples } from './feed';
 import { GuestRefused, hasRuntimeCapacity, isolate } from './isolate';
 import { openStorage, StoreConflict, type StorageDB } from './persistence';
 import type { Repository } from './store';
-import { observe, type Journal } from './trace';
+import { platformEvent, observe, type Journal } from './trace';
 
 export const leaseMs = 2400;
 export type Release = {
@@ -108,7 +108,7 @@ export type Run = {
     release?: string;
     contract?: number;
     operation?: string;
-    status?: 'running' | 'pending' | 'retry' | 'complete' | 'cancelled' | 'ready';
+    status?: 'running' | 'pending' | 'retry' | 'failed' | 'complete' | 'cancelled' | 'ready';
     progress?: number;
     paused?: boolean;
     control?: string;
@@ -126,6 +126,17 @@ export type Run = {
     failures?: number;
     lastFailure?: string;
     failedAt?: Date;
+    checkpointAt?: Date;
+    // The attempt fence protects both the restart budget and the last good state.
+    faultRelease?: string;
+    faultWindow?: Date;
+    faultCount?: number;
+    gaveUpAt?: Date;
+    staleInputs?: { name: string; updated: number }[];
+    inputAt?: Date;
+    reconnectAt?: Date;
+    reconnects?: number;
+    disconnected?: boolean;
     due: Date;
     commands?: string[];
     receipts?: { key: string; hash: string }[];
@@ -148,10 +159,19 @@ export async function claim(
     id: string,
     owner: string,
     previous?: string,
-    project?: string
+    project?: string,
+    release?: string
 ) {
     const attempt = randomUUID();
     const task = id.split(':')[1] === 'task';
+    const changed = release
+        ? {
+              $and: [
+                  { $ne: [{ $ifNull: ['$faultRelease', null] }, null] },
+                  { $ne: ['$faultRelease', { $literal: release }] }
+              ]
+          }
+        : false;
     const operation = randomUUID();
     const continued = {
         $and: [
@@ -174,7 +194,27 @@ export async function claim(
                                 $and: [
                                     { $ne: [{ $ifNull: ['$paused', false] }, true] },
                                     { $ne: [{ $ifNull: ['$status', 'ready'] }, 'cancelled'] },
-                                    { $lte: [{ $ifNull: ['$due', new Date(0)] }, '$$NOW'] },
+                                    {
+                                        $or: [
+                                            changed,
+                                            {
+                                                $and: [
+                                                    {
+                                                        $eq: [
+                                                            { $ifNull: ['$gaveUpAt', null] },
+                                                            null
+                                                        ]
+                                                    },
+                                                    {
+                                                        $lte: [
+                                                            { $ifNull: ['$due', new Date(0)] },
+                                                            '$$NOW'
+                                                        ]
+                                                    }
+                                                ]
+                                            }
+                                        ]
+                                    },
                                     {
                                         $or: [
                                             {
@@ -196,6 +236,19 @@ export async function claim(
                             {
                                 $mergeObjects: [
                                     '$$ROOT',
+                                    {
+                                        $cond: [
+                                            changed,
+                                            {
+                                                faultRelease: null,
+                                                faultCount: 0,
+                                                faultWindow: null,
+                                                gaveUpAt: null,
+                                                error: false
+                                            },
+                                            {}
+                                        ]
+                                    },
                                     {
                                         ...(task
                                             ? {
@@ -289,7 +342,7 @@ export async function controlTask(
             _id: id,
             project,
             controlVersion,
-            status: action === 'restart' ? 'cancelled' : { $ne: 'cancelled' }
+            status: action === 'restart' ? { $in: ['cancelled', 'failed'] } : { $ne: 'cancelled' }
         },
         {
             $set: {
@@ -302,7 +355,15 @@ export async function controlTask(
                 progress: 0,
                 error: false
             },
-            $unset: { state: '', operation: '' },
+            $unset: {
+                ...(action === 'cancel'
+                    ? { state: '' as const, operation: '' as const, checkpointAt: '' as const }
+                    : {}),
+                gaveUpAt: '',
+                faultWindow: '',
+                faultCount: '',
+                faultRelease: ''
+            },
             $currentDate: { updated: true }
         },
         session ? { session } : majority
@@ -311,6 +372,37 @@ export async function controlTask(
         !!saved.matchedCount ||
         !!(await runs.findOne({ _id: id, project, control }, { projection: { _id: 1 }, session }))
     );
+}
+
+// Five restarts per ten-minute window. Compute eligibility using Mongo time, even
+// when the gateway claiming the next attempt has a different wall clock.
+export function crashBudget(run: Run, release: string, task: boolean) {
+    const reset = {
+        $lte: [{ $ifNull: ['$faultWindow', new Date(0)] }, { $subtract: ['$$NOW', 600_000] }]
+    };
+    const count = { $cond: [reset, 1, { $add: [{ $ifNull: ['$faultCount', 0] }, 1] }] };
+    const terminal = { $gt: [count, 5] };
+    const delay = {
+        $arrayElemAt: [
+            task ? [30000, 30000, 60000, 90000, 120000] : [2000, 4000, 8000, 16000, 32000],
+            { $min: [4, { $subtract: [count, 1] }] }
+        ]
+    };
+    return {
+        faultWindow: { $cond: [reset, '$$NOW', '$faultWindow'] },
+        faultCount: count,
+        faultRelease: { $literal: release },
+        gaveUpAt: { $cond: [terminal, '$$NOW', '$$REMOVE'] },
+        due: { $cond: [terminal, '$$NOW', { $add: ['$$NOW', delay] }] },
+        controlVersion: {
+            $cond: [terminal, randomUUID(), { $ifNull: ['$controlVersion', '$$REMOVE'] }]
+        },
+        ...(task ? { status: { $cond: [terminal, 'failed', 'retry'] } } : {}),
+        // Older runs have only updated, which also moves on each failed attempt.
+        checkpointAt: {
+            $ifNull: ['$checkpointAt', run.state && !run.error ? '$updated' : '$$REMOVE']
+        }
+    };
 }
 export async function checkpoint(
     runs: Collection<Run>,
@@ -321,7 +413,8 @@ export async function checkpoint(
     session?: ClientSession,
     reason?: string,
     pending = false,
-    progress?: number
+    progress?: number,
+    release?: string
 ) {
     const result = await runs.updateOne(
         {
@@ -340,8 +433,16 @@ export async function checkpoint(
                           }
                         : {}),
                     history: historySample(error),
-                    state: { $literal: JSON.stringify(state ?? null) },
+                    ...(error
+                        ? {}
+                        : {
+                              state: { $literal: JSON.stringify(state ?? null) },
+                              checkpointAt: '$$NOW'
+                          }),
                     due: { $add: ['$$NOW', delay] },
+                    ...(error && release
+                        ? crashBudget(run, release, run._id.split(':')[1] === 'task')
+                        : {}),
                     until: '$$NOW',
                     updated: '$$NOW',
                     error,
@@ -508,7 +609,7 @@ export function scheduler(
         if (!valid()) return;
         if (!live.has(id) && !hasRuntimeCapacity(repo.id, kind !== 'task' ? 'backend' : 'request'))
             return;
-        const run = await claim(runs, id, owner, live.get(id)?.attempt, repo.id);
+        const run = await claim(runs, id, owner, live.get(id)?.attempt, repo.id, release._id);
         if (!run) {
             stop(id);
             return;
@@ -530,7 +631,7 @@ export function scheduler(
                 (p) => p.kind === kind && (kind === 'backend' || p.name === key)
             );
             if (!program) throw Error('Missing entry');
-            const listener = observe(journal, repo.id, program, release.artifact, key);
+            const listener = observe(journal, repo.id, program, release.artifact, key, release._id);
             if (program.storage && !storage) throw Error('Missing storage');
             const store =
                 program.storage && storage
@@ -605,6 +706,9 @@ export function scheduler(
                     stop(id);
                     return;
                 }
+                const staleInputs = Object.entries(samples ?? {}).flatMap(([name, s]) =>
+                    s?.stale ? [{ name, updated: s.updated }] : []
+                );
                 const commands = run.commands ?? [];
                 const transitions = navigation.filter(
                     (n) => n.sequence > (run.navigationSequence ?? 0)
@@ -644,6 +748,8 @@ export function scheduler(
                                     {
                                         $set: {
                                             completedGeneration: '$generation',
+                                            staleInputs: { $literal: staleInputs },
+                                            checkpointAt: '$$NOW',
                                             capture: {
                                                 $literal: {
                                                     artifact: release.artifact,
@@ -697,6 +803,7 @@ export function scheduler(
                     options.broadcast?.(
                         {
                             ...run,
+                            staleInputs,
                             state: JSON.stringify(next ?? null),
                             sequence: (run.sequence ?? 0) + 1,
                             updated: new Date(),
@@ -728,15 +835,39 @@ export function scheduler(
                 );
                 return;
             }
-            await checkpoint(
+            const recorded = await checkpoint(
                 runs,
                 run,
                 run.state ? JSON.parse(run.state) : null,
                 kind === 'task' ? 30000 : 2000,
                 true,
                 undefined,
-                failure(error)
+                failure(error),
+                false,
+                undefined,
+                release._id
             );
+            if (recorded && journal && kind !== 'backend') {
+                const failed = await runs
+                    .findOne(
+                        { _id: id, attempt: run.attempt },
+                        { projection: { gaveUpAt: 1, due: 1 } }
+                    )
+                    .catch(() => null);
+                if (failed)
+                    platformEvent(
+                        journal,
+                        repo.id,
+                        'server/' + kind + 's/' + key + '.ts',
+                        release.artifact,
+                        key,
+                        release._id,
+                        failure(error) +
+                            (failed.gaveUpAt
+                                ? ' · retries stopped'
+                                : ' · retry at ' + failed.due.toISOString())
+                    );
+            }
         } finally {
             end();
             if (!valid() || lost) {
@@ -767,4 +898,35 @@ export function scheduler(
             while (releasing.size) await Promise.all(releasing);
         }
     };
+}
+
+export async function retryBackend(
+    runs: Collection<Run>,
+    project: string,
+    id: string,
+    controlVersion: string,
+    session?: ClientSession
+) {
+    if (!id.includes(':backend:')) return false;
+    const saved = await runs.updateOne(
+        { _id: id, project, controlVersion, gaveUpAt: { $type: 'date' } },
+        {
+            $set: {
+                attempt: randomUUID(),
+                controlVersion: randomUUID(),
+                until: new Date(0),
+                due: new Date(0),
+                error: false
+            },
+            $unset: {
+                gaveUpAt: '',
+                faultWindow: '',
+                faultCount: '',
+                faultRelease: '',
+                workerNode: ''
+            }
+        },
+        session ? { session } : majority
+    );
+    return !!saved.matchedCount;
 }

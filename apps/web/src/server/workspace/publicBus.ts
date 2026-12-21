@@ -23,7 +23,7 @@ const sent = new WeakMap<PeerEntry, string>();
 // Recheck the binding after the read, including peers which joined during it.
 export async function publishSnapshots(
     runs: Collection<Run>,
-    direct?: Pick<Run, '_id' | 'state' | 'project' | 'sequence' | 'updated'>,
+    direct?: Pick<Run, '_id' | 'state' | 'project' | 'sequence' | 'updated' | 'staleInputs'>,
     previewGeneration?: string
 ) {
     const targets = new Map<
@@ -61,7 +61,7 @@ export async function publishSnapshots(
               .find(
                   { _id: { $in: [...targets.keys()] }, $expr: { $gt: ['$until', '$$NOW'] } },
                   {
-                      projection: { project: 1, state: 1, sequence: 1, updated: 1 },
+                      projection: { project: 1, state: 1, sequence: 1, updated: 1, staleInputs: 1 },
                       readConcern: { level: 'majority' }
                   }
               )
@@ -80,7 +80,7 @@ export async function publishSnapshots(
             continue;
         const value = JSON.parse(run.state)?.public ?? null;
         const generation = previewGeneration ?? wallNavigation.get(wall)?.launchId ?? commit;
-        const signature = JSON.stringify([wall, commit, generation, value]);
+        const signature = JSON.stringify([wall, commit, generation, value, run.staleInputs]);
         const payload = JSON.stringify({
             type: 'workspace_public',
             wall,
@@ -89,6 +89,7 @@ export async function publishSnapshots(
             generation,
             sequence: run.sequence ?? 0,
             updated: run.updated?.getTime() ?? 0,
+            staleInputs: run.staleInputs,
             value
         });
         for (const peers of [

@@ -252,7 +252,7 @@ function Runtime() {
                     <Walls data={data} />
                 </TabsContent>
                 <TabsContent value="activity" className="pt-6">
-                    <Activity data={data} />
+                    <Activity data={data} id={projectId} refresh={() => void report.refetch()} />
                 </TabsContent>
                 <TabsContent value="files" className="pt-6">
                     <Files data={data} id={projectId} initial={revision} />
@@ -277,7 +277,9 @@ function Count({ n }: { n: number }) {
 function serviceTone(status: string) {
     return status === 'Running'
         ? 'ok'
-        : status === 'Crashed' || status === 'Stopped responding'
+        : status === 'Stopped after repeated failures' ||
+            status === 'Crashed' ||
+            status === 'Stopped responding'
           ? 'err'
           : status === 'Paused'
             ? 'warn'
@@ -322,7 +324,7 @@ function Services({ data, id, refresh }: { data: Report; id: string; refresh: ()
                 body="A service starts once it is published and you choose when it runs."
             />
         );
-    const checkpoint = control?.service.run?.updated;
+    const checkpoint = control?.service.run?.checkpointAt;
     return (
         <>
             <Table head={['Name', 'State', 'When it runs', 'Last saved state', 'Restarts', '']}>
@@ -353,6 +355,14 @@ function Services({ data, id, refresh }: { data: Report; id: string; refresh: ()
                             </td>
                             <td className="px-4 py-3">
                                 <Status tone={serviceTone(s.status)}>{s.status}</Status>
+                                {s.run?.error && (
+                                    <span className="block text-text-2">
+                                        {s.run.lastFailure} ·{' '}
+                                        {s.run.gaveUpAt
+                                            ? 'Check the logs, then restart from the last saved state.'
+                                            : 'Retry scheduled for ' + time(s.run.due)}
+                                    </span>
+                                )}
                             </td>
                             <td className="px-4 py-3 whitespace-nowrap text-text-2">
                                 {s.mode === 'always' ? 'Always' : 'Only while on a display'} ·
@@ -360,7 +370,7 @@ function Services({ data, id, refresh }: { data: Report; id: string; refresh: ()
                                 {s.warm ? ' · backup ready' : ''}
                             </td>
                             <td className="px-4 py-3 whitespace-nowrap text-text-2">
-                                {time(s.run?.updated)}
+                                {time(s.run?.checkpointAt)}
                             </td>
                             <td className="px-4 py-3 text-text-2 tabular-nums">{s.restarts}</td>
                             <td className="px-4 py-3">
@@ -455,6 +465,7 @@ function Services({ data, id, refresh }: { data: Report; id: string; refresh: ()
                 onConfirm={() => control && run.mutate(control)}
             />
             <Logs
+                id={id}
                 events={data.events}
                 name={logs}
                 path={logs && 'server/services/' + logs + '.ts'}
@@ -467,6 +478,7 @@ function Services({ data, id, refresh }: { data: Report; id: string; refresh: ()
 type TaskControl = { run: Run; action: 'cancel' | 'restart' };
 
 function taskState(r: Run) {
+    if (r.gaveUpAt) return <Status tone="err">Failed · retries stopped</Status>;
     if (r.status === 'cancelled') return <Status tone="warn">Cancelled</Status>;
     if (r.active)
         return <Status tone="ok">Running{r.progress ? ' · ' + r.progress + '%' : ''}</Status>;
@@ -570,13 +582,13 @@ function Tasks({
                                                 setControl({
                                                     run: r,
                                                     action:
-                                                        r.status === 'cancelled'
+                                                        r.status === 'cancelled' || !!r.gaveUpAt
                                                             ? 'restart'
                                                             : 'cancel'
                                                 })
                                             }
                                         >
-                                            {r.status === 'cancelled'
+                                            {r.status === 'cancelled' || !!r.gaveUpAt
                                                 ? 'Restart'
                                                 : 'Cancel schedule'}
                                         </Button>
@@ -607,6 +619,7 @@ function Tasks({
                 onConfirm={() => control && act.mutate(control)}
             />
             <Logs
+                id={id}
                 events={data.events}
                 name={logs}
                 path={logs && 'server/tasks/' + logs + '.ts'}
@@ -618,18 +631,27 @@ function Tasks({
 
 /** The guest console as a drawer: output of one service or task, or of all server code. */
 function Logs({
+    id,
     events,
     name,
     path,
     onClose
 }: {
+    id: string;
     events: Event[];
     name?: string;
     path?: string;
     onClose: () => void;
 }) {
     const [all, setAll] = useState(false);
-    const shown = all || !path ? events : events.filter((e) => e.path === path);
+    const log = useQuery({
+        queryKey: ['program-events', id, path],
+        queryFn: () => workspace<Event[]>(id, 'run/logs?path=' + encodeURIComponent(path!)),
+        enabled: !!path && !all,
+        refetchInterval: 5000
+    });
+    const shown =
+        all || !path ? events : log.data?.length ? log.data : events.filter((e) => e.path === path);
     const text = shown
         .map(
             (e) =>
@@ -675,7 +697,12 @@ function Logs({
                             Copy
                         </Button>
                     </div>
-                    <p className="text-text-2">Kept for an hour. Don’t log personal data.</p>
+                    <p className="text-text-2">
+                        {all
+                            ? 'Latest 32 events across the project.'
+                            : 'Up to 256 events for this program.'}{' '}
+                        Kept for an hour. Don’t log personal data.
+                    </p>
                     {!shown.length ? (
                         <p className="text-text-2">No output in the last hour.</p>
                     ) : (
@@ -763,7 +790,13 @@ function Walls({ data }: { data: Report }) {
     );
 }
 
-function Activity({ data }: { data: Report }) {
+function Activity({ data, id, refresh }: { data: Report; id: string; refresh: () => void }) {
+    const retry = useMutation({
+        mutationFn: (r: Run) =>
+            workspace(id, 'runtime/retry', 'POST', { run: r.id, controlVersion: r.controlVersion }),
+        onError: (e) => toast.error(e.message),
+        onSettled: refresh
+    });
     return (
         <div className="flex flex-col gap-10">
             <section>
@@ -772,6 +805,23 @@ function Activity({ data }: { data: Report }) {
             </section>
             <section>
                 <SectionHead title="Recent runs" aside={<Count n={data.recent.length} />} />
+                {data.current
+                    .filter((r) => r.gaveUpAt && r.id.includes(':backend:'))
+                    .map((r) => (
+                        <div key={r.id} className="flex items-center gap-3">
+                            <span>
+                                {r.id.split(':').at(-1)} · {r.lastFailure} · Automatic retries
+                                stopped
+                            </span>
+                            <Button
+                                size="sm"
+                                disabled={retry.isPending}
+                                onClick={() => retry.mutate(r)}
+                            >
+                                Retry display code
+                            </Button>
+                        </div>
+                    ))}
                 <Leases runs={data.recent} />
             </section>
         </div>

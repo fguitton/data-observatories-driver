@@ -130,7 +130,17 @@ export async function serviceControl(
                 due: new Date(0),
                 error: false
             },
-            $unset: { workerNode: '' }
+            $unset: {
+                workerNode: '',
+                ...(input.action === 'restart'
+                    ? {
+                          gaveUpAt: 1 as const,
+                          faultWindow: 1 as const,
+                          faultCount: 1 as const,
+                          faultRelease: 1 as const
+                      }
+                    : {})
+            }
         },
         { session, upsert: !row }
     );

@@ -72,6 +72,7 @@ function runWorkspaceRuntime() {
                     release: release._id,
                     source: release.source,
                     contract: run.contract,
+                    staleInputs: run.staleInputs,
                     sequence: run.sequence!,
                     updated: run.updated!.getTime(),
                     value: JSON.parse(run.state!)?.public ?? null
@@ -132,6 +133,7 @@ function runWorkspaceRuntime() {
                 project: s.project,
                 sequence: s.sequence,
                 updated: new Date(s.updated),
+                staleInputs: s.staleInputs,
                 state: JSON.stringify({ public: s.value })
             }).catch(() => {});
         } else if (
@@ -328,7 +330,7 @@ function runWorkspaceRuntime() {
                     schedule('task', task, () => runner.step(repo, release, 'task', task));
         }
         if (!available() || !eligible) return;
-        await previews.discover(active, nextProjects, inputs, views);
+        await previews.discover(active, nextProjects, inputs);
         if (!available() || !eligible) return;
         projects = nextProjects;
         selected = nextSelected;

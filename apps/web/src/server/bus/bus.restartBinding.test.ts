@@ -942,6 +942,11 @@ run(
         expect(loop?.room?.cause).toBe('signage');
         expect(
             (
+                await modules.collections.dbCol.walls.navigationLog(wallId, loop!.launchId!, commit)
+            ).at(-1)?.launchId
+        ).toBe(loop!.launchId!);
+        expect(
+            (
                 await binding.performLiveBind(
                     wallId,
                     project,

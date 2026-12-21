@@ -31,6 +31,9 @@ export async function diagnostics(
                 due: number | null;
                 updated: number | null;
                 durationMs: number | null;
+                gaveUpAt?: number | null;
+                faultCount?: number;
+                checkpointAt?: number | null;
                 failures: number;
                 lastFailure: string | null;
                 failedAt: number | null;
@@ -85,6 +88,16 @@ export async function diagnostics(
                             due: { $toLong: '$due' },
                             updated: { $toLong: '$updated' },
                             durationMs: { $ifNull: ['$durationMs', null] },
+                            gaveUpAt: { $toLong: '$gaveUpAt' },
+                            faultCount: 1,
+                            checkpointAt: {
+                                $toLong: {
+                                    $ifNull: [
+                                        '$checkpointAt',
+                                        { $cond: ['$error', null, '$updated'] }
+                                    ]
+                                }
+                            },
                             failures: { $ifNull: ['$failures', 0] },
                             lastFailure: { $ifNull: ['$lastFailure', null] },
                             failedAt: { $toLong: '$failedAt' },

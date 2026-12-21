@@ -358,7 +358,7 @@ if (app)
                     // Opt in for apps that forward their service counter through the backend.
                     const latest = await (await page.request.get(base + 'tree')).json();
                     await post('draft-build', { version: latest.version });
-                    await post('preview-runtime', { action: 'live' });
+                    await post('preview-runtime', { action: 'sandbox' });
                     const status = async () =>
                         (await page.request.get(base + 'preview-runtime')).json();
                     const { generation } = await status();
@@ -375,18 +375,16 @@ if (app)
                                 Object.keys(JSON.parse(p?.checkpoint ?? '{}').states ?? {}).some(
                                     (k) => k.startsWith('service:')
                                 )
-                            ).toBe(false);
+                            ).toBe(true);
                             return JSON.parse(value ?? '{}')[previewCounter] ?? 0;
                         };
-                        await expect
-                            .poll(counterValue, { timeout: 20000 })
-                            .toBeGreaterThan(offWall);
+                        await expect.poll(counterValue, { timeout: 20000 }).toBeGreaterThan(0);
                         const count = await counterValue();
                         await expect.poll(counterValue, { timeout: 20000 }).toBeGreaterThan(count);
-                        expect((await status()).waitingFor).toEqual([]);
+                        expect((await status()).mode).toBe('sandbox');
                         expect((await serviceRow())?.release).toBe(release);
                         console.log(
-                            'Draft mirrored advancing published counter',
+                            'Independent draft counter advanced from live inputs',
                             count,
                             await counterValue()
                         );

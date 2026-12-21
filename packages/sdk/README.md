@@ -417,3 +417,7 @@ Set the Gallery origin in trusted configuration. Never infer it from a message o
 ### Gallery session changes
 
 Inside a Vizzy controller, call `const stop = presentation.onState(state => renderStatus(state))` to request the current host state and follow changes. Call `stop()` when the controller unmounts. Use `gallery.minimise()` to return to the Gallery or `gallery.requestEnd()` to direct the presenter to the host's end control. The presenter still confirms ending the session. The development shell simulates the host and cannot end a real session.
+
+### Checking input age
+
+In a service or wall backend, read `event.feeds[name]?.updated` for the last accepted message time in Unix milliseconds. Zero means no data yet. A true `stale` flag means the snapshot is saved data. A quiet connection can also have old data. Define freshness for your application using the timestamp. Browser subscriptions can inspect `info.staleInputs` for disconnected inputs and their last receipt times. The host adds no default wall overlay.

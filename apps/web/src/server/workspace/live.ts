@@ -134,12 +134,12 @@ export async function prepareLiveDraft(project: string, commit: string) {
             {
                 project,
                 automatic: true,
-                mode: 'replay',
+                mode: 'last-known',
                 generation: randomUUID(),
                 expires: new Date(Date.now() + 45000),
                 version: base.version,
                 requested: result.hash,
-                samples: '{}',
+
                 sequence: 0,
                 commands: [],
                 receipts: []

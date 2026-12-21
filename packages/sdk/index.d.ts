@@ -99,6 +99,8 @@ export const presentation: {
 };
 export function dispatch(input: unknown, key?: string): Promise<{ queued: true }>;
 export type InputSnapshot = {
+    /** True when replaying the last saved messages. updated is Unix ms, zero until the first message. */
+    stale?: boolean;
     messages: ReadonlyArray<{ sequence: number; data: unknown }>;
     updated: number;
 };
@@ -187,6 +189,7 @@ export function Asset(props: {
 export function assetChunks(path: string): AsyncGenerator<Uint8Array>;
 
 export interface SnapshotInfo {
+    staleInputs?: ReadonlyArray<{ name: string; updated: number }>;
     clockOffset: number;
     generation: string;
     sequence: number;

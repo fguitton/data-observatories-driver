@@ -38,7 +38,7 @@ test('two gateways share a preview, hot replace a backend and preserve the prior
  export default defineElement(()=>{const label=<output/>;subscribe('*',s=>{if(s)label.textContent=s.label+' '+s.price+' '+s.n});return <main>{label}<button onClick={()=>dispatch('vote','same')}>Vote</button><button onClick={async e=>{const b=e.currentTarget;const info=await presentation.snapshot();b.textContent=info.preview?'Studio controls':'Wall controls'}}>Scope</button></main>})`;
     await put(
         'server/services/Price.ts',
-        'export default (s,e)=>({public:{price:e.feeds.price?.messages[0]?.data}})'
+        'export default (s,e)=>({public:{price:e.feeds.price?.messages[0]?.data??42}})'
     );
     await put('server/index.ts', backend('First'));
     await put('project/controller.tsx', app);
@@ -52,11 +52,8 @@ test('two gateways share a preview, hot replace a backend and preserve the prior
     try {
         await page.goto(url);
         await page.getByRole('button', { name: 'Test run', exact: true }).click();
-        await expect(page.getByRole('radio', { name: 'No outside data' })).toBeChecked();
-        await page.getByText('Use sample data (optional)').click();
-        await page
-            .getByLabel('Sample data (JSON)')
-            .fill(JSON.stringify({ price: { messages: [{ sequence: 1, data: 42 }], updated: 1 } }));
+        await expect(page.getByRole('radio', { name: 'Last known data' })).toBeChecked();
+        await expect(page.getByLabel('Sample data (JSON)')).toHaveCount(0);
         await page.getByRole('button', { name: 'Start test run' }).click();
         await expect(frame.locator('output')).toHaveText('First 42 0', { timeout: 18000 });
         await frame.getByText('Scope').click();
@@ -124,7 +121,7 @@ test('two gateways share a preview, hot replace a backend and preserve the prior
         expect((await status()).generation).not.toBe(first.generation);
         await page.getByRole('button', { name: 'Stop test run' }).click();
         await expect.poll(async () => (await status()).mode).toBe('off');
-        for (const action of ['live', 'sandbox']) {
+        for (const action of ['last-known', 'sandbox']) {
             const change = async (action: string, generation?: string) =>
                 page.request.post(base + 'preview-runtime', {
                     headers,
@@ -133,7 +130,7 @@ test('two gateways share a preview, hot replace a backend and preserve the prior
             expect((await change(action)).ok()).toBe(true);
             await expect.poll(async () => (await status()).active, { timeout: 12000 }).toBeTruthy();
             const next = await status();
-            expect(next.waitingFor).toEqual(action === 'live' ? ['Price'] : []);
+            expect(next.mode).toBe(action);
             expect((await change('stop', first.generation)).status()).toBe(409);
             expect((await change('stop', next.generation)).ok()).toBe(true);
         }

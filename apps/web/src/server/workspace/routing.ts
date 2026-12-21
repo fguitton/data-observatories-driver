@@ -33,6 +33,7 @@ const checkpoint = z.object({
     source: z.string(),
     sequence: z.number().int(),
     updated: z.number(),
+    staleInputs: z.array(z.object({ name: z.string(), updated: z.number() })).optional(),
     value: z.unknown(),
     contract: z.number().optional()
 });
@@ -55,6 +56,7 @@ const frame = z.discriminatedUnion('type', [
     z.object({
         type: z.literal('slots'),
         pressure: z.boolean().optional(),
+        previews: z.number().int().nonnegative().optional(),
         capacity: z.number().int().nonnegative(),
         free: z.number().int().nonnegative()
     }),
@@ -92,7 +94,7 @@ export function createRouter() {
     }
     const peers = new Map<
         string,
-        { pressure?: boolean; capacity: number; free: number; seen: number }
+        { previews?: number; pressure?: boolean; capacity: number; free: number; seen: number }
     >();
     const pending = new Map<
         string,
@@ -245,6 +247,27 @@ export function createRouter() {
         route,
         advertise,
         candidates,
+        capacity: () =>
+            (getCluster()?.status().members ?? []).flatMap((m) => {
+                const row = peers.get(m.boot);
+                if (
+                    !row ||
+                    performance.now() - row.seen >= 3000 ||
+                    !m.connected ||
+                    !m.compatible ||
+                    m.draining
+                )
+                    return [];
+                return [
+                    {
+                        node: m.node,
+                        capacity: row.capacity,
+                        free: row.free,
+                        previews: row.previews,
+                        pressure: row.pressure
+                    }
+                ];
+            }),
         standby,
         acknowledge,
         onWake(fn?: (id: string) => void) {

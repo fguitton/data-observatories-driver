@@ -6,7 +6,13 @@ import type { Bundle } from './build';
 
 type Program = Bundle['programs'][number];
 export type Trace = { logs: string[]; exception?: string; location?: string };
-type Event = Trace & { path: string; artifact: string; target: string; at: number };
+type Event = Trace & {
+    path: string;
+    artifact: string;
+    target: string;
+    release?: string;
+    at: number;
+};
 export type Journal = { _id: string; events: Event[]; expires: Date };
 export type Observer = (packet: unknown) => void;
 
@@ -59,7 +65,8 @@ export function observe(
     project: string,
     program: Program,
     artifact: string,
-    target: string
+    target: string,
+    release?: string
 ): Observer | undefined {
     if (!journal) return;
     return (packet) => {
@@ -71,20 +78,52 @@ export function observe(
             path: program.path.slice(0, 256),
             artifact,
             target: target.slice(0, 128),
+            release,
             at
         };
         // Never delay a lease checkpoint for a diagnostic write.
+        recordEvent(journal, project, event);
+    };
+}
+function recordEvent(journal: Collection<Journal>, project: string, event: Event) {
+    // Limit one noisy program independently of the small project-wide tail. A
+    // service/task name is stable over a publish, the event identifies its build.
+    const keys: [string, number][] = [[project, 32]];
+    if (/^server\/(services|tasks)\/[A-Za-z][A-Za-z0-9_-]*\.ts$/.test(event.path))
+        keys.push([project + ':' + event.path, 256]);
+    for (const [_id, n] of keys)
         void journal
             .updateOne(
-                { _id: project },
+                { _id },
                 {
-                    $push: { events: { $each: [event], $slice: -32 } },
-                    $max: { expires: new Date(at + lifetime) }
+                    $push: { events: { $each: [event], $slice: -n } },
+                    $max: { expires: new Date(event.at + lifetime) }
                 },
                 { upsert: true }
             )
             .catch(() => {});
-    };
+}
+export function platformEvent(
+    journal: Collection<Journal> | undefined,
+    project: string,
+    path: string,
+    artifact: string,
+    target: string,
+    release: string,
+    line: string
+) {
+    if (journal)
+        recordEvent(journal, project, {
+            path,
+            artifact,
+            target,
+            release,
+            at: Date.now(),
+            logs: ['Vizzy · ' + line]
+        });
+}
+export async function programEvents(journal: Collection<Journal>, project: string, path: string) {
+    return recentEvents(journal, project + ':' + path);
 }
 export async function recentEvents(journal: Collection<Journal>, project: string) {
     const row = await journal.findOne({ _id: project });

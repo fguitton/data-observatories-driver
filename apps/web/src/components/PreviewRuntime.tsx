@@ -16,9 +16,9 @@ type Status = {
     canManageInputs: boolean;
     automatic?: boolean;
     generation?: string;
-    mode: 'off' | 'live' | 'sandbox' | 'replay';
+    mode: 'off' | 'last-known' | 'sandbox';
     error?: string;
-    waitingFor?: string[];
+    dataTimes?: { name: string; updated: number; stale: boolean }[];
     delegated?: string[];
     active?: string;
     requested?: string;
@@ -43,11 +43,10 @@ export function usePreviewRuntime(id: string, enabled: boolean) {
         }, 12000);
         return () => clearInterval(timer);
     }, [id, mine, data?.generation, refetch]);
-    async function change(action: string, samples?: unknown) {
+    async function change(action: string) {
         await workspace(id, 'preview-runtime', 'POST', {
             action,
-            generation: data?.generation,
-            samples
+            generation: data?.generation
         });
         const next = await refetch();
         own(next.data?.generation ?? '');
@@ -65,60 +64,43 @@ export function PreviewRuntime({
 }) {
     const { data, change, mine } = runtime;
     const [open, setOpen] = useState(false);
-    const [samplesOpen, setSamplesOpen] = useState(false);
-    const [mode, select] = useState('replay');
-    const [sample, edit] = useState('');
+    const [mode, select] = useState('last-known');
     const [error, report] = useState('');
     const [busy, setBusy] = useState(false);
     async function run(action: string) {
         setBusy(true);
         report('');
         try {
-            await change(
-                action,
-                action === 'replay'
-                    ? JSON.parse(samplesOpen && sample.trim() ? sample : '{}')
-                    : undefined
-            );
+            await change(action);
             if (action !== 'reset') setOpen(false);
         } catch (e) {
-            report(
-                e instanceof SyntaxError
-                    ? 'Check the JSON in your sample data.'
-                    : (e as Error).message
-            );
+            report((e as Error).message);
         } finally {
             setBusy(false);
         }
     }
     const running = !!data?.generation;
     const choices = {
-        replay: [
-            'No outside data',
-            'Try actions like voting. You can also supply sample data below.'
-        ],
-        live: [
-            'Last known',
-            'Use the latest results from matching published services instead of running your draft services.'
+        'last-known': [
+            'Last known data',
+            'Run your draft with saved messages from approved sources. This opens no new connections.'
         ],
         sandbox: [
             'Live sources',
             'Run your draft with the live data sources approved for this project. Other editors can see the results.'
         ]
     };
-    const options = (['replay', 'live', 'sandbox'] as const).filter((key) =>
-        key === 'live' ? services.length > 0 : key !== 'sandbox' || data?.canManageInputs
+    const options = (['last-known', 'sandbox'] as const).filter(
+        (key) => key !== 'sandbox' || data?.canManageInputs
     );
-    const selected = options.find((key) => key === mode) ?? 'replay';
+    const selected = options.find((key) => key === mode) ?? 'last-known';
     const title = !running
         ? 'Test run'
         : data.error
           ? 'Test run failed'
-          : data.waitingFor?.length
-            ? 'Waiting for data'
-            : data.active !== data.requested
-              ? 'Starting test run…'
-              : 'Test run on';
+          : data.active !== data.requested
+            ? 'Starting test run…'
+            : 'Test run on';
     return (
         <Popover
             open={open}
@@ -153,14 +135,12 @@ export function PreviewRuntime({
                     <>
                         <p>
                             {data.automatic ? (
-                                'The display showing your draft started this test by itself, without outside data.'
+                                'The display showing your draft started this test by itself, using the last known data.'
                             ) : (
                                 <>
-                                    {data.mode === 'live'
-                                        ? 'Using results from the published services.'
-                                        : data.mode === 'sandbox'
-                                          ? 'Using approved live data sources.'
-                                          : 'Running without live data sources.'}{' '}
+                                    {data.mode === 'sandbox'
+                                        ? 'Using approved live data sources.'
+                                        : 'Using the last known data.'}{' '}
                                     {mine
                                         ? 'Keep this tab open to continue testing.'
                                         : 'Another tab is keeping this test running.'}
@@ -168,13 +148,17 @@ export function PreviewRuntime({
                             )}{' '}
                             Each display showing your draft keeps its own test data.
                         </p>
-                        {!!data.waitingFor?.length && (
-                            <p>
-                                Waiting for matching published services (
-                                {data.waitingFor.join(', ')}). To test without them, stop this test
-                                and choose “Test without external data”.
-                            </p>
-                        )}
+                        <ul>
+                            {data.dataTimes?.map((input) => (
+                                <li key={input.name}>
+                                    {input.name} ·{' '}
+                                    {input.updated
+                                        ? (input.stale ? 'Saved ' : 'Received ') +
+                                          new Date(input.updated).toLocaleString()
+                                        : 'No data yet'}
+                                </li>
+                            ))}
+                        </ul>
                         {data.error && (
                             <p role="alert">
                                 {data.error}{' '}
@@ -219,7 +203,7 @@ export function PreviewRuntime({
                 ) : (
                     data.canControl && (
                         <>
-                            {options.length > 1 && (
+                            {options.length > 1 ? (
                                 <fieldset className="space-y-2">
                                     <legend className="font-medium">Data</legend>
                                     {options.map((key) => (
@@ -244,7 +228,7 @@ export function PreviewRuntime({
                                                 </span>
                                                 <span className="text-xs text-text-2">
                                                     {choices[key][1]}
-                                                    {key === 'live' &&
+                                                    {!!services.length &&
                                                         ' Services include ' +
                                                             services.join(', ') +
                                                             '.'}
@@ -253,30 +237,8 @@ export function PreviewRuntime({
                                         </label>
                                     ))}
                                 </fieldset>
-                            )}
-                            {selected === 'replay' && (
-                                <details
-                                    open={samplesOpen}
-                                    onToggle={(e) => setSamplesOpen(e.currentTarget.open)}
-                                >
-                                    <summary className="cursor-pointer font-medium">
-                                        Use sample data (optional)
-                                    </summary>
-                                    <p className="my-2 text-xs text-text-2">
-                                        Leave this empty to test without outside data. To imitate a
-                                        data source, replace “price” with its name.
-                                    </p>
-                                    <textarea
-                                        aria-label="Sample data (JSON)"
-                                        className="w-full rounded border bg-bg p-2 font-mono text-xs"
-                                        rows={4}
-                                        placeholder={
-                                            '{"price":{"updated":1,"messages":[{"sequence":1,"data":42}]}}'
-                                        }
-                                        value={sample}
-                                        onChange={(e) => edit(e.target.value)}
-                                    />
-                                </details>
+                            ) : (
+                                <p>{choices['last-known'][1]}</p>
                             )}
                             {disabled && (
                                 <p role="status">
