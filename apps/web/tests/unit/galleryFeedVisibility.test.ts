@@ -42,7 +42,11 @@ const STUBBED_MODULES: Record<string, string[]> = {
     './workspace/branch': ['branchWorkspace'],
     './workspace/studioBus': ['projectUpdate'],
     './publishRequests': ['tellRequesters'],
-    './galleryPresentations': ['endGalleryPresentations'],
+    './galleryPresentations': [
+        'endGalleryPresentations',
+        'notifyGalleryWithdrawal',
+        'galleryTransaction'
+    ],
     './workspace/review': ['validatePinned'],
     './yjs/canvasSave': ['flushPeers', 'flushLocal'],
     '~/lib/scopePersistence': ['KeyedSerialQueue']
@@ -68,7 +72,11 @@ describe('listPublishedProjects', () => {
         revokeUploadToken: mock(() => undefined),
         uploadOwnerForRevocation: mock(() => null),
         tellRequesters: mock(async () => undefined),
-        endGalleryPresentations: mock(async () => 0),
+        endGalleryPresentations: mock(async () => []),
+        notifyGalleryWithdrawal: mock(async () => undefined),
+        galleryTransaction: mock(() => {
+            throw new Error('Reading the Gallery feed must never change wall bindings');
+        }),
         KeyedSerialQueue: class {
             run<T>(_key: unknown, task: () => T) {
                 return task();
