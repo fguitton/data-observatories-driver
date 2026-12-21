@@ -1,3 +1,4 @@
+import { connectGalleryController } from '@dsi-icl/vizzy-sdk/controller';
 import {
     ArrowsInSimpleIcon,
     ArrowsOutSimpleIcon,
@@ -30,6 +31,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { BuiltInStill } from '~/components/BuiltInStill';
 import { ControllerSideBar, useGalleryEscape } from '~/components/controller/ControllerSideBar';
 import { ControllerToolbar } from '~/components/ControllerToolbar';
+import { useDeviceRecovery } from '~/components/DeviceRecovery';
 import { useDarkRoom } from '~/components/gallery/useDarkRoom';
 import { KonvaLineSegments } from '~/components/KonvaLineSegments';
 import { QrCode } from '~/components/QrCode';
@@ -183,12 +185,11 @@ function Controller() {
     const searchStr = useLocation({
         select: (location) => location.searchStr
     });
-    const { wallId, mountLocation, portalToken } = useMemo(() => {
+    const { wallId, mountLocation } = useMemo(() => {
         const params = new URLSearchParams(searchStr);
         return {
             wallId: params.get('w')?.trim(),
-            mountLocation: params.get('l')?.trim(),
-            portalToken: params.get('_gem_t')?.trim() ?? params.get('_viz_t')?.trim()
+            mountLocation: params.get('l')?.trim()
         };
     }, [searchStr]);
 
@@ -201,31 +202,30 @@ function Controller() {
     useDarkRoom(gallery);
     useGalleryEscape(gallery);
 
+    const embedded = gallery && typeof window !== 'undefined' && window.parent !== window;
+    useEffect(() => {
+        if (!embedded || !wallId) return;
+        return connectGalleryController(window.location.origin, wallId, (token) => {
+            setRenewal((previous) => ({
+                wall: wallId,
+                token,
+                initial: previous?.wall === wallId ? previous.initial : token
+            }));
+        });
+    }, [embedded, wallId]);
+
+    const grant = embedded && renewal?.wall === wallId ? renewal : undefined;
+    const portalToken = grant?.initial;
     const engine = useMemo(
         () =>
-            typeof window !== 'undefined' && wallId
+            typeof window !== 'undefined' && wallId && (!embedded || portalToken)
                 ? ControllerEngine.getInstance(wallId, portalToken)
                 : null,
-        [wallId, portalToken]
+        [wallId, embedded, portalToken]
     );
     useEffect(() => {
-        if (!engine || !portalToken || !wallId || !showHideHeadAndFoot || window.parent === window)
-            return;
-        const receive = ({ origin, source, data }: MessageEvent) => {
-            if (
-                origin !== window.location.origin ||
-                source !== window.parent ||
-                data?.type !== 'vizzy:renew' ||
-                data.wallId !== wallId ||
-                typeof data.token !== 'string'
-            )
-                return;
-            engine.renew(data.token);
-            setRenewal({ initial: portalToken, wall: wallId, token: data.token });
-        };
-        window.addEventListener('message', receive);
-        return () => window.removeEventListener('message', receive);
-    }, [engine, wallId, portalToken, showHideHeadAndFoot]);
+        if (engine && grant && grant.token !== grant.initial) engine.renew(grant.token);
+    }, [engine, grant]);
     const [placement, setPlacement] = useState<Placement>();
     useEffect(
         () => engine?.onHydrate((data) => setPlacement((last) => navigateSlide(last, data))),
@@ -990,6 +990,8 @@ function Controller() {
         </p>
     );
 
+    const recovery = useDeviceRecovery('controller');
+    if (recovery) return recovery;
     if (!wallId)
         return notice(
             <>
@@ -1420,11 +1422,7 @@ function Controller() {
                                     ? handleSlideSelect
                                     : undefined
                         }}
-                        portalToken={
-                            renewal && renewal.initial === portalToken && renewal.wall === wallId
-                                ? renewal.token
-                                : portalToken
-                        }
+                        portalToken={grant?.token}
                         project={binding.projectId}
                         commit={binding.commitId}
                         wall={wallId}

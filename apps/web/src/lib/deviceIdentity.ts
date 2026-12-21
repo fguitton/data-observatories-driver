@@ -39,62 +39,181 @@ function resolveDeviceSalt(): string {
     }
 }
 
-function storageKey(kind: DeviceKind) {
-    return `vizzy_device_identity_${kind}_${resolveDeviceSalt()}`;
-}
-
-interface StoredIdentity {
-    v: 1;
-    pub: JsonWebKey;
-    priv: JsonWebKey;
-}
-
-async function createIdentity(): Promise<StoredIdentity> {
-    const pair = await crypto.subtle.generateKey(ALGO, true, ['sign', 'verify']);
-    const pub = (await crypto.subtle.exportKey('jwk', pair.publicKey)) as JsonWebKey;
-    const priv = (await crypto.subtle.exportKey('jwk', pair.privateKey)) as JsonWebKey;
-    return { v: 1, pub, priv };
-}
-
-async function loadOrCreateStoredIdentity(kind: DeviceKind): Promise<StoredIdentity> {
-    const key = storageKey(kind);
-    const raw = window.localStorage.getItem(key);
-    if (raw) {
-        // Preserve enrolment across upgrades and rollbacks. Never replace
-        // unreadable or newer keys with a silently generated identity.
-        const parsed = JSON.parse(raw) as StoredIdentity;
-        if (parsed.v === 1 && parsed.pub && parsed.priv) return parsed;
-        throw Error(
-            'Cannot read this device identity. Check the Vizzy version before re-enrolling.'
-        );
+// A physical browser profile represents one device per role. The local dashboard
+// deliberately runs many tiles in one profile. Preserve distinct legacy slots too.
+function slotFor(kind: DeviceKind) {
+    const prefix = `vizzy_device_identity_${kind}_`;
+    const salt = resolveDeviceSalt();
+    const exact = prefix + salt;
+    if (salt.endsWith('_vizzydev')) return { slot: exact, legacy: exact };
+    const keys = Object.keys(localStorage).filter(
+        (key) => key.startsWith(prefix) && !key.endsWith('_vizzydev')
+    );
+    if (keys.length > 1) {
+        if (!keys.includes(exact))
+            throw Error('Several identities exist. Open the original device address.');
+        return { slot: exact, legacy: exact };
     }
-    const created = await createIdentity();
-    window.localStorage.setItem(key, JSON.stringify(created));
-    return created;
+    const legacy = keys[0] ?? exact;
+    return { slot: kind, legacy };
 }
 
-const identityCache = new Map<DeviceKind, Promise<DeviceIdentity>>();
+type StoredIdentity = { v: 2; pub: JsonWebKey; key: CryptoKey };
+
+async function openDatabase() {
+    return new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open('vizzy-device-identities', 1);
+        request.onupgradeneeded = () => request.result.createObjectStore('devices');
+        request.onsuccess = () => {
+            const db = request.result;
+            db.onversionchange = () => db.close();
+            resolve(db);
+        };
+        request.onerror = () => reject(request.error);
+    });
+}
+
+function record(db: IDBDatabase, slot: string, change?: StoredIdentity | null) {
+    return new Promise<StoredIdentity | undefined>((resolve, reject) => {
+        const tx = db.transaction('devices', change === undefined ? 'readonly' : 'readwrite');
+        const store = tx.objectStore('devices');
+        const request = store.get(slot);
+        request.onsuccess = () => {
+            if (change === null) store.delete(slot);
+            else if (change && request.result === undefined) store.add(change, slot);
+        };
+        tx.oncomplete = () => resolve(request.result ?? change ?? undefined);
+        tx.onabort = () => reject(tx.error);
+    });
+}
+
+async function verifyPair(value: StoredIdentity) {
+    if (
+        value.v !== 2 ||
+        !value.key ||
+        value.key.extractable ||
+        value.key.type !== 'private' ||
+        !value.pub ||
+        value.pub.d
+    )
+        throw Error('Unsupported device identity');
+    const publicKey = await crypto.subtle.importKey('jwk', value.pub, ALGO, false, ['verify']);
+    const probe = crypto.getRandomValues(new Uint8Array(32));
+    const signature = await crypto.subtle.sign(ALGO, value.key, probe);
+    if (!(await crypto.subtle.verify(ALGO, publicKey, signature, probe)))
+        throw Error('Device keys do not match');
+}
+
+async function loadIdentity(kind: DeviceKind) {
+    const { slot, legacy } = slotFor(kind);
+    const db = await openDatabase();
+    try {
+        const raw = localStorage.getItem(legacy);
+        const old = raw === null ? undefined : JSON.parse(raw);
+        if (raw !== null && old?.v !== 1 && old?.v !== 2) throw Error('Unknown device version');
+        // Markers prevent older clients regenerating a private key after an upgrade.
+        const id = old?.v === 2 && old.slot === legacy ? legacy : slot;
+        if (old?.v === 2 && old.slot !== id && old.slot !== kind)
+            throw Error('Unknown device slot');
+        const selected = old?.v === 2 ? old.slot : id;
+        let stored = await record(db, selected);
+        if (!stored) {
+            if (old?.v === 2) throw Error('Device store missing');
+            let candidate: StoredIdentity;
+            if (old) {
+                candidate = {
+                    v: 2,
+                    pub: old.pub,
+                    key: await crypto.subtle.importKey('jwk', old.priv, ALGO, false, ['sign'])
+                };
+            } else {
+                const pair = await crypto.subtle.generateKey(ALGO, false, ['sign', 'verify']);
+                candidate = {
+                    v: 2,
+                    pub: await crypto.subtle.exportKey('jwk', pair.publicKey),
+                    key: pair.privateKey
+                };
+            }
+            await verifyPair(candidate);
+            // The transaction elects one winner even on simultaneous first loads.
+            await record(db, selected, candidate);
+            stored = await record(db, selected);
+        }
+        if (!stored) throw Error('Device identity was not persisted');
+        await verifyPair(stored);
+        const publicKey = JSON.stringify(stored.pub);
+        if (old?.v === 1 && JSON.stringify(old.pub) !== publicKey)
+            throw Error('Conflicting enrolled keys');
+        if (localStorage.getItem(legacy) === raw)
+            localStorage.setItem(legacy, JSON.stringify({ v: 2, slot: selected }));
+        return {
+            publicKey,
+            signPayload: async (payload: string) =>
+                toBase64Url(
+                    new Uint8Array(
+                        await crypto.subtle.sign(
+                            ALGO,
+                            stored.key,
+                            new TextEncoder().encode(payload)
+                        )
+                    )
+                )
+        };
+    } finally {
+        db.close();
+    }
+}
+
+const identityCache = new Map<string, Promise<DeviceIdentity>>();
+const failures = new Map<DeviceKind, string>();
+const listeners = new Set<() => void>();
+export function observeIdentity(listener: () => void) {
+    listeners.add(listener);
+    return () => {
+        listeners.delete(listener);
+    };
+}
+export const identityFailure = (kind: DeviceKind) => failures.get(kind);
 
 export function getOrCreateDeviceIdentity(kind: DeviceKind): Promise<DeviceIdentity> {
-    const cached = identityCache.get(kind);
+    const cacheKey = kind + ':' + resolveDeviceSalt();
+    const cached = identityCache.get(cacheKey);
     if (cached) return cached;
-
-    const pending = (async () => {
-        const stored = await loadOrCreateStoredIdentity(kind);
-        const privateKey = await crypto.subtle.importKey('jwk', stored.priv, ALGO, false, ['sign']);
-        const publicKeyRaw = JSON.stringify(stored.pub);
-        const signPayload = async (payload: string) => {
-            const data = new TextEncoder().encode(payload);
-            const sig = await crypto.subtle.sign(ALGO, privateKey, data);
-            return toBase64Url(new Uint8Array(sig));
-        };
-
-        return {
-            publicKey: publicKeyRaw,
-            signPayload
-        };
-    })();
-
-    identityCache.set(kind, pending);
+    const pending = loadIdentity(kind).catch((error) => {
+        identityCache.delete(cacheKey);
+        failures.set(
+            kind,
+            'Check browser storage and the Vizzy version, then reload. If this browser has several devices, use the original address.'
+        );
+        for (const notify of listeners) notify();
+        throw error;
+    });
+    identityCache.set(cacheKey, pending);
     return pending;
+}
+
+// Explicit recovery only. Do not erase a newer installation's records on rollback.
+export async function forgetBrokenIdentity(kind: DeviceKind) {
+    if (!failures.has(kind)) return;
+    const { slot, legacy } = slotFor(kind);
+    const raw = localStorage.getItem(legacy);
+    let parsed;
+    try {
+        parsed = raw && JSON.parse(raw);
+    } catch {
+        /* Unreadable legacy record */
+    }
+    if (parsed?.v && ![1, 2].includes(parsed.v))
+        throw Error('Update Vizzy before replacing this identity.');
+    const db = await openDatabase();
+    try {
+        const id = parsed?.slot === legacy || parsed?.slot === kind ? parsed.slot : slot;
+        const previous = await record(db, id);
+        if (previous && previous.v !== 2)
+            throw Error('Update Vizzy before replacing this identity.');
+        await record(db, id, null);
+        localStorage.removeItem(legacy);
+    } finally {
+        db.close();
+    }
 }

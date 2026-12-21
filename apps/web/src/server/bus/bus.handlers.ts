@@ -1315,6 +1315,7 @@ export async function handleHelloAuth(peer: Peer, data: Record<string, any>) {
             const validated = await validatePortalToken(parsed.proof.portalToken);
             if (validated && validated.wallId === pending.hello.wallId) {
                 resolvedAuth.portal = {
+                    grantId: validated.grantId,
                     wallId: validated.wallId,
                     revision: validated.revision,
                     expiresAt: validated.expiresAt
@@ -1322,7 +1323,8 @@ export async function handleHelloAuth(peer: Peer, data: Record<string, any>) {
                 if (!authenticated) {
                     authenticated = true;
                 }
-            } else if (!authenticated) {
+            } else {
+                authenticated = false;
                 console.warn(`[WS] Invalid controller portal token on peer ${peer.id}`);
             }
         } else if (!authenticated) {

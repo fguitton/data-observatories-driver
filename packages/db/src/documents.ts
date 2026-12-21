@@ -378,6 +378,8 @@ export interface AuthContext {
         wallId?: string;
     };
     portal?: {
+        /** Runtime only, for batched revocation checks of open sockets. */
+        grantId?: string;
         revision?: number;
         expiresAt?: number;
         wallId: string;

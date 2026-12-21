@@ -383,3 +383,33 @@ In **Studio → Code → Media → Local preview**, choose whether to include dr
 Only connect projects you trust. The local simulator receives a copy of the selected slide metadata and can read linked media. Already shared data can remain in that window. Credentials stay in Studio. Navigation affects the simulated wall only. Local programs can test real cues and controller events. The simulator does not recreate the visual editor’s drawing layers or connect to the production backend.
 
 The published 0.8.1 package predates the connected slide option. Use the SDK archive from your development gateway for these features.
+
+## External Gallery controllers
+
+For a separate website configured as a custom controller, import the helper from the SDK shipped with this gateway. The published 0.8.1 package predates this export. Use the gateway archive, or serve the standalone `controller.js` module from this checkout. For `project/controller.tsx` in a Vizzy project keep using `presentation`. The host handles authentication there.
+
+```js
+import { connectGalleryController } from '@dsi-icl/vizzy-sdk/controller';
+
+const gallery = 'https://vizzy.example.org';
+const wall = new URL(location.href).searchParams.get('w');
+let grant;
+const disconnect = connectGalleryController(gallery, wall, (token) => {
+    grant = token;
+    // Enable controls here. Reconnect a custom bus using the updated credential.
+});
+
+async function portal(path, body) {
+    if (!grant) throw Error('Waiting for Gallery');
+    const response = await fetch(gallery + '/api/portal/v1/' + path, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + grant, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+    });
+    if (!response.ok) throw Error('Controller request failed');
+    return response.json();
+}
+// Call disconnect() and clear grant when unmounting.
+```
+
+Set the Gallery origin in trusted configuration. Never infer it from a message or query string. The helper opens a dedicated message channel to that exact parent origin. Gallery accepts the channel only from the configured frame, origin and wall. Keep credentials in memory and apply each renewal. Do not pass them to nested content. Query token transport has been retired.

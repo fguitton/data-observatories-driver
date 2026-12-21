@@ -31,7 +31,7 @@ import { GSMessageSchema } from '~/lib/types';
 import { WALL_MOVE } from '~/lib/wallMotion';
 import { getCluster } from '~/server/cluster/access';
 import type { BusHooks, Relay } from '~/server/cluster/protocol';
-import { dbCol } from '~/server/collections';
+import { dbCol, collections } from '~/server/collections';
 
 import { canvasFor, receiveCanvas, sendCanvas } from '../yjs/canvasBridge';
 import { receiveFlush } from '../yjs/canvasSave';
@@ -39,6 +39,7 @@ import { broadcastWallNodeCountToEditors, clusterWallCount, refreshBinding } fro
 import { receiveControl } from './bus.control';
 import { relayScope } from './bus.relay';
 import { armLapse, deliverTakeoverResult, galleryRoomWalls, grantHere } from './bus.takeover';
+import { reconcileControllerGrants } from './controllerGrants';
 import { orderPlayback } from './playbackOrder';
 
 type Routed = Extract<Relay, { targets: unknown }>;
@@ -310,12 +311,7 @@ export const busHooks: BusHooks = {
         }
     },
     async reconcile() {
-        for (const entries of controllersByWallId.values())
-            for (const entry of entries) {
-                const grant = entry.meta.authContext?.portal;
-                if (grant?.expiresAt && grant.expiresAt <= Date.now())
-                    entry.peer.close(1008, 'Portal grant expired');
-            }
+        await reconcileControllerGrants(controllersByWallId.values(), collections.portalGrants);
         const revisions = await dbCol.walls.listBindingRevisions();
         await Promise.all([
             ...revisions.map(({ wallId, bindingRevision }) =>

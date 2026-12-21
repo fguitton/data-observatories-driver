@@ -4,6 +4,7 @@ import type { AuthContext } from '@repo/db/documents';
 import { accountRole } from '@repo/db/permissions';
 import { RolesCollection } from '@repo/db/roles';
 
+import { getBearerToken } from '~/lib/portalHttp';
 import { validatePortalToken } from '~/lib/portalTokens';
 import {
     DEVICE_BODY_HASH_PATTERN,
@@ -32,18 +33,6 @@ const _hmr = ((globalThis as any).__HTTP_DEVICE_NONCES__ as
     byPublicKey: new Map<string, Map<string, number>>()
 };
 (globalThis as any).__HTTP_DEVICE_NONCES__ = _hmr;
-
-function readBearerToken(request: Request): string | null {
-    const auth = request.headers.get('authorization');
-    if (auth && auth.toLowerCase().startsWith('bearer ')) {
-        const token = auth.slice(7).trim();
-        return token.length > 0 ? token : null;
-    }
-    const url = new URL(request.url);
-    const queryToken =
-        url.searchParams.get('_viz_t')?.trim() ?? url.searchParams.get('_viz_t')?.trim();
-    return queryToken && queryToken.length > 0 ? queryToken : null;
-}
 
 function toBase64(input: string): string {
     const normalized = input.replace(/-/g, '+').replace(/_/g, '/');
@@ -282,7 +271,7 @@ export async function resolveRequestAuthContext(request: Request) {
         !searchParams.get('preview');
     // A controller presenting a grant must stand on that grant alone, even with an editor cookie.
     if (workspaceController && request.headers.has('authorization')) {
-        const token = readBearerToken(request);
+        const token = getBearerToken(request);
         const grant = token && (await validatePortalToken(token));
         const scoped: AuthContext =
             grant && grant.wallId === searchParams.get('wall')
@@ -297,7 +286,7 @@ export async function resolveRequestAuthContext(request: Request) {
         return { authContext: scoped };
     }
     if (pathname.startsWith('/api/portal/')) {
-        const token = readBearerToken(request);
+        const token = getBearerToken(request);
         if (token) {
             const validated = await validatePortalToken(token);
             if (validated) {

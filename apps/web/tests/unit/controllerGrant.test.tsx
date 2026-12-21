@@ -1,8 +1,12 @@
 import { afterAll, expect, test } from 'bun:test';
 
-import { useControllerGrant, type ControllerGrant } from '@repo/ui/components/project-card';
+import {
+    buildControllerUrl,
+    useControllerGrant,
+    type ControllerGrant
+} from '@repo/ui/components/project-card';
 import { Window } from 'happy-dom';
-import { act, useRef } from 'react';
+import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
 // A document to render into. The other test files in this process run without one, so restore
@@ -39,12 +43,9 @@ test('resuming from the orb mounts the controller with the newest grant, not the
         }
     }));
     const request = async () => grants.shift() ?? null;
-    const renewals: unknown[] = [];
-    const frame = { contentWindow: { postMessage: (data: unknown) => renewals.push(data) } };
     let token = null as string | null;
     function Card() {
-        const ref = useRef(frame as unknown as HTMLIFrameElement);
-        token = useControllerGrant('lab', request, false, ref).token;
+        token = useControllerGrant('lab', request).token;
         return null;
     }
     const root = createRoot(window.document.createElement('div') as unknown as Element);
@@ -52,8 +53,50 @@ test('resuming from the orb mounts the controller with the newest grant, not the
     expect(token).toBe('token-1');
 
     await act(async () => announce(2));
-    // The open frame is told by message; a frame mounted after this one uses the new token.
-    expect(renewals).toEqual([{ type: 'vizzy:renew', wallId: 'lab', token: 'token-2' }]);
     expect(token).toBe('token-2');
+    await act(async () => root.unmount());
+});
+
+test('custom and native controller URLs carry routing only', () => {
+    expect(buildControllerUrl(undefined, 'lab')).toBe('/controller?l=gallery&w=lab');
+    const url = new URL(
+        buildControllerUrl(
+            'https://control.example/{wallId}?_gem_t=old&_viz_t=old&w=other&mode=dark',
+            'lab'
+        )
+    );
+    expect(url.href).toBe('https://control.example/lab?w=lab&mode=dark&l=gallery');
+    expect(buildControllerUrl('javascript:void(0)', 'lab')).toBe('/controller?l=gallery&w=lab');
+});
+
+test('a refused renewal cannot be revived by a later binding announcement', async () => {
+    let announce: (n: number) => void = () => {};
+    let count = 0;
+    const request = async (): Promise<ControllerGrant> =>
+        ++count === 1
+            ? {
+                  token: 'first',
+                  expiresAt: Date.now() + 3600000,
+                  revision: 1,
+                  launchId: 'launch',
+                  watch(fn) {
+                      announce = fn;
+                      return () => {};
+                  }
+              }
+            : count === 2
+              ? { refused: true }
+              : 'other';
+    let token: string | null = null;
+    function Card() {
+        token = useControllerGrant('lab', request).token;
+        return null;
+    }
+    const root = createRoot(window.document.createElement('div') as unknown as Element);
+    await act(async () => root.render(<Card />));
+    await act(async () => announce(2));
+    expect(token).toBeNull();
+    await act(async () => announce(3));
+    expect(count).toBe(2);
     await act(async () => root.unmount());
 });

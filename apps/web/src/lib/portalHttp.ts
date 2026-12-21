@@ -22,9 +22,7 @@ export function json(request: Request, status: number, payload: unknown) {
 export function getBearerToken(request: Request): string | null {
     const auth = request.headers.get('authorization');
     if (auth && auth.toLowerCase().startsWith('bearer ')) {
-        return auth.slice(7).trim();
+        return auth.slice(7).trim() || null;
     }
-    const url = new URL(request.url);
-    const fallback = url.searchParams.get('_gem_t') ?? url.searchParams.get('_viz_t');
-    return fallback && fallback.trim().length > 0 ? fallback.trim() : null;
+    return null;
 }

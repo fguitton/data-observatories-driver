@@ -13,6 +13,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { useDeviceRecovery } from '~/components/DeviceRecovery';
 import { AboutScreenDialog } from '~/components/gallery/AboutScreenDialog';
 import { GalleryFooterLine } from '~/components/gallery/GalleryFooterLine';
 import {
@@ -660,6 +661,8 @@ function HomePage() {
         return bound ? (publishedProjects.find((p) => p.id === bound)?.name ?? null) : null;
     }, [walls, wallId, publishedProjects]);
 
+    const recovery = useDeviceRecovery('gallery');
+    if (recovery) return recovery;
     if (galleryEnrollmentGateActive) {
         return (
             <div className="flex h-full flex-col items-center justify-center gap-8 bg-bg px-6 text-center">

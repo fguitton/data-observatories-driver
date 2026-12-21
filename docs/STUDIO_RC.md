@@ -1,5 +1,7 @@
 # Programmable Studio release candidate
 
+**Controller and device upgrade.** Switch external controllers to the [private Gallery channel](WORKSPACE_STAGING.md#gallery-grants-and-the-sdk) before rollout. Reopen each existing device profile on its original URL. Check [device migration and browser rollback](BUS_AUTH.md#device-identity-upgrade) before downgrading a gateway.
+
 Start with [installation and recovery](OPERATIONS.md) and the [permissions review](PERMISSIONS.md#review-before-merging-or-deploying).
 
 Use `rc/studio-programmability.5.2` for staging the source of [PR #201](https://github.com/dsi-icl/vizzy-studio/pull/201). The integration base is `8a98d7f8`. This tag does not trigger the stable `v*` image, APT or Pages publication workflow. Verify the signed tag, record the full commit, and build from a clean checkout. Use [the deployment guide](DEBIAN.md) to prepare signed packages and record all three immutable image digests before any rollout. Keep the previous package and image digests available offline.

@@ -13,7 +13,7 @@ For user roles and operational decisions see [Who can do what in Vizzy?](PERMISS
 
 1. Device-capable peers (`wall`, `controller`, `gallery`) use challenge/proof auth.
 2. `hello_challenge` is method-agnostic; server infers accepted proof type.
-3. Controllers may authenticate via device signature or portal token (`_viz_t`).
+3. Controllers may authenticate via device signature or Portal grant. Gallery delivers grants over a private frame channel. HTTP accepts the bearer header only.
 4. Editor authentication uses server session from websocket request headers.
 5. Editor `hello` only authenticates/registers transport identity; scope is set via `switch_scope`.
 6. `leave_scope` clears editor scope only; it does not unregister the peer.
@@ -50,6 +50,16 @@ Semantics:
     - `{ type: 'switch_scope', projectId, commitId, slideId }`
 7. `leave_scope`
     - Clears editor scope; peer remains connected and registered.
+
+## Device identity upgrade
+
+Keep the same HTTPS origin, browser profile and device address on first launch. Browser access to IndexedDB and Web Crypto is required. Each role has its own non-exportable signing key in the `vizzy-device-identities` IndexedDB database (schema 1, record version 2). Opening an existing role imports the matching version 1 localStorage key once, verifies a signing round trip, reads the stored key back and replaces the old secret with a version 2 slot marker. The public key and approval stay unchanged. Visit every device profile. Inactive profiles migrate on their next use.
+
+A single role follows the device when coordinates change. Profiles with multiple old identities must open their original addresses to disambiguate. The development dashboard reserves `d=vizzydev` for independent tile slots. Multiple tabs racing the first launch use one persisted key.
+
+If a key cannot be read, check storage, the original URL and client version before choosing **Enrol again**. This action discards the broken local record after confirmation. Ask an operator to retire the old enrolment and approve the replacement. Newer record versions are preserved. Rollback to a client that only understands version 1 requires a compatible browser client or fresh enrolment. Do not export private keys to enable rollback. A non-exportable key still depends on trusted code running on the Vizzy origin.
+
+Portal-only controllers skip device enrolment. HTTP checks the grant against MongoDB on each request. Existing controller sockets enforce revision and expiry on commands. Gateways also check open grant digests in a batch during cluster reconciliation and close revoked sockets at the next successful check.
 
 ## End-to-End Flow
 

@@ -115,7 +115,13 @@ export async function validatePortalToken(token: string) {
     const { wallId, wallRecord, revision } = grant;
     const binding = await resolve(wallId, revision, wallRecord);
     return binding
-        ? { wallId, revision, scopeId: binding.scopeId, expiresAt: grant.expiresAt.getTime() }
+        ? {
+              grantId: grant._id,
+              wallId,
+              revision,
+              scopeId: binding.scopeId,
+              expiresAt: grant.expiresAt.getTime()
+          }
         : null;
 }
 export async function revokePortalToken(token: string) {

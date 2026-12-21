@@ -6,7 +6,16 @@ import {
     WarningIcon,
     XIcon
 } from '@phosphor-icons/react';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+    useCallback,
+    useEffect,
+    useLayoutEffect,
+    useId,
+    useMemo,
+    useRef,
+    useState,
+    type RefObject
+} from 'react';
 
 import { cn } from '../lib/utils';
 import { Badge } from './badge';
@@ -108,47 +117,26 @@ interface ProjectCardProps {
     signInHref?: string;
 }
 
-function buildControllerUrl(
-    customControlUrl: string | undefined,
-    wallId: string,
-    portalToken?: string | null
-): string {
+export function buildControllerUrl(customControlUrl: string | undefined, wallId: string): string {
     const fallback = `/controller?l=gallery&w=${encodeURIComponent(wallId)}`;
-    const withPortalToken = (input: string) => {
-        if (!portalToken) return input;
-        try {
-            const isAbsolute = /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(input);
-            const url = new URL(input, 'http://local');
-            if (!url.searchParams.has('_gem_t')) url.searchParams.set('_gem_t', portalToken);
-            if (!url.searchParams.has('_viz_t')) url.searchParams.set('_viz_t', portalToken);
-            if (isAbsolute) return url.toString();
-            return `${url.pathname}${url.search}${url.hash}`;
-        } catch {
-            return input;
-        }
-    };
     const raw = customControlUrl?.trim();
-    if (!raw) return withPortalToken(fallback);
-
-    const withTokens = raw
-        .replaceAll('{wallId}', encodeURIComponent(wallId))
-        .replaceAll('{mountLocation}', 'gallery');
-
+    if (!raw) return fallback;
     try {
-        const isAbsolute = /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(withTokens);
-        const url = new URL(withTokens, 'http://local');
-
-        if (!url.searchParams.has('l')) url.searchParams.set('l', 'gallery');
-        if (!url.searchParams.has('w')) url.searchParams.set('w', wallId);
-        if (portalToken && !url.searchParams.has('_gem_t'))
-            url.searchParams.set('_gem_t', portalToken);
-        if (portalToken && !url.searchParams.has('_viz_t'))
-            url.searchParams.set('_viz_t', portalToken);
-
-        if (isAbsolute) return url.toString();
-        return `${url.pathname}${url.search}${url.hash}`;
+        const url = new URL(
+            raw
+                .replaceAll('{wallId}', encodeURIComponent(wallId))
+                .replaceAll('{mountLocation}', 'gallery'),
+            window.location.origin
+        );
+        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password)
+            return fallback;
+        url.searchParams.delete('_gem_t');
+        url.searchParams.delete('_viz_t');
+        url.searchParams.set('l', 'gallery');
+        url.searchParams.set('w', wallId);
+        return url.href;
     } catch {
-        return withPortalToken(fallback);
+        return fallback;
     }
 }
 
@@ -213,17 +201,20 @@ function ProjectAbout({ project }: { project: Project }) {
  */
 export function useControllerGrant(
     activeWallId: string | null,
-    onControllerTokenRequest: ProjectCardProps['onControllerTokenRequest'],
-    customController: boolean,
-    frame: RefObject<HTMLIFrameElement | null>
+    onControllerTokenRequest: ProjectCardProps['onControllerTokenRequest']
 ) {
-    const [controllerPortalToken, setControllerPortalToken] = useState<string | null>(null);
+    // Never lend the previous wall's grant while effects catch up with a new selection.
+    const [held, setHeld] = useState<{
+        wall: string;
+        token: string;
+        request: typeof onControllerTokenRequest;
+    }>();
     const [grantFailed, setGrantFailed] = useState(false);
     // Bumped by Try again to request the controller's grant afresh after it failed.
     const [grantAttempt, setGrantAttempt] = useState(0);
     useEffect(() => {
         if (!activeWallId || !onControllerTokenRequest) {
-            setControllerPortalToken(null);
+            setHeld(undefined);
             setGrantFailed(false);
             return;
         }
@@ -235,9 +226,10 @@ export function useControllerGrant(
         let detach: (() => void) | undefined;
         let attempt = 0;
         let requestedRevision = 0;
-        setControllerPortalToken(null);
+        setHeld(undefined);
         setGrantFailed(false);
         const request = async () => {
+            if (cancelled) return;
             clearTimeout(timer);
             const current = ++attempt;
             try {
@@ -245,45 +237,47 @@ export function useControllerGrant(
                 if (cancelled || current !== attempt) return;
                 const next = afterGrant(grant, revision !== undefined);
                 if (next === 'stop') {
-                    setControllerPortalToken(null);
+                    cancelled = true;
+                    detach?.();
+                    detach = undefined;
+                    setHeld(undefined);
                     return;
                 }
                 if (!grant || (typeof grant === 'object' && 'refused' in grant))
                     throw Error('Grant unavailable');
                 if (typeof grant === 'string') {
-                    setControllerPortalToken(grant);
+                    setHeld({
+                        wall: activeWallId,
+                        token: grant,
+                        request: onControllerTokenRequest
+                    });
                     return;
                 }
                 if (
                     revision !== undefined &&
                     (launchId ? grant.launchId !== launchId : revision !== grant.revision)
                 ) {
-                    setControllerPortalToken(null);
+                    cancelled = true;
+                    detach?.();
+                    detach = undefined;
+                    setHeld(undefined);
                     return;
                 }
-                // The open frame takes a renewal by message and keeps its address; the token
-                // still becomes the one a frame mounts with next, so resuming from the orb
-                // never connects with a spent one.
-                if (revision !== undefined)
-                    frame.current?.contentWindow?.postMessage(
-                        { type: 'vizzy:renew', wallId: activeWallId, token: grant.token },
-                        window.location.origin
-                    );
-                setControllerPortalToken(grant.token);
+                setHeld({
+                    wall: activeWallId,
+                    token: grant.token,
+                    request: onControllerTokenRequest
+                });
                 revision = grant.revision;
                 launchId = grant.launchId;
-                if (!customController && launchId)
+                if (launchId)
                     detach ??= grant.watch?.((next) => {
                         // The same binding is also announced on every screen join and disconnect.
                         if (next <= Math.max(revision ?? 0, requestedRevision)) return;
                         requestedRevision = next;
                         void request();
                     });
-                if (!customController)
-                    timer = setTimeout(
-                        request,
-                        Math.max(1000, grant.expiresAt - Date.now() - 300000)
-                    );
+                timer = setTimeout(request, Math.max(1000, grant.expiresAt - Date.now() - 300000));
             } catch {
                 if (cancelled || current !== attempt) return;
                 if (afterGrant(null, revision !== undefined) === 'retry')
@@ -297,25 +291,92 @@ export function useControllerGrant(
             detach?.();
             clearTimeout(timer);
         };
-    }, [activeWallId, grantAttempt, onControllerTokenRequest, customController, frame]);
+    }, [activeWallId, grantAttempt, onControllerTokenRequest]);
 
     const retry = useCallback(() => setGrantAttempt((n) => n + 1), []);
-    return { token: controllerPortalToken, failed: grantFailed, retry };
+    return {
+        token:
+            held && held.wall === activeWallId && held.request === onControllerTokenRequest
+                ? held.token
+                : null,
+        failed: grantFailed,
+        retry
+    };
 }
 
-/** A frame keeps the address it mounted with: later tokens reach it as renewals. */
-function ControllerFrame({
+// A transferred port belongs to the requesting document. Navigating the iframe cannot
+// redirect an in-flight renewal to its successor. Never send a grant on the window bus.
+export function ControllerFrame({
     src,
     title,
-    frame
+    frame,
+    wallId,
+    token
 }: {
     src: string;
     title: string;
     frame: RefObject<HTMLIFrameElement | null>;
+    wallId: string;
+    token: string | null;
 }) {
-    const [mounted] = useState(src);
+    const port = useRef<MessagePort | null>(null);
+    const current = useRef(token);
+    const [waiting, setWaiting] = useState(false);
+    useLayoutEffect(() => {
+        current.current = token;
+        if (token) port.current?.postMessage({ type: 'vizzy:controller:grant', wallId, token });
+    }, [token, wallId]);
+    useLayoutEffect(() => {
+        const expected = new URL(src, window.location.href).origin;
+        const timer = setTimeout(() => {
+            if (!port.current && current.current) setWaiting(true);
+        }, 15000);
+        const connect = (event: MessageEvent) => {
+            if (
+                event.origin !== expected ||
+                !frame.current ||
+                event.source !== frame.current.contentWindow ||
+                event.data?.type !== 'vizzy:controller:ready' ||
+                event.data.wallId !== wallId ||
+                !event.ports[0] ||
+                !current.current
+            )
+                return;
+            port.current?.close();
+            port.current = event.ports[0];
+            port.current.postMessage({
+                type: 'vizzy:controller:grant',
+                wallId,
+                token: current.current
+            });
+            setWaiting(false);
+        };
+        window.addEventListener('message', connect);
+        return () => {
+            clearTimeout(timer);
+            port.current?.close();
+            port.current = null;
+            window.removeEventListener('message', connect);
+        };
+    }, [frame, src, wallId]);
     return (
-        <iframe ref={frame} title={title} src={mounted} className="h-full w-full border-0 bg-bg" />
+        <>
+            <iframe
+                ref={frame}
+                title={title}
+                src={src}
+                referrerPolicy="no-referrer"
+                sandbox="allow-scripts allow-same-origin"
+                allow="camera 'none'; microphone 'none'; geolocation 'none'"
+                className="h-full w-full border-0 bg-bg"
+            />
+            {waiting && (
+                <p role="status" className="absolute inset-x-0 bottom-0 bg-bg p-3 text-ui">
+                    Controller access is waiting for a secure connection. Check the controller’s
+                    Gallery origin and SDK integration.
+                </p>
+            )}
+        </>
     );
 }
 
@@ -355,7 +416,7 @@ function ProjectCardDialogBody({
         token: controllerPortalToken,
         failed: grantFailed,
         retry: retryGrant
-    } = useControllerGrant(activeWallId, onControllerTokenRequest, customController, nativeFrame);
+    } = useControllerGrant(activeWallId, onControllerTokenRequest);
 
     const handleShowOnWall = async () => {
         if (!onShowOnWall || !wallId || showInFlightRef.current) return;
@@ -409,7 +470,7 @@ function ProjectCardDialogBody({
     const controllerUrl = useMemo(() => {
         if (!activeWallId) return '';
         if (onControllerTokenRequest && !controllerPortalToken) return '';
-        return buildControllerUrl(project.customControlUrl, activeWallId, controllerPortalToken);
+        return buildControllerUrl(project.customControlUrl, activeWallId);
     }, [activeWallId, controllerPortalToken, project.customControlUrl, onControllerTokenRequest]);
 
     // The standard controller's side bar lives inside its frame and posts its actions here.
@@ -461,6 +522,9 @@ function ProjectCardDialogBody({
                     <div className="relative min-w-0 flex-1">
                         {controllerUrl ? (
                             <ControllerFrame
+                                key={controllerUrl}
+                                wallId={activeWallId!}
+                                token={controllerPortalToken}
                                 frame={nativeFrame}
                                 title={`Controller for ${project.name}`}
                                 src={controllerUrl}

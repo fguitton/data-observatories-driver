@@ -6,6 +6,7 @@ import { Logo } from '@repo/ui/components/logo';
 import { createFileRoute } from '@tanstack/react-router';
 import { useEffect, useState, useMemo, useRef } from 'react';
 
+import { useDeviceRecovery } from '~/components/DeviceRecovery';
 import { QrCode } from '~/components/QrCode';
 import { WallNotice } from '~/components/wall/WallNotice';
 import { WallSurface } from '~/components/wall/WallSurface';
@@ -473,6 +474,8 @@ function WallApp() {
         };
     }, [layers, frameabilityByUrl, wallId]);
 
+    const recovery = useDeviceRecovery('wall');
+    if (recovery) return recovery;
     if (deviceEnrollmentId) {
         return (
             <WallNotice

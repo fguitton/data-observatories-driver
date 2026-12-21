@@ -184,7 +184,9 @@ export class BusClient {
 
         let deviceIdentity: DeviceIdentity | null = null;
         const mayNneedDeviceIdentity =
-            auth.kind === 'wall' || auth.kind === 'controller' || auth.kind === 'gallery';
+            auth.kind === 'wall' ||
+            (auth.kind === 'controller' && !auth.portalToken) ||
+            auth.kind === 'gallery';
         if (mayNneedDeviceIdentity) {
             try {
                 deviceIdentity = await getOrCreateDeviceIdentity(auth.kind);
@@ -376,7 +378,9 @@ export class BusClient {
 
         const identity =
             this.pendingDeviceIdentity ??
-            (auth.kind === 'wall' || auth.kind === 'controller' || auth.kind === 'gallery'
+            (auth.kind === 'wall' ||
+            (auth.kind === 'controller' && !auth.portalToken) ||
+            auth.kind === 'gallery'
                 ? await getOrCreateDeviceIdentity(auth.kind)
                 : null);
         if (identity) {

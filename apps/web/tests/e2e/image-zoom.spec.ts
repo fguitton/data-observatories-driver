@@ -78,8 +78,17 @@ test('controller image zoom transforms the targeted bound image layer', async ({
         await expect(controllerFrame).toBeVisible();
         const controllerUrl = await controllerFrame.getAttribute('src');
         if (!controllerUrl) throw new Error('Controller URL was not issued');
-        const token = new URL(controllerUrl, manifest.baseUrl).searchParams.get('_gem_t');
-        if (!token) throw new Error('Controller token was not issued');
+        expect(controllerUrl).not.toMatch(/_(gem|viz)_t/);
+        // Read the grant from the test's native frame after the private handshake.
+        const controller = await (await controllerFrame.elementHandle())?.contentFrame();
+        if (!controller) throw Error('Controller did not mount');
+        const token = (await (
+            await controller.waitForFunction(
+                () =>
+                    (window as unknown as { __CONTROLLER_ENGINE__?: { portalToken?: string } })
+                        .__CONTROLLER_ENGINE__?.portalToken
+            )
+        ).jsonValue()) as string;
 
         const before = await wallPage.evaluate(() => {
             type ImageLayer = {
@@ -231,18 +240,8 @@ test('controller image zoom transforms the targeted bound image layer', async ({
         await expect
             .poll(() =>
                 wallPage.evaluate((numericId) => {
-                    type ImageLayer = {
-                        numericId: number;
-                        url: string;
-                        config: { cx: number; cy: number; scaleX: number; scaleY: number };
-                    };
-                    const engine = (
-                        window as Window & {
-                            __WALL_ENGINE__?: { layers: Map<number, ImageLayer> };
-                        }
-                    ).__WALL_ENGINE__;
-                    const layer = engine?.layers.get(numericId);
-                    return layer
+                    const layer = window.__WALL_ENGINE__?.layers.get(numericId);
+                    return layer && 'url' in layer
                         ? {
                               url: layer.url,
                               cx: layer.config.cx,
