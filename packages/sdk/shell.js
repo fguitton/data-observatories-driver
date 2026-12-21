@@ -414,6 +414,30 @@ async function rebuild() {
             port1.onmessage = async ({ data }) => {
                 if (data.log) return log(data.log);
                 try {
+                    if (data.type === 'read_presentation_state') {
+                        if (isControl)
+                            port1.postMessage({
+                                type: 'presentation_state',
+                                state: {
+                                    phase: 'ready',
+                                    reason: 'Local preview',
+                                    screens: {
+                                        online: columns * rows,
+                                        total: columns * rows,
+                                        offline: [],
+                                        complete: true
+                                    }
+                                }
+                            });
+                        return;
+                    }
+                    if (data.name === '#galleryRequestEnd' || data.name === '#galleryMinimise') {
+                        port1.postMessage({
+                            id: data.id,
+                            error: 'Gallery actions require a presentation in Gallery'
+                        });
+                        return;
+                    }
                     if (data.type === 'read_clock') {
                         port1.postMessage({ type: 'workspace_clock', clockOffset: 0 });
                         return;

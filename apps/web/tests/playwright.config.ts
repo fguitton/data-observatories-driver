@@ -38,7 +38,15 @@ export default defineConfig({
         screenshot: 'only-on-failure'
     },
     projects: [
-        { name: 'chromium', use: { browserName: 'chromium' } },
+        {
+            name: 'chromium',
+            use: {
+                browserName: 'chromium',
+                ...(env.TEST_CHROMIUM_PATH
+                    ? { launchOptions: { executablePath: env.TEST_CHROMIUM_PATH } }
+                    : {})
+            }
+        },
         { name: 'firefox-smoke', grep: /@cross-browser/, use: { browserName: 'firefox' } },
         { name: 'webkit-smoke', grep: /@cross-browser/, use: { browserName: 'webkit' } }
     ]

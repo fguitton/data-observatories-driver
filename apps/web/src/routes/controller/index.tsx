@@ -29,7 +29,11 @@ import { toast } from 'sonner';
 import { useShallow } from 'zustand/react/shallow';
 
 import { BuiltInStill } from '~/components/BuiltInStill';
-import { ControllerSideBar, useGalleryEscape } from '~/components/controller/ControllerSideBar';
+import {
+    ControllerSideBar,
+    useGalleryEscape,
+    postGalleryControllerAction
+} from '~/components/controller/ControllerSideBar';
 import { ControllerToolbar } from '~/components/ControllerToolbar';
 import { useDeviceRecovery } from '~/components/DeviceRecovery';
 import { useDarkRoom } from '~/components/gallery/useDarkRoom';
@@ -46,6 +50,7 @@ import { adjustEraserWidth } from '~/lib/eraser';
 import { MIN_LAYER_DIMENSION } from '~/lib/fitSizeToViewport';
 import { eraseLinePaths } from '~/lib/lineEraser';
 import { isTouchEvent } from '~/lib/pointerEvents';
+import { roomScreens } from '~/lib/roomScreens';
 import { navigateSlide, type Placement } from '~/lib/slideNavigation';
 import { getLineBounds } from '~/lib/stageGeometry';
 import {
@@ -240,6 +245,30 @@ function Controller() {
         enabled: !gallery && Boolean(binding.projectId)
     });
     const projectName = published?.find((p) => p.id === binding.projectId)?.name ?? null;
+    const [screenReport, setScreenReport] = useState<{
+        wallId: string;
+        complete: boolean;
+        online: { c: number; r: number }[];
+    }>();
+    const [takeover, setTakeover] = useState(false);
+    useEffect(() => {
+        if (!embedded) return;
+        const receive = (event: MessageEvent) => {
+            if (
+                event.origin === window.location.origin &&
+                event.source === window.parent &&
+                event.data?.type === 'vizzy:takeover' &&
+                event.data.wallId === wallId
+            )
+                setTakeover(event.data.pending === true);
+        };
+        window.addEventListener('message', receive);
+        window.parent.postMessage(
+            { type: 'vizzy:takeover-status', wallId },
+            window.location.origin
+        );
+        return () => window.removeEventListener('message', receive);
+    }, [embedded, wallId]);
     const [deviceEnrollmentId, setDeviceEnrollmentId] = useState<string | null>(null);
     const [enrollmentPayload, setEnrollmentPayload] = useState<string | null>(null);
     const [renderState, setRenderState] = useState<RenderState>({ hydrationReady: false });
@@ -300,6 +329,7 @@ function Controller() {
     useEffect(() => {
         if (!engine) return;
         return engine.onMessage((data) => {
+            if (data.type === 'wall_screens') setScreenReport(data);
             if (data.type === 'device_enrollment') {
                 setDeviceEnrollmentId(data.id);
             }
@@ -990,6 +1020,30 @@ function Controller() {
         </p>
     );
 
+    const screens = roomScreens(
+        columns,
+        rows,
+        screenReport?.wallId === wallId ? screenReport : undefined
+    );
+    const controllerLifecycle = {
+        state: {
+            phase: takeover
+                ? ('takeover-requested' as const)
+                : pendingSlideId
+                  ? ('switching' as const)
+                  : ('ready' as const),
+            reason: takeover
+                ? 'Another session requested the display'
+                : pendingSlideId
+                  ? 'Changing slide'
+                  : 'Presenting',
+            screens
+        },
+        minimise: embedded ? () => postGalleryControllerAction('minimise') : undefined,
+        requestEnd: embedded
+            ? () => document.querySelector<HTMLButtonElement>('[data-hold-to-end]')?.focus()
+            : undefined
+    };
     const recovery = useDeviceRecovery('controller');
     if (recovery) return recovery;
     if (!wallId)
@@ -1054,6 +1108,11 @@ function Controller() {
                             }
                             slide={placement?.event}
                             actions={{
+                                state: {
+                                    phase: 'locked-by-studio',
+                                    reason: 'Studio controls navigation',
+                                    screens
+                                },
                                 active: binding.slideId ?? '',
                                 sequence: placement?.event.sequence ?? 0,
                                 slides: sortedSlides.map(({ id, name }) => ({ id, name }))
@@ -1404,6 +1463,7 @@ function Controller() {
                     <WorkspaceFrame
                         controller
                         actions={{
+                            ...controllerLifecycle,
                             slides: sortedSlides.map(({ id, name }) => ({ id, name })),
                             active: binding.slideId ?? '',
                             sequence: placement?.event.sequence ?? 0,

@@ -116,6 +116,35 @@ export const BindWallFailureSchema = z.enum([
 ]);
 export type BindWallFailure = z.infer<typeof BindWallFailureSchema>;
 
+const roomEvent = {
+    revision: z.number().int().nonnegative().optional(),
+    launchId: z.string().optional(),
+    cause: z
+        .enum([
+            'gallery',
+            'studio-live',
+            'signage',
+            'operator',
+            'expired',
+            'preview',
+            'relaunch',
+            'restore',
+            'withdrawal',
+            'controller'
+        ])
+        .optional(),
+    actor: z
+        .object({ kind: z.enum(['person', 'device', 'system']), displayName: z.string() })
+        .optional(),
+    previous: z
+        .object({
+            projectId: z.string(),
+            commitId: z.string(),
+            slideId: z.string(),
+            source: z.enum(['live', 'gallery', 'signage'])
+        })
+        .optional()
+};
 export const GSMessageSchema = z.discriminatedUnion('type', [
     z.object({
         type: z.literal('server_hello'),
@@ -328,6 +357,7 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     }),
     z.object({
         type: z.literal('bind_wall'),
+        expectedRevision: roomEvent.revision,
         requestId: z.string(),
         wallId: z.string(),
         projectId: z.string(),
@@ -343,9 +373,15 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
         ok: z.boolean(),
         reason: BindWallFailureSchema.optional()
     }),
-    z.object({ type: z.literal('unbind_wall'), wallId: z.string() }),
+    z.object({
+        type: z.literal('unbind_wall'),
+        wallId: z.string(),
+        expectedRevision: roomEvent.revision,
+        launchId: roomEvent.launchId
+    }),
     z.object({
         type: z.literal('wall_binding_status'),
+        ...roomEvent,
         wallId: z.string(),
         bound: z.boolean(),
         projectId: z.string().optional(),
@@ -353,6 +389,14 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
         slideId: z.string().optional(),
         customRenderUrl: z.string().nullish(),
         boundSource: z.enum(['live', 'gallery', 'signage']).optional()
+    }),
+    z.object({
+        type: z.literal('wall_screens'),
+        wallId: z.string(),
+        complete: z.boolean(),
+        online: z.array(
+            z.object({ c: z.number().int().nonnegative(), r: z.number().int().nonnegative() })
+        )
     }),
     z.object({
         type: z.literal('wall_node_count'),
@@ -404,6 +448,7 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
         walls: z.array(
             z.object({
                 wallId: z.string(),
+                ...roomEvent,
                 connectedNodes: z.number(),
                 bound: z.boolean(),
                 projectId: z.string().optional(),
@@ -509,7 +554,7 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     }),
     z.object({
         type: z.literal('wall_binding_changed'),
-        revision: z.number().optional(),
+        ...roomEvent,
         wallId: z.string(),
         bound: z.boolean(),
         projectId: z.string().optional(),

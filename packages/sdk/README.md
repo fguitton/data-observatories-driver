@@ -413,3 +413,7 @@ async function portal(path, body) {
 ```
 
 Set the Gallery origin in trusted configuration. Never infer it from a message or query string. The helper opens a dedicated message channel to that exact parent origin. Gallery accepts the channel only from the configured frame, origin and wall. Keep credentials in memory and apply each renewal. Do not pass them to nested content. Query token transport has been retired.
+
+### Gallery session changes
+
+Inside a Vizzy controller, call `const stop = presentation.onState(state => renderStatus(state))` to request the current host state and follow changes. Call `stop()` when the controller unmounts. Use `gallery.minimise()` to return to the Gallery or `gallery.requestEnd()` to direct the presenter to the host's end control. The presenter still confirms ending the session. The development shell simulates the host and cannot end a real session.

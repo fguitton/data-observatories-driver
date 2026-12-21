@@ -44,7 +44,11 @@ async function newContext(
     options: { kind?: 'wall' | 'gallery'; storageState?: string } = {}
 ): Promise<BrowserContext> {
     const context = await browser.newContext({
-        baseURL: manifest.baseUrl,
+        // Exercise the same journeys with wall and competing Gallery on a separate gateway.
+        baseURL:
+            (options.kind === 'wall' || options.storageState) && process.env.TEST_SECOND_GATEWAY
+                ? process.env.TEST_SECOND_GATEWAY
+                : manifest.baseUrl,
         viewport: { width: 1440, height: 900 },
         locale: 'en-GB',
         timezoneId: 'Europe/London',

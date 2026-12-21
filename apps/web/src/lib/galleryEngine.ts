@@ -169,6 +169,18 @@ export class GalleryEngine {
         return this.bus.sendJSON(data);
     };
 
+    public onConnection(cb: (online: boolean) => void) {
+        cb(this.bus.ready);
+        const socket = this.bus.onSocketStateChange((status) => {
+            if (status !== 'connected') cb(false);
+        });
+        const ready = this.bus.onReady(() => cb(true));
+        return () => {
+            socket();
+            ready();
+        };
+    }
+
     public waitUntilReady = (timeoutMs?: number) => this.bus.waitUntilReady(timeoutMs);
 
     public decideBindOverride(requestId: string, wallId: string, allow: boolean) {
@@ -194,11 +206,9 @@ export class GalleryEngine {
     }
 
     public unbindWall(wallId: string) {
+        if (!this.sendJSON({ type: 'unbind_wall', wallId }))
+            throw Error('Gallery is reconnecting. The presentation is still on the display.');
         this.endedHereAt.set(wallId, Date.now());
-        this.sendJSON({
-            type: 'unbind_wall',
-            wallId
-        });
     }
 
     /** This Gallery ended the wall's presentation just now, so the room needs no notice. */

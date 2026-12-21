@@ -84,6 +84,7 @@ export class BusClient {
     private pendingDeviceIdentity: DeviceIdentity | null = null;
     private isAuthenticated = true;
     private isReady = false;
+    private observedRooms = new Map<string, { revision: number; launchId?: string }>();
     private readyCallbacks = new Set<ReadyCallback>();
 
     constructor(options: BusClientOptions) {
@@ -141,6 +142,20 @@ export class BusClient {
     }
 
     public sendJSON(data: GSMessage): boolean {
+        if (
+            data.type === 'unbind_wall' ||
+            (data.type === 'bind_wall' && this.opts.auth?.kind === 'gallery')
+        ) {
+            const observed = this.observedRooms.get(data.wallId);
+            if (observed)
+                return this.sendRaw(
+                    JSON.stringify({
+                        expectedRevision: observed.revision,
+                        ...(data.type === 'unbind_wall' ? { launchId: observed.launchId } : {}),
+                        ...data
+                    })
+                );
+        }
         return this.sendRaw(JSON.stringify(data));
     }
 
@@ -177,6 +192,7 @@ export class BusClient {
     }
 
     private async handleOpen() {
+        this.observedRooms.clear();
         const auth = this.opts.auth ?? { kind: 'none' };
         this.isAuthenticated = auth.kind === 'none';
         this.isReady = false;
@@ -266,6 +282,29 @@ export class BusClient {
             return false;
         }
 
+        if (
+            parsed.type === 'gallery_state' ||
+            parsed.type === 'wall_binding_changed' ||
+            parsed.type === 'wall_binding_status'
+        ) {
+            const entries = parsed.type === 'gallery_state' ? parsed.walls : [parsed];
+            if (
+                entries.some(
+                    (event) =>
+                        event.revision !== undefined &&
+                        (this.observedRooms.get(event.wallId)?.revision ?? -1) > event.revision
+                )
+            )
+                return true;
+            for (const event of entries)
+                if (event.revision !== undefined)
+                    this.observedRooms.set(event.wallId, {
+                        revision: event.revision,
+                        launchId: event.launchId
+                    });
+        }
+        // New gateways send the revisioned binding event before this legacy notification.
+        if (parsed.type === 'wall_unbound' && this.observedRooms.has(parsed.wallId)) return true;
         if (parsed.type === 'studio_project') {
             window.dispatchEvent(new CustomEvent('vizzy:project', { detail: parsed }));
             return true;

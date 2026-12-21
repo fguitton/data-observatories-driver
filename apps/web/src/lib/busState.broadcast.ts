@@ -13,6 +13,8 @@ import {
     markOutgoing,
     scopedState,
     scopeWatchers,
+    wallNavigation,
+    wallRevisions,
     wallBindings,
     wallBindingSources,
     wallPeersByScope,
@@ -287,6 +289,8 @@ export function notifyControllers(
 
     const payload = JSON.stringify({
         type: 'wall_binding_status',
+        revision: wallRevisions.get(wallId),
+        launchId: wallNavigation.get(wallId)?.launchId,
         wallId,
         bound,
         ...(projectId ? { projectId } : {}),

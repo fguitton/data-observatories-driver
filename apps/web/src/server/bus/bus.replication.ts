@@ -35,7 +35,12 @@ import { dbCol, collections } from '~/server/collections';
 
 import { canvasFor, receiveCanvas, sendCanvas } from '../yjs/canvasBridge';
 import { receiveFlush } from '../yjs/canvasSave';
-import { broadcastWallNodeCountToEditors, clusterWallCount, refreshBinding } from './bus.binding';
+import {
+    clusterWallCount,
+    broadcastWallNodeCountToEditors,
+    roomScreens,
+    refreshBinding
+} from './bus.binding';
 import { receiveControl } from './bus.control';
 import { relayScope } from './bus.relay';
 import { armLapse, deliverTakeoverResult, galleryRoomWalls, grantHere } from './bus.takeover';
@@ -274,7 +279,7 @@ async function receive(event: Relay, from: string) {
 }
 
 const pending = new Map<string, Promise<void>>();
-const lastCounts = new Map<string, number>();
+const lastCounts = new Map<string, string>();
 export const busHooks: BusHooks = {
     presence: () => ({
         editors: [...editorsByScope.keys()].map(scopeLabel),
@@ -326,9 +331,10 @@ export const busHooks: BusHooks = {
         const walls = new Set([...lastCounts.keys(), ...wallsByWallId.keys()]);
         for (const remote of others) for (const id of remote.walls.keys()) walls.add(id);
         for (const wall of walls) {
-            const count = clusterWallCount(wall);
-            if (lastCounts.get(wall) !== count) broadcastWallNodeCountToEditors(wall);
-            if (count) lastCounts.set(wall, count);
+            const screens = roomScreens(wall);
+            const positions = JSON.stringify([clusterWallCount(wall), screens]);
+            if (lastCounts.get(wall) !== positions) broadcastWallNodeCountToEditors(wall);
+            if (screens.online.length) lastCounts.set(wall, positions);
             else lastCounts.delete(wall);
         }
     }

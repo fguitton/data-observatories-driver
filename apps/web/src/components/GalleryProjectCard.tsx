@@ -24,6 +24,9 @@ const BIND_ACK_TIMEOUT_MS = 5000;
 const UNDO_END_MS = 6000;
 
 interface GalleryProjectCardProps {
+    session?: string;
+    takeoverPending?: boolean;
+    reconnecting?: boolean;
     project: Project & {
         id: string;
         publishedCommitId?: string | null;
@@ -48,6 +51,9 @@ interface GalleryProjectCardProps {
 
 /** Shows a project on this Gallery's own wall (decisions 8 and 21) and drives it. */
 export function GalleryProjectCard({
+    session,
+    takeoverPending,
+    reconnecting,
     project,
     bindings,
     wallName,
@@ -210,7 +216,7 @@ export function GalleryProjectCard({
                     const result = await $issueControllerPortalToken({
                         data: {
                             wallId,
-                            expected: { project: project.id, commit, launchId }
+                            expected: { project: project.id, commit, launchId: launchId ?? session }
                         },
                         fetch: createSignedServerFnFetch({
                             deviceKind: 'gallery',
@@ -234,17 +240,35 @@ export function GalleryProjectCard({
                     }
                     return {
                         ...result,
-                        watch: (refresh: (revision: number) => void) =>
-                            GalleryEngine.getInstance().onWallBindingChanged((event) => {
+                        watch: (refresh: (revision: number) => void) => {
+                            const engine = GalleryEngine.getInstance();
+                            const changed = (event: {
+                                wallId: string;
+                                bound: boolean;
+                                projectId?: string;
+                                commitId?: string;
+                                revision?: number;
+                                launchId?: string;
+                            }) => {
                                 if (
                                     event.wallId === wallId &&
                                     event.bound &&
                                     event.projectId === project.id &&
                                     event.commitId === commit &&
-                                    event.revision !== undefined
+                                    event.revision !== undefined &&
+                                    (!result.launchId || result.launchId === event.launchId)
                                 )
                                     refresh(event.revision);
-                            })
+                            };
+                            const stop = engine.onWallBindingChanged(changed);
+                            const resume = engine.onGalleryState((snapshot) =>
+                                snapshot.walls.forEach(changed)
+                            );
+                            return () => {
+                                stop();
+                                resume();
+                            };
+                        }
                     };
                 } catch {
                     // GAL-P55: the card says the controller couldn't connect; the side bar still works.
@@ -254,31 +278,34 @@ export function GalleryProjectCard({
 
             return null;
         },
-        [wallId, project.id, onWallLost]
+        [wallId, project.id, onWallLost, session]
     );
 
     return (
         <ProjectCard
+            takeoverPending={takeoverPending}
             project={project}
             wallId={wallId}
             wallName={wallName}
             format={layout}
             presenting={presenting}
             showUnavailableMessage={
-                canBindWall
-                    ? undefined
-                    : !wallId
-                      ? 'This Gallery isn’t linked to a display, so it can’t show projects. Use the Gallery screen beside the display, or Show on display in Studio.'
-                      : !user
-                        ? 'Sign in to show this on a display.'
-                        : 'Only administrators and this display’s Gallery screen can show projects here.'
+                reconnecting
+                    ? 'Waiting for Gallery to reconnect.'
+                    : canBindWall
+                      ? undefined
+                      : !wallId
+                        ? 'This Gallery isn’t linked to a display, so it can’t show projects. Use the Gallery screen beside the display, or Show on display in Studio.'
+                        : !user
+                          ? 'Sign in to show this on a display.'
+                          : 'Only administrators and this display’s Gallery screen can show projects here.'
             }
             signInHref={!canBindWall && wallId && !user ? signInPath(here) : undefined}
             autoOpenSignal={autoOpenSignal}
             forceDemoteFullscreenSignal={forceDemoteFullscreenSignal}
             forceCloseMinimizedSignal={forceCloseMinimizedSignal}
             forceCloseSignal={forceCloseSignal}
-            onShowOnWall={canBindWall ? handleShowOnWall : undefined}
+            onShowOnWall={canBindWall && !reconnecting ? handleShowOnWall : undefined}
             onEnd={canBindWall ? handleEnd : undefined}
             onControllerTokenRequest={canBindWall ? handleControllerTokenRequest : undefined}
         />

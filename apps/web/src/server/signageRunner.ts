@@ -143,7 +143,7 @@ async function reconcile() {
     for (const wall of orphaned) {
         const loops = await dbCol.signageSlideshows.findEnabledOnWall(wall.wallId);
         if (!playingAt(loops, wall.wallId, Date.now()))
-            await releaseBinding(wall.wallId, wall.bindingRevision ?? 0);
+            await releaseBinding(wall.wallId, wall.bindingRevision ?? 0, false, 'signage');
     }
     for (const id of liveSince.keys()) if (!targets.has(id)) liveSince.delete(id);
     for (const id of targets) {
@@ -181,7 +181,11 @@ async function reconcile() {
 async function releaseDepartedGallery(wallId: string, revision: number) {
     try {
         const wall = await dbCol.walls.findByWallId(wallId);
-        if (wall?.boundSource !== 'gallery' || !(await releaseBinding(wallId, revision))) return;
+        if (
+            wall?.boundSource !== 'gallery' ||
+            !(await releaseBinding(wallId, revision, false, 'signage'))
+        )
+            return;
         galleryPresenters.delete(wallId);
         await logAuditSuccess({
             action: 'SIGNAGE_GALLERY_LEFT',

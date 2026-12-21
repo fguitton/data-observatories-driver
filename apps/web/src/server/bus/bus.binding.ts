@@ -1,3 +1,5 @@
+import { roomTransition } from '@repo/db/collections';
+import type { RoomCause, RoomTransition } from '@repo/db/documents';
 import type { Peer } from 'crossws';
 
 import {
@@ -34,6 +36,7 @@ import {
     type GSMessage,
     type SlideProgram
 } from '~/lib/types';
+import { logAuditSuccess } from '~/server/audit';
 import { getCluster } from '~/server/cluster/access';
 import { clusterWallPresence, distinctScreens } from '~/server/cluster/presence';
 import { dbCol } from '~/server/collections';
@@ -41,6 +44,27 @@ import { galleryTransaction } from '~/server/galleryPresentations';
 import { loopPlayingOn } from '~/server/signageDisplays';
 
 import { checkBindTarget } from './bus.bindChecks';
+
+const roomChanges = new Map<string, RoomTransition>();
+function bindingInfo(wallId: string) {
+    const change = roomChanges.get(wallId);
+    return {
+        revision: wallRevisions.get(wallId),
+        launchId: wallNavigation.get(wallId)?.launchId,
+        cause:
+            change?.cause ??
+            (wallBindingSources.get(wallId) === 'signage' ? ('signage' as const) : undefined),
+        actor: change?.actor,
+        previous: change?.previous
+            ? {
+                  projectId: change.previous.projectId,
+                  commitId: change.previous.commitId,
+                  slideId: change.previous.slideId,
+                  source: change.previous.source
+              }
+            : undefined
+    };
+}
 
 const wallBindQueues = new Map<string, Promise<unknown>>();
 
@@ -64,7 +88,26 @@ export function clusterWallCount(wallId: string) {
     return distinctScreens(clusterWallPresence(wallId).screens).length;
 }
 
+export function roomScreens(wallId: string) {
+    const { screens, complete } = clusterWallPresence(wallId);
+    const positions = new Map<string, { c: number; r: number }>();
+    for (const { col, row } of screens) {
+        if (Number.isInteger(col) && Number.isInteger(row) && col >= 0 && row >= 0)
+            positions.set(col + ':' + row, { c: col, r: row });
+    }
+    return {
+        type: 'wall_screens',
+        wallId,
+        complete,
+        online: [...positions.values()].sort((a, b) => a.r - b.r || a.c - b.c)
+    } satisfies GSMessage;
+}
+
 export function broadcastWallNodeCountToEditors(wallId: string) {
+    const screens = JSON.stringify(roomScreens(wallId));
+    for (const target of [controllersByWallId, galleriesByWallId]) {
+        for (const entry of target.get(wallId) ?? []) entry.peer.send(screens);
+    }
     const payload = JSON.stringify({
         type: 'wall_node_count',
         wallId,
@@ -146,6 +189,7 @@ export function broadcastWallBindingToEditors(wallId: string) {
     const boundSource = wallBindingSources.get(wallId);
     const payload = JSON.stringify({
         type: 'wall_binding_status',
+        ...bindingInfo(wallId),
         wallId,
         bound: boundScope !== undefined,
         ...(scope
@@ -168,7 +212,7 @@ export function broadcastWallBindingToGalleries(wallId: string) {
     const scope = boundScope !== undefined ? scopedState.get(boundScope) : null;
     const payload = JSON.stringify({
         type: 'wall_binding_changed',
-        revision: wallRevisions.get(wallId),
+        ...bindingInfo(wallId),
         wallId,
         bound: boundScope !== undefined,
         ...(scope
@@ -217,6 +261,7 @@ export async function sendGalleryStateSnapshot(peer: Peer, wallId?: string) {
         return {
             wallId: id,
             connectedNodes: clusterWallCount(id),
+            ...bindingInfo(id),
             bound: boundScope !== undefined,
             ...(scope
                 ? {
@@ -250,6 +295,7 @@ export async function sendGalleryStateSnapshot(peer: Peer, wallId?: string) {
         console.warn('[WS] gallery_state: failed to read published projects snapshot', error);
     }
 
+    if (wallId) sendJSON(peer, roomScreens(wallId));
     sendJSON(peer, {
         type: 'gallery_state',
         ...(wallId ? { wallId } : {}),
@@ -291,7 +337,10 @@ async function performLiveBindNow(
     source: 'live' | 'gallery' = 'live',
     signageLease = false,
     expectedRevision?: number,
-    boundByEmail?: string
+    boundByEmail?: string,
+    cause: RoomCause = source === 'gallery' ? 'gallery' : 'studio-live',
+    actorName?: string | null,
+    deviceId?: string
 ): Promise<BindOutcome> {
     try {
         if (await isWallTargetedBySignage(wallId)) {
@@ -340,6 +389,7 @@ async function performLiveBindNow(
         }
 
         const launchId =
+            (cause === 'controller' || source === 'live') &&
             expectedRevision !== undefined &&
             wallExists.boundCommitId === commitId &&
             wallExists.boundSource === source &&
@@ -361,7 +411,23 @@ async function performLiveBindNow(
         };
         // Navigation may continue on a previous release. A fresh launch has to win the
         // same project write as publication, so a withdrawal cannot miss a racing launch.
+        const room = roomTransition(
+            wallExists,
+            {
+                launchId,
+                projectId,
+                commitId,
+                slideId: resolvedSlideId,
+                source,
+                versionId: commit.versionId,
+                release: commit.releaseNumber
+            },
+            cause,
+            actorName,
+            bindingTime
+        );
         const navigation =
+            cause === 'controller' &&
             source === 'gallery' &&
             expectedRevision !== undefined &&
             wallExists.boundSource === 'gallery' &&
@@ -377,11 +443,32 @@ async function performLiveBindNow(
                               commitId,
                               false,
                               session
-                          )) && dbCol.walls.changeBinding(wallId, revision, next, session)
+                          )) && dbCol.walls.changeBinding(wallId, revision, next, session, room)
                   )
-                : await dbCol.walls.changeBinding(wallId, revision, next);
+                : await dbCol.walls.changeBinding(wallId, revision, next, undefined, room);
         if (!changed) return { ok: false, error: 'stale_binding' };
+        roomChanges.set(wallId, room);
+        if (room.current?.launchId !== room.previous?.launchId)
+            void logAuditSuccess({
+                action: 'WALL_SESSION_STARTED',
+                resourceType: 'wall',
+                resourceId: wallId,
+                actorId: deviceId
+                    ? 'device:' + deviceId
+                    : boundByEmail
+                      ? 'user:' + boundByEmail
+                      : 'system:' + cause,
+                projectId,
+                changes: {
+                    cause,
+                    launchId,
+                    revision: revision + 1,
+                    commitId,
+                    replaced: room.previous?.launchId ?? null
+                }
+            });
         previewWalls.delete(wallId);
+        if (wallNavigation.get(wallId)?.launchId !== launchId) galleryPresenters.delete(wallId);
         wallNavigation.set(wallId, { launchId, sequence: revision + 1, effectiveAt: bindingTime });
         applyBinding(wallId, revision + 1, scopeId, source);
         if (source === 'live') {
@@ -489,7 +576,10 @@ export async function performLiveBind(
     source: 'live' | 'gallery' = 'live',
     signageLease = false,
     expectedRevision?: number,
-    boundByEmail?: string
+    boundByEmail?: string,
+    cause: RoomCause = source === 'gallery' ? 'gallery' : 'studio-live',
+    actorName?: string | null,
+    deviceId?: string
 ): Promise<BindOutcome> {
     return queueWall(wallId, () =>
         performLiveBindNow(
@@ -500,7 +590,10 @@ export async function performLiveBind(
             source,
             signageLease,
             expectedRevision,
-            boundByEmail
+            boundByEmail,
+            cause,
+            actorName,
+            deviceId
         )
     );
 }
@@ -550,7 +643,13 @@ export async function givenBack(wall: StoredWall) {
  * End what the wall shows. With `giveBack`, a live binding returns the display to the Gallery
  * presentation it replaced, as a new launch (AUT-47); anything else is cleared.
  */
-export async function releaseBinding(wallId: string, expectedRevision?: number, giveBack = false) {
+export async function releaseBinding(
+    wallId: string,
+    expectedRevision?: number,
+    giveBack = false,
+    cause: RoomCause = 'operator',
+    actorId?: string
+) {
     let restored = false;
     const released = await queueWall(wallId, async () => {
         const wall = await dbCol.walls.findByWallId(wallId);
@@ -566,7 +665,14 @@ export async function releaseBinding(wallId: string, expectedRevision?: number, 
             launchId: crypto.randomUUID(),
             bindingTime: Date.now()
         };
+        const ended = roomTransition(wall, null, cause);
+        let change = ended;
         if (back && next) {
+            const returning = roomTransition(
+                wall,
+                { ...next, release: back.releaseNumber ?? undefined },
+                'restore'
+            );
             const result = await galleryTransaction(async (session) => {
                 const available = await dbCol.projects.taskStage(
                     back.projectId,
@@ -579,13 +685,31 @@ export async function releaseBinding(wallId: string, expectedRevision?: number, 
                     wallId,
                     revision,
                     available ? next : null,
-                    session
+                    session,
+                    available ? returning : ended
                 );
                 return { changed, available };
             });
             if (!result.changed) return false;
             restored = result.available;
-        } else if (!(await dbCol.walls.changeBinding(wallId, revision, null))) return false;
+            if (restored) change = returning;
+        } else if (!(await dbCol.walls.changeBinding(wallId, revision, null, undefined, ended)))
+            return false;
+        roomChanges.set(wallId, change);
+        if (ended.previous)
+            void logAuditSuccess({
+                action: 'WALL_SESSION_ENDED',
+                resourceType: 'wall',
+                resourceId: wallId,
+                actorId: actorId ?? 'system:' + cause,
+                projectId: ended.previous.projectId,
+                changes: {
+                    cause,
+                    launchId: ended.previous.launchId,
+                    revision: revision + 1,
+                    restored
+                }
+            });
         if (!restored) applyUnbound(wallId, revision + 1);
 
         getCluster()?.relay({ kind: 'binding', wallId });
@@ -609,6 +733,7 @@ export function refreshBinding(wallId: string, minRevision?: number) {
         if (minRevision !== undefined && minRevision <= local) return;
         const wall = await dbCol.walls.findByWallId(wallId);
         if (!wall) {
+            roomChanges.delete(wallId);
             if (local) {
                 applyUnbound(wallId, local);
                 wallRevisions.delete(wallId);
@@ -625,6 +750,8 @@ export function refreshBinding(wallId: string, minRevision?: number) {
         // The database is the truth. Memory behind it catches up; memory ahead of it (a gateway
         // that outlived its database's history) follows it too, rather than refusing every write.
         if (revision === local && wallRevisions.has(wallId)) return;
+        if (wall.room?.v === 1) roomChanges.set(wallId, wall.room);
+        else roomChanges.delete(wallId);
 
         if (!source || !projectId || !commitId || !slideId) {
             applyUnbound(wallId, revision);
@@ -663,6 +790,8 @@ export function refreshBinding(wallId: string, minRevision?: number) {
             state.program = commit.content.slides.find((s) => s.id === slideId)?.program;
         if (wall.programPreview) previewWalls.add(wallId);
         else previewWalls.delete(wallId);
+        if (wallNavigation.get(wallId)?.launchId !== (wall.launchId ?? commitId))
+            galleryPresenters.delete(wallId);
         wallNavigation.set(wallId, {
             launchId: wall.launchId ?? commitId,
             sequence: revision,
@@ -675,21 +804,34 @@ export function refreshBinding(wallId: string, minRevision?: number) {
     });
 }
 
-/**
- * End what the wall shows (a Gallery's *End now*, `unbind_wall`). The database is the truth: the
- * binding is loaded from it first, and a release refused for a stale revision reads it once more
- * and decides against that, so a binding never sticks after a restart or a missed relay.
- */
+// Never retry a stale End against the next presentation. Slide navigation may
+// advance the revision within a launch. The compare-and-swap still guards the write.
 export async function releaseWallBinding(
     wallId: string,
-    { liveOnly = false, giveBack = false }: { liveOnly?: boolean; giveBack?: boolean } = {}
+    request: {
+        liveOnly?: boolean;
+        galleryOnly?: boolean;
+        giveBack?: boolean;
+        expectedRevision?: number;
+        launchId?: string;
+        cause?: RoomCause;
+        actorId?: string;
+    } = {}
 ) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-        await refreshBinding(wallId);
-        if (liveOnly && wallBindingSources.get(wallId) !== 'live') return false;
-        if (await releaseBinding(wallId, wallRevisions.get(wallId), giveBack)) return true;
-    }
-    return false;
+    await refreshBinding(wallId);
+    const revision = wallRevisions.get(wallId);
+    const source = wallBindingSources.get(wallId);
+    if (
+        !source ||
+        revision === undefined ||
+        (request.liveOnly && source !== 'live') ||
+        (request.galleryOnly && source !== 'gallery') ||
+        (request.launchId
+            ? wallNavigation.get(wallId)?.launchId !== request.launchId
+            : request.expectedRevision !== undefined && revision !== request.expectedRevision)
+    )
+        return false;
+    return releaseBinding(wallId, revision, request.giveBack, request.cause, request.actorId);
 }
 
 /** Load every binding at startup, so each live session's vacancy is checked again. */
@@ -736,7 +878,7 @@ export function releaseIfVacant(wallId: string, revision: number, attempt = 0) {
     if (remote?.some((p) => p.editors.includes(scopeLabel(scopeId)))) return settle();
     // Releasing changes the binding, which clears the flag with it. The author has left: the
     // display goes back to what it showed before the live session (AUT-47).
-    void releaseBinding(wallId, revision, true).catch((e) =>
+    void releaseBinding(wallId, revision, true, 'expired').catch((e) =>
         console.error('[Cluster] Release failed', e)
     );
 }
@@ -763,5 +905,15 @@ export async function navigateBoundSlide(
         return { ok: false, error: 'stale_binding' };
     if (!(await getSlidesMetadata(commit)).some((s) => s.id === slide))
         return { ok: false, error: 'invalid_slide' };
-    return performLiveBind(wall, project, commit, slide, 'gallery', false, revision);
+    return performLiveBind(
+        wall,
+        project,
+        commit,
+        slide,
+        'gallery',
+        false,
+        revision,
+        undefined,
+        'controller'
+    );
 }

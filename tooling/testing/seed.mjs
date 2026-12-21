@@ -1304,11 +1304,14 @@ async function seed() {
         devices: deviceManifest
     };
 
-    const fixturePath = resolve('apps/web/tests/.fixtures/seed-manifest.json');
+    const fixturePath = resolve(
+        process.env.TEST_FIXTURE_ROOT ?? 'apps/web/tests',
+        '.fixtures/seed-manifest.json'
+    );
     await mkdir(dirname(fixturePath), { recursive: true });
     await writeFile(fixturePath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 
-    const authDir = resolve('apps/web/tests/.auth');
+    const authDir = resolve(process.env.TEST_FIXTURE_ROOT ?? 'apps/web/tests', '.auth');
     await mkdir(authDir, { recursive: true });
     // Independent login for testing sign-out and return on a shared browser.
     if (process.env.TEST_SECOND_GATEWAY) {

@@ -157,3 +157,11 @@ Initial rollout wiring completed:
 1. The `/api/proxy` route now derives auth context directly (outside TanStack pipeline).
 2. Wall route frameability probe (`/api/proxy?check=1`) now uses `signedFetch(..., { deviceKind: 'wall' })`.
 3. Gallery server function call `$issueControllerPortalToken` now injects signed fetch via server-fn `fetch` option.
+
+## Room sessions
+
+A launch identifies one run of a presentation, even if its release is unchanged. Navigation keeps that identity and increments the wall revision. A fresh launch gets a new identity. Ending an older launch cannot stop its replacement. A request to displace a busy room is checked against the revision that the room saw. Signage approval is separate because the loop can advance while the operator decides.
+
+The binding and v1 transition are written together. Reconnecting clients learn the holder, cause and previous session from Mongo. Older bindings without a recorded start report an unknown time. The wall keeps the last 64 ended transitions for investigation. Public readers do not receive the history or private owner address. Use the audit log for device and user identifiers. Signage skips approved takeovers and resumes under the planner when they end.
+
+Screen presence counts distinct positions. A connection reports reachability, not proof of rendered pixels. A gateway losing contact with peers cannot certify that the other screens are absent. For a focused check, run the room safety and image zoom Playwright cases with TEST_SECOND_GATEWAY pointing to another gateway sharing Mongo and the cluster secret. Use TEST_FIXTURE_ROOT for an isolated seed directory.

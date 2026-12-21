@@ -1,3 +1,4 @@
+import type { PresentationState } from '@dsi-icl/vizzy-sdk';
 import { useEffect, useRef, useState } from 'react';
 
 import type { LayerWindow } from '~/lib/layerWindow';
@@ -7,6 +8,9 @@ import { workspaceUrl } from '~/lib/workspaceClient';
 import { followSnapshot, workspaceOffset } from '~/lib/workspaceSnapshots';
 
 export type ControllerActions = {
+    state?: PresentationState;
+    minimise?: () => void;
+    requestEnd?: () => void;
     slides: { id: string; name: string }[];
     active: string;
     sequence: number;
@@ -154,6 +158,33 @@ function Frame({
     const refs = useRef({ ready, context, slide, prepared, actions, started });
     const unsubscribe = useRef<() => void>(undefined);
     const port = useRef<MessagePort | null>(null);
+    const state = JSON.stringify(
+        actions?.state ?? {
+            phase: 'ready',
+            reason: preview ? 'Studio preview' : 'Controller',
+            screens: { online: 0, total: 0, offline: [], complete: false }
+        }
+    );
+    const lifecycle = useRef(state);
+    useEffect(() => {
+        lifecycle.current = state;
+        if (controller)
+            port.current?.postMessage({ type: 'presentation_state', state: JSON.parse(state) });
+    }, [state, controller]);
+    useEffect(
+        () => () => {
+            if (controller)
+                port.current?.postMessage({
+                    type: 'presentation_state',
+                    state: {
+                        ...JSON.parse(lifecycle.current),
+                        phase: 'ended',
+                        reason: 'Controller closed'
+                    }
+                });
+        },
+        [controller]
+    );
     useEffect(() => {
         refs.current = { ready, context, slide, prepared, actions, started };
     }, [ready, context, slide, prepared, actions, started]);
@@ -250,6 +281,14 @@ function Frame({
                         refs.current.started?.();
                         return;
                     }
+                    if (data?.type === 'read_presentation_state') {
+                        if (controller)
+                            channel.port1.postMessage({
+                                type: 'presentation_state',
+                                state: JSON.parse(lifecycle.current)
+                            });
+                        return;
+                    }
                     if (data?.type === 'read_clock') {
                         if (wall && !preview) sendClock(channel.port1, !!controller);
                         return;
@@ -289,6 +328,34 @@ function Frame({
                     if (!data || typeof data.name !== 'string' || typeof data.id !== 'string')
                         return;
                     try {
+                        if (
+                            data.name === '#galleryRequestEnd' ||
+                            data.name === '#galleryMinimise'
+                        ) {
+                            const action =
+                                data.name === '#galleryRequestEnd'
+                                    ? refs.current.actions?.requestEnd
+                                    : refs.current.actions?.minimise;
+                            if (
+                                !controller ||
+                                preview ||
+                                draft ||
+                                !entry.startsWith('controller/') ||
+                                !action
+                            )
+                                throw Error('Gallery unavailable');
+                            channel.port1.postMessage({ id: data.id, result: undefined });
+                            action();
+                            return;
+                        }
+                        if (
+                            controller &&
+                            (data.name === '#dispatch' || data.name === '#dispatchOnce') &&
+                            ['ending', 'ended', 'restarting'].includes(
+                                refs.current.actions?.state?.phase ?? ''
+                            )
+                        )
+                            throw Error('Presentation unavailable');
                         if (
                             data.name === '#presentation' ||
                             data.name === '#navigate' ||

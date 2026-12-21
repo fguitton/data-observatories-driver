@@ -228,7 +228,40 @@ export interface PreviousBinding {
     slideId: string;
     source: 'gallery';
 }
+export type RoomCause =
+    | 'gallery'
+    | 'studio-live'
+    | 'signage'
+    | 'operator'
+    | 'expired'
+    | 'preview'
+    | 'relaunch'
+    | 'restore'
+    | 'withdrawal'
+    | 'controller';
+export type RoomActor = { kind: 'device' | 'person' | 'system'; displayName: string };
+export interface RoomSession {
+    launchId: string;
+    projectId: string;
+    commitId: string;
+    slideId: string;
+    source: 'live' | 'gallery' | 'signage';
+    versionId?: string;
+    release?: number;
+    startedAt: number | null;
+    startedBy: RoomActor;
+}
+export interface RoomTransition {
+    v: 1;
+    cause: RoomCause;
+    actor: RoomActor;
+    at: number;
+    current: RoomSession | null;
+    previous: RoomSession | null;
+}
 export interface WallDocument {
+    /** Additive session metadata. Legacy walls acquire this on their next binding change. */
+    room?: RoomTransition | null;
     programPreview?: WallPreview | null;
     /** What a live binding or a try-out replaced, to give back when it ends (AUT-47). */
     previousBinding?: PreviousBinding | null;

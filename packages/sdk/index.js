@@ -25,7 +25,21 @@ async function navigate(target) {
     if (i < 0 || !id || !state.slides.some((s) => s.id === id)) throw Error('Unknown slide');
     return call('#navigate', { id, expected: state.active, sequence: state.sequence });
 }
+export const gallery = {
+    minimise: () => call('#galleryMinimise'),
+    requestEnd: () => call('#galleryRequestEnd')
+};
 export const presentation = {
+    onState(listener) {
+        const port = globalThis.vizzyPort;
+        const receive = (event) => {
+            if (event.data?.type === 'presentation_state') listener(event.data.state);
+        };
+        port.addEventListener('message', receive);
+        port.start();
+        port.postMessage({ type: 'read_presentation_state' });
+        return () => port.removeEventListener('message', receive);
+    },
     snapshot: () => call('#presentation'),
     async zoomImage(id, zoom) {
         const state = await call('#presentation');

@@ -47,3 +47,5 @@ export function createCollections(db: Db) {
 }
 
 export type AppCollections = ReturnType<typeof createCollections>;
+
+export { roomTransition } from './roomTransition';

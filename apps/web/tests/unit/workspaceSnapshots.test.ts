@@ -208,3 +208,41 @@ test('presentation frame subscriptions sample host time and can stop inside a ca
         globalThis.cancelAnimationFrame = oldCancel;
     }
 });
+
+test('controller watches the room and can only ask the Gallery to open the end confirmation', async () => {
+    const { presentation, gallery } = await import('../../../../packages/sdk/index.js');
+    const { port1, port2 } = new MessageChannel();
+    const root = globalThis as typeof globalThis & { vizzyPort?: MessagePort };
+    const prior = root.vizzyPort;
+    root.vizzyPort = port1;
+    const requests: string[] = [];
+    port2.onmessage = ({ data }) => {
+        requests.push(data.name ?? data.type);
+        if (data.id) port2.postMessage({ id: data.id, result: true });
+    };
+    try {
+        const states: unknown[] = [];
+        const off = presentation.onState((state) => states.push(state));
+        const notify = () =>
+            port1.dispatchEvent(
+                new MessageEvent('message', {
+                    data: { type: 'presentation_state', state: 'switching' }
+                })
+            );
+        notify();
+        off();
+        notify();
+        expect(states).toEqual(['switching']);
+        await gallery.minimise();
+        await gallery.requestEnd();
+        expect(requests).toEqual([
+            'read_presentation_state',
+            '#galleryMinimise',
+            '#galleryRequestEnd'
+        ]);
+    } finally {
+        root.vizzyPort = prior;
+        port1.close();
+        port2.close();
+    }
+});

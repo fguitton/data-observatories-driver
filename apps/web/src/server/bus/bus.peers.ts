@@ -22,7 +22,7 @@ import {
     wallsByWallId
 } from '~/lib/busState';
 import { releaseProjectContextIfUnused } from '~/lib/busState.projectContext';
-import { wallRevisions } from '~/lib/busState.state';
+import { wallRevisions, wallNavigation } from '~/lib/busState.state';
 import { makeScopeLabel, type GSMessage } from '~/lib/types';
 import { logAuditDenied } from '~/server/audit';
 import { getCluster } from '~/server/cluster/access';
@@ -38,6 +38,7 @@ import {
     broadcastWallBindingToEditors,
     broadcastWallBindingToGalleries,
     broadcastWallNodeCountToEditors,
+    roomScreens,
     sendGalleryStateSnapshot,
     clusterWallCount,
     LIVE_VACANCY_GRACE_MS,
@@ -226,6 +227,8 @@ export async function registerEditorPeer(
         peer.send(
             JSON.stringify({
                 type: 'wall_binding_status',
+                revision: wallRevisions.get(wallId),
+                launchId: wallNavigation.get(wallId)?.launchId,
                 wallId,
                 bound,
                 ...(s
@@ -422,6 +425,8 @@ export async function completeHelloRegistration(
         const scope = boundScope !== undefined ? scopedState.get(boundScope) : null;
         sendJSON(peer, {
             type: 'wall_binding_status',
+            revision: wallRevisions.get(effectiveWallId),
+            launchId: wallNavigation.get(effectiveWallId)?.launchId,
             wallId: effectiveWallId,
             bound: boundScope !== undefined,
             ...(scope
@@ -439,6 +444,7 @@ export async function completeHelloRegistration(
                 ? getWallHydratePayload(boundScope, effectiveWallId)
                 : EMPTY_HYDRATE
         );
+        sendJSON(peer, roomScreens(effectiveWallId));
         if (scope?.commitId) {
             void sendSlidesSnapshotToControllerPeer(peer, scope.commitId);
         }

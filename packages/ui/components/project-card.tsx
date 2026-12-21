@@ -91,6 +91,7 @@ export function afterGrant(
 }
 
 interface ProjectCardProps {
+    takeoverPending?: boolean;
     project: Project;
     /** The Gallery's own wall (decision 21: a Gallery drives only its own wall). */
     wallId?: string | null;
@@ -381,6 +382,7 @@ export function ControllerFrame({
 }
 
 function ProjectCardDialogBody({
+    takeoverPending,
     project,
     wallId,
     wallName,
@@ -473,6 +475,26 @@ function ProjectCardDialogBody({
         return buildControllerUrl(project.customControlUrl, activeWallId);
     }, [activeWallId, controllerPortalToken, project.customControlUrl, onControllerTokenRequest]);
 
+    useEffect(() => {
+        if (!isFullscreen || customController || !activeWallId) return;
+        const update = () =>
+            nativeFrame.current?.contentWindow?.postMessage(
+                { type: 'vizzy:takeover', wallId: activeWallId, pending: !!takeoverPending },
+                window.location.origin
+            );
+        const ready = (e: MessageEvent) => {
+            if (
+                e.source === nativeFrame.current?.contentWindow &&
+                e.origin === window.location.origin &&
+                e.data?.type === 'vizzy:takeover-status' &&
+                e.data.wallId === activeWallId
+            )
+                update();
+        };
+        window.addEventListener('message', ready);
+        update();
+        return () => window.removeEventListener('message', ready);
+    }, [isFullscreen, customController, activeWallId, takeoverPending]);
     // The standard controller's side bar lives inside its frame and posts its actions here.
     useEffect(() => {
         if (!isFullscreen) return;

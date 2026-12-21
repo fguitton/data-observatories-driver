@@ -1,4 +1,5 @@
 import { db } from '@repo/db';
+import { roomTransition } from '@repo/db/collections';
 import { ObjectId, type ClientSession } from 'mongodb';
 
 import { logAudit } from '~/server/audit';
@@ -52,7 +53,8 @@ export async function endGalleryPresentations(
                 wall.wallId,
                 wall.bindingRevision ?? 0,
                 null,
-                session
+                session,
+                roomTransition(wall, null, 'withdrawal')
             ))
         )
             throw Error('The display changed. Review the withdrawal again.');

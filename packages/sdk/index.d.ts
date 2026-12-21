@@ -62,7 +62,31 @@ export type PresentationSnapshot = {
     preview: boolean;
 };
 export type NavigationReceipt = { requested: string };
+export interface PresentationState {
+    phase:
+        | 'connecting'
+        | 'ready'
+        | 'switching'
+        | 'restarting'
+        | 'ending'
+        | 'ended'
+        | 'locked-by-studio'
+        | 'takeover-requested';
+    reason: string;
+    screens: {
+        online: number;
+        total: number;
+        offline: { c: number; r: number }[];
+        complete: boolean;
+    };
+}
+export const gallery: {
+    minimise(): Promise<void>;
+    /** Ask the host to focus its hold-to-end control. Never ends playback directly. */
+    requestEnd(): Promise<void>;
+};
 export const presentation: {
+    onState(listener: (state: PresentationState) => void): () => void;
     snapshot(): Promise<PresentationSnapshot>;
     zoomImage(
         id: number,

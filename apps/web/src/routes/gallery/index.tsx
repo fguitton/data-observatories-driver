@@ -29,6 +29,8 @@ import { QrCode } from '~/components/QrCode';
 import { getOrCreateDeviceIdentity } from '~/lib/deviceIdentity';
 import { GalleryEngine } from '~/lib/galleryEngine';
 import { initGalleryStore, useGalleryStore } from '~/lib/galleryStore';
+import { roomScreens } from '~/lib/roomScreens';
+import { roomNotice } from '~/lib/roomTransition';
 import { takeoverDeadline } from '~/lib/takeoverClock';
 import { WALL_LOSS_NOTICE, type WallLoss } from '~/lib/wallLoss';
 import { galleryWallQueryOptions, type GalleryWall } from '~/server/galleryWall.fns';
@@ -88,7 +90,8 @@ function HomePage() {
     const [activeTag, setActiveTag] = useState<string | null>(null);
     const [activeBucket, setActiveBucket] = useState<TagBucketKey | null>(null);
     const [enrollmentPayload, setEnrollmentPayload] = useState<string | null>(null);
-    const [autoOpenRevision, setAutoOpenRevision] = useState(0);
+    const [session, setSession] = useState<{ wall: string; launch?: string }>();
+
     const [liveSessionRevision, setLiveSessionRevision] = useState(0);
     const [syncedCloseRevision, setSyncedCloseRevision] = useState(0);
     const [syncedCloseProjectId, setSyncedCloseProjectId] = useState<string | null>(null);
@@ -131,6 +134,7 @@ function HomePage() {
     const storeWallId = useGalleryStore((s) => s.wallId);
     // The store follows the URL after hydration; the server render already knows the wall.
     const wallId = storeWallId ?? requestedWallId;
+    const launch = wallId && session?.wall === wallId ? session.launch : undefined;
     const { data: galleryWall } = useQuery(galleryWallQueryOptions(wallId));
     const assignedWallLayout = galleryWall?.layout ?? null;
     const deviceEnrollmentId = useGalleryStore((s) => s.deviceEnrollmentId);
@@ -167,6 +171,37 @@ function HomePage() {
         [storeWallId]
     );
 
+    const [reconnecting, setReconnecting] = useState(false);
+    const [positions, setPositions] = useState<{
+        wallId: string;
+        complete: boolean;
+        online: { c: number; r: number }[];
+    }>();
+    useEffect(() => {
+        if (!galleryEngine) return;
+        let timer: ReturnType<typeof setTimeout>;
+        const connection = galleryEngine.onConnection((online) => {
+            clearTimeout(timer);
+            if (online) setReconnecting(false);
+            else timer = setTimeout(() => setReconnecting(true), 3000);
+        });
+        const screens = galleryEngine.onMessage((message) => {
+            if (message.type === 'wall_screens' && message.wallId === wallId) setPositions(message);
+        });
+        return () => {
+            clearTimeout(timer);
+            connection();
+            screens();
+        };
+    }, [galleryEngine, wallId]);
+    const total = assignedWallLayout ? assignedWallLayout.columns * assignedWallLayout.rows : 0;
+    const online =
+        positions && positions.wallId === wallId && positions.complete && assignedWallLayout
+            ? positions.online.filter(
+                  (p) => p.c < assignedWallLayout.columns && p.r < assignedWallLayout.rows
+              ).length
+            : undefined;
+
     useEffect(() => {
         liveBoundForTargetRef.current = false;
     }, [wallId]);
@@ -181,9 +216,9 @@ function HomePage() {
             setSyncedCloseRevision((v) => v + 1);
         };
         // Another Gallery or Operations ended what this room was presenting.
-        const noticeEndedElsewhere = (endedWallId: string) => {
+        const noticeEndedElsewhere = (endedWallId: string, reason = roomNotice(undefined)) => {
             if (!lastGalleryBoundProjectRef.current || galleryEngine.endedHere(endedWallId)) return;
-            toast('Someone ended this presentation from another screen.', {
+            toast(reason, {
                 id: 'presentation-ended-elsewhere'
             });
         };
@@ -331,6 +366,7 @@ function HomePage() {
                 if (currentWallId) {
                     const targetWall = snapshot.walls.find((wall) => wall.wallId === currentWallId);
                     if (targetWall) {
+                        setSession({ wall: targetWall.wallId, launch: targetWall.launchId });
                         handleLiveBindingStatus(
                             targetWall.wallId,
                             targetWall.bound,
@@ -344,7 +380,9 @@ function HomePage() {
                         if (isGalleryBound && targetWall.projectId) {
                             presentGalleryProject(targetWall.wallId, targetWall.projectId);
                         } else if (targetWall.bound) {
-                            loseWall();
+                            if (targetWall.source === 'live')
+                                updateCurrentGalleryBoundProject(null);
+                            else loseWall();
                         } else {
                             const previouslyBoundProject = lastGalleryBoundProjectRef.current;
                             if (previouslyBoundProject)
@@ -376,17 +414,33 @@ function HomePage() {
                     source: event.source
                 });
                 if (wallId && event.wallId === wallId) {
-                    setAutoOpenRevision((v) => v + 1);
+                    setSession({ wall: event.wallId, launch: event.launchId });
                     if (event.bound && event.source === 'gallery' && event.projectId) {
                         presentGalleryProject(event.wallId, event.projectId);
+                        if (event.cause === 'restore' || event.cause === 'relaunch')
+                            toast(roomNotice(event.cause), { id: 'wall-lost' });
                     } else if (!event.bound) {
-                        noticeEndedElsewhere(event.wallId);
+                        noticeEndedElsewhere(event.wallId, roomNotice(event.cause));
                         const previouslyBoundProject = lastGalleryBoundProjectRef.current;
                         if (previouslyBoundProject) triggerSyncedCardClose(previouslyBoundProject);
                         updateCurrentGalleryBoundProject(null);
                     } else {
                         // Studio's live draft or a signage loop, even of this very project.
-                        loseWall();
+                        if (event.source === 'live') {
+                            if (!liveBoundForTargetRef.current)
+                                toast(
+                                    roomNotice(
+                                        event.cause ?? 'studio-live',
+                                        event.actor?.displayName
+                                    ),
+                                    { id: 'wall-lost' }
+                                );
+                            updateCurrentGalleryBoundProject(null);
+                        } else {
+                            loseWall();
+                            if (event.source === 'signage')
+                                toast(roomNotice('signage'), { id: 'wall-lost' });
+                        }
                     }
                 }
                 handleLiveBindingStatus(event.wallId, event.bound, event.source, event.projectId);
@@ -397,7 +451,7 @@ function HomePage() {
                     bound: false
                 });
                 if (wallId && event.wallId === wallId) {
-                    setAutoOpenRevision((v) => v + 1);
+                    setSession(undefined);
                     noticeEndedElsewhere(event.wallId);
                     const previouslyBoundProject = lastGalleryBoundProjectRef.current;
                     if (previouslyBoundProject) triggerSyncedCardClose(previouslyBoundProject);
@@ -637,15 +691,15 @@ function HomePage() {
             wallId,
             targetWall.boundProjectId,
             withCommit.boundCommitId ?? '',
-            withCommit.boundSlideId ?? '',
+            launch ?? '',
             boundSource ?? ''
         ].join(':');
-    }, [wallId, walls]);
+    }, [wallId, walls, launch]);
 
     const autoOpenSignal = useMemo(() => {
         if (!wallId || !autoOpenProjectId || !autoOpenBindingSignature) return null;
-        return `wall:${wallId}:project:${autoOpenProjectId}:sig:${autoOpenBindingSignature}:rev:${autoOpenRevision}`;
-    }, [wallId, autoOpenProjectId, autoOpenBindingSignature, autoOpenRevision]);
+        return `wall:${wallId}:project:${autoOpenProjectId}:sig:${autoOpenBindingSignature}`;
+    }, [wallId, autoOpenProjectId, autoOpenBindingSignature]);
 
     const liveSessionStartedSignal = useMemo(() => {
         if (!wallId) return null;
@@ -703,14 +757,25 @@ function HomePage() {
                     <span className="truncate">{wallName}</span>
                 </div>
             ) : null}
+            {(reconnecting || (online !== undefined && online < total && !!boundProjectName)) && (
+                <p role="status" className="px-gutter py-2 text-ui text-text-2">
+                    {reconnecting
+                        ? 'Reconnecting… Display controls will return when Gallery reconnects.'
+                        : online === 0
+                          ? 'Screens offline · the presentation resumes when they return.'
+                          : `${online} of ${total} screens online. The others will rejoin the presentation automatically.`}
+                </p>
+            )}
             {wallId && liveWall?.boundProjectId && liveWall.boundCommitId && (
                 <LiveGalleryController
-                    key={[
-                        wallId,
-                        liveWall.boundProjectId,
-                        liveWall.boundCommitId,
-                        autoOpenRevision
-                    ].join(':')}
+                    screens={roomScreens(
+                        assignedWallLayout?.columns ?? 0,
+                        assignedWallLayout?.rows ?? 0,
+                        positions?.wallId === wallId ? positions : undefined
+                    )}
+                    key={[wallId, liveWall.boundProjectId, liveWall.boundCommitId, launch].join(
+                        ':'
+                    )}
                     wall={wallId}
                     project={liveWall.boundProjectId}
                     commit={liveWall.boundCommitId}
@@ -830,6 +895,13 @@ function HomePage() {
                                             }}
                                         >
                                             <GalleryProjectCard
+                                                session={
+                                                    presentingProjectId === project.id
+                                                        ? launch
+                                                        : undefined
+                                                }
+                                                takeoverPending={!!pendingOverride}
+                                                reconnecting={reconnecting}
                                                 bindings={walls}
                                                 project={project}
                                                 wallName={wallName}

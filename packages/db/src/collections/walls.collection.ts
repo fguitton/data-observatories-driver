@@ -1,8 +1,9 @@
-import '@tanstack/react-start/server-only';
 import type { ClientSession, Db, Document } from 'mongodb';
+import '@tanstack/react-start/server-only';
 
 import type { WallDocument } from '../documents';
 import { type MigrationMap, type PublicDoc, toEpoch, BaseCollection } from './_base';
+import { roomTransition } from './roomTransition';
 
 /** How a takeover request ended. */
 export interface TakeoverOutcome {
@@ -78,6 +79,7 @@ export class WallsCollection extends BaseCollection<WallDocument> {
             boundByEmail: _owner,
             workspaceTaskFence: _fence,
             navigationLog: _log,
+            roomHistory: _history,
             takeoverRequest: _request,
             ...visible
         } = doc;
@@ -287,6 +289,20 @@ export class WallsCollection extends BaseCollection<WallDocument> {
         return wallIds;
     }
 
+    private bindings() {
+        return this.raw as unknown as import('mongodb').Collection<
+            WallDocument & {
+                roomHistory: NonNullable<WallDocument['room']>[];
+                navigationLog: {
+                    launchId: string;
+                    sequence: number;
+                    slideId: string;
+                    effectiveAt: number;
+                }[];
+            }
+        >;
+    }
+
     /** The wall record doubles as the authorization record for media requests.
      * Commit the new binding and its generation in a single conditional write. */
     async changeBinding(
@@ -304,18 +320,10 @@ export class WallsCollection extends BaseCollection<WallDocument> {
             previous?: WallDocument['previousBinding'];
             source: NonNullable<WallDocument['boundSource']>;
         } | null,
-        session?: ClientSession
+        session?: ClientSession,
+        room?: WallDocument['room']
     ): Promise<boolean> {
-        const bindings = this.raw as unknown as import('mongodb').Collection<
-            WallDocument & {
-                navigationLog: {
-                    launchId: string;
-                    sequence: number;
-                    slideId: string;
-                    effectiveAt: number;
-                }[];
-            }
-        >;
+        const bindings = this.bindings();
         const result = await bindings.updateOne(
             {
                 ...this.supportedSchema,
@@ -330,6 +338,7 @@ export class WallsCollection extends BaseCollection<WallDocument> {
                     boundByEmail: next?.source === 'live' ? (next.boundByEmail ?? null) : null,
                     programPreview: next?.programPreview ?? null,
                     previousBinding: next?.previous ?? null,
+                    room: room ?? null,
                     launchId: next?.launchId ?? null,
                     bindingTime: next?.bindingTime ?? Date.now(),
                     boundProjectId: next?.projectId ?? null,
@@ -339,9 +348,14 @@ export class WallsCollection extends BaseCollection<WallDocument> {
                     presenceUnknownSince: null,
                     updatedAt: Date.now()
                 },
-                ...(next?.launchId && next.source === 'gallery'
-                    ? {
-                          $push: {
+                $push: {
+                    ...(room?.previous && room.previous.launchId !== room.current?.launchId
+                        ? {
+                              roomHistory: { $each: [room], $slice: -64 }
+                          }
+                        : {}),
+                    ...(next?.launchId && next.source === 'gallery'
+                        ? {
                               navigationLog: {
                                   $each: [
                                       {
@@ -354,8 +368,8 @@ export class WallsCollection extends BaseCollection<WallDocument> {
                                   $slice: -128
                               }
                           }
-                      }
-                    : {}),
+                        : {})
+                },
                 $inc: { bindingRevision: 1 }
             },
             session ? { session } : { writeConcern: { w: 'majority' } }
@@ -371,31 +385,83 @@ export class WallsCollection extends BaseCollection<WallDocument> {
         session: ClientSession
     ) {
         const desired = {
-            boundSource: 'signage',
+            boundSource: 'signage' as const,
             boundProjectId: current?.projectId ?? null,
             boundCommitId: current?.commitId ?? null,
             boundSlideId: current?.slideId ?? null
         };
-        const result = await this.raw.updateMany(
+        // The planner transaction already serialises playback. Read only walls changing
+        // phase, then fence every write so signage cannot displace an approved takeover.
+        const changes = await this.find(
             {
-                ...this.supportedSchema,
                 wallId: { $in: ids },
                 boundSource: { $nin: ['live', 'gallery'] },
                 $nor: [desired]
             },
-            {
-                $set: {
-                    ...desired,
-                    boundByEmail: null,
-                    launchId: null,
-                    bindingTime: Date.now(),
-                    updatedAt: Date.now()
-                },
-                $inc: { bindingRevision: 1 }
-            },
             { session }
         );
-        return result.modifiedCount;
+        for (const wall of changes) {
+            const at = Date.now();
+            const same =
+                current &&
+                wall.boundSource === 'signage' &&
+                wall.boundCommitId === current.commitId;
+            const launchId = same && wall.launchId ? wall.launchId : crypto.randomUUID();
+            const next = current
+                ? {
+                      projectId: current.projectId,
+                      commitId: current.commitId,
+                      slideId: current.slideId,
+                      launchId,
+                      source: 'signage' as const
+                  }
+                : null;
+            const room = roomTransition(wall, next, 'signage', undefined, at);
+            if (current) {
+                if (
+                    !(await this.changeBinding(
+                        wall.wallId,
+                        wall.bindingRevision ?? 0,
+                        {
+                            projectId: current.projectId,
+                            commitId: current.commitId,
+                            slideId: current.slideId,
+                            source: 'signage',
+                            bindingTime: at,
+                            launchId
+                        },
+                        session,
+                        room
+                    ))
+                )
+                    throw Error('Signage binding changed');
+            } else {
+                const result = await this.bindings().updateOne(
+                    {
+                        ...this.supportedSchema,
+                        wallId: wall.wallId,
+                        boundSource: { $nin: ['live', 'gallery'] }
+                    },
+                    {
+                        $set: {
+                            ...desired,
+                            room,
+                            launchId: null,
+                            boundByEmail: null,
+                            bindingTime: at,
+                            updatedAt: at
+                        },
+                        ...(room.previous
+                            ? { $push: { roomHistory: { $each: [room], $slice: -64 } } }
+                            : {}),
+                        $inc: { bindingRevision: 1 }
+                    },
+                    { session }
+                );
+                if (!result.matchedCount) throw Error('Signage binding changed');
+            }
+        }
+        return changes.length;
     }
 
     // Reconciliation scans raw revisions before any repository reads. Do this

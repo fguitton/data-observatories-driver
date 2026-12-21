@@ -832,3 +832,139 @@ run('unpublishing ends the Gallery’s presentations of that format, and nothing
     expect((await stored('withdrawn-format'))?.boundSource).toBeNull();
     expect(await sources()).toEqual([null, 'live', 'gallery']);
 });
+
+run(
+    'a stale Gallery cannot end a replacement and a late join sees the launch after restart',
+    async () => {
+        const { binding } = modules;
+        const wallId = 'gallery-fence';
+        await wall(wallId);
+        const bind = (revision: number) =>
+            binding.performLiveBind(
+                wallId,
+                projectId.toHexString(),
+                commitId.toHexString(),
+                'one',
+                'gallery',
+                false,
+                revision
+            );
+        const races = await Promise.all([bind(0), bind(0)]);
+        expect(races.filter((b) => b.ok)).toHaveLength(1);
+        const first = await stored(wallId);
+        expect(first?.room?.current?.startedBy).toEqual({ kind: 'device', displayName: 'Gallery' });
+        expect((await bind(1)).ok).toBe(true);
+        const next = await stored(wallId);
+        expect(next?.launchId).not.toBe(first?.launchId);
+        expect(next?.room?.previous?.launchId).toBe(first!.launchId!);
+        restartGateway(wallId);
+        expect(
+            await binding.releaseWallBinding(wallId, {
+                expectedRevision: 1,
+                launchId: first!.launchId!,
+                galleryOnly: true
+            })
+        ).toBe(false);
+        expect(await binding.releaseWallBinding(wallId, { expectedRevision: 1 })).toBe(false);
+        expect((await stored(wallId))?.launchId).toBe(next?.launchId);
+        expect(
+            await binding.releaseWallBinding(wallId, {
+                expectedRevision: 2,
+                launchId: next!.launchId!,
+                galleryOnly: true,
+                cause: 'gallery'
+            })
+        ).toBe(true);
+        expect((await stored(wallId))?.room).toMatchObject({
+            cause: 'gallery',
+            current: null,
+            previous: { launchId: next!.launchId }
+        });
+    }
+);
+
+run(
+    'session history never exposes private Studio owner addresses on Gallery reconnect',
+    async () => {
+        const { binding } = modules;
+        const wallId = 'studio-actor';
+        await wall(wallId);
+        expect(
+            (
+                await binding.performLiveBind(
+                    wallId,
+                    projectId.toHexString(),
+                    commitId.toHexString(),
+                    'one',
+                    'live',
+                    false,
+                    0,
+                    'owner@example.test',
+                    'studio-live',
+                    'owner@example.test'
+                )
+            ).ok
+        ).toBe(true);
+        restartGateway(wallId);
+        const sent: string[] = [];
+        await binding.sendGalleryStateSnapshot(
+            { id: 'joining', send: (raw: string) => sent.push(raw) } as never,
+            wallId
+        );
+        expect(sent.join('')).not.toContain('owner@example.test');
+        expect(sent.join('')).toContain('"displayName":"Studio"');
+        expect(await binding.releaseWallBinding(wallId, { galleryOnly: true })).toBe(false);
+        expect(await binding.releaseWallBinding(wallId, { liveOnly: true })).toBe(true);
+    }
+);
+
+run(
+    'signage can resume after an approved Gallery ends, but never displaces the room while held',
+    async () => {
+        const { binding, db, collections } = modules;
+        const wallId = 'signage-return';
+        const project = projectId.toHexString(),
+            commit = commitId.toHexString();
+        await wall(wallId);
+        const advance = (blank = false) =>
+            db.client.withSession((session) =>
+                session.withTransaction(() =>
+                    collections.dbCol.walls.publishSignage(
+                        [wallId],
+                        blank ? null : { projectId: project, commitId: commit, slideId: 'one' },
+                        session
+                    )
+                )
+            );
+        expect(await advance()).toBe(1);
+        expect(await advance()).toBe(0);
+        const loop = await stored(wallId);
+        expect(loop?.room?.cause).toBe('signage');
+        expect(
+            (
+                await binding.performLiveBind(
+                    wallId,
+                    project,
+                    commit,
+                    'one',
+                    'gallery',
+                    true,
+                    loop!.bindingRevision
+                )
+            ).ok
+        ).toBe(true);
+        expect(await advance()).toBe(0);
+        const held = await stored(wallId);
+        expect(held?.room?.previous?.source).toBe('signage');
+        expect(
+            await binding.releaseWallBinding(wallId, {
+                launchId: held!.launchId!,
+                galleryOnly: true,
+                cause: 'gallery'
+            })
+        ).toBe(true);
+        expect(await advance()).toBe(1);
+        expect(await advance(true)).toBe(1);
+        expect((await stored(wallId))?.room).toMatchObject({ cause: 'signage', current: null });
+    }
+);

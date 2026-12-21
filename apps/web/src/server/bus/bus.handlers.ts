@@ -79,6 +79,7 @@ import {
     navigateBoundSlide,
     refreshBinding,
     refreshLivePrograms,
+    sendGalleryStateSnapshot,
     releaseWallBinding,
     findWallForBind,
     isWallTargetedBySignage,
@@ -745,7 +746,14 @@ function busGrant(
             request.source,
             operator,
             operator ? undefined : request.revision,
-            request.source === 'live' ? (request.requesterEmail ?? undefined) : undefined
+            request.source === 'live' ? (request.requesterEmail ?? undefined) : undefined,
+            request.source === 'gallery' ? 'gallery' : 'studio-live',
+            request.source === 'live'
+                ? await requesterRoomName(request.requesterEmail ?? undefined)
+                : undefined,
+            request.source === 'gallery'
+                ? peers.get(requesterPeerId)?.meta.authContext?.device?.id
+                : undefined
         );
         if (outcome.ok && request.source === 'gallery')
             galleryPresenters.set(request.wallId, requesterPeerId);
@@ -790,9 +798,13 @@ handlers.set('bind_wall', ({ entry, data }) => {
             );
         }
         const gallery = entry.meta.specimen === 'gallery';
+        let decisionRevision = wallRevisions.get(data.wallId) ?? 0;
         if (gallery) {
             // What the wall shows comes from the database: after a restart memory knows nothing.
             await refreshBinding(data.wallId);
+            decisionRevision = wallRevisions.get(data.wallId) ?? 0;
+            if (data.expectedRevision !== undefined && data.expectedRevision !== decisionRevision)
+                return reply({ ok: false, error: 'stale_binding' });
             // Another Gallery's presentation is the room's to give away (flow review #12).
             const boundScope = wallBindings.get(data.wallId);
             const current = scopedState.get(boundScope ?? -1);
@@ -828,7 +840,7 @@ handlers.set('bind_wall', ({ entry, data }) => {
                 // Ask the operators, whoever asks, Studio or the Gallery (GAL-66, decision 112).
                 const request = {
                     requestId: data.requestId,
-                    revision: wallRevisions.get(data.wallId) ?? 0,
+                    revision: decisionRevision,
                     requesterEmail: userEmail,
                     wallId: data.wallId,
                     projectId: data.projectId,
@@ -856,7 +868,7 @@ handlers.set('bind_wall', ({ entry, data }) => {
                 if (!slideId) return reply({ ok: false, error: 'invalid_slide' });
                 const request = {
                     requestId: data.requestId,
-                    revision: wallRevisions.get(data.wallId) ?? 0,
+                    revision: decisionRevision,
                     wallId: data.wallId,
                     projectId: data.projectId,
                     commitId: data.commitId,
@@ -881,7 +893,11 @@ handlers.set('bind_wall', ({ entry, data }) => {
             data.slideId,
             gallery ? 'gallery' : 'live',
             false,
-            gallery ? undefined : (wallRevisions.get(data.wallId) ?? 0)
+            decisionRevision,
+            undefined,
+            undefined,
+            undefined,
+            gallery ? entry.meta.authContext?.device?.id : undefined
         );
         if (outcome.ok && gallery) galleryPresenters.set(data.wallId, entry.peer.id);
         reply(outcome);
@@ -980,7 +996,9 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
                 'live',
                 signage,
                 revision,
-                userEmail
+                userEmail,
+                'studio-live',
+                await requesterRoomName(userEmail)
             );
             sendBindOverrideResult(entry.peer.id, {
                 type: 'bind_override_result',
@@ -1103,12 +1121,28 @@ handlers.set('unbind_wall', ({ entry, data }) => {
     // Gallery's or controller's End clears it.
     const giveBack = entry.meta.specimen === 'editor';
     void (async () => {
-        if (await isWallTargetedBySignage(data.wallId)) {
-            await releaseWallBinding(data.wallId, { liveOnly: true });
-            process.__SIGNAGE_CONFIG_CHANGED__?.();
-            return;
-        }
-        await releaseWallBinding(data.wallId, { giveBack });
+        const auth = entry.meta.authContext;
+        const cause = giveBack
+            ? 'studio-live'
+            : entry.meta.specimen === 'gallery'
+              ? 'gallery'
+              : 'controller';
+        const released = await releaseWallBinding(data.wallId, {
+            giveBack,
+            liveOnly: giveBack,
+            galleryOnly: entry.meta.specimen === 'gallery',
+            launchId: data.launchId,
+            expectedRevision: data.expectedRevision ?? wallRevisions.get(data.wallId) ?? 0,
+            cause,
+            actorId: auth?.device
+                ? 'device:' + auth.device.id
+                : auth?.user
+                  ? 'user:' + auth.user.email
+                  : undefined
+        });
+        if (released) process.__SIGNAGE_CONFIG_CHANGED__?.();
+        else if (entry.meta.specimen === 'gallery')
+            await sendGalleryStateSnapshot(entry.peer, data.wallId);
     })().catch((error) => console.warn('[WS] Unbind failed', error));
 });
 

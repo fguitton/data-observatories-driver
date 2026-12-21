@@ -11,12 +11,14 @@ export function LiveGalleryController({
     wall,
     project,
     commit,
-    slide
+    slide,
+    screens
 }: {
     wall: string;
     project: string;
     commit: string;
     slide: string;
+    screens: import('@dsi-icl/vizzy-sdk').PresentationState['screens'];
 }) {
     const [token, setToken] = useState<string>();
     const [collapsed, collapse] = useState(false);
@@ -34,7 +36,7 @@ export function LiveGalleryController({
                 setToken(grant.token);
                 timer = setTimeout(renew, Math.max(30000, grant.expiresAt - Date.now() - 60000));
             } catch {
-                if (active) setToken(undefined);
+                if (active) timer = setTimeout(renew, 30000);
             }
         }
         void renew();
@@ -79,7 +81,16 @@ export function LiveGalleryController({
                     commit={commit}
                     portalToken={token}
                     entry="controller/Project"
-                    actions={{ active: slide, sequence: 0, slides: [] }}
+                    actions={{
+                        active: slide,
+                        sequence: 0,
+                        slides: [],
+                        state: {
+                            phase: 'locked-by-studio',
+                            reason: 'Studio controls navigation',
+                            screens
+                        }
+                    }}
                 />
             </div>
         </section>

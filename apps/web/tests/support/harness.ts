@@ -76,7 +76,10 @@ export interface HarnessManifest {
     devices: Record<string, HarnessDevice>;
 }
 
-const manifestPath = resolve(process.cwd(), 'apps/web/tests/.fixtures/seed-manifest.json');
+const manifestPath = resolve(
+    process.env.TEST_FIXTURE_ROOT ?? 'apps/web/tests',
+    '.fixtures/seed-manifest.json'
+);
 
 /**
  * The open file's editor on Source, by its name. Closed or open review and conflict dialogs
@@ -107,7 +110,7 @@ export function actorStorageState(
         | 'user_signout'
         | 'user_preferences'
 ): string {
-    return resolve(process.cwd(), `apps/web/tests/.auth/${actor}.json`);
+    return resolve(process.env.TEST_FIXTURE_ROOT ?? 'apps/web/tests', `.auth/${actor}.json`);
 }
 
 // SSR includes the cards. The Gallery sets this layout variable in its mount

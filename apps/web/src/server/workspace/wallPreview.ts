@@ -1,3 +1,4 @@
+import { roomTransition } from '@repo/db/collections';
 import { stageLayoutsEqual } from '@repo/db/schema';
 
 import { checkPrograms } from '~/lib/releaseChecks';
@@ -19,7 +20,7 @@ async function restore(wallId: string, token: string) {
     const wall = await dbCol.walls.findByWallId(wallId);
     if (!wall?.programPreview || wall.programPreview.id !== token) return;
     const { releaseBinding } = await import('../bus/bus.binding');
-    await releaseBinding(wallId, wall.bindingRevision ?? 0, true);
+    await releaseBinding(wallId, wall.bindingRevision ?? 0, true, 'expired');
 }
 export async function expirePreviews() {
     const expired = await dbCol.walls.find({
@@ -119,15 +120,31 @@ export async function previewWall(
         const previous = (await import('../bus/bus.binding')).replacedBinding(current);
         until = Date.now() + 300000;
         if (
-            !(await dbCol.walls.changeBinding(wallId, input.revision, {
-                projectId: repo.id,
-                commitId: commit,
-                slideId: slide,
-                source: 'live',
-                launchId: id,
-                previous,
-                programPreview: { artifact, id, until }
-            }))
+            !(await dbCol.walls.changeBinding(
+                wallId,
+                input.revision,
+                {
+                    projectId: repo.id,
+                    commitId: commit,
+                    slideId: slide,
+                    source: 'live',
+                    launchId: id,
+                    previous,
+                    programPreview: { artifact, id, until }
+                },
+                undefined,
+                roomTransition(
+                    current,
+                    {
+                        projectId: repo.id,
+                        commitId: commit,
+                        slideId: slide,
+                        launchId: id,
+                        source: 'live'
+                    },
+                    'preview'
+                )
+            ))
         )
             throw new WorkspaceError(
                 'Someone else changed what this display shows. Try again.',

@@ -143,6 +143,7 @@ function HoldToEnd({ onEnd, disabled }: { onEnd: () => void; disabled?: boolean 
             <button
                 type="button"
                 disabled={disabled}
+                data-hold-to-end=""
                 aria-label="Hold to end the presentation"
                 className={cn(
                     round,

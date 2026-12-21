@@ -80,7 +80,9 @@ export async function relaunchWall(
             target.firstSlide,
             'gallery',
             false,
-            target.revision
+            target.revision,
+            requester.email,
+            'relaunch'
         );
     const recorded = async () => {
         await logAuditSuccess({
