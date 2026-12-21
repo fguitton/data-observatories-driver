@@ -141,3 +141,9 @@ Focused tests exercise a pair of writers racing to share and complete the same r
 
 - VER-04 to VER-06. The upgrade report counts missing versions by project and lists imported format groups. Historical pairing writes the link and the new version together. Interrupted numbering can resume. The source flag is checked against both records on restore. Old unpublished slides require a new intentional save. Known releases keep their original pointers.
 - VER-53. Linux deployment contracts, migration replay and the Gallery visibility fixture cover the new installation boundary, owner review and project notifications. No production data is used.
+
+## Git storage and acceptance
+
+- VER-50. Reproduce the synthetic workload with `bun --no-env-file --conditions=production apps/web/tools/version-scale.ts`. It creates 100 revisions and 30 branches in memory and measures actual Git upload-pack, merge and history. It excludes HTTP latency and remote storage. With Git on Linux under WSL and Bun 1.4.5 the original 47d13bfa took 1480, 1698, 173 and 27 ms for clone, fetch, merge and history. The indexed implementation took 234, 102, 52 and 15 ms. Total stored bytes after the merge fell from 82,167,897 to 9,981,974. This is one run. Object reads rose from 31 to 70 for a clone, so test representative storage latency. The gateway batches reads and caches native indexes, and discards private refs when each request ends.
+- VER-40. Restore follows all index entries, including archived heads and release pins. A missing earlier part fails even with warm local indexes. Do not remove packs based on age. Safe deletion of unreferenced objects remains separate.
+- VER-05, VER-06 and VER-56. The HTTP fixture now inserts old records before gateway startup, resolves the starting version of the pushed branch and confirms unrecorded source before saving. The replacement rehearsal checks installation 5.

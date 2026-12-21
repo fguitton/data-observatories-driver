@@ -12,6 +12,7 @@ import type { ObjectStore } from '../src/lib/assetStorage';
 import { editFile, document, merge } from '../src/server/workspace/drafts';
 import { commitFiles, gitHttp, history, forkSource } from '../src/server/workspace/git';
 import { executionAvailable } from '../src/server/workspace/isolate';
+import { readPackParts } from '../src/server/workspace/packIndex';
 import { scheduler, claim, checkpoint, type Release, type Run } from '../src/server/workspace/runs';
 import { repository, type WorkspaceDB } from '../src/server/workspace/store';
 
@@ -103,7 +104,11 @@ export async function smokeWorkspace(store: ObjectStore | null = null) {
         assert.equal((await a.source(pushed.files)).get('demo.ts'), 'git change');
         // Capture an immutable source revision before another client advances the branch.
         const archive = new Map<string, Buffer>();
-        for (const digest of [pushed.pack, ...pushed.files.map((file) => file.hash)])
+        for (const digest of new Set([
+            pushed.pack,
+            ...(await readPackParts(a, pushed.pack)),
+            ...pushed.files.map((file) => file.hash)
+        ]))
             archive.set(digest, await a.read(digest));
         const changed = await editFile(a, pushed, 'demo.ts', 'studio change');
         await commitFiles(a, changed, 'Studio edit');

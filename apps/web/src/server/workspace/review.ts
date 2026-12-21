@@ -70,7 +70,8 @@ export async function builtVersion(
     const { publishVersionName } = await import('../projects');
     const name = (await publishVersionName(repo.id, commit.stageId, commit.id)) ?? 'This version';
     const version = commit.versionId ? await dbCol.versions.findById(commit.versionId) : null;
-    if (!version) throw new WorkspaceError(unversioned(name), 409);
+    if (!version || version.build.status === 'historical')
+        throw new WorkspaceError(unversioned(name), 409);
     const snapshots = await versionSlides(dbCol.commits, version, commit);
     if (!snapshots) throw new WorkspaceError('The saved version does not match these slides.', 409);
     if (!version.sourceCommit)

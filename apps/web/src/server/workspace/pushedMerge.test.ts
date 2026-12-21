@@ -11,6 +11,7 @@ import { MongoClient, ObjectId } from 'mongodb';
 import type { WorkspaceDocuments } from '../collections';
 import { commitFiles, createSourceBranch, gitHttp, gitIdentity, projectPushPolicy } from './git';
 import type { MergeDeps } from './mergeIntoMain';
+import { readPackParts } from './packIndex';
 import { landPush } from './pushedMerge';
 import { reopenExperiment } from './reopen';
 import { saveVersion } from './saveVersion';
@@ -75,7 +76,8 @@ function local(dir: string) {
     return {
         git,
         async fetch(repo: Repo, head: Head) {
-            git(['index-pack', '--stdin'], await repo.read(head.pack));
+            for (const key of await readPackParts(repo, head.pack))
+                git(['index-pack', '--stdin'], await repo.read(key));
         },
         /** A merge commit with these parents, on the first parent's tree. */
         merge(...parents: string[]) {

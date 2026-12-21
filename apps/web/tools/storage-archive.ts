@@ -21,6 +21,7 @@ import {
 } from '../../../packages/db/src/storageDestination';
 import { videoKey, assetKey, tileKey, createObjectStore } from '../src/lib/assetStorage';
 import { pyramidCoverage } from '../src/server/tileRetention';
+import { decodePackIndex } from '../src/server/workspace/packIndex';
 import { releaseObjects } from '../src/server/workspace/releaseObjects';
 
 type Env = Record<string, string | undefined>;
@@ -199,6 +200,11 @@ async function coverage(dir: string, entries: Entry[], expected?: string, versio
             throw Error('Archive workspace hash mismatch ' + key);
         return path;
     }
+    async function gitPack(project: string, key: string) {
+        const manifest = decodePackIndex(await readFile(object(project, key)));
+        for (const segment of manifest?.segments ?? [])
+            for (const hash of segment.parts) object(project, hash);
+    }
     let destination: string | undefined,
         installation = 0;
     for (const [i, entry] of entries.entries()) {
@@ -231,7 +237,9 @@ async function coverage(dir: string, entries: Entry[], expected?: string, versio
                     if (doc._id === 'studio') {
                         if (
                             doc.phase !== 'ready' ||
-                            ![1, 2, installationVersion].includes(doc.version) ||
+                            !Number.isSafeInteger(doc.version) ||
+                            doc.version < 1 ||
+                            doc.version > installationVersion ||
                             doc.target !== doc.version
                         )
                             throw Error('Archive requires a ready compatible installation');
@@ -283,12 +291,12 @@ async function coverage(dir: string, entries: Entry[], expected?: string, versio
                 case 'workspaceHeads': {
                     if (doc._id.endsWith('#refs')) break;
                     const project = doc._id.split(':')[0];
-                    if (doc.pack) object(project, doc.pack);
+                    if (doc.pack) await gitPack(project, doc.pack);
                     for (const item of doc.files) object(project, item.hash);
                     break;
                 }
                 case 'workspaceReleases': {
-                    if (doc.pack) object(doc.project, doc.pack);
+                    if (doc.pack) await gitPack(doc.project, doc.pack);
                     const bundle = JSON.parse(
                         await readFile(object(doc.project, doc.artifact), 'utf8')
                     );

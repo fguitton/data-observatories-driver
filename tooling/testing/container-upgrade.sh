@@ -65,7 +65,7 @@ probe b ready & b=$!
 wait "$a"
 wait "$b"
 mongo '
-eq(1,db.vizzyInstallation.countDocuments({phase:"ready",version:3}));
+eq(1,db.vizzyInstallation.countDocuments({phase:"ready",version:5}));
 eq(0,db.vizzyEditingHolds.countDocuments());
 eq(1,db.config.countDocuments({key:"auth.allowedDomains",value:["imperial.ac.uk"]}));
 const stage=db.projects.findOne({}).stages[0];
@@ -83,7 +83,7 @@ replace(){
 # Rehearse the forward transition from an earlier V2 database with a recorded destination.
 mongo 'db.vizzyInstallation.updateOne({_id:"studio"},{$set:{version:1,target:1}})'
 replace ready
-mongo 'eq(1,db.vizzyInstallation.countDocuments({phase:"ready",version:3,target:3}));eq(1,db.config.countDocuments({key:"auth.allowedDomains",value:[]}));eq(1,db.commits.countDocuments({contentRevision:1}));db.vizzyEditingHolds.insertOne({_id:"editing",reason:"offline-upgrade-test"})'
+mongo 'eq(1,db.vizzyInstallation.countDocuments({phase:"ready",version:5,target:5}));eq(1,db.config.countDocuments({key:"auth.allowedDomains",value:[]}));eq(1,db.commits.countDocuments({contentRevision:1}));db.vizzyEditingHolds.insertOne({_id:"editing",reason:"offline-upgrade-test"})'
 replace startup
 mongo 'db.vizzyEditingHolds.deleteMany({});eq(1,db.commits.countDocuments({legacyPublishedFrom:{$exists:true}}));db.releaseSequences.renameCollection("savedCounters")'
 replace startup

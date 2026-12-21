@@ -7,6 +7,7 @@ import { gunzip } from 'node:zlib';
 
 import type { ClientSession } from 'mongodb';
 
+import { attachPacks, packs } from './packIndex';
 import {
     digest,
     editorLimit,
@@ -44,46 +45,104 @@ type Git = (
     author?: StudioAuthor
 ) => Promise<Buffer>;
 let active = 0;
-async function withRepo<T>(repo: Repository, base: Head, work: (git: Git) => Promise<T>) {
+async function withRepo<T>(
+    repo: Repository,
+    base: Head,
+    work: (git: Git, upload: (body: Uint8Array, signal: AbortSignal) => Response) => Promise<T>
+) {
     if (active >= 6) throw new WorkspaceError('Git is busy', 503);
     active++;
     let dir: string | undefined;
+    let streaming = false;
+    async function cleanup() {
+        active--;
+        if (dir) await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+    }
     try {
         dir = await mkdtemp(join(tmpdir(), 'vizzy-git-'));
+        const run = (args: string[], author?: StudioAuthor) =>
+            spawn(
+                'git',
+                [
+                    '-c',
+                    'receive.fsckObjects=true',
+                    '-c',
+                    'receive.maxInputSize=10000000',
+                    '-c',
+                    'gc.auto=0',
+                    '-c',
+                    'receive.autogc=false',
+                    '-c',
+                    'pack.threads=1',
+                    ...args
+                ],
+                {
+                    cwd: dir,
+                    windowsHide: true,
+                    timeout: 30000,
+                    env: {
+                        PATH: process.env.PATH,
+                        SystemRoot: process.env.SystemRoot,
+                        HOME: dir,
+                        GIT_CONFIG_NOSYSTEM: '1',
+                        GIT_TERMINAL_PROMPT: '0',
+                        GIT_AUTHOR_NAME: gitIdentity(author).name,
+                        GIT_COMMITTER_NAME: 'Vizzy',
+                        GIT_AUTHOR_EMAIL: gitIdentity(author).email,
+                        GIT_COMMITTER_EMAIL: 'studio@vizzy.invalid'
+                    }
+                }
+            );
+        const upload = (input: Uint8Array, signal: AbortSignal) => {
+            const child = run(['upload-pack', '--stateless-rpc', '.']);
+            const stop = () => {
+                if (child.exitCode === null) child.kill();
+            };
+            const done = new Promise<boolean>((resolve) => {
+                child.on('error', () => resolve(false));
+                child.on('close', (code) => resolve(code === 0));
+            });
+            // The repository belongs to this process until stdout has finished or the client disconnects.
+            streaming = true;
+            signal.addEventListener('abort', stop, { once: true });
+            void done
+                .then(async () => {
+                    signal.removeEventListener('abort', stop);
+                    await cleanup();
+                })
+                .catch((error) => console.warn('Git upload cleanup failed', error));
+            child.stderr.resume();
+            child.stdin.on('error', () => {});
+            child.stdin.end(input);
+            if (signal.aborted) stop();
+            const iterator = child.stdout[Symbol.asyncIterator]();
+            const stream = new ReadableStream<Uint8Array>({
+                async pull(controller) {
+                    try {
+                        const next = await iterator.next();
+                        if (!next.done) controller.enqueue(next.value as Uint8Array);
+                        else if (await done) controller.close();
+                        else controller.error(Error('Git upload did not complete'));
+                    } catch (error) {
+                        stop();
+                        controller.error(error);
+                    }
+                },
+                cancel() {
+                    stop();
+                    child.stdout.destroy();
+                }
+            });
+            return new Response(stream, {
+                headers: {
+                    'content-type': 'application/x-git-upload-pack-result',
+                    'cache-control': 'no-store'
+                }
+            });
+        };
         const git: Git = (args, input = '', exits = [0], author) =>
             new Promise((resolve, reject) => {
-                const child = spawn(
-                    'git',
-                    [
-                        '-c',
-                        'receive.fsckObjects=true',
-                        '-c',
-                        'receive.maxInputSize=10000000',
-                        '-c',
-                        'gc.auto=0',
-                        '-c',
-                        'receive.autogc=false',
-                        '-c',
-                        'pack.threads=1',
-                        ...args
-                    ],
-                    {
-                        cwd: dir,
-                        windowsHide: true,
-                        timeout: 30000,
-                        env: {
-                            PATH: process.env.PATH,
-                            SystemRoot: process.env.SystemRoot,
-                            HOME: dir,
-                            GIT_CONFIG_NOSYSTEM: '1',
-                            GIT_TERMINAL_PROMPT: '0',
-                            GIT_AUTHOR_NAME: gitIdentity(author).name,
-                            GIT_COMMITTER_NAME: 'Vizzy',
-                            GIT_AUTHOR_EMAIL: gitIdentity(author).email,
-                            GIT_COMMITTER_EMAIL: 'studio@vizzy.invalid'
-                        }
-                    }
-                );
+                const child = run(args, author);
                 const out: Buffer[] = [];
                 let bytes = 0;
                 child.on('error', reject);
@@ -113,14 +172,14 @@ async function withRepo<T>(repo: Repository, base: Head, work: (git: Git) => Pro
             '--initial-branch=' + branchName(repo, base),
             '--object-format=sha1'
         ]);
+        attachPacks(git, repo, dir);
         if (base.commit) {
-            await git(['index-pack', '--stdin'], await repo.read(base.pack));
+            await packs(git).load(base);
             await git(['update-ref', ref(repo, base), base.commit]);
         }
-        return await work(git);
+        return await work(git, upload);
     } finally {
-        active--;
-        if (dir) await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+        if (!streaming) await cleanup();
     }
 }
 
@@ -156,7 +215,7 @@ async function advance(
     files: Head['files'],
     initialize?: InitialCommit
 ) {
-    const pack = await repo.put(await git(['pack-objects', '--stdout', '--revs'], commit + '\n'));
+    const pack = await packs(git).save(commit, base);
     return repo.save(base, { commit, pack, dirty: false, files: revised(base, files) }, initialize);
 }
 /** A file keeps its revision while its content is unchanged, so open editors keep their copy. */
@@ -236,9 +295,7 @@ export function prepareCommit(
     checkMessage(base, message);
     return withRepo(repo, base, async (git) => {
         const commit = await writeCommit(repo, base, git, message, author);
-        const pack = await repo.put(
-            await git(['pack-objects', '--stdout', '--revs'], commit + '\n')
-        );
+        const pack = await packs(git).save(commit, base);
         return { commit, pack, dirty: false, files: revised(base, base.files) };
     });
 }
@@ -467,18 +524,18 @@ export function gitHttp(
     )
         throw new WorkspaceError('Invalid Git request');
     if (base.gitHidden) throw new WorkspaceError('Branch unavailable in Git', 404);
-    return withRepo(repo, base, async (git) => {
+    return withRepo(repo, base, async (git, upload) => {
         // The project URL exposes committed refs only. A scoped repository is used only by the internal smoke harness.
         const others = repo.branch ? [] : (await repo.refs()).filter((row) => row.key);
-        const loaded = new Set([base.pack]);
+        const updates: string[] = [];
         for (const row of others) {
             if (!row.commit || row.gitHidden) continue;
-            if (!loaded.has(row.pack)) {
-                await git(['index-pack', '--stdin'], await repo.read(row.pack));
-                loaded.add(row.pack);
-            }
-            await git(['update-ref', 'refs/heads/' + row.name, row.commit]);
+            await packs(git).load(row);
+            if (!/^[a-f0-9]{40}$/.test(row.commit) || /[\s\0]/.test(row.name))
+                throw new WorkspaceError('Invalid Git reference');
+            updates.push('update refs/heads/' + row.name + ' ' + row.commit + '\n');
         }
+        if (updates.length) await git(['update-ref', '--stdin'], updates.join(''));
         let input = await limitedBody(request, 10000000);
         if (request.headers.get('content-encoding') === 'gzip')
             input = await promisify(gunzip)(input, { maxOutputLength: 10000000 }).catch(() => {
@@ -497,8 +554,8 @@ export function gitHttp(
                 ],
                 input
             );
-        if (advertise || service !== 'git-receive-pack')
-            return result(service, advertise, await execute());
+        if (advertise) return result(service, true, await execute());
+        if (service === 'git-upload-pack') return upload(input, request.signal);
         // Git probes the HTTP connection with a flush-only POST before streaming
         // packs larger than http.postBuffer. It carries no ref update.
         if (input.length === 4 && input.equals(Buffer.from('0000')))
@@ -594,9 +651,14 @@ export function gitHttp(
                 commit: tip,
                 version: creating ? 1 : current.version + 1
             };
-            const pack = await repo.put(
-                await git(['pack-objects', '--stdout', '--revs'], tip + '\n')
-            );
+            // A new branch may start before main or import unrelated history.
+            const reuse =
+                !creating ||
+                (current.commit &&
+                    (await git(['merge-base', '--all', current.commit, tip], '', [0, 1]))
+                        .toString()
+                        .trim() === current.commit);
+            const pack = await packs(git).save(tip, reuse ? current : undefined);
             const patch = { commit: tip, pack, dirty: false, files: revised(current, files) };
             let written: Head;
             if (existing?.gitHidden && push?.reopen) {
@@ -690,26 +752,16 @@ export async function forkSource(
     if (!/^[a-f0-9]{40}$/.test(commit)) throw new WorkspaceError('Invalid source revision');
     return withRepo(source, { ...base, pack: pinned?.pack ?? base.pack, commit }, async (git) => {
         const files = await importTree(source, git, commit);
-        const pack = await source.put(
-            await git(['pack-objects', '--stdout', '--revs'], commit + '\n')
-        );
+        const pack =
+            pinned?.pack ?? (base.commit === commit ? base.pack : await packs(git).save(commit));
         return source.createNamed(name, { files, commit, pack, origin }, initialize);
     });
 }
 
 /** Loads another branch's history into an open repository, once per pack. */
-async function loadBranch(
-    repo: Repository,
-    git: Git,
-    head: Head,
-    ref: string,
-    loaded: Set<string>
-) {
+async function loadBranch(git: Git, head: Head, ref: string) {
     if (!head.commit) return false;
-    if (!loaded.has(head.pack)) {
-        await git(['index-pack', '--stdin'], await repo.read(head.pack));
-        loaded.add(head.pack);
-    }
+    await packs(git).load(head);
     await git(['update-ref', ref, head.commit]);
     return true;
 }
@@ -724,10 +776,9 @@ export function divergence(
     branches: { key: string; head: Head }[]
 ) {
     return withRepo(main, mainHead, async (git) => {
-        const loaded = new Set([mainHead.pack]);
         const counts = new Map<string, { ahead: number; behind: number }>();
         for (const { key, head } of branches) {
-            if (!(await loadBranch(main, git, head, 'refs/compare/' + key, loaded))) continue;
+            if (!(await loadBranch(git, head, 'refs/compare/' + key))) continue;
             if (!mainHead.commit) {
                 const ahead = Number((await git(['rev-list', '--count', head.commit])).toString());
                 counts.set(key, { ahead, behind: 0 });
@@ -865,8 +916,7 @@ export async function mergeSource(
     if (mainHead.dirty || branch.dirty)
         throw new WorkspaceError('Save the code as a version first.', 409);
     return withRepo(main, mainHead, async (git) => {
-        if (!(await loadBranch(main, git, branch, 'refs/merging/branch', new Set([mainHead.pack]))))
-            return { kind: 'in-main' };
+        if (!(await loadBranch(git, branch, 'refs/merging/branch'))) return { kind: 'in-main' };
         let commit = branch.commit;
         let kind: 'fast-forward' | 'merge' = 'fast-forward';
         if (mainHead.commit) {
@@ -934,9 +984,8 @@ export async function mergeSource(
             }
         }
         const files = await importTree(main, git, commit);
-        const pack = await main.put(
-            await git(['pack-objects', '--stdout', '--revs'], commit + '\n')
-        );
+        const pack =
+            kind === 'fast-forward' ? branch.pack : await packs(git).save(commit, mainHead);
         const moves = mainHead.commit ? await renames(git, mainHead, commit, files) : [];
         return { kind, commit, pack, files: revised(mainHead, files), moves };
     });
@@ -965,7 +1014,6 @@ export async function verifySourceHistory(
 ) {
     const blank: Head = { _id: repo.id, commit: '', pack: '', files: [], version: 0, dirty: false };
     await withRepo(repo, blank, async (git) => {
-        const loaded = new Set<string>();
         let i = 0;
         const roots = [
             ...heads.filter((h) => h.commit),
@@ -976,7 +1024,7 @@ export async function verifySourceHistory(
         for (const root of roots) {
             if (!/^[a-f0-9]{40}$/.test(root.commit) || !/^[a-f0-9]{64}$/.test(root.pack))
                 throw Error('Invalid Git reference');
-            await loadBranch(repo, git, root, 'refs/verify/' + i++, loaded);
+            await loadBranch(git, root, 'refs/verify/' + i++);
         }
         if (roots.length) await git(['fsck', '--connectivity-only', '--no-dangling']);
         // Compare paths and Git blob IDs directly. importTree would write objects during a dry run.
@@ -1011,18 +1059,15 @@ export async function compareSavedCode(
     if (left === right && path === undefined) return { files: [], conflicts: [] };
     const main = await repo.head();
     return withRepo(repo, main, async (git) => {
-        const loaded = new Set(main.commit ? [main.pack] : []);
         for (const v of [from, to]) {
             if (!v.sourceCommit) continue;
             if (!/^[0-9a-f]{40}$/.test(v.sourceCommit))
                 throw new WorkspaceError('Invalid saved code revision', 409);
             if (v.branch)
                 await loadBranch(
-                    repo,
                     git,
                     await repo.at(v.branch).head(),
-                    'refs/heads/compare-' + v.branch,
-                    loaded
+                    'refs/heads/compare-' + v.branch
                 );
         }
         if (path !== undefined) {

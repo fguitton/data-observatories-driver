@@ -1,12 +1,21 @@
 import { expect, test } from 'bun:test';
+import { randomBytes } from 'node:crypto';
 
 import { assemble, conflictParts } from '../../src/lib/mergeReview';
-import { commitFiles, divergence, mergeSource } from '../../src/server/workspace/git';
+import {
+    commitFiles,
+    divergence,
+    mergeSource,
+    gitHttp,
+    history
+} from '../../src/server/workspace/git';
+import { decodePackIndex, readPackParts } from '../../src/server/workspace/packIndex';
 import { digest, type Head, type Repository } from '../../src/server/workspace/store';
 // The repository's objects live in memory; Git itself runs as it does on the server.
 function repository() {
     const objects = new Map<string, Buffer>();
     const put = async (data: Uint8Array) => {
+        if (data.length > 10000000) throw Error('Object limit');
         const hash = digest(data);
         objects.set(hash, Buffer.from(data));
         return hash;
@@ -134,4 +143,54 @@ test('separate Git hunks can be combined, edited and saved without accepting mar
     });
     if (merged.kind !== 'merge') throw Error('Expected a merge');
     expect(await text(repo, merged, path)).toBe(source('edited', 'R'));
+});
+
+test('Git history larger than one object survives clone, merge and native pack restoration', async () => {
+    const repo = repository();
+    Object.assign(repo, { refs: async () => [] });
+    const saveLarge = (head: Head, i: number) =>
+        save(
+            repo,
+            head,
+            { 'assets/data.txt': randomBytes(4200000).toString('base64') },
+            'Revision ' + i
+        );
+    const first = await saveLarge(empty, 1);
+    expect(decodePackIndex(await repo.read(first.pack))).toBeNull();
+    const second = await saveLarge(first, 2);
+    const third = await saveLarge(second, 3);
+    const parts = await readPackParts(repo, third.pack);
+    expect(parts).toHaveLength(3);
+    expect(parts[0]).toBe(first.pack);
+    const want = 'want ' + third.commit + '\n';
+    const body = (want.length + 4).toString(16).padStart(4, '0') + want + '00000009done\n';
+    const response = await gitHttp(
+        repo,
+        third,
+        new Request('http://localhost/git-upload-pack', { method: 'POST', body }),
+        'git-upload-pack'
+    );
+    const data = Buffer.from(await response.arrayBuffer());
+    expect(data.length).toBeGreaterThan(12000000);
+    expect(data.subarray(0, 12).toString()).toBe('0008NAK\nPACK');
+    expect(await history(repo, third)).toHaveLength(3);
+    expect(await mergeSource(repo, first, third, 'Bring forward')).toMatchObject({
+        kind: 'fast-forward',
+        pack: third.pack
+    });
+    const read = repo.read;
+    Object.assign(repo, {
+        read: (key: string) => {
+            if (key === parts[0]) throw Error('Lost oldest part');
+            return read(key);
+        }
+    });
+    await expect(history(repo, third)).rejects.toThrow('Lost oldest part');
+}, 90000);
+test('future and malformed indexes are rejected', () => {
+    for (const s of [
+        { schema: 2, segments: [] },
+        { schema: 1, segments: [{ tip: 'a'.repeat(40), parts: ['../invalid'], depth: 1, size: 1 }] }
+    ])
+        expect(() => decodePackIndex(Buffer.from(JSON.stringify(s)))).toThrow();
 });

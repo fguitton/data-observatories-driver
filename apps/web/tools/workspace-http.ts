@@ -68,19 +68,21 @@ const headers = {
     cookie: cookies.map((c) => c.name + '=' + c.value).join('; ')
 };
 await markBootstrapComplete(db, Date.now());
-const web = Bun.spawn(
-    [
-        process.execPath,
-        '--no-env-file',
-        process.argv[2] ?? join(import.meta.dir, '../.output/server/index.mjs')
-    ],
-    {
-        cwd: root,
-        env: { ...process.env, NODE_ENV: 'production' },
-        stdout: 'ignore',
-        stderr: 'inherit'
-    }
-);
+const launchWeb = () =>
+    Bun.spawn(
+        [
+            process.execPath,
+            '--no-env-file',
+            process.argv[2] ?? join(import.meta.dir, '../.output/server/index.mjs')
+        ],
+        {
+            cwd: root,
+            env: { ...process.env, NODE_ENV: 'production' },
+            stdout: 'ignore',
+            stderr: 'inherit'
+        }
+    );
+let web: ReturnType<typeof launchWeb> | undefined;
 const project = new ObjectId(),
     legacyCommit = new ObjectId();
 const base = origin + '/api/projects/' + project + '/workspace/';
@@ -130,6 +132,7 @@ try {
         isMutableHead: false,
         isAutoSave: false
     });
+    web = launchWeb();
     for (let i = 0; i < 60; i++) {
         try {
             if ((await fetch(origin)).ok) break;
@@ -433,6 +436,16 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
         (r: { name: string }) => r.name === 'feat/chart'
     );
     const prefix = 'branches/' + named.key + '/';
+    assert.equal(named.needsBase, true);
+    const imported = await request('version-history');
+    const originalVersion = imported.items.find(
+        (item: { kind: string }) => item.kind === 'migrated'
+    );
+    assert.ok(originalVersion);
+    await request(prefix + 'branch-base', 'PUT', {
+        version: (await request(prefix + 'tree')).version,
+        number: originalVersion.number
+    });
     const v = await request(prefix + 'tree');
     assert.equal(v.commit, await command('rev-parse', 'HEAD'));
     assert.deepEqual((await request(prefix + 'settings')).value.schedules, {});
@@ -441,7 +454,20 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
         text: 'export const n=1;'
     });
     assert.equal(draft.dirty, true);
-    const saved = (await request(prefix + 'versions', 'POST', { message: 'Studio change' })).tree;
+    const confirmBranch = await fetch(base + prefix + 'versions', {
+        headers,
+        method: 'POST',
+        body: JSON.stringify({ message: 'Studio change' })
+    });
+    assert.equal(confirmBranch.status, 409);
+    const choice = (await confirmBranch.json()).sourceDecision;
+    assert.ok(choice.dirty);
+    const saved = (
+        await request(prefix + 'versions', 'POST', {
+            message: 'Studio change',
+            sourceDecision: choice.token
+        })
+    ).tree;
     await command('pull', '--ff-only');
     assert.equal(await command('rev-parse', 'HEAD'), saved.commit);
     assert.equal((await request('settings')).value.schedules.refresh, 60);
@@ -724,9 +750,9 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
         }
     }
 } finally {
-    web.kill();
-    const deadline = setTimeout(() => web.kill('SIGKILL'), 10000);
-    await web.exited;
+    web?.kill();
+    const deadline = setTimeout(() => web?.kill('SIGKILL'), 10000);
+    await web?.exited;
     clearTimeout(deadline);
     await db.dropDatabase();
     await db.client.close();
