@@ -496,6 +496,10 @@ test.skipIf(!uri)(
             });
             const archived = await t.main.at(t.key).head();
             expect(archived.gitHidden).toBe(true);
+            expect(archived.lastArchive).toMatchObject({
+                reason: 'merged',
+                by: 'editor@example.test'
+            });
             // Show archived lists it, with its name, and Restore brings it back.
             const listed = (await t.main.refs()).find((r) => r.key === t.key)!;
             expect(listed).toMatchObject({ name: 'lena/rework', gitHidden: true });

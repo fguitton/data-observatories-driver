@@ -1081,7 +1081,7 @@ export async function getProjectCommits(projectId: string, stageId: string) {
                 { projection: { refName: 1, gitHidden: 1 } }
             )
             .toArray(),
-        dbCol.commits.findByProjectStage(projectId, stageId, { sort: { createdAt: -1 } }),
+        dbCol.commits.historySummaries(projectId, stageId),
         collections.workspace.releases
             .find({ project: projectId, stage: stageId }, { projection: { _id: 1, artifact: 1 } })
             .toArray()

@@ -992,6 +992,7 @@ function Files({ data, id, initial }: { data: Report; id: string; initial: strin
                             <Link
                                 to="/quarry/projects/$projectId/media"
                                 params={{ projectId: id }}
+                                search={(old) => ({ branch: old.branch })}
                                 className="text-accent-text underline-offset-2 hover:underline"
                             >
                                 Open Media

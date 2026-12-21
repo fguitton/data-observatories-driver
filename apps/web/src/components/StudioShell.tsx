@@ -598,6 +598,7 @@ export function StudioShell({
                         <Link
                             to="/quarry/projects/$projectId"
                             params={{ projectId }}
+                            search={search}
                             className="max-w-64 truncate font-semibold hover:underline max-xl:max-w-40"
                         >
                             {project.name}
@@ -714,6 +715,7 @@ export function StudioShell({
             )}
             {publishing && (
                 <PublishDialog
+                    branch={branch}
                     projectId={projectId}
                     stageId={stageId}
                     onClose={() => setPublishing(false)}
@@ -857,7 +859,9 @@ function BranchSwitch({
     const find = useRef<HTMLInputElement>(null);
     const { data } = useBranches(projectId);
     const live = (data ?? []).filter((b) => !b.archived);
-    const name = data?.find((b) => b.key === current)?.name ?? (current ? '…' : 'main');
+    const name =
+        data?.find((b) => b.key === current)?.name ??
+        (current ? (data ? 'Unavailable' : '…') : 'main');
     const choose = (key: string) => {
         setOpen(false);
         onChoose(key);

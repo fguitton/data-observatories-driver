@@ -11,6 +11,10 @@ export type SourceBranch = {
     reopenedFrom?: number;
     needsBase?: boolean;
     creator?: string;
+    archiveReview?: number;
+    archiveReason?: 'manual' | 'merged' | 'idle';
+    archiveTime?: number;
+    archivedBy?: string;
     description?: string;
     versioned?: boolean;
     settingsChanged?: boolean;

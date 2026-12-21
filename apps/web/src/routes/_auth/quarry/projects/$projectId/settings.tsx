@@ -89,6 +89,7 @@ function Settings() {
                             <Link
                                 to="/quarry/projects/$projectId/controller"
                                 params={{ projectId }}
+                                search={(old) => ({ branch: old.branch })}
                             />
                         }
                     >
@@ -165,6 +166,7 @@ function Details({ project }: { project: Project }) {
 }
 
 function Formats({ project, editor }: { project: Project; editor: boolean }) {
+    const { branch } = Route.useSearch();
     const mayPublish = useMayPublish();
     const [publishing, setPublishing] = useState<string>();
     const [changing, setChanging] = useState<Project['stages'][number] | 'new'>();
@@ -212,6 +214,7 @@ function Formats({ project, editor }: { project: Project; editor: boolean }) {
                                     render={
                                         <Link
                                             {...editLink(project.id, 'slides', {
+                                                branch,
                                                 format: stage.id
                                             })}
                                         />
@@ -236,6 +239,7 @@ function Formats({ project, editor }: { project: Project; editor: boolean }) {
             )}
             {publishing && (
                 <PublishDialog
+                    branch={branch}
                     projectId={project.id}
                     stageId={publishing}
                     onClose={() => setPublishing(undefined)}

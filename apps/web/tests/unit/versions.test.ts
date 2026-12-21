@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { includesRelease, versionsOf, type Commit } from '../../src/lib/versions';
+import { includesRelease, publishSelection, versionsOf, type Commit } from '../../src/lib/versions';
 
 const slides = [{ id: 's1', order: 0, name: 'Slide 1', layers: [] }];
 const commit = (over: Partial<Commit>) =>
@@ -46,4 +46,23 @@ test('release warnings follow saved ancestry, including merged and archived fixe
     expect(includesRelease(graph, 'main', 'fix')).toBe(false);
     expect(includesRelease(graph, 'h', 'fix')).toBe(true);
     expect(includesRelease(graph, 'main', 'missing')).toBeNull();
+});
+
+test('publish follows the active experiment and needs an explicit choice to roll back or cross branches', () => {
+    const [main, exp] = versionsOf(
+        [
+            commit({ id: 'm', versionNumber: 1, code: false }),
+            commit({ id: 'e', workspaceBranch: 'experiment', versionNumber: 2, code: false })
+        ],
+        { headCommitId: null }
+    );
+    expect(publishSelection([exp, main], undefined, undefined)).toBe(main);
+    expect(publishSelection([main, exp], 'experiment', undefined)).toBe(exp);
+    expect(publishSelection([main], 'experiment', undefined)).toBeUndefined();
+    expect(publishSelection([main], '', undefined, exp)).toBeUndefined();
+    expect(publishSelection([main], '', 'm', exp)).toBe(main);
+    expect(publishSelection([main], '', 'gone')).toBeUndefined();
+    expect(
+        publishSelection([{ ...exp, sourceArchived: true }], 'experiment', undefined)
+    ).toBeUndefined();
 });

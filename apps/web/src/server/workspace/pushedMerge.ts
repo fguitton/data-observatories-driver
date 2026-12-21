@@ -286,7 +286,14 @@ export async function landPush(
                         });
                     const archived = archive
                         ? await source
-                              .changeRef(sourceHead, { hidden: true }, session)
+                              .changeRef(
+                                  sourceHead,
+                                  {
+                                      hidden: true,
+                                      archive: { reason: 'merged', by: landing.by, at: Date.now() }
+                                  },
+                                  session
+                              )
                               .catch((error) => {
                                   throw error instanceof WorkspaceError
                                       ? new MergeRefused(from.name + ' changed during the push.')
@@ -295,6 +302,7 @@ export async function landPush(
                         : null;
                     await landing.record?.(session, {
                         branch: from.key || 'main',
+                        event: 'GIT_MERGE_SLIDES_MERGED',
                         merged: true,
                         ...(archive ? { hidden: true } : {})
                     });

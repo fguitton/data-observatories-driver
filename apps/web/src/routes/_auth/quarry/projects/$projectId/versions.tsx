@@ -181,7 +181,7 @@ function History({ projectId }: { projectId: string }) {
     const against = new Map((divergence.data ?? []).map((d) => [d.key, d]));
     const all = branches.data ?? [];
     const [showArchived, setShowArchived] = useState(false);
-    const current = all.find((b) => b.key === (branch ?? '')) ?? all[0];
+    const current = all.find((b) => b.key === (branch ?? ''));
     // Merged and archived experiments stay out of the way until asked for (decision 15).
     const rows = all.filter((b) => showArchived || !b.archived || b.key === current?.key);
     const archivedCount = all.filter((b) => b.archived).length;
@@ -314,6 +314,17 @@ function History({ projectId }: { projectId: string }) {
                                                         (v.workspaceBranch ?? '') === b.key
                                                 )
                                             )}
+                                            {b.archiveReview && (
+                                                <span className="block">
+                                                    If unused and unchanged, this experiment may be
+                                                    archived after{' '}
+                                                    <DateDisplay
+                                                        value={b.archiveReview}
+                                                        fallback=""
+                                                    />
+                                                    . Open it to keep working.
+                                                </span>
+                                            )}
                                         </span>
                                     </button>
                                 </li>
@@ -332,6 +343,12 @@ function History({ projectId }: { projectId: string }) {
                     )}
                 </div>
                 <div className="min-w-0">
+                    {branch && branches.isSuccess && !current && (
+                        <ErrorNotice
+                            title="Experiment unavailable"
+                            body="Select an experiment or main to see its history."
+                        />
+                    )}
                     {current && (
                         <BranchHistory
                             key={current.key}
@@ -369,6 +386,7 @@ type Deployment = ReturnType<typeof deploymentOverview<Awaited<ReturnType<typeof
 
 /** Releases on top (decision 61): each format's release, with Preview, Publish and Unpublish. */
 function Releases({ projectId }: { projectId: string }) {
+    const { branch } = Route.useSearch();
     const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
     const { data: user } = useSuspenseQuery(authQueryOptions());
     const mayPublish = useMayPublish();
@@ -535,6 +553,7 @@ function Releases({ projectId }: { projectId: string }) {
             </ul>
             {publishing && (
                 <PublishDialog
+                    branch={branch}
                     projectId={projectId}
                     stageId={publishing}
                     initialRelease={releaseTarget}
@@ -600,7 +619,7 @@ function FixRelease({
                 params: {
                     projectId,
                     commitId,
-                    slideId: version.content.slides[0]?.id ?? 'default'
+                    slideId: version.firstSlideId ?? 'default'
                 },
                 search: { mode: 'slides' }
             });
@@ -729,7 +748,7 @@ function BranchHistory({
                 'Started an experiment from ' + versionName(version) + '. Main is unchanged.'
             );
             void queryClient.invalidateQueries({ queryKey: ['workspace-branches', projectId] });
-            const slideId = version.content.slides[0]?.id ?? 'default';
+            const slideId = version.firstSlideId ?? 'default';
             void navigate({
                 to: '/quarry/editor/$projectId/$commitId/$slideId',
                 params: { projectId, commitId, slideId },
@@ -819,6 +838,17 @@ function BranchHistory({
                         : 'Ask the experiment creator or project owner to restore it.'}
                 </p>
             )}
+            {branch.archived && branch.archiveTime && (
+                <p className="text-sm text-text-2">
+                    {branch.archiveReason === 'merged'
+                        ? 'Archived after merge'
+                        : branch.archiveReason === 'idle'
+                          ? 'Archived after 30 days without activity'
+                          : 'Archived'}
+                    {branch.archivedBy ? ' by ' + branch.archivedBy : ''} ·{' '}
+                    <DateDisplay value={branch.archiveTime} fallback="" />
+                </p>
+            )}
             {branch.reopenedFrom && <p>Reopened from main at version {branch.reopenedFrom}</p>}
             {branch.description && <p>{branch.description}</p>}
             {branch.creator && <p className="text-sm text-text-2">Started by {branch.creator}</p>}
@@ -874,7 +904,7 @@ function BranchHistory({
                                     )}
                                 </span>
                                 <span className="block text-text-2">
-                                    {v.authorEmail ?? 'Someone'} ·{' '}
+                                    {v.authorName ?? v.authorEmail ?? 'Someone'} ·{' '}
                                     <DateDisplay value={v.updatedAt ?? v.createdAt} fallback="-" />
                                     {v.legacyNumber &&
                                         v.legacyNumber !== v.number &&

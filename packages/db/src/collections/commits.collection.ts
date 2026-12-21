@@ -276,6 +276,70 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         return this.find({ projectId: new OID(projectId), stageId }, options);
     }
 
+    /** Timeline rows contain metadata only. Compare the current working copies with their
+     * parents in bounded batches, using the same compatibility view as the editor. */
+    async historySummaries(projectId: string, stageId: string) {
+        const filter = {
+            ...this.supportedSchema,
+            projectId: new OID(projectId),
+            stageId,
+            isAutoSave: { $ne: true }
+        };
+        type Summary = Omit<PublicDoc<CommitDocument>, 'content'> & {
+            firstSlideId?: string;
+            draftChanged?: boolean;
+        };
+        const rows = await this.raw
+            .find<Summary>(filter, {
+                sort: { createdAt: -1, _id: -1 },
+                projection: {
+                    _id: 0,
+                    id: { $toString: '$_id' },
+                    projectId: { $toString: '$projectId' },
+                    stageId: 1,
+                    parentId: { $toString: '$parentId' },
+                    mergeParentId: { $toString: '$mergeParentId' },
+                    versionId: 1,
+                    workspaceBranch: 1,
+                    authorEmail: 1,
+                    message: 1,
+                    isMutableHead: 1,
+                    isAutoSave: 1,
+                    releaseNumber: 1,
+                    createdAt: 1,
+                    updatedAt: 1,
+                    firstSlideId: { $arrayElemAt: ['$content.slides.id', 0] }
+                }
+            })
+            .toArray();
+        const active = rows.filter((row) => row.isMutableHead);
+        for (let i = 0; i < active.length; i += 4) {
+            const chunk = active.slice(i, i + 4);
+            const ids = [
+                ...new Set(
+                    chunk.flatMap((row) => (row.parentId ? [row.id, row.parentId] : [row.id]))
+                )
+            ];
+            const bodies = new Map<string, Document>();
+            for await (const doc of this.raw.find(
+                { ...filter, _id: { $in: ids.map((id) => new OID(id)) } },
+                { projection: { content: 1, parentId: 1, isMutableHead: 1 } }
+            )) {
+                bodies.set(String(doc._id), projectSlides(doc));
+            }
+            for (const row of chunk) {
+                const draft = bodies.get(row.id),
+                    parent = row.parentId ? bodies.get(row.parentId) : undefined;
+                row.draftChanged =
+                    !draft ||
+                    !parent ||
+                    !!parent.isMutableHead ||
+                    String(draft.parentId) !== row.parentId ||
+                    JSON.stringify(draft.content.slides) !== JSON.stringify(parent.content.slides);
+            }
+        }
+        return rows;
+    }
     /** A comparison traverses identifiers, never an entire presentation per generation. */
     async snapshotGraph(project: string, stage: string) {
         const rows = await this.raw

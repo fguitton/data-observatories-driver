@@ -479,6 +479,10 @@ Run the normal Linux acceptance script with `VIZZY_COLD_CYCLES=10` to repeat wor
 
 ## Reviewing a publication
 
+Check the presentation and experiment in the Studio bar. Overview, Versions, Settings and editing links retain the experiment. If it is unavailable, choose an open experiment or return to main. Versions loads history summaries. Preview loads the selected saved slides separately.
+
+When a newer eligible version exists on the selected experiment, the publication dialog suggests the newest one. To roll back or use a version from a different experiment, select it explicitly. Review the version number, source and affected displays before confirming.
+
 Check the current and proposed code and settings revisions, task list, service changes, pauses and incompatible state before confirming. A bound task can continue on an older revision while a qualifying wall remains bound. Publishing or withdrawing a stage does not move those walls. Changing the default stage changes the project-wide service source. The comparison reflects a snapshot. A conflicting stage change requires a fresh review.
 
 The isolated Linux browser suite also checks that a project owner on a second gateway can edit, reload and commit a draft, then another actor can build and test that commit. It compares the diagnostic panel and a narrow Runtime view against Chromium baselines. A staff pilot on a real project remains a separate acceptance step.
@@ -505,7 +509,7 @@ The Gallery can be ahead of main when a publisher releases a fix directly from a
 
 ### When an experiment disappears
 
-Use **Show archived** in Versions to find earlier experiments. Opening the same old version again reuses your open automatic experiment if it has no saved version of its own. An unused automatic experiment may be archived after 30 days. Renamed, restored and manually created experiments are excluded. Active visits, draft changes, saved versions, releases, open reviews, previews and bound displays protect the work. A daily check records the automatic archive in Activity. No files or slides are deleted.
+Use **Show archived** in Versions to find earlier experiments. Opening the same old version again reuses your open automatic experiment if it has no saved version of its own. After 23 days without a visit, Versions warns of the upcoming review. An unused automatic experiment may be archived after 30 days. The archive entry records who archived it and why when that information is available. Renamed, restored and manually created experiments are excluded. Active visits, draft changes, saved versions, releases, open reviews, previews and bound displays protect the work. A daily check records the automatic archive in Activity. No files or slides are deleted.
 
 Studio refreshes project history across gateways. If another editor merges or archives your branch, keep any pending local edits before switching to main. Reopening an archived experiment in Studio preserves its draft. A Git push can only reopen it when the base and work are unambiguous.
 

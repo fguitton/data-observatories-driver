@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { editLink, viewerCommit } from './studioLinks';
+import { editLink, viewerCommit, sameStudioDraft } from './studioLinks';
 
 const branch = 'a'.repeat(32);
 
@@ -76,4 +76,16 @@ test('a project viewer opens the format’s shared draft, else its release, else
     expect(viewerCommit(project, 'new')).toBeNull();
     // An archived format is not opened; the default one is.
     expect(viewerCommit(project, 'old')).toBe('draft-main');
+});
+
+test('a retained canvas never wins over an explicit experiment or format switch in Source', () => {
+    const main = { projectId: 'p', stageId: 'wide', isMutableHead: true };
+    expect(sameStudioDraft(main, 'p', 'wide')).toBe(true);
+    expect(sameStudioDraft(main, 'p', 'wide', branch)).toBe(false);
+    const copy = { ...main, workspaceBranch: branch };
+    expect(sameStudioDraft(copy, 'p', 'wide', branch)).toBe(true);
+    expect(sameStudioDraft(copy, 'p', 'wide')).toBe(false);
+    expect(sameStudioDraft(copy, 'p', 'dual', branch)).toBe(false);
+    expect(sameStudioDraft(copy, 'other', 'wide', branch)).toBe(false);
+    expect(sameStudioDraft({ ...main, isMutableHead: false }, 'p', 'wide')).toBe(false);
 });

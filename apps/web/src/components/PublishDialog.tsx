@@ -27,6 +27,7 @@ import { useActingAs } from '~/lib/signOut';
 import {
     buildRefusal,
     publishChoices,
+    publishSelection,
     includesRelease,
     releaseName,
     versionName,
@@ -38,7 +39,11 @@ import {
     $publishCustomRenderProject,
     $requestPublish
 } from '~/server/projects.fns';
-import { commitsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
+import {
+    commitQueryOptions,
+    commitsQueryOptions,
+    projectQueryOptions
+} from '~/server/projects.queries';
 
 import { showPublished } from './publishedToast';
 import { RelaunchNow } from './RelaunchNow';
@@ -58,6 +63,7 @@ export function useMayPublish() {
  * review, which pins their code.
  */
 export function PublishDialog({
+    branch,
     projectId,
     stageId,
     request,
@@ -66,6 +72,7 @@ export function PublishDialog({
 }: {
     projectId: string;
     stageId: string;
+    branch?: string;
     /** An *Ask to publish* request this was opened from: its version is chosen (row 8). */
     initialRelease?: string;
     request?: { from: string; versionId: string | null; version: string | null };
@@ -104,11 +111,11 @@ export function PublishDialog({
     const versions = commits && stage ? versionsOf(commits, stage) : [];
     const published = versions.find((v) => v.id === stage?.publishedCommitId);
     const candidates = stage ? publishChoices(versions, stage) : [];
-    const shown = showAll ? candidates : candidates.slice(0, 6);
-    // A version that didn't build is listed but never chosen for you (VER-12).
-    const selected =
-        candidates.find((v) => v.id === chosen) ??
-        (chosen ? undefined : (candidates.find((v) => !buildRefusal(v)) ?? candidates[0]));
+    const selected = publishSelection(candidates, branch, chosen, published);
+    const shown =
+        showAll || (selected && !candidates.slice(0, 6).includes(selected))
+            ? candidates
+            : candidates.slice(0, 6);
     const custom = !!project.customRenderUrl;
     const refusal = selected && !custom ? buildRefusal(selected) : null;
     if (!stage) return null;
@@ -241,6 +248,12 @@ export function PublishDialog({
                                     ) : (
                                         <fieldset className="flex flex-col gap-1" disabled={acting}>
                                             <legend className="mb-1 font-medium">Version</legend>
+                                            {!chosen && !selected && (
+                                                <p className="text-text-2">
+                                                    Choose a saved version to publish. Check the
+                                                    branch name before continuing.
+                                                </p>
+                                            )}
                                             {chosen && !selected && (
                                                 <p role="alert">
                                                     This selection is no longer available. Choose a
@@ -578,6 +591,35 @@ function SlidesPreview({
         queryFn: () => loadPublicationImpact(projectId, stage.id, 'publish', expected, primary),
         retry: false
     });
+    const snapshot = useQuery(commitQueryOptions(version.id));
+    if (
+        !snapshot.data ||
+        snapshot.data.projectId !== projectId ||
+        snapshot.data.stageId !== stage.id ||
+        snapshot.data.isMutableHead ||
+        snapshot.data.isAutoSave
+    ) {
+        return (
+            <>
+                <DialogBody>
+                    {snapshot.isPending ? (
+                        'Loading saved slides…'
+                    ) : (
+                        <ErrorNotice
+                            title="Couldn’t load this saved version"
+                            body="Go back and choose another version or retry."
+                        />
+                    )}
+                </DialogBody>
+                <DialogFooter>
+                    <Button variant="outline" onClick={onBack}>
+                        Back
+                    </Button>
+                </DialogFooter>
+            </>
+        );
+    }
+    const content = snapshot.data.content;
     const name = versionName(version);
     return (
         <>
@@ -587,7 +629,7 @@ function SlidesPreview({
                     <ComposedPreview
                         select={() => {}}
                         plan={{
-                            content: version.content,
+                            content,
                             commit: version.id,
                             artifact: '',
                             programs: []
@@ -599,7 +641,7 @@ function SlidesPreview({
                 <div className="flex min-w-0 flex-col gap-3 text-sm">
                     <CheckList
                         checks={publishChecks({
-                            slides: version.content.slides.length,
+                            slides: content.slides.length,
                             programs: null
                         })}
                     />

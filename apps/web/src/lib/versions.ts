@@ -3,7 +3,10 @@ import type { CommitDocument, ProjectStage, VersionBuild } from '@repo/db/docume
 
 import { divergence } from './versionGraph';
 
-export type Commit = PublicDoc<CommitDocument> & {
+export type Commit = Omit<PublicDoc<CommitDocument>, 'content'> & {
+    content?: CommitDocument['content'];
+    firstSlideId?: string;
+    draftChanged?: boolean;
     versionNumber?: number;
     legacyNumber?: number;
     settingsRecorded?: boolean;
@@ -36,8 +39,9 @@ export type Version = Commit & {
  * Whether a working copy holds edits its last saved version does not. Two gateways can write at the same timestamp.
  */
 function differs(head: Commit, byId: Map<string, Commit>) {
+    if (head.draftChanged !== undefined) return head.draftChanged;
     const parent = head.parentId ? byId.get(head.parentId) : undefined;
-    if (!parent || parent.isMutableHead || parent.isAutoSave) return true;
+    if (!parent?.content || !head.content || parent.isMutableHead || parent.isAutoSave) return true;
     return JSON.stringify(head.content.slides) !== JSON.stringify(parent.content.slides);
 }
 
@@ -167,4 +171,23 @@ export function includesRelease(
     if (!tip) return null;
     const split = divergence(commits, tip, release);
     return split.known ? split.ahead === 0 : null;
+}
+
+/** Never preselect another experiment's work, or a rollback, on behalf of a publisher. */
+export function publishSelection(
+    candidates: Version[],
+    branch: string | undefined,
+    chosen: string | undefined,
+    current?: Version
+) {
+    if (chosen) return candidates.find((v) => v.id === chosen);
+    return candidates
+        .filter(
+            (v) =>
+                (v.workspaceBranch ?? '') === (branch ?? '') &&
+                !buildRefusal(v) &&
+                !v.sourceArchived &&
+                (!current?.number || (v.number ?? 0) > current.number)
+        )
+        .sort((a, b) => (b.number ?? 0) - (a.number ?? 0))[0];
 }

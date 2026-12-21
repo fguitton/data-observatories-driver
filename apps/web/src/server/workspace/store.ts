@@ -54,6 +54,7 @@ export type ExperimentOrigin = {
 export type Head = {
     lastVisit?: number;
     idleArchive?: number;
+    lastArchive?: { reason: 'manual' | 'merged'; by: string; at: number };
     origin?: ExperimentOrigin;
     moves?: { from: string; to: string }[];
     lastPush?: { by: string; commit: string; version: number; slides?: PushedSlides };
@@ -153,15 +154,24 @@ export function repository(
         if (data.length > 10000000) throw new WorkspaceError('Object exceeds 10 MB', 413);
         // Record the allocation before writing any pack bytes. A failed CAS or a
         // crashed process may leave an object without any reachable ref.
-        if (git && db.gitReceipts)
-            await db.gitReceipts.updateOne(
-                { _id: id + ':' + hash, schema: 1 },
-                {
-                    $set: { project: id, kind: git, bytes: data.length },
-                    $currentDate: { written: true }
-                },
-                { upsert: true, ...majority }
-            );
+        if (git && db.gitReceipts) {
+            const filter = { _id: id + ':' + hash, schema: 1 as const };
+            const receipt = {
+                $set: { project: id, kind: git, bytes: data.length },
+                $currentDate: { written: true as const }
+            };
+            try {
+                await db.gitReceipts.updateOne(filter, receipt, { upsert: true, ...majority });
+            } catch (error) {
+                // Two gateways can prepare the same pack concurrently. Recheck the
+                // schema instead of overwriting a newer receipt on a duplicate key.
+                if (
+                    (error as { code?: number }).code !== 11000 ||
+                    !(await db.gitReceipts.updateOne(filter, receipt, majority)).matchedCount
+                )
+                    throw error;
+            }
+        }
         if (storage) await storage.put(key, new Blob([new Uint8Array(data)]));
         else
             await db.objects.updateOne(
@@ -403,6 +413,9 @@ export function repository(
                         description: 1,
                         reopened: 1,
                         origin: 1,
+                        lastVisit: 1,
+                        idleArchive: 1,
+                        lastArchive: 1,
                         gitHidden: 1
                     },
                     readConcern: { level: 'majority' }
@@ -415,6 +428,9 @@ export function repository(
                 key,
                 gitHidden: row.gitHidden,
                 origin: row.origin,
+                lastVisit: row.lastVisit,
+                idleArchive: row.idleArchive,
+                lastArchive: row.lastArchive,
                 description: row.description,
                 reopened: row.reopened,
                 name: row.refName ?? (key ? 'legacy-' + key : 'main'),
@@ -515,7 +531,9 @@ export function repository(
     }
     async function changeRef(
         base: Head,
-        change: { name: string; description?: string } | { hidden: boolean },
+        change:
+            | { name: string; description?: string }
+            | { hidden: boolean; archive?: Head['lastArchive'] },
         session: ClientSession
     ) {
         if (!branch || !base.refName || base._id !== headId)
@@ -536,7 +554,12 @@ export function repository(
             ...base,
             refName: name,
             ...('description' in change ? { description: change.description } : {}),
-            ...('hidden' in change ? { gitHidden: change.hidden } : {}),
+            ...('hidden' in change
+                ? {
+                      gitHidden: change.hidden,
+                      ...(change.hidden && change.archive ? { lastArchive: change.archive } : {})
+                  }
+                : {}),
             version: base.version + 1
         };
         const result = await db.heads.updateOne(
@@ -546,7 +569,14 @@ export function repository(
                     refName: name,
                     version: next.version,
                     ...('description' in change ? { description: change.description } : {}),
-                    ...('hidden' in change ? { gitHidden: change.hidden } : {})
+                    ...('hidden' in change
+                        ? {
+                              gitHidden: change.hidden,
+                              ...(change.hidden && change.archive
+                                  ? { lastArchive: change.archive }
+                                  : {})
+                          }
+                        : {})
                 }
             },
             { session }

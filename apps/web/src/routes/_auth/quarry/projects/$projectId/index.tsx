@@ -51,8 +51,9 @@ function Overview() {
     const commits = useQuery(commitsQueryOptions(projectId, stageId));
     const versions = commits.data ? versionsOf(commits.data, stage) : [];
     const release = versions.find((v) => v.id === stage.publishedCommitId);
-    const draft = versions.find((v) => v.working && !v.workspaceBranch);
+    const draft = versions.find((v) => v.working && (v.workspaceBranch ?? '') === (branch ?? ''));
 
+    const mode = lastEditMode(projectId);
     const releaseLine = !stage.publishedCommitId
         ? 'No release yet'
         : project.customRenderUrl || !release
@@ -81,14 +82,20 @@ function Overview() {
                             nativeButton={false}
                             render={
                                 <Link
-                                    {...editLink(projectId, lastEditMode(projectId), {
+                                    {...editLink(projectId, mode, {
                                         branch,
                                         format: stageId
                                     })}
                                 />
                             }
                         >
-                            {draft?.updatedAt ? 'Continue editing slides' : 'Edit slides'}
+                            {mode === 'source'
+                                ? 'Edit source'
+                                : mode === 'split'
+                                  ? 'Edit slides and source'
+                                  : draft?.updatedAt
+                                    ? 'Continue editing slides'
+                                    : 'Edit slides'}
                         </Button>
                     ) : (
                         // A project viewer looks at the slides in a read-only editor (decision 100).
@@ -121,6 +128,7 @@ function Overview() {
                                     <Link
                                         to="/quarry/projects/$projectId/versions"
                                         params={{ projectId }}
+                                        search={(old) => ({ branch: old.branch })}
                                         className="hover:text-text"
                                     >
                                         See all versions
@@ -129,6 +137,7 @@ function Overview() {
                                         <Link
                                             to="/quarry/projects/$projectId/audits"
                                             params={{ projectId }}
+                                            search={(old) => ({ branch: old.branch })}
                                             className="hover:text-text"
                                         >
                                             Activity
@@ -192,6 +201,7 @@ function ReadOnlyDetails({
                         <Link
                             to="/quarry/projects/$projectId/settings"
                             params={{ projectId }}
+                            search={(old) => ({ branch: old.branch })}
                             hash="details"
                             className="hover:text-text"
                         >
@@ -262,6 +272,7 @@ function Presentations({
  */
 function NeedsAttention({ projectId, stageId }: { projectId: string; stageId: string }) {
     const { data: user } = useSuspenseQuery(authQueryOptions());
+    const { branch } = Route.useSearch();
     const mayPublish = useMayPublish();
     const [publishing, setPublishing] = useState(false);
     const { data, error } = useQuery({
@@ -297,6 +308,7 @@ function NeedsAttention({ projectId, stageId }: { projectId: string; stageId: st
                                   <Link
                                       to="/quarry/projects/$projectId/media"
                                       params={{ projectId }}
+                                      search={(old) => ({ branch: old.branch })}
                                   />
                               }
                           >
@@ -330,7 +342,11 @@ function NeedsAttention({ projectId, stageId }: { projectId: string; stageId: st
                     size="sm"
                     nativeButton={false}
                     render={
-                        <Link to="/quarry/projects/$projectId/versions" params={{ projectId }} />
+                        <Link
+                            to="/quarry/projects/$projectId/versions"
+                            params={{ projectId }}
+                            search={(old) => ({ branch: old.branch })}
+                        />
                     }
                 >
                     Open Versions
@@ -360,6 +376,7 @@ function NeedsAttention({ projectId, stageId }: { projectId: string; stageId: st
                                     <Link
                                         to="/quarry/projects/$projectId/run"
                                         params={{ projectId }}
+                                        search={(old) => ({ branch: old.branch })}
                                         className="underline hover:text-text"
                                     >
                                         Server code
@@ -400,6 +417,7 @@ function NeedsAttention({ projectId, stageId }: { projectId: string; stageId: st
             )}
             {publishing && (
                 <PublishDialog
+                    branch={branch}
                     projectId={projectId}
                     stageId={stageId}
                     onClose={() => setPublishing(false)}

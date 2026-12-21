@@ -662,7 +662,14 @@ export async function mergeIntoMain(
                                 : null;
                         // Merged experiments are archived, not deleted (decision 15), whoever
                         // merged; Show archived brings them back.
-                        await branch.changeRef(branchCode, { hidden: true }, session);
+                        await branch.changeRef(
+                            branchCode,
+                            {
+                                hidden: true,
+                                archive: { reason: 'merged', by: actor, at: Date.now() }
+                            },
+                            session
+                        );
                         // The merge is the next version on main, slides and code together.
                         await deps.versions.stage(session, versionId, {
                             projectId: project.id,

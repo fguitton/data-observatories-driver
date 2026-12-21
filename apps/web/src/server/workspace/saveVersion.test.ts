@@ -790,3 +790,95 @@ test.skipIf(!uri)('compare the first code commit to a slides-only version', asyn
         });
     })
 );
+
+test.skipIf(!uri)(
+    'independent gateways saving the same shared draft allocate one version and leave later edits in the draft',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            const second = await MongoClient.connect(uri!);
+            try {
+                const other = second.db(db.databaseName);
+                const remote: MergeDeps = {
+                    ...t.deps,
+                    workspace: workspaceCollections<WorkspaceDocuments>(other),
+                    commits: new CommitsCollection(other),
+                    versions: new VersionsCollection(other)
+                };
+                await t.edit('wide', [slide('intro', 'Together')]);
+                const input = {
+                    project: t.info,
+                    branch: '',
+                    message: 'Capture',
+                    reportUnchanged: true
+                };
+                const compete = async (deps: MergeDeps, actor: string) => {
+                    try {
+                        return await saveVersion(deps, { ...input, actor });
+                    } catch (error) {
+                        if (!(error instanceof WorkspaceError) || error.status !== 409) throw error;
+                        expect(error.message).toMatch(
+                            /working copies changed|No changes since version 2/
+                        );
+                        return null;
+                    }
+                };
+                const results = await Promise.all([
+                    compete(t.deps, 'one@example.test'),
+                    compete(remote, 'two@example.test')
+                ]);
+                const saved = results.filter((result) => result !== null);
+                expect(saved).toHaveLength(1);
+                expect(await t.versions.count()).toBe(2);
+                const wide = saved[0]!.snapshots.find((row) => row.stageId === 'wide')!;
+                await t.edit('wide', [slide('intro', 'Later')]);
+                expect(
+                    (await new CommitsCollection(other).findById(wide.commitId))?.content.slides[0]
+                        .name
+                ).toBe('Together');
+                expect(
+                    (await new CommitsCollection(other).findById(t.heads.wide))?.content.slides[0]
+                        .name
+                ).toBe('Later');
+                expect((await t.save('After'))?.snapshots).toHaveLength(2);
+                expect(await t.versions.count()).toBe(3);
+            } finally {
+                await second.close();
+            }
+        }),
+    30000
+);
+
+test.skipIf(!uri)(
+    'format history lists metadata and evaluates working copies without returning slide content',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            const history = () => t.commits.historySummaries(t.info.id, 'wide');
+            const first = await history();
+            expect(first.find((v) => v.isMutableHead)?.draftChanged).toBe(false);
+            await t.edit('wide', [slide('only', 'Draft')]);
+            const working = await history();
+            expect(working.find((v) => v.isMutableHead)).toMatchObject({
+                firstSlideId: 'only',
+                draftChanged: true
+            });
+            const saved = await t.save('Summary test');
+            const after = await history();
+            expect(after.find((v) => v.isMutableHead)?.draftChanged).toBe(false);
+            expect(after.find((v) => v.versionId === saved?.id)).toMatchObject({
+                firstSlideId: 'only',
+                message: 'Summary test',
+                projectId: t.info.id
+            });
+            expect(
+                after.every(
+                    (row) =>
+                        !('content' in row) &&
+                        !('canvasHistory' in row) &&
+                        !('_id' in row) &&
+                        row.stageId === 'wide'
+                )
+            ).toBe(true);
+        })
+);

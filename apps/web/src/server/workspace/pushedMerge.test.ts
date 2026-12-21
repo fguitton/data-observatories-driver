@@ -319,8 +319,13 @@ test.skipIf(!uri)(
                 sourceCommit: merge,
                 build: { status: 'passed' }
             });
-            expect((await a.repo.head()).gitHidden).toBe(true);
-            expect(t.audits).toEqual([{ branch: a.key, merged: true, hidden: true }]);
+            expect(await a.repo.head()).toMatchObject({
+                gitHidden: true,
+                lastArchive: { reason: 'merged', by: 'dev@example.test', at: expect.any(Number) }
+            });
+            expect(t.audits).toEqual([
+                { branch: a.key, event: 'GIT_MERGE_SLIDES_MERGED', merged: true, hidden: true }
+            ]);
         })
 );
 
@@ -405,7 +410,9 @@ test.skipIf(!uri)(
             });
             expect((await t.main.head()).gitHidden).toBeFalsy();
             expect(pushed.gitHidden).toBeFalsy();
-            expect(t.audits).toEqual([{ branch: 'main', merged: true }]);
+            expect(t.audits).toEqual([
+                { branch: 'main', event: 'GIT_MERGE_SLIDES_MERGED', merged: true }
+            ]);
         })
 );
 

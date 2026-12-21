@@ -48,6 +48,7 @@ function BackLink({ projectId }: { projectId: string }) {
         <Link
             to="/quarry/projects/$projectId"
             params={{ projectId }}
+            search={(old) => ({ branch: old.branch })}
             className="mb-4 inline-flex items-center gap-1.5 text-text-2 hover:text-text"
         >
             <ArrowLeftIcon className="size-4" aria-hidden />

@@ -70,3 +70,26 @@ export function viewerCommit(
         stages[0];
     return stage?.headCommitId ?? stage?.publishedCommitId ?? null;
 }
+
+/** Source can keep a canvas alive. Its commit address is usable only in that exact editor context. */
+export function sameStudioDraft(
+    copy:
+        | {
+              projectId: string;
+              stageId?: string;
+              workspaceBranch?: string | null;
+              isMutableHead?: boolean;
+          }
+        | null
+        | undefined,
+    project: string,
+    format: string,
+    branch?: string
+) {
+    return (
+        !!copy?.isMutableHead &&
+        copy.projectId === project &&
+        copy.stageId === format &&
+        (copy.workspaceBranch ?? '') === (branch ?? '')
+    );
+}

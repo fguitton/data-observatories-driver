@@ -622,7 +622,38 @@ async function handleRequest(
         if (method === 'GET' && path === 'branches') {
             const sources = await dbCol.versions.latestSources(id);
             const rows = (await repo.refs()).map(
-                ({ key, name, commit, dirty, gitHidden, origin, description, reopened }) => ({
+                ({
+                    key,
+                    name,
+                    commit,
+                    dirty,
+                    gitHidden,
+                    origin,
+                    description,
+                    reopened,
+                    version,
+                    lastVisit,
+                    lastArchive,
+                    idleArchive
+                }) => ({
+                    ...(gitHidden && lastArchive
+                        ? {
+                              archivedBy: lastArchive.by,
+                              archiveReason: lastArchive.reason,
+                              archiveTime: lastArchive.at
+                          }
+                        : gitHidden && idleArchive
+                          ? { archiveReason: 'idle', archiveTime: idleArchive }
+                          : {}),
+                    ...(origin?.automatic &&
+                    origin.via === 'studio' &&
+                    !gitHidden &&
+                    version === 1 &&
+                    !dirty &&
+                    !sources.changed.has(key ?? '') &&
+                    Math.max(origin.at, lastVisit ?? 0) <= Date.now() - 23 * 86400000
+                        ? { archiveReview: Math.max(origin.at, lastVisit ?? 0) + 30 * 86400000 }
+                        : {}),
                     reopenedFrom: reopened?.number,
                     description,
                     mayManage: !!key && manages(origin?.by),
@@ -1150,7 +1181,11 @@ async function handleRequest(
                         actor: actor.email,
                         author: await author(),
                         record: (session) =>
-                            audit.record(session, { branch: branch[1], merged: true })
+                            audit.record(session, {
+                                event: 'BRANCH_MERGED',
+                                branch: branch[1],
+                                merged: true
+                            })
                     });
                     (await import('./studioBus')).projectUpdate(id, {
                         kind: 'merged',
@@ -1203,7 +1238,8 @@ async function handleRequest(
                     actor: actor.email,
                     author: await author(),
                     message: input.message,
-                    record: (session) => audit.record(session, { branch: key })
+                    record: (session) =>
+                        audit.record(session, { event: 'VERSION_SAVED', branch: key })
                 });
                 if (!saved) throw new NoChanges();
                 if (saved.code)
@@ -1321,9 +1357,25 @@ async function handleRequest(
                     {
                         branch: branch[1],
                         previous: base.refName ?? '',
+                        event:
+                            'hidden' in change
+                                ? change.hidden
+                                    ? 'BRANCH_ARCHIVED'
+                                    : 'BRANCH_RESTORED'
+                                : 'BRANCH_RENAMED',
                         ...('name' in change ? { name: change.name } : { hidden: change.hidden })
                     },
-                    (session) => repo.changeRef(base, change, session)
+                    (session) =>
+                        repo.changeRef(
+                            base,
+                            'hidden' in change && change.hidden
+                                ? {
+                                      ...change,
+                                      archive: { reason: 'manual', by: actor.email, at: Date.now() }
+                                  }
+                                : change,
+                            session
+                        )
                 );
                 (await import('./studioBus')).announce(next._id, {
                     type: 'change',

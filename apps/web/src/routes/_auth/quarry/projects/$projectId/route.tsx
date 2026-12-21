@@ -1,12 +1,14 @@
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Outlet, useMatches, useNavigate } from '@tanstack/react-router';
 
 import { ProjectUnavailable } from '~/components/ProjectUnavailable';
-import { StudioShell, type StudioPage } from '~/components/StudioShell';
+import { StudioShell, useStudioFormat, type StudioPage } from '~/components/StudioShell';
 import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 import { sourceSearch } from '~/lib/sourceRequest';
+import { sameStudioDraft } from '~/lib/studioLinks';
 import { z } from '~/lib/zod';
-import { projectQueryOptions } from '~/server/projects.queries';
+import { commitQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 
 export const Route = createFileRoute('/_auth/quarry/projects/$projectId')({
     validateSearch: z.object({
@@ -60,8 +62,15 @@ function ProjectLayout() {
             : null
     );
     const [commit, slide] = kept?.split('/') ?? [];
+    const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
+    const format = useStudioFormat(project);
+    const { data: copy } = useQuery({ ...commitQueryOptions(commit ?? ''), enabled: false });
     const editing =
-        source && commit && slide && EditorEngine.getInstance().holds(projectId, commit)
+        source &&
+        commit &&
+        slide &&
+        sameStudioDraft(copy, projectId, format, branch) &&
+        EditorEngine.getInstance().holds(projectId, commit)
             ? { commit, slide }
             : undefined;
     return (
