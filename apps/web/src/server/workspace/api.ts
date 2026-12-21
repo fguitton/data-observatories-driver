@@ -820,7 +820,7 @@ async function handleRequest(
             if (path === 'run/logs') {
                 const path = z
                     .string()
-                    .regex(/^server\/(?:services|tasks)\/[A-Za-z][A-Za-z0-9_-]*\.ts$/)
+                    .regex(/^(?:server\/services|tasks)\/[A-Za-z][A-Za-z0-9_-]*\.ts$/)
                     .parse(new URL(request.url).searchParams.get('path'));
                 return json(
                     await (

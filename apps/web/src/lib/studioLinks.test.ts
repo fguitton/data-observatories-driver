@@ -34,13 +34,13 @@ describe('editLink', () => {
         });
     });
 
-    test('Source keeps only the branch', () => {
+    test('Source keeps the branch, format and slide without pinning a stale working copy', () => {
         expect(
             editLink('p', 'source', { branch, format: 'lab', commit: 'c1', slide: 's2' })
         ).toEqual({
             to: '/quarry/projects/$projectId/source',
             params: { projectId: 'p' },
-            search: { branch }
+            search: { branch, returnFormat: 'lab', returnSlide: 's2' }
         });
     });
 
@@ -53,6 +53,7 @@ describe('editLink', () => {
         });
         expect(editLink('p', 'source', place, entry).search).toEqual({
             branch: undefined,
+            returnSlide: 's2',
             entry: 'element/Welcome'
         });
         expect(editLink('p', 'slides', place, entry).search).toEqual({ mode: 'slides' });
@@ -88,4 +89,28 @@ test('a retained canvas never wins over an explicit experiment or format switch 
     expect(sameStudioDraft(copy, 'p', 'dual', branch)).toBe(false);
     expect(sameStudioDraft(copy, 'other', 'wide', branch)).toBe(false);
     expect(sameStudioDraft({ ...main, isMutableHead: false }, 'p', 'wide')).toBe(false);
+});
+
+test('round trip keeps the exact layer and slide even when two layers use the same program', () => {
+    const place = {
+        format: 'lab',
+        branch,
+        slide: 'second',
+        focusLayer: '22',
+        focusEntry: 'element/Meter'
+    };
+    expect(editLink('p', 'source', place, { entry: place.focusEntry }).search).toMatchObject({
+        branch,
+        returnFormat: 'lab',
+        returnSlide: 'second',
+        focusLayer: '22',
+        focusEntry: place.focusEntry
+    });
+    expect(editLink('p', 'slides', place).search).toMatchObject({
+        branch,
+        format: 'lab',
+        returnSlide: 'second',
+        focusLayer: '22',
+        focusEntry: place.focusEntry
+    });
 });

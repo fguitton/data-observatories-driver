@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import { sourceEntryOf, sourceFileOf, sourceRequestKey, sourceRequestOf } from './sourceRequest';
+import {
+    draftProblem,
+    sourceEntryOf,
+    sourceFileOf,
+    sourceRequestKey,
+    sourceRequestOf
+} from './sourceRequest';
 import type { LayerWithEditorState } from './types';
 
 const config = {
@@ -51,4 +57,18 @@ describe('Split source requests', () => {
         expect(sourceRequestOf({})).toBeNull();
         expect(sourceRequestKey({ entry: 'element/Welcome' })).toBe('entry:element/Welcome');
     });
+});
+
+test('compiler errors name only files still present on the selected branch', () => {
+    const files = [{ path: 'elements/Meter.tsx' }, { path: 'lib/value.ts' }];
+    expect(draftProblem('elements/Meter.tsx code:lib/value.ts:17:2 error', files)).toEqual({
+        entry: 'elements/Meter.tsx',
+        file: 'lib/value.ts',
+        line: 17,
+        column: 2
+    });
+    expect(draftProblem('code:../secret:2:3 bad', files)).toBeUndefined();
+    expect(draftProblem('elements/Meter.tsx code:removed.ts:1:2 bad', files)?.file).toBe(
+        'elements/Meter.tsx'
+    );
 });

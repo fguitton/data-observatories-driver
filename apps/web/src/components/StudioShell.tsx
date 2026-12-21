@@ -418,6 +418,7 @@ export function StudioShell({
     branch = '',
     onBranch,
     editing,
+    returnTo,
     children
 }: {
     projectId: string;
@@ -436,7 +437,8 @@ export function StudioShell({
      * In the slide editor: the working copy and slide on screen, which Slides and Split keep, and
      * the selected live element's entry, whose file Split and Source open.
      */
-    editing?: { commit: string; slide: string; entry?: string | null };
+    returnTo?: Pick<EditPlace, 'slide' | 'focusLayer' | 'focusEntry'>;
+    editing?: { commit: string; slide: string; entry?: string | null; layer?: string };
     children: ReactNode;
 }) {
     const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
@@ -460,6 +462,10 @@ export function StudioShell({
     const place: EditPlace = {
         branch,
         format: stageId,
+        ...returnTo,
+        ...(editing?.entry && editing.layer
+            ? { focusLayer: editing.layer, focusEntry: editing.entry }
+            : {}),
         ...(editing && { commit: editing.commit, slide: editing.slide })
     };
     const code = editing?.entry ? { entry: editing.entry } : null;

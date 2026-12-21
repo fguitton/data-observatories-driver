@@ -112,10 +112,24 @@ test('live code survives a bad edit and follows two gateways without publishing'
         await expect(
             page.getByRole('link', { name: /Open this slide in the editor in a new tab/ })
         ).toBeVisible();
+        const pane = page.getByRole('region', { name: 'Draft preview' });
+        await pane.getByRole('button', { name: 'Adjacent screens' }).click();
+        await expect(pane.locator(frame)).toHaveCount(4);
+        const pair = pane.getByRole('button', { name: 'Controller', exact: true });
+        await pair.click();
+        await expect(
+            pane.frameLocator('iframe[title="controller/Project"]').getByText('Live controls')
+        ).toBeVisible();
+        await pair.click();
+        await pane.getByRole('button', { name: 'Adjacent screens' }).click();
+        await expect(pane.locator(frame)).toHaveCount(1);
         // The editing-mode switch's Source item links to the Source page.
         await expect(
             visual.getByLabel('Editing mode').getByText('Source', { exact: true })
-        ).toHaveAttribute('href', '/quarry/projects/' + id + '/source');
+        ).toHaveAttribute(
+            'href',
+            '/quarry/projects/' + id + '/source?returnFormat=main&returnSlide=' + slide
+        );
         await page.getByRole('button', { name: 'Show on display', exact: true }).click();
         await page.getByRole('button', { name: /Test Grid Wall/ }).click();
         await expect(second.getByText('Live · ' + wall)).toBeVisible({ timeout: 14000 });

@@ -34,12 +34,23 @@ export const Route = createFileRoute('/_auth/quarry/editor/$projectId/')({
         const commit = await $getCommit({ data: { id: headCommitId } });
         const slides = commit?.content?.slides ?? [];
         const last = commit ? lastSlide(projectId, commit.stageId) : null;
-        const slideId = slides.find((s) => s.id === last)?.id ?? slides[0]?.id ?? 'default';
+        const slideId =
+            slides.find((s) => s.id === search.returnSlide)?.id ??
+            slides.find((s) => s.id === last)?.id ??
+            slides[0]?.id ??
+            'default';
 
         throw redirect({
             to: '/quarry/editor/$projectId/$commitId/$slideId',
             params: { projectId, commitId: headCommitId, slideId },
-            search: { mode: canEditIn(project, context.user) ? search.mode : 'slides' }
+            search: {
+                focusLayer: search.focusLayer,
+                focusEntry: search.focusEntry,
+                file: search.file,
+                entry: search.entry,
+                create: search.create,
+                mode: canEditIn(project, context.user) ? search.mode : 'slides'
+            }
         });
     }
 });

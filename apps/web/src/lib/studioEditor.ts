@@ -1,6 +1,7 @@
 import type { CompletionContext, CompletionResult } from '@codemirror/autocomplete';
 import { javascriptLanguage } from '@codemirror/lang-javascript';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { linter } from '@codemirror/lint';
 import { Compartment, type Extension } from '@codemirror/state';
 import { EditorView, hoverTooltip } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
@@ -169,7 +170,7 @@ export function studioEditor(path: string) {
         for (const resolve of pending.values()) resolve(null);
         pending.clear();
     }
-    function request(kind: 'hover' | 'complete', text: string, pos: number) {
+    function request(kind: Hint['kind'], text: string, pos: number) {
         if (closed) return Promise.resolve(null);
         if (!worker) {
             worker = new Worker(new URL('./studioTypes.worker.ts', import.meta.url), {
@@ -189,6 +190,34 @@ export function studioEditor(path: string) {
     }
     if (isScript(path)) {
         extensions.push(
+            linter(
+                async (view) => {
+                    const doc = view.state.doc;
+                    const result = await request('check', doc.toString(), 0);
+                    if (doc !== view.state.doc) return [];
+                    return (result?.issues ?? []).map(({ from, to, message, fix }) => ({
+                        from,
+                        to,
+                        message,
+                        severity: 'warning' as const,
+                        actions: fix
+                            ? [
+                                  {
+                                      name: fix.title,
+                                      apply: (target: EditorView) => {
+                                          if (target.state.doc === doc)
+                                              target.dispatch({
+                                                  changes: fix,
+                                                  userEvent: 'input.fix'
+                                              });
+                                      }
+                                  }
+                              ]
+                            : undefined
+                    }));
+                },
+                { delay: 550 }
+            ),
             javascriptLanguage.data.of({
                 autocomplete: async (ctx: CompletionContext): Promise<CompletionResult | null> => {
                     const token = ctx.matchBefore(/[\w$]*$/);

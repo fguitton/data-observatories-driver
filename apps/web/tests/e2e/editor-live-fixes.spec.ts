@@ -225,6 +225,18 @@ test('Edit source opens the element file from a fresh load and with the code pan
     await page.getByRole('button', { name: 'Edit source' }).click();
     await expectSourceOpen(page, 'ProbeTwo', 'probe-two-marker');
 
+    const mode = (name: string) =>
+        page.getByRole('group', { name: 'Editing mode' }).getByText(name, { exact: true }).click();
+    const editorAddress = new URL(page.url()).pathname;
+    await mode('Source');
+    await expect(page).toHaveURL(/returnSlide=/);
+    expect(JSON.parse(new URL(page.url()).searchParams.get('focusLayer')!)).toBe('62');
+    await expectSourceOpen(page, 'ProbeTwo', 'probe-two-marker');
+    await mode('Side by side');
+    await expect(page).toHaveURL(/mode=split/);
+    expect(new URL(page.url()).pathname).toBe(editorAddress);
+    await expectSourceOpen(page, 'ProbeTwo', 'probe-two-marker');
+
     // Back to the first one, and the address names it on a fresh load too.
     await placeElement(page, 61, 'ProbeOne');
     await expectSourceOpen(page, 'ProbeOne', 'probe-one-marker');

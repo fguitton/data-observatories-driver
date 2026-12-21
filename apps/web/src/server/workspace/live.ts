@@ -182,7 +182,36 @@ export async function sessions(repo: Repository) {
         for (const slide of head.content.slides) {
             const program = screenProgramOf(slide.program);
             result.push({
+                format: stage.id,
                 commit: head.id,
+                footprints: slide.layers.flatMap((layer) => {
+                    if (
+                        layer.type !== 'web' ||
+                        typeof layer.url !== 'string' ||
+                        !layer.url.startsWith('vizzy:element/')
+                    )
+                        return [];
+                    const config = layer.config;
+                    if (
+                        !config ||
+                        typeof config !== 'object' ||
+                        Array.isArray(config) ||
+                        typeof config.width !== 'number' ||
+                        typeof config.height !== 'number' ||
+                        config.width <= 0 ||
+                        config.height <= 0
+                    )
+                        return [];
+                    return [
+                        {
+                            entry: layer.url.slice(6),
+                            layer: String(layer.numericId),
+                            width: config.width,
+                            height: config.height,
+                            parameters: layer.programValues
+                        }
+                    ];
+                }),
                 stage:
                     stage.name + (stage.headCommitId === head.id ? '' : ' · ' + head.id.slice(-6)),
                 layout: stage.layout,

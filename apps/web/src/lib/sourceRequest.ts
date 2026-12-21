@@ -11,6 +11,14 @@ const ENTRY = /^[a-z]+\/[^/]+$/;
  * once it has acted, so asking again for the same file opens it again.
  */
 export const sourceSearch = {
+    returnFormat: z.string().max(128).optional().catch(undefined),
+    returnSlide: z.string().max(256).optional().catch(undefined),
+    focusLayer: z
+        .string()
+        .regex(/^\d{1,16}$/)
+        .optional()
+        .catch(undefined),
+    focusEntry: z.string().max(256).regex(ENTRY).optional().catch(undefined),
     file: z.string().max(512).optional().catch(undefined),
     entry: z.string().max(256).regex(ENTRY).optional().catch(undefined),
     create: z.enum(['element']).optional().catch(undefined)
@@ -52,4 +60,19 @@ export function sourceFileOf(
     entry: string
 ): string | null {
     return entries.find((e) => e.kind + '/' + e.name === entry)?.path ?? null;
+}
+
+/** Only resolve a compiler location against the current branch's actual file list. */
+export function draftProblem(error: string | undefined, files: readonly { path: string }[]) {
+    if (!error) return;
+    const entry = files.find((f) => error.startsWith(f.path + ' '))?.path;
+    const match = /(?:^|\s)(?:code:)?([^\s:]+):(\d+):(\d+)\s/.exec(error);
+    const file = files.find((f) => f.path === match?.[1])?.path;
+    if (!entry && !file) return;
+    return {
+        entry,
+        file: file ?? entry!,
+        line: file ? Number(match![2]) : undefined,
+        column: file ? Number(match![3]) : undefined
+    };
 }

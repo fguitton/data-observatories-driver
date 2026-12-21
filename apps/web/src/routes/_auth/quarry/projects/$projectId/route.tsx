@@ -47,7 +47,7 @@ const PAGES: Record<string, StudioPage> = {
 /** Every project page sits in the Studio shell: the context bar and the project menu. */
 function ProjectLayout() {
     const { projectId } = Route.useParams();
-    const { branch } = Route.useSearch();
+    const { branch, returnFormat, returnSlide, focusLayer, focusEntry } = Route.useSearch();
     const navigate = useNavigate();
     // From the rendered match, not the location: a pending navigation must not move the menu.
     const page = useMatches({
@@ -63,12 +63,21 @@ function ProjectLayout() {
     );
     const [commit, slide] = kept?.split('/') ?? [];
     const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
-    const format = useStudioFormat(project);
+    const fallback = useStudioFormat(project);
+    const format =
+        source && project.stages.some((s) => !s.archivedAt && s.id === returnFormat)
+            ? returnFormat!
+            : fallback;
+    const origin =
+        source && format === returnFormat
+            ? { slide: returnSlide, focusLayer, focusEntry }
+            : undefined;
     const { data: copy } = useQuery({ ...commitQueryOptions(commit ?? ''), enabled: false });
     const editing =
         source &&
         commit &&
         slide &&
+        (!origin?.slide || origin.slide === slide) &&
         sameStudioDraft(copy, projectId, format, branch) &&
         EditorEngine.getInstance().holds(projectId, commit)
             ? { commit, slide }
@@ -79,6 +88,17 @@ function ProjectLayout() {
             current={PAGES[page] ?? 'overview'}
             mode={source ? 'source' : undefined}
             editing={editing}
+            format={format}
+            returnTo={origin}
+            onFormat={
+                source
+                    ? (stage) =>
+                          void navigate({
+                              to: '.',
+                              search: { branch, returnFormat: stage }
+                          } as never)
+                    : undefined
+            }
             branch={branch ?? ''}
             onBranch={(key) =>
                 source

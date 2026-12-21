@@ -98,7 +98,8 @@ export function People({ list }: { list: Collaborator[] }) {
 export function useLiveSessions(
     link: StudioLink | undefined,
     entry: string | undefined,
-    onSelect: (session?: Session) => void
+    onSelect: (session?: Session) => void,
+    origin?: { returnFormat?: string; returnSlide?: string }
 ) {
     const id = link?.source ?? '';
     const [selected, setSelected] = useState('');
@@ -110,6 +111,11 @@ export function useLiveSessions(
     });
     const active = link
         ? (data.find((s) => sessionKey(s) === selected) ??
+          data.find((s) => s.format === origin?.returnFormat && s.slide === origin?.returnSlide) ??
+          data.find(
+              (s) => s.format === origin?.returnFormat && entry && s.entries.includes(entry)
+          ) ??
+          data.find((s) => origin?.returnFormat && s.format === origin.returnFormat) ??
           data.find((s) => s.walls.length) ??
           data.find((s) => entry && s.entries.includes(entry)) ??
           data[0])
@@ -140,11 +146,13 @@ export function LiveSessionPicker({
     project,
     sessions,
     active,
-    onChoose
+    onChoose,
+    entry
 }: {
     project: string;
     sessions: Session[];
     active?: Session;
+    entry?: string;
     onChoose: (key: string) => void;
 }) {
     if (!active) return null;
@@ -160,6 +168,7 @@ export function LiveSessionPicker({
                 {sessions.map((s) => (
                     <option key={sessionKey(s)} value={sessionKey(s)}>
                         {s.stage} / {s.name}
+                        {entry && s.entries.includes(entry) ? ' · Used here' : ''}
                         {s.walls.length ? ' · Live' : ''}
                     </option>
                 ))}

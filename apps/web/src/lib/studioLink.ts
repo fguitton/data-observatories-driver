@@ -16,6 +16,14 @@ function encode(bytes: Uint8Array) {
 }
 type Result = Parameters<EditorEngine['onBindOverride']>[0];
 export type Session = {
+    format?: string;
+    footprints?: {
+        entry: string;
+        layer: string;
+        width: number;
+        height: number;
+        parameters?: Record<string, string | number | boolean>;
+    }[];
     layout: import('@repo/db/schema').StageLayout;
     commit: string;
     slide: string;

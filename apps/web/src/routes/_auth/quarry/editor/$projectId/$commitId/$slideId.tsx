@@ -184,13 +184,37 @@ function SlideEditorInner({
         selected ? sourceEntryOf(s.layers.get(Number(selected))) : null
     );
     useEffect(() => {
-        if (mode !== 'split' || !selectedEntry) return;
+        if (search.file || search.create || mode !== 'split' || !selectedEntry) return;
         void navigate({
             to: '.',
             search: (prev: Record<string, unknown>) => ({ ...prev, entry: selectedEntry }),
             replace: true
         } as never);
     }, [mode, selected, selectedEntry, navigate]);
+
+    // Resolve only against this working copy after hydration. IDs can be reused
+    // on another slide or after a merge, so also verify the entry name.
+    const loaded = useEditorStore(
+        (s) => !s.loading && s.commitId === commitId && s.activeSlideId === slideId
+    );
+    useEffect(() => {
+        if (!loaded || !search.focusLayer || !search.focusEntry || readOnly) return;
+        const state = useEditorStore.getState();
+        if (sourceEntryOf(state.layers.get(Number(search.focusLayer))) === search.focusEntry)
+            useEditorStore.setState({
+                selectedLayerIds: [search.focusLayer],
+                lastSelectedLayerId: search.focusLayer
+            });
+        void navigate({
+            to: '.',
+            search: (prev: Record<string, unknown>) => ({
+                ...prev,
+                focusEntry: undefined,
+                focusLayer: undefined
+            }),
+            replace: true
+        } as never);
+    }, [loaded, search.focusLayer, search.focusEntry, readOnly, navigate]);
 
     // Load project from commit DAG on mount (slideId only used for initial load)
     useEffect(() => {

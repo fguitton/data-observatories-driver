@@ -622,7 +622,7 @@ function Tasks({
                 id={id}
                 events={data.events}
                 name={logs}
-                path={logs && 'server/tasks/' + logs + '.ts'}
+                path={logs && 'tasks/' + logs + '.ts'}
                 onClose={() => setLogs(undefined)}
             />
         </div>

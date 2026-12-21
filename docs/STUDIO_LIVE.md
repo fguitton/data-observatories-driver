@@ -104,3 +104,11 @@ External controllers continue to use the Portal HTTP API. The trusted host keeps
 ## Verification
 
 The disposable acceptance harness covers delayed readiness past the deadline, failed builds, controller and renderer scopes, two-gateway replay, lease loss, keyed command retries, state recovery and reset. See [workspace staging](WORKSPACE_STAGING.md) for external application checks. Physical synchronization and scanout still require on-site testing.
+
+## Moving between Slides and Source
+
+Select a programmable layer and choose **Edit source** for Side by side, or **Source** for the full editor. The Source address records the format, slide, layer and entry separately from its one-time request to open a file. Going back resolves the working copy on the same branch. A missing slide falls back to a valid slide. Re-selection requires both the original layer number and program. Switching to a different format discards the old selection.
+
+The preview picker marks slides using the open entry. A selected element uses the dimensions and parameters of its placement. For full-screen code, choose **Adjacent screens** for a neighbourhood of up to two rows and two columns. Choose **Controller** to show the controller beside it. Use **Test run** for interactive previews. The preview uses independent frames and leaves the actual wall layout unchanged.
+
+TypeScript hints are advisory checks of the open file with SDK types. Offered fixes are single edits to that file and are discarded if the buffer changed. A build failure keeps the last working preview where available. The compiler message links to the failing file if it still exists on the branch. A collaborator’s push may need reconciliation before changing files.

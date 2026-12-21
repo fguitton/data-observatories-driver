@@ -12,6 +12,8 @@ export type EditPlace = {
     format?: string;
     commit?: string;
     slide?: string;
+    focusLayer?: string;
+    focusEntry?: string;
 };
 
 /**
@@ -27,23 +29,39 @@ export function editLink(
     const branch = place.branch || undefined;
     const code: { file?: string; entry?: string; create?: 'element' } =
         mode === 'slides' || !source ? {} : source;
+    const focus =
+        place.focusLayer && place.focusEntry
+            ? { focusLayer: place.focusLayer, focusEntry: place.focusEntry }
+            : {};
+    const origin = {
+        ...(place.format ? { returnFormat: place.format } : {}),
+        ...(place.slide ? { returnSlide: place.slide } : {}),
+        ...focus
+    };
     if (mode === 'source')
         return {
             to: '/quarry/projects/$projectId/source',
             params: { projectId },
-            search: { branch, ...code }
+            search: { branch, ...origin, ...code }
         } as const;
     const editorMode = mode === 'split' ? ('split' as const) : ('slides' as const);
     if (place.commit && place.slide)
         return {
             to: '/quarry/editor/$projectId/$commitId/$slideId',
             params: { projectId, commitId: place.commit, slideId: place.slide },
-            search: { mode: editorMode, ...code }
+            search: { mode: editorMode, ...focus, ...code }
         } as const;
     return {
         to: '/quarry/editor/$projectId',
         params: { projectId },
-        search: { branch, format: place.format || undefined, mode: editorMode, ...code }
+        search: {
+            branch,
+            format: place.format || undefined,
+            mode: editorMode,
+            ...(place.slide ? { returnSlide: place.slide } : {}),
+            ...focus,
+            ...code
+        }
     } as const;
 }
 

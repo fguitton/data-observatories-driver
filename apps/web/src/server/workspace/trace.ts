@@ -89,7 +89,7 @@ function recordEvent(journal: Collection<Journal>, project: string, event: Event
     // Limit one noisy program independently of the small project-wide tail. A
     // service/task name is stable over a publish, the event identifies its build.
     const keys: [string, number][] = [[project, 32]];
-    if (/^server\/(services|tasks)\/[A-Za-z][A-Za-z0-9_-]*\.ts$/.test(event.path))
+    if (/^(?:server\/services|tasks)\/[A-Za-z][A-Za-z0-9_-]*\.ts$/.test(event.path))
         keys.push([project + ':' + event.path, 256]);
     for (const [_id, n] of keys)
         void journal

@@ -858,7 +858,7 @@ export function scheduler(
                     platformEvent(
                         journal,
                         repo.id,
-                        'server/' + kind + 's/' + key + '.ts',
+                        (kind === 'service' ? 'server/services/' : 'tasks/') + key + '.ts',
                         release.artifact,
                         key,
                         release._id,

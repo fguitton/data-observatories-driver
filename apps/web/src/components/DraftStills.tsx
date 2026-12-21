@@ -1,9 +1,12 @@
 import { queryOptions, useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 
 import type { SlideEvent } from '~/lib/slideNavigation';
+import { draftProblem } from '~/lib/sourceRequest';
 import { workspace, type Tree } from '~/lib/workspaceClient';
 
+import { useSourceLink } from './editor/editorLink';
 import { useDraft } from './StudioLive';
 import { WorkspaceFrame } from './WorkspaceFrame';
 
@@ -55,24 +58,50 @@ export function DraftStills({
         window.addEventListener('vizzy:source', changed);
         return () => window.removeEventListener('vizzy:source', changed);
     }, [source, refetch]);
-    if (!draft.hash) return null;
+    const problem = draftProblem(draft.error, data?.files ?? []);
+    const affected = data?.entries.find((e) => e.path === problem?.entry);
+    const item = items.find((item) => item.entry === affected?.kind + '/' + affected?.name);
+    const href = useSourceLink(source.split(':')[0], problem ? { file: problem.file } : null);
+    if (!draft.hash && !draft.error) return null;
     return (
-        <div
-            aria-hidden
-            inert
-            className="pointer-events-none fixed inset-0 overflow-hidden opacity-0"
-        >
-            {items.map((item) => (
-                <Still
-                    key={item.key}
-                    source={source}
-                    hash={draft.hash!}
-                    slide={slide}
-                    item={item}
-                    onImage={onImage}
-                />
-            ))}
-        </div>
+        <>
+            {draft.error && (
+                <div
+                    role="alert"
+                    className="absolute bottom-3 left-3 z-20 flex max-w-[90%] items-center gap-2 rounded-ctl border border-err bg-panel p-2 text-xs shadow-pop"
+                >
+                    <span className="min-w-0 truncate" title={draft.error}>
+                        {item?.entry ?? 'Project code'} ·{' '}
+                        {draft.hash ? 'Showing the last working build' : 'Preview unavailable'} ·{' '}
+                        {draft.error}
+                    </span>
+                    {problem && (
+                        <Link {...href} className="shrink-0 underline">
+                            Open {problem.file.split('/').at(-1)}
+                            {problem.line ? ' · line ' + problem.line : ''}
+                        </Link>
+                    )}
+                </div>
+            )}
+            {draft.hash && (
+                <div
+                    aria-hidden
+                    inert
+                    className="pointer-events-none fixed inset-0 overflow-hidden opacity-0"
+                >
+                    {items.map((item) => (
+                        <Still
+                            key={item.key}
+                            source={source}
+                            hash={draft.hash!}
+                            slide={slide}
+                            item={item}
+                            onImage={onImage}
+                        />
+                    ))}
+                </div>
+            )}
+        </>
     );
 }
 function Still({

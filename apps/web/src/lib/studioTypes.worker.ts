@@ -13,7 +13,7 @@ import sdk from '../../../../packages/sdk/index.d.ts?raw';
 
 export type Hint = {
     id: number;
-    kind: 'complete' | 'hover';
+    kind: 'complete' | 'hover' | 'check';
     path: string;
     text: string;
     pos: number;
@@ -23,6 +23,12 @@ export type Reply = {
     text?: string;
     from?: number;
     to?: number;
+    issues?: Array<{
+        from: number;
+        to: number;
+        message: string;
+        fix?: { title: string; from: number; to: number; insert: string };
+    }>;
     options?: Array<{ label: string; type: string; detail?: string }>;
 };
 const lib = '/lib.d.ts';
@@ -59,6 +65,52 @@ function query({ id, kind, path, text, pos }: Hint): Reply {
     if (files.get(file) !== text) {
         files.set(file, text);
         version++;
+    }
+    if (kind === 'check') {
+        const syntax = service.getSyntacticDiagnostics(file);
+        // Only the open buffer and SDK are in this worker. Never flag unresolved
+        // sibling imports, implicit types or JSX assumptions as a build failure.
+        const checks = syntax.length
+            ? syntax
+            : service
+                  .getSemanticDiagnostics(file)
+                  .filter((d) =>
+                      [2322, 2339, 2345, 2551, 2554, 2367, 18047, 18048].includes(d.code)
+                  );
+        const issues = checks.slice(0, 30).map((d, i) => {
+            const from = d.start ?? 0,
+                to = from + (d.length ?? 0);
+            const issue: NonNullable<Reply['issues']>[number] = {
+                from,
+                to,
+                message: 'TS' + d.code + ' · ' + ts.flattenDiagnosticMessageText(d.messageText, ' ')
+            };
+            if (i < 4)
+                try {
+                    const fix = service
+                        .getCodeFixesAtPosition(file, from, to, [d.code], {}, {})
+                        .find(
+                            (f) =>
+                                !f.commands?.length &&
+                                f.changes.length === 1 &&
+                                f.changes[0].fileName === file &&
+                                !f.changes[0].isNewFile &&
+                                f.changes[0].textChanges.length === 1
+                        );
+                    const change = fix?.changes[0].textChanges[0];
+                    if (fix && change)
+                        issue.fix = {
+                            title: fix.description,
+                            from: change.span.start,
+                            to: change.span.start + change.span.length,
+                            insert: change.newText
+                        };
+                } catch {
+                    /* Diagnostics still work when there is no safe file-local fix. */
+                }
+            return issue;
+        });
+        return { id, issues };
     }
     if (kind === 'hover') {
         const result = service.getQuickInfoAtPosition(file, pos);

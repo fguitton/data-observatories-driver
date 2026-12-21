@@ -70,7 +70,7 @@ import {
     type FileView
 } from '~/lib/openFiles';
 import { watchRecoveryLock } from '~/lib/recoverySession';
-import { sourceFileOf, sourceRequestKey, sourceRequestOf } from '~/lib/sourceRequest';
+import { draftProblem, sourceFileOf, sourceRequestKey, sourceRequestOf } from '~/lib/sourceRequest';
 import type { Session } from '~/lib/studioLink';
 import type { StudioLink } from '~/lib/studioLink';
 import { workspace, type Tree } from '~/lib/workspaceClient';
@@ -602,6 +602,7 @@ function CodeWorkspace({
     }, [id, path, resolving]);
     const draft = useDraft(id, tree?.entries.length ? tree.version : undefined);
     const [hiddenError, hideError] = useState<number>();
+    const diagnostic = draftProblem(draft.error, tree?.files ?? []);
     const showError = !!draft.error && hiddenError !== tree?.version;
     const hasBackend =
         tree?.entries.some((e) => e.kind === 'backend' || e.kind === 'service') ?? false;
@@ -617,7 +618,8 @@ function CodeWorkspace({
     const live = useLiveSessions(
         embedded ? undefined : link,
         preview ? preview.kind + '/' + preview.name : undefined,
-        setSession
+        setSession,
+        search
     );
     const [auto, setAuto] = useState(true);
     const showPreview = !embedded && auto && !!preview;
@@ -712,6 +714,10 @@ function CodeWorkspace({
                       ? request.file
                       : null;
             if (file && file !== path) open(file);
+            else if (!file)
+                toast.error(
+                    'This source file is no longer on this branch. Choose a file from the explorer.'
+                );
         }
         void router.navigate({
             to: '.',
@@ -1091,6 +1097,16 @@ function CodeWorkspace({
                                         <pre className="max-h-24 min-w-0 flex-1 overflow-auto font-mono text-xs wrap-anywhere whitespace-pre-wrap">
                                             {draft.error}
                                         </pre>
+                                        {diagnostic && diagnostic.file !== path && (
+                                            <Button
+                                                size="sm"
+                                                variant="outline"
+                                                disabled={blocked}
+                                                onClick={() => open(diagnostic.file)}
+                                            >
+                                                Open {diagnostic.file.split('/').at(-1)}
+                                            </Button>
+                                        )}
                                         <Button size="sm" variant="outline" onClick={draft.retry}>
                                             Try again
                                         </Button>
@@ -1276,7 +1292,8 @@ function CodeWorkspace({
                                                 status: previewStatus,
                                                 session: !embedded && (
                                                     <LiveSessionPicker
-                                                        project={id}
+                                                        project={projectId}
+                                                        entry={preview.kind + '/' + preview.name}
                                                         {...live}
                                                         onChoose={live.choose}
                                                     />
@@ -1284,6 +1301,22 @@ function CodeWorkspace({
                                                 hide: () => setAuto(false)
                                             }}
                                             session={session}
+                                            focusLayer={search.focusLayer}
+                                            paired={
+                                                preview.kind === 'controller'
+                                                    ? session?.program?.kind === 'slide'
+                                                        ? 'slide/' + session.program.name
+                                                        : tree.entries.some(
+                                                                (e) => e.kind === 'application'
+                                                            )
+                                                          ? 'application/Project'
+                                                          : undefined
+                                                    : tree.entries.some(
+                                                            (e) => e.kind === 'controller'
+                                                        )
+                                                      ? 'controller/Project'
+                                                      : undefined
+                                            }
                                             key={path}
                                             project={id}
                                             continuous={runtime.data?.generation}

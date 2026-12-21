@@ -68,13 +68,20 @@ export function screenUsage(catalog: ScreenCatalog | undefined, name: string) {
 }
 
 export function sourceHref(project: string, branch: string | null | undefined, path: string) {
+    const { stageId, activeSlideId } = useEditorStore.getState();
     return (
         '/quarry/projects/' +
         project +
         '/source?' +
         (branch ? 'branch=' + branch + '&' : '') +
         'file=' +
-        encodeURIComponent(path)
+        encodeURIComponent(path) +
+        (stageId && activeSlideId
+            ? '&returnFormat=' +
+              encodeURIComponent(stageId) +
+              '&returnSlide=' +
+              encodeURIComponent(activeSlideId)
+            : '')
     );
 }
 

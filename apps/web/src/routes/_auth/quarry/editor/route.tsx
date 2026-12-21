@@ -49,6 +49,9 @@ function EditorLayout() {
             ? sourceEntryOf(s.layers.get(Number(s.selectedLayerIds[0])))
             : null
     );
+    const layer = useEditorStore((s) =>
+        s.selectedLayerIds.length === 1 ? s.selectedLayerIds[0] : undefined
+    );
     const stageId = commit?.stageId;
 
     // Links back from Source, Media and the other project pages return to this format and slide.
@@ -66,7 +69,7 @@ function EditorLayout() {
             mode={mode}
             format={stageId}
             branch={branch}
-            editing={{ commit: commitId, slide, entry }}
+            editing={{ commit: commitId, slide, entry, layer }}
             onFormat={(format) => void navigate(editLink(projectId, mode, { branch, format }))}
             onBranch={(key) =>
                 void navigate(editLink(projectId, mode, { branch: key, format: stageId }))
