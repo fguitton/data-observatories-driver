@@ -1,0 +1,278 @@
+import { extname } from 'node:path';
+
+import {
+    installation,
+    readInstallation,
+    storageMarkerKey,
+    type StorageScan
+} from '@repo/db/installation';
+import { projectLibraryCollections, operationsCollections } from '@repo/db/project-library';
+import { ImageDeepZoomAsset } from '@repo/db/schema';
+import type { Db, ObjectId } from 'mongodb';
+
+import { assetKey, videoKey, tileKey, type ObjectStore } from '../lib/assetStorage';
+import { pyramidCoverage } from './tileRetention';
+
+const mismatch =
+    'Shared library identity is missing or incorrect. Restore the matching database and bucket.';
+
+async function identity(store: ObjectStore, token: string | undefined) {
+    if (!token || !/^[0-9a-f-]{36}$/.test(token)) throw Error(mismatch);
+    const size = await store.size(storageMarkerKey);
+    if (size === null) return false;
+    if (size !== token.length || (await (await store.read(storageMarkerKey)).text()) !== token)
+        throw Error(mismatch);
+    return true;
+}
+
+// The coordinator commits the random token before writes. Only a first adoption may create
+// the matching object. A retry must tolerate a crash between the conditional PUT and activation.
+export async function checkStorageIdentity(
+    db: Db,
+    store: ObjectStore,
+    mode: 'prepare' | 'activate' | 'verify'
+) {
+    const row = await readInstallation(db);
+    if (!row?.storageIdentity) throw Error(mismatch);
+    const found = await identity(store, row.storageIdentity);
+    if (mode === 'verify' || row.version >= 7) {
+        if (!found) throw Error(mismatch);
+        return;
+    }
+    if (mode === 'prepare') {
+        // A previously pinned bucket skips disk import. Verify its existing inventory once.
+        if (row.version > 0) {
+            const audit = await scanMedia(db, store, async () => {
+                if ((await readInstallation(db))?.owner !== row.owner)
+                    throw Error('Installation upgrade lease lost');
+            });
+            if (audit.issues)
+                throw Error(
+                    'Repair missing or damaged shared media before upgrading: ' +
+                        audit.examples.join(', ')
+                );
+        }
+        return;
+    }
+    if (!found) await store.put(storageMarkerKey, new Blob([row.storageIdentity]), undefined, true);
+    if (!(await identity(store, row.storageIdentity))) throw Error(mismatch);
+}
+
+// All three WebP formats put the canvas width in the first 30 bytes. Do not pull
+// multi-megabyte originals into the gateway just to identify a full-width alias.
+async function webpWidth(store: ObjectStore, key: string) {
+    const size = await store.size(key);
+    if (!size || size < 30) return;
+    return webpHeaderWidth(
+        Buffer.from(await (await store.read(key, { start: 0, end: 29 })).arrayBuffer())
+    );
+}
+export function webpHeaderWidth(header: Buffer) {
+    if (
+        header.length !== 30 ||
+        header.toString('ascii', 0, 4) !== 'RIFF' ||
+        header.toString('ascii', 8, 12) !== 'WEBP'
+    )
+        return;
+    switch (header.toString('ascii', 12, 16)) {
+        case 'VP8X':
+            return 1 + header.readUIntLE(24, 3);
+        case 'VP8 ':
+            return header.readUInt16LE(26) & 0x3fff;
+        case 'VP8L':
+            if (header[20] === 0x2f) return 1 + (header.readUInt16LE(21) & 0x3fff);
+    }
+}
+
+type Progress = Pick<StorageScan, 'checked' | 'issues' | 'examples'>;
+
+// An online inventory is read-only. Check object lengths in bounded groups, including all
+// ready tile levels. Avoid holding a Mongo cursor during a large tile pyramid.
+export async function scanMedia(
+    db: Db,
+    store: ObjectStore,
+    progress: (value: Progress) => Promise<void>
+) {
+    const result: Progress = { checked: 0, issues: 0, examples: [] };
+    let lastUpdate = Date.now();
+    const issue = (key: string) => {
+        result.issues++;
+        if (result.examples.length < 5) result.examples.push(key);
+    };
+    const batch: Array<() => Promise<void>> = [];
+    async function flush() {
+        await Promise.all(batch.splice(0).map((run) => run()));
+        if (Date.now() - lastUpdate > 3000) {
+            await progress(result);
+            lastUpdate = Date.now();
+        }
+    }
+    async function check(
+        key: string,
+        expected?: number,
+        tile = false,
+        fullWidth?: { key: string; width: number }
+    ) {
+        batch.push(async () => {
+            const length = await store.size(key);
+            result.checked++;
+            if (length === null && fullWidth) {
+                // A full-width WebP variant can alias the original.
+                if ((await webpWidth(store, fullWidth.key)) === fullWidth.width) return;
+            }
+            if (
+                !length ||
+                (expected && expected !== length) ||
+                (tile && (length < 12 || length > 2097152))
+            )
+                issue(key);
+        });
+        if (batch.length >= 8) await flush();
+    }
+    const assets = projectLibraryCollections(db).assets;
+    let last: ObjectId | undefined;
+    for (;;) {
+        const asset = await assets.findOne(last ? { _id: { $gt: last } } : {}, {
+            sort: { _id: 1 }
+        });
+        if (!asset) break;
+        last = asset._id;
+        if (asset.videoOriginal)
+            await check(videoKey(asset.videoOriginal.file), asset.videoOriginal.bytes);
+        const original = assetKey(asset.url);
+        if (
+            (asset.mediaProcessing || asset.mediaFailure) &&
+            !asset.mediaIndex &&
+            asset.url.endsWith('.mp4') &&
+            (await store.size(original)) === null
+        ) {
+            await flush();
+            continue;
+        }
+        const ext = extname(asset.url);
+        // Older asynchronous video uploads retained the raw file size.
+        await check(original, ext === '.mp4' ? undefined : asset.size);
+        if (asset.previewUrl) await check(assetKey(asset.previewUrl));
+        for (const width of asset.sizes ?? []) {
+            await check(
+                assetKey(asset.url.slice(0, -ext.length) + '_' + width + '.webp'),
+                undefined,
+                false,
+                ext.toLowerCase() === '.webp' ? { key: original, width } : undefined
+            );
+        }
+        if (asset.deepZoom?.status === 'ready') {
+            const image = ImageDeepZoomAsset.parse(asset.deepZoom);
+            if (image.status !== 'ready') throw Error('Invalid tile metadata');
+            const { levels, sourceId } = pyramidCoverage(image);
+            for (const [z, level] of levels.entries())
+                for (let x = 0; x < level.columns; x++)
+                    for (let y = 0; y < level.rows; y++)
+                        await check(tileKey({ sourceId, z, x, y }), undefined, true);
+        }
+        await flush();
+    }
+    for await (const job of operationsCollections(db).jobs.find({
+        type: 'process_video_asset',
+        status: { $in: ['queued', 'running'] },
+        'payload.pooled': true,
+        'payload.reencodeOf': { $exists: false }
+    }))
+        await check(videoKey(job.payload.sourceFilename));
+    await flush();
+    return result;
+}
+
+const idleMs = 90000;
+const expired = {
+    $lt: [{ $ifNull: ['$storageScan.updatedAt', new Date(0)] }, { $subtract: ['$$NOW', idleMs] }]
+};
+export async function storageReport(db: Db, store: ObjectStore | null) {
+    if (!store) return null;
+    const row = await readInstallation(db);
+    const current = row?.storageScan;
+    const interrupted =
+        current?.status === 'running' &&
+        (await installation(db).findOne({
+            _id: 'studio',
+            'storageScan.id': current.id,
+            $expr: expired
+        }));
+    const verified = await identity(store, row?.storageIdentity).catch(() => false);
+    return {
+        verified,
+        scan: current
+            ? {
+                  status: interrupted ? ('interrupted' as const) : current.status,
+                  at: current.updatedAt.getTime(),
+                  checked: current.checked,
+                  issues: current.issues,
+                  examples: current.examples
+              }
+            : null
+    };
+}
+
+export async function beginStorageScan(db: Db, store: ObjectStore) {
+    await checkStorageIdentity(db, store, 'verify');
+    const state = installation(db);
+    const id = crypto.randomUUID();
+    const claimed = await state.updateOne(
+        {
+            _id: 'studio',
+            phase: 'ready',
+            $or: [{ 'storageScan.status': { $ne: 'running' } }, { $expr: expired }]
+        },
+        [
+            {
+                $set: {
+                    storageScan: {
+                        id,
+                        status: 'running',
+                        checked: 0,
+                        issues: 0,
+                        examples: [],
+                        updatedAt: '$$NOW'
+                    }
+                }
+            }
+        ],
+        { writeConcern: { w: 'majority' } }
+    );
+    if (!claimed.matchedCount) return;
+    const save = async (status: StorageScan['status'], value?: Progress) => {
+        const updated = await state.updateOne(
+            {
+                _id: 'studio',
+                phase: 'ready',
+                'storageScan.id': id,
+                'storageScan.status': 'running'
+            },
+            {
+                $set: {
+                    'storageScan.status': status,
+                    ...(value
+                        ? {
+                              'storageScan.checked': value.checked,
+                              'storageScan.examples': value.examples,
+                              'storageScan.issues': value.issues
+                          }
+                        : {})
+                },
+                $currentDate: { 'storageScan.updatedAt': true }
+            }
+        );
+        if (!updated.matchedCount) throw Error('Library check superseded');
+    };
+    // A gateway exit leaves a short, fenced claim. An operator can restart the check on any peer.
+    return {
+        done: scanMedia(db, store, (v) => save('running', v))
+            .then(async (result) => {
+                await checkStorageIdentity(db, store, 'verify');
+                await save('complete', result);
+            })
+            .catch(async () => {
+                await save('interrupted').catch(() => {});
+            })
+    };
+}

@@ -10,16 +10,16 @@ import { ImageDeepZoomAsset } from '@repo/db/schema';
 import { AwsClient } from 'aws4fetch';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { BSON, MongoClient, type Db, type Document } from 'mongodb';
-import sharp from 'sharp';
 
 import { decryptValue, encryptValue } from '../../../packages/db/src/configEnvelope';
-import { installationVersion } from '../../../packages/db/src/installation';
+import { installationVersion, storageMarkerKey } from '../../../packages/db/src/installation';
 import {
     destinationKey,
     destinationId,
     verifyDestination
 } from '../../../packages/db/src/storageDestination';
 import { videoKey, assetKey, tileKey, createObjectStore } from '../src/lib/assetStorage';
+import { webpHeaderWidth } from '../src/server/storageIntegrity';
 import { pyramidCoverage } from '../src/server/tileRetention';
 import { decodePackIndex } from '../src/server/workspace/packIndex';
 import { releaseObjects } from '../src/server/workspace/releaseObjects';
@@ -244,6 +244,13 @@ async function coverage(dir: string, entries: Entry[], expected?: string, versio
                         )
                             throw Error('Archive requires a ready compatible installation');
                         installation = doc.version;
+                        if (
+                            installation >= 7 &&
+                            (typeof doc.storageIdentity !== 'string' ||
+                                (await readFile(requireKey(storageMarkerKey), 'utf8')) !==
+                                    doc.storageIdentity)
+                        )
+                            throw Error('Archive library identity mismatch');
                     }
                     break;
                 case 'jobs':
@@ -272,7 +279,9 @@ async function coverage(dir: string, entries: Entry[], expected?: string, versio
                         if (
                             !objects.has(key) &&
                             ext.toLowerCase() === '.webp' &&
-                            (await sharp(source).metadata()).width === width
+                            webpHeaderWidth(
+                                Buffer.from(await Bun.file(source).slice(0, 30).arrayBuffer())
+                            ) === width
                         )
                             continue;
                         requireKey(key);
@@ -443,6 +452,7 @@ export async function restore(db: Db, env: Env, dir: string, expected: string) {
                 );
                 doc.secret = encryptValue(target, env.SERVER_CONFIG_ENCRYPTION_KEY ?? '');
             }
+            if (e.name === 'vizzyInstallation' && doc._id === 'studio') delete doc.storageScan;
             if (e.name === 'jobs') restoreJob(doc, sourcePool, targetPool, env);
             batch.push(doc);
             if (batch.length >= 50)

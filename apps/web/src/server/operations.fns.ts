@@ -49,6 +49,30 @@ export const $processing = createServerFn({ method: 'POST' })
             hasPermission(context.user, 'processing.manage')
         )
     );
+export const $storageReport = createServerFn({ method: 'GET' })
+    .middleware([requirePermission('processing.view')])
+    .handler(async () => {
+        const { storageReport } = await import('./storageIntegrity');
+        const { objectStore } = await import('../lib/assetStorage');
+        return storageReport(db, objectStore());
+    });
+
+export const $verifyStorage = createServerFn({ method: 'POST' })
+    .middleware([requirePermission('processing.manage')])
+    .handler(async ({ context }) => {
+        const { beginStorageScan } = await import('./storageIntegrity');
+        const { objectStore } = await import('../lib/assetStorage');
+        const store = objectStore();
+        if (!store) throw Error('Shared storage is not configured.');
+        const scan = await beginStorageScan(db, store);
+        if (!scan) return false;
+        await logAudit({
+            action: 'MEDIA_STORAGE_VERIFY',
+            actorId: context.user.email,
+            authContext: context.authContext
+        });
+        return true;
+    });
 export const $reencodeVideo = createServerFn({ method: 'POST' })
     .middleware([requirePermission('processing.manage')])
     .validator(libraryId)

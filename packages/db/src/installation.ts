@@ -4,6 +4,15 @@ import type { Db, ClientSession } from 'mongodb';
 // Keep the OCI compatibility label in sync (checked by the packaging tests).
 export const installationVersion = 7;
 export type Phase = 'checking' | 'applying' | 'verifying' | 'ready' | 'blocked';
+export const storageMarkerKey = 'vizzy/library-identity';
+export interface StorageScan {
+    id: string;
+    status: 'running' | 'complete' | 'interrupted';
+    updatedAt: Date;
+    checked: number;
+    issues: number;
+    examples: string[];
+}
 export interface Installation {
     _id: 'studio';
     version: number;
@@ -13,6 +22,8 @@ export interface Installation {
     until?: Date;
     mutated?: boolean;
     pendingDestination?: string;
+    storageIdentity?: string;
+    storageScan?: StorageScan;
     updatedAt: Date;
 }
 // oxlint-disable-next-line repo/no-direct-db-collection -- Shared installation state also used by the standalone worker and deployment agent.

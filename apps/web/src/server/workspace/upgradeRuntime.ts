@@ -8,6 +8,7 @@ import { createObjectStore } from '../../lib/assetStorage';
 import { localLegacyMedia } from '../../lib/jobs/legacyMedia';
 import type { WorkspaceDocuments } from '../collections';
 import { importLegacyAssets } from '../importLegacyAssets';
+import { checkStorageIdentity } from '../storageIntegrity';
 import { pyramidPlan, maintainPyramid } from '../tileRetention';
 import { verifySourceHistory } from './git';
 import { releaseObjects } from './releaseObjects';
@@ -46,6 +47,10 @@ export function upgradeRuntime(settings: Record<string, string | undefined>) {
                       }
                   }
               },
+        checkIdentity: store
+            ? (db: Db, mode: 'prepare' | 'activate' | 'verify') =>
+                  checkStorageIdentity(db, store, mode)
+            : undefined,
         checkStorage: store ? (adopt: boolean) => store.checkAccess(adopt) : undefined,
         importMedia: store
             ? (db: Db, apply: boolean, check: () => Promise<void>) =>

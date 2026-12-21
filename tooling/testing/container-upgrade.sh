@@ -65,7 +65,7 @@ probe b ready & b=$!
 wait "$a"
 wait "$b"
 mongo '
-eq(1,db.vizzyInstallation.countDocuments({phase:"ready",version:6}));
+eq(1,db.vizzyInstallation.countDocuments({phase:"ready",version:7}));
 eq(0,db.vizzyEditingHolds.countDocuments());
 eq(1,db.config.countDocuments({key:"auth.allowedDomains",value:["imperial.ac.uk"]}));
 const stage=db.projects.findOne({}).stages[0];
@@ -83,7 +83,7 @@ replace(){
 # Rehearse the forward transition from an earlier V2 database with a recorded destination.
 mongo 'db.vizzyInstallation.updateOne({_id:"studio"},{$set:{version:1,target:1}})'
 replace ready
-mongo 'eq(1,db.vizzyInstallation.countDocuments({phase:"ready",version:6,target:6}));eq(1,db.config.countDocuments({key:"auth.allowedDomains",value:[]}));eq(1,db.commits.countDocuments({contentRevision:1}));db.vizzyEditingHolds.insertOne({_id:"editing",reason:"offline-upgrade-test"})'
+mongo 'eq(1,db.vizzyInstallation.countDocuments({phase:"ready",version:7,target:7}));eq(1,db.config.countDocuments({key:"auth.allowedDomains",value:[]}));eq(1,db.commits.countDocuments({contentRevision:1}));db.vizzyEditingHolds.insertOne({_id:"editing",reason:"offline-upgrade-test"})'
 replace startup
 mongo 'db.vizzyEditingHolds.deleteMany({});eq(1,db.commits.countDocuments({legacyPublishedFrom:{$exists:true}}));db.releaseSequences.renameCollection("savedCounters")'
 replace startup
@@ -106,7 +106,7 @@ storage=(-e VIZZY_S3_ENDPOINT=http://127.0.0.1:8333 -e VIZZY_S3_BUCKET=vizzy-aud
          -e VIZZY_S3_ACCESS_KEY=fixture -e VIZZY_S3_SECRET_KEY=fixture-secret)
 mongo 'db.assets.insertOne({_version:1,projectId:new ObjectId(),public:true,url:"photo.png",name:"photo.png",mimeType:"image/png",sizes:[16],createdAt:1})'
 replace startup
-mongo 'eq(0,db.config.countDocuments({key:"storage.destination"}));eq(1,db.vizzyInstallation.countDocuments({phase:"blocked"}))'
+mongo 'eq(0,db.config.countDocuments({key:"storage.destination"}));eq(1,db.vizzyInstallation.countDocuments({phase:"blocked",pendingDestination:/^s3:/}))'
 # 32 x 12 PNG. Only the original is mounted, so the gateway must regenerate the WebP.
 original='iVBORw0KGgoAAAANSUhEUgAAACAAAAAMCAIAAACMdijuAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAIElEQVQ4jWP4z8BAU8QwagHDaBAxjKai/6MZjQF/GAAATRV+kGnqNo4AAAAASUVORK5CYII='
 "$engine" volume create "$name-library" >/dev/null
@@ -133,7 +133,7 @@ const job=db.jobs.findOne({"payload.uploadId":"failed"});
 if(job.status!=="completed")throw Error(job.status+" "+job.error);
 eq(1,db.jobs.countDocuments({"payload.uploadId":"failed"}));
 eq(1,db.assets.countDocuments({url:"failed.mp4",_version:2,mediaProcessing:null,mediaFailure:null,"videoOriginal.file":"failed_raw.mov"}))'
-mongo 'eq(1,db.config.countDocuments({key:"storage.destination",value:/^s3:/}))'
+mongo 'eq(1,db.config.countDocuments({key:"storage.destination",value:/^s3:/}));eq(1,db.vizzyInstallation.countDocuments({phase:"ready",storageIdentity:{$type:"string"},pendingDestination:{$exists:false}}))'
 mount=()
 "$engine" stop -t 30 "$name-a" >/dev/null
 "$engine" rm -f "$name-a" >/dev/null

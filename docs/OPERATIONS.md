@@ -128,6 +128,8 @@ bun --no-env-file --conditions=production apps/web/tools/upgrade.ts
 bun --no-env-file --conditions=production apps/web/tools/upgrade.ts --apply --offline --database NAME
 ```
 
+**Check shared media after upgrade or restore.** In [Operations → Processing](SHARED_STORAGE.md#check-a-running-shared-library), verify the library identity and select **Check library files**. Investigate any missing or unexpected sizes before accepting traffic. A green identity check alone cannot establish that replication has completed.
+
 **Partial history or damaged processing records.** A ready installation refuses restored immutable snapshots without version links. Stop writers, back up the installation and use the coordinated upgrade above to pair historical snapshots. Review Versions before reopening editing. An invalid media failure code, timestamp or job reference also blocks startup. Restore the affected record from a verified backup. The upgrade preserves valid failures and never guesses a replacement for malformed current data.
 
 **Reclaim unused Git packs.** Add `--reclaim-git` to the first command for an inventory. Review the estimated object count and bytes. Only use the second command with that option when you have a verified independent backup, every writer is stopped and no other database or restore uses the same storage namespace. Deletion is irreversible. The installation coordinator verifies retained source history and the storage destination before reclaiming. It checks its lease for each removal.

@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { installation } from '@repo/db/installation';
+import { installation, storageMarkerKey } from '@repo/db/installation';
 import { coordinateUpgrade } from '@repo/db/installation-upgrade';
 import { operationsCollections, projectLibraryCollections } from '@repo/db/project-library';
 import { planUpgrade } from '@repo/db/upgrade';
@@ -15,6 +15,8 @@ import { MongoClient, ObjectId } from 'mongodb';
 import sharp from 'sharp';
 
 import { backup, restore } from '../../tools/storage-archive';
+import { createObjectStore } from '../lib/assetStorage';
+import { beginStorageScan, storageReport } from './storageIntegrity';
 import { upgradeRuntime } from './workspace/upgradeRuntime';
 
 const uri = process.env.LIBRARY_TEST_MONGO ?? process.env.VIZZY_TEST_MONGO;
@@ -70,6 +72,11 @@ test.skipIf(!uri)(
                     objects.set(key, Buffer.from(await req.arrayBuffer()));
                     return new Response(null);
                 }
+                if (existing && req.headers.get('Range') === 'bytes=0-29')
+                    return new Response(Uint8Array.from(existing.subarray(0, 30)), {
+                        status: 206,
+                        headers: { 'Content-Range': 'bytes 0-29/' + existing.length }
+                    });
                 return existing
                     ? new Response(Uint8Array.from(existing), {
                           headers: { 'Content-Length': String(existing.length) }
@@ -263,7 +270,56 @@ test.skipIf(!uri)(
                     'source-missing'
                 );
             }
-            expect(objects.size).toBe(movie ? 9 : 6);
+            expect(objects.size).toBe(movie ? 10 : 7);
+            await assets.insertOne({
+                _version: 2,
+                url: 'full.webp',
+                size: tile.length,
+                sizes: [32]
+            });
+            objects.set('/test/assets/full.webp', tile);
+            const marker = '/test/' + storageMarkerKey;
+            const savedIdentity = objects.get(marker)!;
+            expect((await installation(db).findOne({}))?.storageIdentity).toBe(
+                savedIdentity.toString()
+            );
+            const shared = createObjectStore(runtime.settings)!;
+            const panel = () => storageReport(db, shared);
+            const scan = async () => {
+                const result = await beginStorageScan(db, shared);
+                expect(result).toBeDefined();
+                await result!.done;
+                return panel();
+            };
+            expect(await scan()).toMatchObject({
+                verified: true,
+                scan: { status: 'complete', issues: 0 }
+            });
+            const tilePath = '/test/tiles/' + sourceId + '/0/0/0.webp';
+            objects.delete(tilePath);
+            objects.set(key, Buffer.alloc(2));
+            expect(await scan()).toMatchObject({
+                verified: true,
+                scan: { status: 'complete', issues: 2 }
+            });
+            objects.set(tilePath, tile);
+            objects.set(key, original);
+            await installation(db).updateOne({}, { $set: { 'storageScan.status': 'running' } });
+            expect(await beginStorageScan(db, shared)).toBeUndefined();
+            await installation(db).updateOne(
+                {},
+                { $set: { 'storageScan.updatedAt': new Date(0) } }
+            );
+            expect((await panel())?.scan?.status).toBe('interrupted');
+            expect((await scan())?.scan?.issues).toBe(0);
+            objects.set(marker, Buffer.from(crypto.randomUUID()));
+            await assert.rejects(start(), /library identity/);
+            expect((await panel())?.verified).toBe(false);
+            await assert.rejects(
+                backup(db, runtime.settings, join(root, 'bad-identity')),
+                /identity mismatch/
+            );
+            objects.set(marker, savedIdentity);
             expect(await Bun.file(join(dir, 'photo.png')).arrayBuffer()).toEqual(
                 Uint8Array.from(original).buffer
             );
@@ -295,6 +351,8 @@ test.skipIf(!uri)(
                 const digest = await backup(db, runtime.settings, archivePath);
                 await restore(target, other.settings, archivePath, digest);
                 await coordinateUpgrade(target, other);
+                expect((await installation(target).findOne({}))?.storageScan).toBeUndefined();
+                expect(objects.get('/restored/' + storageMarkerKey)).toEqual(savedIdentity);
                 const restored = operationsCollections(target).jobs;
                 expect(await restored.countDocuments({ nodeId: sourcePool })).toBe(0);
                 expect(
@@ -319,6 +377,28 @@ test.skipIf(!uri)(
             deny = false;
             await rm(dir, { recursive: true, force: true, maxRetries: 4 });
             await start();
+            const savedBucket = new Map(objects);
+            objects.clear();
+            await assert.rejects(start(), /library identity/);
+            await assert.rejects(
+                coordinateUpgrade(db, runtime, { force: true }),
+                /library identity/
+            );
+            expect(objects.size).toBe(0);
+            for (const [name, body] of savedBucket) objects.set(name, body);
+            await start();
+            // A pinned V6 bucket must pass its inventory before it receives its first identity.
+            await installation(db).updateOne(
+                {},
+                { $set: { version: 6, target: 6 }, $unset: { storageIdentity: '' } }
+            );
+            objects.delete(marker);
+            objects.delete(tilePath);
+            await assert.rejects(start(), /Repair missing or damaged/);
+            expect(objects.has(marker)).toBe(false);
+            objects.set(tilePath, tile);
+            await start();
+            expect((await panel())?.verified).toBe(true);
         } finally {
             server.stop(true);
             await db.dropDatabase();

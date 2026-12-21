@@ -13,7 +13,14 @@ import { Metric, Pages, RequestStatus, dateTime } from '~/components/operations/
 import { ProcessingSkeleton } from '~/components/operations/ProcessingSkeleton';
 import { FilterSelect, ResourceTable } from '~/components/ResourceTable';
 import { libraryId } from '~/lib/projectLibrary';
-import { $reencodeVideo, $processing, $retryJob, $refreshIndex } from '~/server/operations.fns';
+import {
+    $storageReport,
+    $verifyStorage,
+    $reencodeVideo,
+    $processing,
+    $retryJob,
+    $refreshIndex
+} from '~/server/operations.fns';
 
 export const Route = createFileRoute('/admin/processing')({
     validateSearch: (q: Record<string, unknown>): { job?: string } => ({
@@ -30,6 +37,79 @@ const names = {
 };
 const subtitle = 'text-ui text-text-2';
 type Job = Awaited<ReturnType<typeof $processing>>['jobs'][number];
+function StorageHealth({ manage, account }: { manage: boolean; account?: string }) {
+    const report = useQuery({
+        queryKey: ['storage-health', account],
+        queryFn: () => $storageReport(),
+        refetchInterval: (query) => (query.state.data?.scan?.status === 'running' ? 5000 : 30000)
+    });
+    const verify = useMutation({
+        mutationFn: () => $verifyStorage(),
+        onSuccess: () => void report.refetch()
+    });
+    const info = report.data;
+    if (!info && !report.isError) return null;
+    const scan = info?.scan;
+    const running = scan?.status === 'running';
+    return (
+        <section className="flex flex-col gap-2 rounded-box border border-line p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-body font-semibold">Shared media storage</h2>
+                {manage && (
+                    <Button
+                        variant="outline"
+                        disabled={running || verify.isPending || !info?.verified}
+                        onClick={() => verify.mutate()}
+                    >
+                        {running ? 'Checking files…' : 'Check library files'}
+                    </Button>
+                )}
+            </div>
+            <div aria-live="polite">
+                {report.isError || !info?.verified ? (
+                    <p className="text-err">
+                        Cannot verify this library. Check the bucket, connection and access
+                        settings.
+                    </p>
+                ) : (
+                    <p>
+                        Connected to the correct library.{' '}
+                        {running
+                            ? 'Checking files…'
+                            : !scan
+                              ? 'Files have not been checked yet.'
+                              : scan.status === 'interrupted'
+                                ? 'Check interrupted. Run it again.'
+                                : 'Last check finished ' + dateTime(scan.at) + '.'}
+                    </p>
+                )}
+                {scan && (
+                    <p className={scan.issues ? 'text-err' : 'text-text-3'}>
+                        {scan.checked.toLocaleString()} files checked ·{' '}
+                        {scan.issues.toLocaleString()} missing or with an unexpected size
+                    </p>
+                )}
+                {verify.isError && (
+                    <p className="text-err">Could not start the check. Refresh and try again.</p>
+                )}
+            </div>
+            {scan?.examples.length ? (
+                <details>
+                    <summary>Files to review</summary>
+                    <ul className="break-all">
+                        {scan.examples.map((name, i) => (
+                            <li key={i}>{name}</li>
+                        ))}
+                    </ul>
+                </details>
+            ) : null}
+            <p className="text-text-3">
+                Checks media, previews and image tiles in the background. This can take time on
+                large libraries. Files stay unchanged.
+            </p>
+        </section>
+    );
+}
 function Processing() {
     const { job } = Route.useSearch();
     return <JobList key={job ?? 'all'} />;
@@ -196,6 +276,7 @@ function JobList() {
                     </button>
                 ))}
             </div>
+            <StorageHealth manage={admin} account={user?.email} />
             <div className="grid gap-4 md:grid-cols-2">
                 <section className="flex flex-col gap-3 rounded-box border border-line p-4">
                     <div className="flex items-center justify-between">

@@ -99,6 +99,7 @@ export async function coordinateUpgrade(
             await checkCurrent(db, runtime);
             await verifyDestination(db, target, false);
             await runtime.checkStorage?.(false);
+            await runtime.checkIdentity?.(db, 'verify');
             return;
         }
         if (status === 'owned') break;
@@ -117,7 +118,26 @@ export async function coordinateUpgrade(
                         updatedAt: '$$NOW',
                         ...(phase ? { phase } : {}),
                         ...(phase === 'applying'
-                            ? { mutated: true, pendingDestination: destinationId(target) }
+                            ? {
+                                  mutated: true,
+                                  pendingDestination: destinationId(target),
+                                  ...(target
+                                      ? {
+                                            storageIdentity: {
+                                                $cond: [
+                                                    { $lt: ['$version', 7] },
+                                                    {
+                                                        $ifNull: [
+                                                            '$storageIdentity',
+                                                            crypto.randomUUID()
+                                                        ]
+                                                    },
+                                                    '$storageIdentity'
+                                                ]
+                                            }
+                                        }
+                                      : {})
+                              }
                             : {})
                     }
                 }
@@ -164,11 +184,14 @@ export async function coordinateUpgrade(
             async (phase) => {
                 if (options.stopping?.()) throw Error('Stopping during upgrade');
                 await renew(phase);
+                if (phase === 'applying') await runtime.checkIdentity?.(db, 'prepare');
             },
             reason(owner)
         );
         await renew();
         await options.confirmStorage?.();
+        await runtime.checkIdentity?.(db, 'activate');
+        await renew();
         await verifyDestination(db, target, true, runtime.key);
         // Explicit maintenance only. Never collect during an ordinary restart,
         // before verifying all sources and the pinned storage destination, or
