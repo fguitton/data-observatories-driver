@@ -11,6 +11,7 @@ import { createCollections, numberExistingReleases, moveStoredBackgrounds } from
 import { inspectCoordinator } from './installationState';
 import { adoptLegacyJob, inspectLegacyJobs } from './legacyJobs';
 import { freezePublication } from './legacyPublication';
+import { capturePublications, checkPublications } from './publications';
 import { RolesCollection } from './roles.collection';
 import { commitStage, migrateProjectV1ToV2 } from './stageMigrations';
 import { inspectConfiguration, type UpgradeRuntime } from './upgradeConfig';
@@ -553,7 +554,7 @@ export async function installationIntegrity(db: Db, runtime?: UpgradeRuntime, cu
     if (inconsistent)
         failures.push('Unknown or inconsistent slide schema on ' + String(inconsistent._id));
     const versions = await numberVersions(db);
-    failures.push(...versions.failures);
+    failures.push(...versions.failures, ...(await checkPublications(db)));
     if (current && versions.pending)
         failures.push('Unnumbered project versions require installation upgrade');
     const releases = await numberExistingReleases(db, false, freezePublications);
@@ -781,6 +782,7 @@ export async function applyUpgrade(
         await ownership?.();
         const releases = await numberExistingReleases(db, true);
         if (releases.refused.length) throw Error('Release numbering refused');
+        await capturePublications(db);
         await new RolesCollection(db).migrate();
         await repos.walls.upgradeLegacyBindings();
         await ownership?.();

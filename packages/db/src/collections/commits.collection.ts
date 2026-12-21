@@ -6,6 +6,7 @@ import type { CommitDocument } from '../documents';
 import { requireInstallation } from '../installation';
 import { type MigrationMap, type PublicDoc, toEpoch, BaseCollection, schemaRange } from './_base';
 import { ProjectsCollection } from './projects.collection';
+import { appendPublication, publicationLog, type PublicationChange } from './publications';
 import { moveCommitBackgrounds, projectSlides } from './slideBackgrounds';
 import { migrateCommitV2ToV3 } from './stageMigrations';
 
@@ -70,9 +71,30 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
      * publish order and are never shared or reused. Publishing the version again keeps its number.
      * A working copy or an autosave is refused: only saved versions are published (decision 91).
      */
+    publicationHistory(project: string, format: string, before?: number) {
+        return publicationLog(this.database, project, format, before).limit(50).toArray();
+    }
+
+    async withdrawRelease(
+        change: PublicationChange,
+        write: (session: ClientSession) => Promise<void>
+    ) {
+        return this.database.client.withSession((session) =>
+            session.withTransaction(
+                async () => {
+                    await requireInstallation(this.database, session);
+                    await write(session);
+                    await appendPublication(this.database, session, change, null, null, false);
+                },
+                { writeConcern: { w: 'majority' }, readConcern: { level: 'snapshot' } }
+            )
+        );
+    }
+
     async publishRelease(
         id: string,
-        publish: (session: ClientSession) => Promise<void>
+        publish: (session: ClientSession) => Promise<void>,
+        change?: PublicationChange
     ): Promise<number> {
         const saved = {
             ...this.supportedSchema,
@@ -93,10 +115,24 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
                         session
                     });
                     if (!row) throw Error(SAVED_VERSIONS_ONLY);
+                    if (
+                        change &&
+                        (change.project !== String(row.projectId) || change.format !== row.stageId)
+                    )
+                        throw Error('The release belongs to another format.');
                     if (row.releaseNumber !== undefined) {
                         if (!Number.isSafeInteger(row.releaseNumber) || row.releaseNumber < 1)
                             throw Error('Invalid release number. Check the restored database.');
                         await publish(session);
+                        if (change)
+                            await appendPublication(
+                                this.database,
+                                session,
+                                change,
+                                id,
+                                row.releaseNumber,
+                                true
+                            );
                         return row.releaseNumber;
                     }
                     const counter = await this.releaseSequences.findOneAndUpdate(
@@ -121,6 +157,8 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
                             'Missing or stale release counter. Check the restored database.'
                         );
                     await publish(session);
+                    if (change)
+                        await appendPublication(this.database, session, change, id, next, false);
                     await this.raw.updateOne(
                         { ...saved, releaseNumber: { $exists: false } },
                         { $set: { releaseNumber: next } },

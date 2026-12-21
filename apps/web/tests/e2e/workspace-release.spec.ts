@@ -236,10 +236,12 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         expect(await git('ls-remote', '--heads', 'origin')).toContain('feat/chart');
         const first = await tree();
         expect(first.commit).toBe(sha);
+        const inherited = await (await page.request.get(base + 'settings')).json();
+        expect(inherited).toMatchObject({ version: 1, value: { sdk: 1, schedules: {} } });
         const settings = await page.request.put(base + 'settings', {
             headers,
             data: {
-                version: 0,
+                version: inherited.version,
                 value: {
                     sdk: 1,
                     library: { 'library/charts/logo': String(upload._id) },
@@ -594,25 +596,23 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             .findOne({ _id: oldShared });
         expect(held?.due.getTime()).toBe(0);
         const before = await count(live.published, wallNames[1]);
-        // Restoring is publishing the earlier pinned version again: Publish… lists it, and its
-        // review compares it with the live release.
+        // Open the exact old snapshot from the format's immutable publication log.
         await page.goto(stages);
-        await page
-            .getByRole('region', { name: 'Releases' })
-            .getByRole('button', { name: 'Publish…', exact: true })
-            .first()
-            .click();
+        await page.getByText('Release history', { exact: true }).first().click();
+        await page.getByRole('button', { name: /Review rollback to Release 1/ }).click();
         const chooser = page.getByRole('dialog', { name: /^Publish / });
-        // The earlier release is the one saved feat/chart version not live now; the branch's
-        // latest edits are listed too, and are not a pinned release.
-        await chooser
-            .getByRole('radio', { name: /^Version 1 · made on experiment feat\/chart/ })
-            .check();
+        await expect(chooser.locator('#publish-version-' + savedVersion)).toBeChecked();
         await chooser.getByRole('button', { name: 'Preview…' }).click();
         const restoring = page.getByRole('dialog', { name: /· Preview of / });
         await expect(restoring).toContainText('Changes since the current release');
         await restoring.getByRole('button', { name: 'Go back to this release' }).click();
         await expect(restoring).toBeHidden();
+        const logResponse = await page.request.get(main + 'publications?format=main');
+        expect(logResponse.ok()).toBe(true);
+        expect((await logResponse.json())[0]).toMatchObject({
+            kind: 'rollback',
+            releaseId: savedVersion
+        });
         expect((await review(second.version, secondVersion)).published).toBe(live.published);
         await expect
             .poll(

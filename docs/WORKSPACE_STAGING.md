@@ -478,3 +478,9 @@ Run the normal Linux acceptance script with `VIZZY_COLD_CYCLES=10` to repeat wor
 Check the current and proposed code and settings revisions, task list, service changes, pauses and incompatible state before confirming. A bound task can continue on an older revision while a qualifying wall remains bound. Publishing or withdrawing a stage does not move those walls. Changing the default stage changes the project-wide service source. The comparison reflects a snapshot. A conflicting stage change requires a fresh review.
 
 The isolated Linux browser suite also checks that a project owner on a second gateway can edit, reload and commit a draft, then another actor can build and test that commit. It compares the diagnostic panel and a narrow Runtime view against Chromium baselines. A staff pilot on a real project remains a separate acceptance step.
+
+### Reviewing a previous release
+
+In Versions, expand **Release history** under the format you want to change. Select the rollback or restore action and confirm the preselected release in Preview. This publishes the same saved snapshot again, retaining its release number. Choosing a different format or withdrawing from the Gallery is a separate decision. The log includes only known transitions. An installation upgraded from an earlier release may have just one entry with no date or publisher.
+
+Check the affected displays, signage and services before confirming. Current Gallery sessions keep their version. Signage takes the current release when it next loads that presentation. The primary format selects the project's shared services. Returning to older code does not rewind data written by those services or restore an incompatible checkpoint. To edit an earlier version, start an experiment instead.

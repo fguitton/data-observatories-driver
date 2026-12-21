@@ -21,6 +21,17 @@ export function impactLines(i: Impact) {
             ? 'This presentation’s release decides which services run for every display.'
             : 'Services keep running from the Gallery presentation’s release.'
     ];
+    if (i.sharedFormats.length)
+        lines.push(
+            'These formats share the same services and keep their own releases — ' +
+                i.sharedFormats.join(', ')
+        );
+    if (i.signage.length)
+        lines.push(
+            'Signage checks the Gallery again when it next loads this presentation on ' +
+                i.signage.join(', ') +
+                '.'
+        );
     const code = codeChange(i);
     if (code) lines.push(code);
     for (const [label, items] of [

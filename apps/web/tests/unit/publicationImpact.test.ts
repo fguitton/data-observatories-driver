@@ -12,6 +12,8 @@ const impact = (change: Partial<Impact>): Impact => ({
     primary: false,
     walls: 0,
     wallNames: [],
+    signage: [],
+    sharedFormats: [],
     ending: [],
     published: null,
     defaultId: undefined,
@@ -106,4 +108,12 @@ test('unpublishing names the displays whose Gallery presentation ends', () => {
     expect(lines).toContain('Displays where the Gallery’s presentation of it ends: Lobby');
     expect(lines).toContain('Displays that keep what they show: Atrium');
     expect(impactLines(impact({})).join('\n')).not.toContain('presentation of it ends');
+});
+
+test('reports signage reloads separately from other formats that share services', () => {
+    const lines = impactLines(
+        impact({ primary: true, signage: ['Café'], sharedFormats: ['South wall'] })
+    );
+    expect(lines.some((l) => l.includes('Café') && l.includes('next loads'))).toBe(true);
+    expect(lines.some((l) => l.includes('South wall') && l.includes('services'))).toBe(true);
 });

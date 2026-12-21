@@ -50,7 +50,7 @@ Starting point [dc8b65bc](https://github.com/dsi-icl/vizzy-studio/pull/201). Eac
 - [ ] **VER-35** Missing at baseline. No agreed local slide-data interface. Offer an explicit read-only snapshot API keyed by branch, version and format before considering any write-back.
 - [ ] **VER-36** Partial at baseline. Code-backed releases pin source, pack, compiled artifact and configuration. Publication targets a snapshot. There is no uniform first-class release record with branch and version links for every case.
 - [ ] **VER-37** Existing behaviour to verify. Eligible versions from experiments can be published. Preserve branch attribution and warn before replacing a release whose changes are absent from main. Verify archived and legacy paths.
-- [ ] **VER-38** Missing at baseline. Publishing an older release can move the pointer back. Add an ordered, durable publication log per format covering publish, withdrawal, rollback and restoration. Do not renumber existing releases.
+- [x] **VER-38** `publications.ts` and Studio Release history record and review changes by format. Verified with the targeted release number and transition tests, including races and legacy baseline capture.
 - [ ] **VER-39** Partial at baseline. Service and display impact checks exist. Add signage transition timing, dependency availability, state compatibility and an explicit distinction between publishing and withdrawing.
 - [ ] **VER-40** Missing at baseline. There are storage and asset protections. A complete version, publication and Git reachability policy with recovery and cleanup checks is missing.
 - [ ] **VER-41** Existing behaviour to verify. The publish path rejects mutable, autosave, unpaired and failed candidates. The custom-render path creates a saved sentinel. Retain this server-side invariant.
@@ -93,7 +93,7 @@ Focused evidence lives in the workspace merge, pushed merge and save tests, plus
 - VER-01, VER-02 and VER-03. Paired versions now have project-scoped numbers, explicit parent IDs derived from saved snapshot edges, and recorded program settings. Unknown ancestry remains null. The format set still needs completion for experiments that have only some working copies.
 - VER-04 to VER-06. Installation schema 3 automatically upgrades paired versions to schema 2. The previous per-format labels remain available. Interrupted startup, a previous installation 2, missing counters and repeated upgrades have focused regression coverage. Unpaired historical snapshots still require the separate provenance and owner-review work.
 - VER-10, VER-12 and VER-24. Settings-only edits produce a new version with the same Git source. Studio and pushed merges use the same three-way settings comparison and check both inputs again before committing. The merged configuration is the input to validation. Review, preview and publication use recorded settings for new versions and retain existing pins. Run the browser acceptance flows again before closure.
-- VER-38 and VER-63. Release numbers continue to belong to individual formats. Numbers allocated for project saves roll back on transaction failure. Separate publication event history is still outstanding.
+- VER-38 and VER-63. Release numbers continue to belong to individual formats. Numbers allocated for project saves roll back on transaction failure. Publication event history is covered below.
 
 Focused evidence includes migrationCompatibility.db, upgrade.db, the versioning workspace tests, deployment transitions on Linux, and the development seed rehearsal. No physical qualification is implied by these checks.
 
@@ -111,3 +111,9 @@ Regression evidence in pushedMerge.test.ts covers real Git responses, commit met
 - VER-14 and VER-56. A Git import into a project with an unsaved visual draft requires an explicit first save in Studio. Git never snapshots the current working tree. The Linux release rehearsal now checks this before opening the original editable layer.
 
 Focused tests exercise a pair of writers racing to share and complete the same review, Git hunk choices and marker refusals, stale review inputs, first-open ancestry and settings validation. Review state is server-side. Include the collection in Mongo backups along with versions, settings and workspace objects.
+
+### Publication and restore milestone
+
+- VER-38 and VER-63. The release pointer, any first publication number and the ordered event commit together. Release history selects a saved snapshot by ID. Restore and rollback reuse the preview and never change working copies. Each format has independent history.
+- VER-39 and VER-64. Impact filters active walls by format, lists signage and other formats sharing services and distinguishes withdrawal. Review and activation read the durable code bundle and verify the referenced library records and pinned indexes. This is a dependency check, not a byte-by-byte audit of the media store. Check visual-only media and custom-render paths separately.
+- VER-05. Migration rejects circular ancestry and damaged version numbers. An interrupted schema transition can resume with its explicit pending-number marker. The publication log has its own schema 1 with a baseline for legacy pointers and validation during upgrade and restore.

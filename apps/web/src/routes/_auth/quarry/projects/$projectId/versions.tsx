@@ -322,6 +322,7 @@ function Releases({ projectId }: { projectId: string }) {
         enabled: mayPublish && !!search.request
     }).data;
     const [dismissed, setDismissed] = useState(false);
+    const [releaseTarget, setReleaseTarget] = useState<string>();
     const [chosenFormat, setPublishing] = useState<string>();
     const publishing = chosenFormat ?? (asked && !dismissed ? asked.stageId : undefined);
     const [unpublishing, setUnpublishing] = useState<string>();
@@ -443,6 +444,19 @@ function Releases({ projectId }: { projectId: string }) {
                                     </Button>
                                 )}
                             </span>
+                            {editor && (
+                                <PublicationHistory
+                                    key={stage.id + ':' + published}
+                                    project={projectId}
+                                    format={stage.id}
+                                    active={published ?? null}
+                                    allow={mayPublish && !project.customRenderUrl}
+                                    onSelect={(target) => {
+                                        setReleaseTarget(target);
+                                        setPublishing(stage.id);
+                                    }}
+                                />
+                            )}
                         </li>
                     );
                 })}
@@ -451,9 +465,11 @@ function Releases({ projectId }: { projectId: string }) {
                 <PublishDialog
                     projectId={projectId}
                     stageId={publishing}
+                    initialRelease={releaseTarget}
                     request={asked?.stageId === publishing ? asked : undefined}
                     onClose={() => {
                         setPublishing(undefined);
+                        setReleaseTarget(undefined);
                         setDismissed(true);
                     }}
                 />
@@ -1488,5 +1504,117 @@ function StartingSlides({
                 </Button>
             </div>
         </div>
+    );
+}
+
+type PublicationRow = {
+    sequence: number;
+    kind: 'publish' | 'unpublish' | 'rollback' | 'restore' | 'baseline';
+    releaseId: string | null;
+    releaseNumber: number | null;
+    previousReleaseId: string | null;
+    by: string | null;
+    at: number | null;
+};
+function PublicationHistory({
+    project,
+    format,
+    active,
+    allow,
+    onSelect
+}: {
+    project: string;
+    format: string;
+    active: string | null;
+    allow: boolean;
+    onSelect: (commit: string) => void;
+}) {
+    const [open, setOpen] = useState(false);
+    const [pages, setPages] = useState<number[]>([]);
+    const before = pages.at(-1);
+    const history = useQuery({
+        queryKey: ['publications', project, format, active, before],
+        queryFn: () =>
+            workspace<PublicationRow[]>(
+                project,
+                'publications?format=' +
+                    encodeURIComponent(format) +
+                    (before ? '&before=' + before : '')
+            ),
+        enabled: open
+    });
+    const rows = history.data ?? [];
+    const current = !before && rows[0]?.releaseId === active ? rows[0] : undefined;
+    const previous =
+        current && current.kind !== 'rollback' && current.kind !== 'unpublish'
+            ? current.previousReleaseId
+            : null;
+    const labels = {
+        publish: 'Published',
+        unpublish: 'Withdrawn from Gallery',
+        rollback: 'Rolled back to',
+        restore: 'Restored',
+        baseline: 'In the Gallery at upgrade'
+    };
+    const seen = new Set<string>();
+    return (
+        <details
+            onToggle={(event) => setOpen(event.currentTarget.open)}
+            className="w-full min-w-0 py-1 text-sm"
+        >
+            <summary className="cursor-pointer text-text-2">Release history</summary>
+            {history.isFetching && <p>Loading publication history…</p>}
+            {history.isError && <p role="alert">{history.error.message}</p>}
+            {history.isSuccess && !rows.length && (
+                <p>No recorded changes to this format’s Gallery release.</p>
+            )}
+            <ol className="mt-2 divide-y divide-line">
+                {rows.map((row) => {
+                    const id = row.releaseId;
+                    const available =
+                        id && allow && row.releaseNumber && id !== active && !seen.has(id);
+                    if (id) seen.add(id);
+                    return (
+                        <li key={row.sequence} className="flex flex-wrap items-center gap-2 py-2">
+                            <span className="flex-1">
+                                {labels[row.kind]}
+                                {row.releaseNumber ? ' · Release ' + row.releaseNumber : ''}
+                                {row.by && <span className="text-text-2"> · {row.by}</span>}
+                                {row.at && (
+                                    <span className="text-text-2">
+                                        {' '}
+                                        · <DateDisplay value={row.at} fallback="" />
+                                    </span>
+                                )}
+                            </span>
+                            {available && id ? (
+                                <Button size="sm" variant="outline" onClick={() => onSelect(id)}>
+                                    {id === previous ? 'Review rollback to' : 'Review restore of'}{' '}
+                                    Release {row.releaseNumber}…
+                                </Button>
+                            ) : null}
+                        </li>
+                    );
+                })}
+            </ol>
+            {pages.length > 0 && (
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setPages((old) => old.slice(0, -1))}
+                >
+                    Newer changes
+                </Button>
+            )}
+            {rows.length > 0 && rows.at(-1)!.sequence > 1 && (
+                <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setPages((old) => [...old, rows.at(-1)!.sequence])}
+                >
+                    Older changes
+                </Button>
+            )}
+        </details>
     );
 }

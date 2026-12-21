@@ -253,3 +253,21 @@ export async function libraryCall(
     }
     return readUploadPart(assetReader(ASSET_DIR), s, row, input);
 }
+
+// Resolve the pinned index, never the project's current media bindings.
+export async function validateLibrary(repo: Repository, library: LibraryIndex) {
+    const { dbCol } = await import('~/server/collections');
+    const seen = new Set<string>();
+    for (const [path, record] of Object.entries(library)) {
+        const key = JSON.stringify([record.index, record.id, record.version]);
+        if (seen.has(key)) continue;
+        const upload = await dbCol.assets.findById(record.id);
+        if (!upload || upload.projectId !== repo.id || upload.public || upload.hidden)
+            throw new WorkspaceError(
+                'The release needs an unavailable library asset at ' + path,
+                409
+            );
+        await libraryCall(repo, library, '#assetInfo', { path });
+        seen.add(key);
+    }
+}

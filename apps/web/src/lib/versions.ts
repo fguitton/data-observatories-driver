@@ -6,6 +6,7 @@ export type Commit = PublicDoc<CommitDocument> & {
     legacyNumber?: number;
     settingsRecorded?: boolean;
     sourceName?: string;
+    sourceArchived?: boolean;
     /** The author's display name, when they have one. */
     authorName?: string;
     pinnedBuild?: string;

@@ -287,6 +287,7 @@ export function ReleaseReview({
     commit,
     branch,
     versionName,
+    releaseNumber,
     current,
     onBack,
     onBusy,
@@ -298,6 +299,7 @@ export function ReleaseReview({
     commit: string;
     /** The version as people name it, and the release in the Gallery now, if any. */
     versionName: string;
+    releaseNumber?: number;
     current: string | null;
     onBack: () => void;
     /** Whether a step is running, so the dialog isn't closed in the middle of it. */
@@ -509,9 +511,13 @@ export function ReleaseReview({
                         <CheckList checks={checks} />
                         <ChangeList lines={changes} />
                         <p>
-                            {pinned
-                                ? 'This release is already published.'
-                                : 'Publishing makes this a new release.'}
+                            {releaseNumber
+                                ? 'This keeps release ' +
+                                  releaseNumber +
+                                  ' and records a new publication.'
+                                : pinned
+                                  ? 'This build is pinned. Publishing creates a release.'
+                                  : 'Publishing makes this a new release.'}
                         </p>
                         {plan.comparison && (
                             <section className="space-y-1 rounded-md border p-3 text-sm">
@@ -531,9 +537,10 @@ export function ReleaseReview({
                                 )}
                                 {plan.pinned && (
                                     <p>
-                                        Going back to this release means new Gallery launches and
-                                        scheduled tasks use its code. Displays already showing,
-                                        saved data and your current edits are unchanged.
+                                        New Gallery launches use this release. Running presentations
+                                        keep their version. Signage picks up changes when it loads
+                                        the presentation again. This does not restore previous
+                                        service data or change your edits.
                                     </p>
                                 )}
                                 {plan.comparison.changes.length ? (

@@ -4,8 +4,11 @@ import { MongoClient, ObjectId } from 'mongodb';
 
 import { CommitsCollection } from './commits.collection';
 import { coordinateUpgrade } from './installationUpgrade';
+import { ProjectsCollection } from './projects.collection';
+import { capturePublications, checkPublications } from './publications';
 import { numberExistingReleases, planReleaseNumbers } from './releaseNumbers';
 import { fixtureRuntime } from './upgradeFixture';
+import { numberVersions } from './versionNumbers';
 
 test('existing releases are numbered per format in first-publish order, after the counter', () => {
     const { plan, refused } = planReleaseNumbers(
@@ -234,4 +237,141 @@ test.skipIf(!uri)(
             expect(await publish(new CommitsCollection(db), never._id)).toBe(4);
         }),
     30_000
+);
+
+test.skipIf(!uri)(
+    'per-format history records rollback, restore and withdrawal without renumbering or duplicating a race (VER-38)',
+    async () =>
+        fixture(async (db) => {
+            const commits = new CommitsCollection(db),
+                projects = new ProjectsCollection(db);
+            const id = new ObjectId(),
+                project = String(id);
+            const a = saved(id, 'wide'),
+                b = saved(id, 'wide'),
+                other = saved(id, 'tall');
+            await db.collection('commits').insertMany([a, b, other]);
+            await db.collection('projects').insertOne({
+                _id: id,
+                _version: 3,
+                workspaceVersion: 1,
+                defaultStageId: 'wide',
+                stages: [{ id: 'wide' }, { id: 'tall' }]
+            });
+            const move = (before: string | null, to: typeof a | null, format = 'wide') => {
+                const change = { project, format, before, by: 'editor@example.test' };
+                const apply = (session: import('mongodb').ClientSession) =>
+                    projects.setStagePublishedCommit(
+                        project,
+                        format,
+                        to ? String(to._id) : null,
+                        before,
+                        format === 'wide',
+                        session
+                    );
+                return to
+                    ? commits.publishRelease(String(to._id), apply, change)
+                    : commits.withdrawRelease(change, apply);
+            };
+            const one = String(a._id),
+                two = String(b._id);
+            expect(await move(null, a)).toBe(1);
+            expect(await move(null, other, 'tall')).toBe(1);
+            expect(await move(one, b)).toBe(2);
+            const result = await Promise.allSettled([move(two, a), move(two, a)]);
+            expect(result.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+            expect(await move(one, b)).toBe(2);
+            await move(two, null);
+            expect(await move(null, b)).toBe(2);
+            expect(
+                (await commits.publicationHistory(project, 'wide'))
+                    .reverse()
+                    .map((p) => [p.sequence, p.kind, p.releaseNumber])
+            ).toEqual([
+                [1, 'publish', 1],
+                [2, 'publish', 2],
+                [3, 'rollback', 1],
+                [4, 'restore', 2],
+                [5, 'unpublish', null],
+                [6, 'restore', 2]
+            ]);
+            expect(await commits.publicationHistory(project, 'tall')).toHaveLength(1);
+            expect(await commits.publicationHistory(project, 'wide', 3)).toHaveLength(2);
+            await capturePublications(db);
+            expect(await commits.publicationHistory(project, 'wide')).toHaveLength(6);
+        }),
+    30000
+);
+
+test.skipIf(!uri)(
+    'capture only proven legacy pointers and leave their unknown date and actor blank',
+    async () =>
+        fixture(async (db) => {
+            const id = new ObjectId(),
+                project = String(id);
+            const old = saved(id, 'wide', { releaseNumber: 7 });
+            await db.collection('commits').insertOne(old);
+            await db.collection('projects').insertOne({
+                _id: id,
+                stages: [
+                    { id: 'tall', publishedCommitId: null },
+                    { id: 'wide', publishedCommitId: old._id }
+                ]
+            });
+            await capturePublications(db);
+            await capturePublications(db);
+            expect(await checkPublications(db)).toEqual([]);
+            await db
+                .collection('projects')
+                .updateOne({ _id: id }, { $set: { 'stages.1.publishedCommitId': null } });
+            expect((await checkPublications(db)).join(' ')).toContain(
+                'differs from the current release'
+            );
+            await db.collection('publications').updateOne({}, { $set: { _version: 2 } });
+            expect((await checkPublications(db)).join(' ')).toContain(
+                'Invalid publication history'
+            );
+            const rows = await new CommitsCollection(db).publicationHistory(project, 'wide');
+            expect(rows).toHaveLength(1);
+            expect(rows[0]).toMatchObject({
+                kind: 'baseline',
+                releaseNumber: 7,
+                releaseId: String(old._id),
+                at: null,
+                by: null
+            });
+        })
+);
+
+test.skipIf(!uri)(
+    'rejects circular version ancestry and never reallocates a lost permanent number',
+    async () =>
+        fixture(async (db) => {
+            const projectId = String(new ObjectId()),
+                a = new ObjectId(),
+                b = new ObjectId();
+            const common = {
+                projectId,
+                _version: 2,
+                configuration: null,
+                snapshots: [{ stageId: 'wide', commitId: String(new ObjectId()) }]
+            };
+            await db.collection('versions').insertMany([
+                { ...common, _id: a, number: 1, parents: [String(b)] },
+                { ...common, _id: b, number: 2, parents: [String(a)] }
+            ]);
+            await db
+                .collection<{ _id: string; last: number }>('versionSequences')
+                .insertOne({ _id: projectId, last: 2 });
+            expect((await numberVersions(db)).failures.join(' ')).toContain(
+                'Circular version ancestry'
+            );
+            await db
+                .collection('versions')
+                .updateOne({ _id: a }, { $set: { parents: [] }, $unset: { number: 1 } });
+            expect((await numberVersions(db, true)).failures.join(' ')).toContain(
+                'Missing permanent version number'
+            );
+            expect((await db.collection('versions').findOne({ _id: a }))?.number).toBeUndefined();
+        })
 );

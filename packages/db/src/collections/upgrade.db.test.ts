@@ -518,6 +518,11 @@ test.skipIf(!uri)(
             await counters.updateOne({ _id: key }, { $set: { last: 1.5 } });
             expect(await failure()).toContain('invalid release counter');
             await counters.updateOne({ _id: key }, { $set: { last: 8 } });
+            // The simulated edits above also corrupted the new publication baseline.
+            expect(await failure()).toContain('Invalid publication history');
+            expect(await failure()).toContain('differs from the current release');
+            // Recreate a legacy restore without a publication log or audit, as before.
+            await db.collection('publications').deleteMany({});
             expect(await failure()).toBe('');
             expect(await next()).toBe(9);
             await db

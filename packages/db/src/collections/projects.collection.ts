@@ -242,6 +242,8 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
                 : { writeConcern: { w: 'majority' }, arrayFilters: [{ 'stage.id': stageId }] }
         );
         if (!result.matchedCount) {
+            // Never let a concurrent winner record the same transition a second time.
+            if (session) throw Error('The published revision changed. Reload before publishing.');
             const latest = await this.findById(projectId);
             if (
                 latest?.stages.some(

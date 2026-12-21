@@ -27,10 +27,11 @@ export function recordedSettings(
 }
 
 export async function validatePinned(id: string, content: StageContent, release: Release) {
-    const bundle = await readBundle(
-        repository(collections.workspace, objectStore(), id),
-        release.artifact
-    );
+    const repo = repository(collections.workspace, objectStore(), id);
+    // Review the durable artifact even on a gateway with a warm runtime cache.
+    const bundle = JSON.parse((await repo.read(release.artifact)).toString()) as Awaited<
+        ReturnType<typeof readBundle>
+    >;
     const metadata = bundle as typeof bundle & { commit?: string; configVersion?: number };
     if (metadata.commit !== release.source || metadata.configVersion !== release.configVersion)
         throw new WorkspaceError(
@@ -38,6 +39,10 @@ export async function validatePinned(id: string, content: StageContent, release:
             409
         );
     checkPrograms(content, bundle.programs);
+    if (bundle.media) {
+        const { validateLibrary } = await import('./library');
+        await validateLibrary(repo, bundle.media);
+    }
     return bundle;
 }
 async function load(repo: Repository, id: string) {

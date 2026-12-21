@@ -95,6 +95,8 @@ export async function numberVersions(db: Db, apply = false) {
                 { projectId: project },
                 {
                     projection: {
+                        _version: 1,
+                        pendingNumber: 1,
                         number: 1,
                         createdAt: 1,
                         snapshots: 1,
@@ -122,7 +124,9 @@ export async function numberVersions(db: Db, apply = false) {
                 continue;
             }
             if (row.number === undefined) {
-                missing.push(row);
+                if (row._version === 2 && row.pendingNumber !== true)
+                    failures.push('Missing permanent version number on ' + String(row._id));
+                else missing.push(row);
                 continue;
             }
             if (!validNumber(row.number) || used.has(row.number))
@@ -145,9 +149,13 @@ export async function numberVersions(db: Db, apply = false) {
             )
                 failures.push('Invalid version ancestry on ' + String(row._id));
         }
-        if (!missing.length || failures.length) continue;
+        if (failures.length) continue;
+        if (!missing.length) {
+            if (hasVersionCycle(rows)) failures.push('Circular version ancestry for ' + project);
+            continue;
+        }
         pending += missing.length;
-        if (!apply) continue;
+
         const snapshots = new Map<string, Snapshot>();
         const labels = new Map<string, number>();
         const counts = new Map<string, number>();
@@ -177,6 +185,12 @@ export async function numberVersions(db: Db, apply = false) {
             labels.set(String(row._id), n);
             counts.set(row.stageId, n);
         }
+        for (const row of missing) row.parents = ancestry(project, row.snapshots, snapshots);
+        if (hasVersionCycle(rows)) {
+            failures.push('Circular version ancestry for ' + project);
+            continue;
+        }
+        if (!apply) continue;
         // Reserve the range first. A restart can leave gaps but can never reuse a number.
         const next = last + missing.length;
         if (!validNumber(next)) throw Error('Project version range exhausted');
@@ -191,14 +205,36 @@ export async function numberVersions(db: Db, apply = false) {
                     ? [{ stageId: s.stageId, number: labels.get(s.commitId) }]
                     : []
             );
-            const parents = ancestry(project, row.snapshots, snapshots);
+            const parents = row.parents;
             const result = await versions.updateOne(
                 { _id: row._id, number: { $exists: false } },
-                { $set: { number: ++last, configuration: null, legacyNumbers, parents } },
+                {
+                    $set: { number: ++last, configuration: null, legacyNumbers, parents },
+                    $unset: { pendingNumber: 1 }
+                },
                 { writeConcern: { w: 'majority' } }
             );
             if (!result.matchedCount) throw Error('Version changed during migration');
         }
     }
     return { failures, pending };
+}
+
+/** Peel leaves iteratively so deep histories cannot exhaust the call stack. */
+function hasVersionCycle(rows: Document[]) {
+    const graph = new Map<string, string[]>(
+        rows.map((row) => [String(row._id), row.parents ?? []])
+    );
+    const degree = new Map<string, number>();
+    for (const parents of graph.values())
+        for (const id of parents) degree.set(id, (degree.get(id) ?? 0) + 1);
+    const leaves = [...graph.keys()].filter((id) => !degree.has(id));
+    for (const id of leaves) {
+        for (const parent of graph.get(id) ?? []) {
+            const next = (degree.get(parent) ?? 0) - 1;
+            degree.set(parent, next);
+            if (next === 0 && graph.has(parent)) leaves.push(parent);
+        }
+    }
+    return leaves.length !== graph.size;
 }

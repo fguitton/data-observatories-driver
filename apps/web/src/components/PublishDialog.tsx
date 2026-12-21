@@ -60,11 +60,13 @@ export function PublishDialog({
     projectId,
     stageId,
     request,
+    initialRelease,
     onClose
 }: {
     projectId: string;
     stageId: string;
     /** An *Ask to publish* request this was opened from: its version is chosen (row 8). */
+    initialRelease?: string;
     request?: { from: string; versionId: string | null; version: string | null };
     onClose: () => void;
 }) {
@@ -89,8 +91,10 @@ export function PublishDialog({
             onClose();
         }
     });
-    const [chosen, setChosen] = useState<string | undefined>(request?.versionId ?? undefined);
-    const [showAll, setShowAll] = useState(false);
+    const [chosen, setChosen] = useState<string | undefined>(
+        initialRelease ?? request?.versionId ?? undefined
+    );
+    const [showAll, setShowAll] = useState(!!initialRelease);
     // The Preview step, in this same dialog (rows 7 and 8).
     const [previewing, setPreviewing] = useState<Version>();
     const [busy, setBusy] = useState(false);
@@ -103,8 +107,7 @@ export function PublishDialog({
     // A version that didn't build is listed but never chosen for you (VER-12).
     const selected =
         candidates.find((v) => v.id === chosen) ??
-        candidates.find((v) => !buildRefusal(v)) ??
-        candidates[0];
+        (chosen ? undefined : (candidates.find((v) => !buildRefusal(v)) ?? candidates[0]));
     const custom = !!project.customRenderUrl;
     const refusal = selected && !custom ? buildRefusal(selected) : null;
     if (!stage) return null;
@@ -144,6 +147,7 @@ export function PublishDialog({
                             branch={previewing.workspaceBranch}
                             commit={previewing.id}
                             versionName={versionName(previewing)}
+                            releaseNumber={previewing.releaseNumber}
                             current={current}
                             onBack={() => setPreviewing(undefined)}
                             onBusy={setBusy}
@@ -219,6 +223,12 @@ export function PublishDialog({
                                     ) : (
                                         <fieldset className="flex flex-col gap-1" disabled={acting}>
                                             <legend className="mb-1 font-medium">Version</legend>
+                                            {chosen && !selected && (
+                                                <p role="alert">
+                                                    This selection is no longer available. Choose a
+                                                    version to continue.
+                                                </p>
+                                            )}
                                             {shown.map((v) => (
                                                 <div
                                                     key={v.id}
@@ -240,6 +250,12 @@ export function PublishDialog({
                                                         className="min-w-0 flex-1 cursor-pointer font-medium"
                                                     >
                                                         {versionName(v)}
+                                                        {v.releaseNumber && (
+                                                            <span>
+                                                                {' '}
+                                                                · Release {v.releaseNumber}
+                                                            </span>
+                                                        )}
                                                         {buildRefusal(v) && (
                                                             <span className="font-normal text-err">
                                                                 {' · didn’t build'}
@@ -250,6 +266,9 @@ export function PublishDialog({
                                                                 {' · made on experiment '}
                                                                 <span className="font-mono">
                                                                     {v.branchName}
+                                                                    {v.sourceArchived
+                                                                        ? ' (archived)'
+                                                                        : ''}
                                                                 </span>
                                                             </span>
                                                         )}

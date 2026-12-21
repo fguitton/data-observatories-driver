@@ -681,8 +681,14 @@ export async function publishCommit(
         );
     // The release number is given in the same transaction as the publish, so a refused publish
     // takes no number (decision 92).
-    if (commitId) releaseNumber = await dbCol.commits.publishRelease(commitId, publish);
-    else await publish();
+    const change = {
+        project: projectId,
+        format: stageId,
+        by: userEmail,
+        before: stage.publishedCommitId ?? null
+    };
+    if (commitId) releaseNumber = await dbCol.commits.publishRelease(commitId, publish, change);
+    else await dbCol.commits.withdrawRelease(change, publish);
 
     await logAuditSuccess({
         action: commitId ? 'STAGE_PUBLISHED' : 'STAGE_UNPUBLISHED',
@@ -1068,7 +1074,7 @@ export async function getProjectCommits(projectId: string, stageId: string) {
         collections.workspace.heads
             .find(
                 { _id: { $regex: '^' + projectId + ':[a-f0-9]{32}$' }, refName: { $exists: true } },
-                { projection: { refName: 1 } }
+                { projection: { refName: 1, gitHidden: 1 } }
             )
             .toArray(),
         dbCol.commits.findByProjectStage(projectId, stageId, { sort: { createdAt: -1 } }),
@@ -1084,6 +1090,9 @@ export async function getProjectCommits(projectId: string, stageId: string) {
             ])
         ).map((v) => [v.id, v])
     );
+    const archived = new Set(
+        sources.filter((s) => s.gitHidden).map((s) => s._id.slice(projectId.length + 1))
+    );
     const names = new Map(sources.map((row) => [row._id.slice(projectId.length + 1), row.refName]));
     // Flow review 17: people by their display name, never by the start of their address.
     const emails = [...new Set(commits.flatMap((c) => (c.authorEmail ? [c.authorEmail] : [])))];
@@ -1095,6 +1104,7 @@ export async function getProjectCommits(projectId: string, stageId: string) {
     const authors = new Map(people.map((p) => [p.email, p.name?.trim() || undefined]));
     return commits.map((commit) => ({
         ...commit,
+        sourceArchived: !!commit.workspaceBranch && archived.has(commit.workspaceBranch),
         sourceName: commit.workspaceBranch ? names.get(commit.workspaceBranch) : undefined,
         authorName: commit.authorEmail ? authors.get(commit.authorEmail) : undefined,
         pinnedBuild: builds.get(commit.id),

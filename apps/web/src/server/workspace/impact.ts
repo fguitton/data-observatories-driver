@@ -34,7 +34,17 @@ export async function publicationImpact(
         // Unpublished, the format's Gallery presentations end (decision 121).
         action === 'unpublish' ? galleryPresentations(project, stageId) : []
     ]);
-    const walls = showing.filter((w) => !ending.some((e) => e.wallId === w.wallId));
+    const formats = new Map(
+        await Promise.all(
+            [
+                ...new Set(showing.map((w) => w.boundCommitId).filter((id): id is string => !!id))
+            ].map(async (id) => [id, (await dbCol.commits.findById(id))?.stageId] as const)
+        )
+    );
+    const walls = showing.filter(
+        (w) =>
+            formats.get(w.boundCommitId!) === stageId && !ending.some((e) => e.wallId === w.wallId)
+    );
     const next = action === 'publish' ? candidate : undefined;
     const old = primary ? Object.keys(before?.services ?? {}) : [];
     const names = primary ? Object.keys(next?.services ?? {}) : [];
@@ -50,6 +60,13 @@ export async function publicationImpact(
     return {
         primary,
         walls: walls.length,
+        signage: walls.filter((w) => w.boundSource === 'signage').map((w) => w.name || w.wallId),
+        sharedFormats:
+            primary && (old.length || names.length)
+                ? row.stages
+                      .filter((s) => !s.archivedAt && s.id !== stageId && s.publishedCommitId)
+                      .map((s) => s.name || s.id)
+                : [],
         wallNames: walls.map((w) => w.name || w.wallId),
         ending: ending.map((w) => w.name || w.wallId),
         published: stage.publishedCommitId ?? null,

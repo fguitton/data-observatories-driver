@@ -61,7 +61,12 @@ export class VersionsCollection extends BaseCollection<VersionDocument> {
     readonly currentVersion = 2;
 
     protected readonly migrations: MigrationMap = {
-        1: (row) => ({ ...row, configuration: null, parents: null })
+        1: (row) => ({
+            ...row,
+            configuration: null,
+            parents: null,
+            ...(row.number === undefined ? { pendingNumber: true } : {})
+        })
     };
     private indexes?: Promise<unknown>;
 

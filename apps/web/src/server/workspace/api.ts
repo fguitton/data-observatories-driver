@@ -470,6 +470,20 @@ async function handleRequest(
                 );
             return json(await libraryCall(repo, bundle.media, name, input));
         }
+        if (method === 'GET' && path === 'publications' && !branch) {
+            const params = new URL(request.url).searchParams;
+            const format = params.get('format');
+            if (!format || !project.stages.some((s) => s.id === format))
+                return json({ error: 'Format unavailable' }, 404);
+            const before = params.has('before')
+                ? z
+                      .number()
+                      .int()
+                      .positive()
+                      .parse(Number(params.get('before')))
+                : undefined;
+            return json(await dbCol.commits.publicationHistory(id, format, before));
+        }
         if (method === 'GET' && path === 'branches') {
             const sources = await dbCol.versions.latestSources(id);
             const rows = (await repo.refs()).map(
