@@ -884,12 +884,38 @@ export async function createBranchHead(
     if (source.isMutableHead || source.isAutoSave)
         throw new Error('Choose a saved version to start an experiment from.');
 
+    // Reopening an old version twice must not strand the author's first draft.
+    if (!name) {
+        const owned = await collections.workspace.heads
+            .find(
+                {
+                    _id: { $regex: '^' + projectId + ':' },
+                    gitHidden: { $ne: true },
+                    'origin.by': userEmail,
+                    'origin.automatic': true,
+                    ...(source.versionId
+                        ? { 'origin.baseVersion': source.versionId }
+                        : { 'origin.snapshot': source.id })
+                },
+                { projection: { _id: 1 } }
+            )
+            .toArray();
+        for (const ref of owned) {
+            const key = ref._id.slice(25);
+            if (await dbCol.versions.latest(projectId, key)) continue;
+            const head = (await dbCol.commits.findByProjectStage(projectId, source.stageId)).find(
+                (c) => c.isMutableHead && c.workspaceBranch === key
+            );
+            if (head?.parentId === sourceCommitId) return head.id;
+        }
+    }
     const { branchWorkspace } = await import('./workspace/branch');
     const { workspaceBranch, headId } = await branchWorkspace(
         source,
         new Set(project.stages.filter((s) => !s.archivedAt).map((s) => s.id)),
         name ?? (await versionExperimentName(projectId, source)),
-        userEmail
+        userEmail,
+        !name
     );
     await logAuditSuccess({
         action: 'BRANCH_HEAD_CREATED',
@@ -908,9 +934,8 @@ export async function createBranchHead(
 }
 
 /**
- * A paired branch's working copy in a format (decision 2): its own mutable head, made on first
- * use from the format's main working copy when the branch so far has only code. Two openings at
- * once (two tabs or two gateways) get the same copy: the commits index allows only one.
+ * Existing formats start at the recorded base. A format introduced after the fork starts
+ * empty. Never borrow a newer or unsaved main draft just because this is the first open.
  */
 export async function openBranchHead(
     projectId: string,
@@ -927,20 +952,33 @@ export async function openBranchHead(
         sort: { createdAt: -1 }
     });
     const existing = commits.find((c) => c.isMutableHead && c.workspaceBranch === workspaceBranch);
-    if (
-        !/^[a-f0-9]{32}$/.test(workspaceBranch) ||
-        !(await collections.workspace.heads.findOne(
-            { _id: projectId + ':' + workspaceBranch, gitHidden: { $ne: true } },
-            { projection: { _id: 1 } }
-        ))
-    )
+    const ref = /^[a-f0-9]{32}$/.test(workspaceBranch)
+        ? await collections.workspace.heads.findOne(
+              { _id: projectId + ':' + workspaceBranch, gitHidden: { $ne: true } },
+              { projection: { origin: 1 } }
+          )
+        : null;
+    if (!ref)
         throw new Error('This experiment no longer exists. Reload to see the current experiments.');
+    if (ref.origin?.pending)
+        throw new Error('Choose the starting slides for this experiment in Versions.');
     if (existing) return existing.id;
-    const main = stage.headCommitId ? await dbCol.commits.findById(stage.headCommitId) : null;
-    // The branch starts from main's last saved version, which it records as its base so ahead,
-    // behind and merging know where it split (VER-18); main's unsaved edits stay on main.
-    const last = main?.parentId ? await dbCol.commits.findById(main.parentId) : null;
-    const start = last && !last.isMutableHead && !last.isAutoSave ? last : null;
+    const versionId = ref.origin?.baseVersion;
+    const base = versionId ? await dbCol.versions.findById(versionId) : null;
+    if (versionId && base?.projectId !== projectId)
+        throw new Error('The starting version is missing.');
+    const link = base?.snapshots.find((s) => s.stageId === stageId);
+    const start = link
+        ? commits.find(
+              (c) =>
+                  c.id === link.commitId &&
+                  !c.isMutableHead &&
+                  !c.isAutoSave &&
+                  c.versionId === versionId
+          )
+        : null;
+    if (link && !start)
+        throw new Error('The starting format is missing. Check the version history.');
     const { commit: head, created } = await dbCol.commits.insertBranchWorkingCopy(
         {
             workspaceBranch,
@@ -949,7 +987,7 @@ export async function openBranchHead(
             parentId: start?.id ?? null,
             authorEmail: userEmail,
             message: 'HEAD',
-            content: start?.content ?? main?.content ?? firstSlideContent(),
+            content: start?.content ?? firstSlideContent(),
             isAutoSave: false,
             isMutableHead: true
         },

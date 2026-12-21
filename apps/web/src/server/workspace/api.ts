@@ -8,6 +8,7 @@ import * as Y from 'yjs';
 
 import { objectStore } from '~/lib/assetStorage';
 import { canManageExperiments } from '~/lib/authz';
+import { projectRoleOf } from '~/lib/projectRole';
 import { discover, workspaceSettings } from '~/lib/workspace';
 import { z } from '~/lib/zod';
 import { logAudit } from '~/server/audit';
@@ -21,7 +22,7 @@ import { document, editFile, merge, resolveFile } from './drafts';
 import {
     validateBranch,
     pinnedFiles,
-    createSourceBranch,
+    projectPushPolicy,
     gitHttp,
     history,
     limitedBody
@@ -34,7 +35,6 @@ import {
     branchDivergence,
     MergeRefused,
     mergeIntoMain,
-    saveMainSlides,
     type MergeChange,
     type MergeDeps
 } from './mergeIntoMain';
@@ -153,6 +153,8 @@ export async function workspaceRequest(
         },
         entry: undefined as string | undefined,
         actorId: undefined as string | undefined,
+        tokenId: undefined as string | undefined,
+        refused: false,
         readOnly: false,
         action: operation
     };
@@ -164,7 +166,7 @@ export async function workspaceRequest(
         session?: ClientSession,
         details?: Record<string, string | boolean>
     ) {
-        const denied = response.status === 401 || response.status === 403;
+        const denied = audit.refused || response.status === 401 || response.status === 403;
         // Keep continuous reads off the audit write path. Never store bodies, query strings or Git credentials.
         if (
             session ||
@@ -195,7 +197,11 @@ export async function workspaceRequest(
                           : response.status >= 500
                             ? 'error'
                             : 'failure',
-                    reasonCode: response.ok ? null : 'HTTP_' + response.status,
+                    reasonCode: audit.refused
+                        ? 'GIT_REF_REFUSED'
+                        : response.ok
+                          ? null
+                          : 'HTTP_' + response.status,
                     executionContext: {
                         request,
                         surface: 'http',
@@ -206,6 +212,7 @@ export async function workspaceRequest(
                                 : '/api/projects/:projectId/workspace/' + action,
                         details: {
                             ...details,
+                            ...(audit.tokenId ? { tokenId: audit.tokenId } : {}),
                             status: response.status,
                             ...(wall && /^[a-zA-Z0-9_-]{1,128}$/.test(wall) ? { wall } : {}),
                             ...(commit && /^[a-f0-9]{24}$/.test(commit) ? { commit } : {}),
@@ -236,6 +243,8 @@ async function handleRequest(
         ) => Promise<void>;
         entry?: string;
         actorId?: string;
+        tokenId?: string;
+        refused: boolean;
         readOnly: boolean;
         action: string;
     },
@@ -253,6 +262,7 @@ async function handleRequest(
             const user = await gitAccount(request, id, path);
             if (user instanceof Response) return user;
             audit.actorId = 'user:' + user.email.toLowerCase();
+            audit.tokenId = user.tokenId;
             let head = await openWorkspace(repo);
             if (
                 !head.version &&
@@ -270,7 +280,8 @@ async function handleRequest(
                         head,
                         project,
                         new URL(env.VITE_BASE_URL).origin,
-                        (session, source) => audit.record(session, { source, trigger: 'git' })
+                        (session, source) => audit.record(session, { source, trigger: 'git' }),
+                        { id: user.id, name: user.name }
                     );
                 } catch (error) {
                     if (!(error instanceof WorkspaceError) || error.status !== 409) throw error;
@@ -283,6 +294,48 @@ async function handleRequest(
             const { announce } = await import('./studioBus');
             return await gitHttp(repo, head, request, path, {
                 by: user.email,
+                reopen: async (ref, archived, common, patch) => {
+                    if (
+                        !user.manage &&
+                        projectRoleOf(project, user) !== 'owner' &&
+                        archived.origin?.by.toLowerCase() !== user.email.toLowerCase()
+                    )
+                        throw new WorkspaceError(
+                            'Ask the creator or a project owner to restore this experiment in Studio.',
+                            403
+                        );
+                    const candidates = await dbCol.versions.find(
+                        { projectId: id, branch: '', sourceCommit: common },
+                        { limit: 2 }
+                    );
+                    const next = await (
+                        await import('./reopen')
+                    ).reopenExperiment(
+                        {
+                            commits: dbCol.commits,
+                            versions: dbCol.versions,
+                            workspace: collections.workspace
+                        },
+                        project,
+                        repo,
+                        head,
+                        ref,
+                        archived,
+                        candidates,
+                        patch,
+                        user.email,
+                        audit.record
+                    );
+                    process.__BROADCAST_PROJECTS_CHANGED__?.(id);
+                    return next;
+                },
+                prepareBranch: async (history) =>
+                    (await import('./branch')).planGitExperiment(project, user.email, history),
+                denied: () => {
+                    audit.refused = true;
+                },
+                authorize: (name, empty) =>
+                    projectPushPolicy(name, empty, request.headers.get('x-vizzy-import') === '1'),
                 // A pushed Git merge of another branch brings its slides (VER-60).
                 land: async (landing) => {
                     const landed = await landPush(await mergeDeps(), project, {
@@ -305,6 +358,13 @@ async function handleRequest(
             });
         }
         const actor = actorFromAuthContext(auth);
+        const author = async () => {
+            const row = await collections.users.findOne(
+                { email: actor!.email },
+                { projection: { _id: 1, name: 1 } }
+            );
+            return { id: row ? String(row._id) : actor!.email, name: row?.name };
+        };
         if (method !== 'GET' && request.headers.get('x-vizzy-workspace') !== '1')
             return json({ error: 'Missing workspace header' }, 403);
         if ((path === 'program' && method === 'GET') || (path === 'call' && method === 'POST'))
@@ -318,12 +378,46 @@ async function handleRequest(
         });
         if (!actor || refusal)
             return json({ error: refusal ?? 'You need edit access to this project.' }, 403);
-        if (branch && !(await repo.head()).version)
+        const manages = (creator?: string) =>
+            canManageExperiments(
+                actor,
+                !!auth.user?.impersonatedBy,
+                projectRoleOf(project, actor) === 'owner' ||
+                    creator?.trim().toLowerCase() === actor.email.trim().toLowerCase()
+            );
+        const branchState = branch ? await repo.head() : null;
+        if (branch && !branchState?.version)
             return json(
                 {
                     error: 'This experiment no longer exists. Reload to see the current experiments.'
                 },
                 404
+            );
+        if (
+            branchState?.gitHidden &&
+            method !== 'GET' &&
+            !['branch-ref', 'recovery-key', 'review', 'releases'].includes(path)
+        )
+            throw new WorkspaceError(
+                'This experiment is archived. Restore it before making changes.',
+                409
+            );
+        if (
+            branchState?.origin?.pending &&
+            method !== 'GET' &&
+            [
+                'settings',
+                'versions',
+                'merge',
+                'wall-preview',
+                'releases',
+                'branches',
+                'preview-runtime'
+            ].includes(path)
+        )
+            throw new WorkspaceError(
+                'Choose the starting slides in Versions first. Your Git changes are already saved.',
+                409
             );
         if (path === 'recovery-key' && method === 'POST') {
             if (!auth.user || auth.device || auth.portal || auth.user.impersonatedBy)
@@ -378,17 +472,30 @@ async function handleRequest(
         }
         if (method === 'GET' && path === 'branches') {
             const sources = await dbCol.versions.latestSources(id);
-            const rows = (await repo.refs()).map(({ key, name, commit, dirty, gitHidden }) => ({
-                key: key ?? '',
-                name,
-                commit,
-                dirty,
-                versioned: !!commit && !dirty && sources.saved.get(key ?? '')?.commit === commit,
-                settingsChanged: sources.changed.has(key ?? ''),
-                archived: !!gitHidden
-            }));
+            const rows = (await repo.refs()).map(
+                ({ key, name, commit, dirty, gitHidden, origin, description, reopened }) => ({
+                    reopenedFrom: reopened?.number,
+                    description,
+                    mayManage: !!key && manages(origin?.by),
+                    needsBase: !!origin?.pending,
+                    creator: origin?.by,
+                    key: key ?? '',
+                    name,
+                    commit,
+                    dirty,
+                    versioned:
+                        !!commit && !dirty && sources.saved.get(key ?? '')?.commit === commit,
+                    settingsChanged: sources.changed.has(key ?? ''),
+                    archived: !!gitHidden
+                })
+            );
             if (!rows.some((r) => !r.key))
                 rows.unshift({
+                    mayManage: false,
+                    reopenedFrom: undefined,
+                    needsBase: false,
+                    creator: undefined,
+                    description: undefined,
                     key: '',
                     name: 'main',
                     commit: '',
@@ -595,6 +702,25 @@ async function handleRequest(
                         occupied: !!w.boundProjectId
                     }))
                 );
+            if (path === 'branch-base' && base.origin?.pending) {
+                const candidates = base.origin.candidates ?? [];
+                const options = candidates.length
+                    ? await dbCol.versions.findByIds(candidates)
+                    : await dbCol.versions.find(
+                          { projectId: id },
+                          { sort: { number: -1 }, limit: 64 }
+                      );
+                return json(
+                    options
+                        .filter((v) => v.projectId === id)
+                        .map((v) => ({
+                            id: v.id,
+                            number: v.number,
+                            message: v.message,
+                            match: candidates.includes(v.id)
+                        }))
+                );
+            }
             if (path === 'settings') return json(await settings(repo));
             if (path === 'backgrounds' || path === 'elements') {
                 const entries = summary(base).entries.filter(
@@ -798,6 +924,7 @@ async function handleRequest(
                         choices,
                         review,
                         actor: actor.email,
+                        author: await author(),
                         record: (session) =>
                             audit.record(session, { branch: branch[1], merged: true })
                     });
@@ -840,6 +967,7 @@ async function handleRequest(
                     project,
                     branch: key,
                     actor: actor.email,
+                    author: await author(),
                     message: input.message,
                     record: (session) => audit.record(session, { branch: key })
                 });
@@ -893,20 +1021,58 @@ async function handleRequest(
                             project,
                             new URL(env.VITE_BASE_URL).origin,
                             (session, source) =>
-                                audit.record(session, { source, trigger: 'studio' })
+                                audit.record(session, { source, trigger: 'studio' }),
+                            await author()
                         )
                     )
                 );
             }
+            if (path === 'branch-base' && method === 'PUT' && branch && base.origin?.pending) {
+                const { number } = z
+                    .object({ number: z.number().int().positive() })
+                    .parse(JSON.parse(raw));
+                const [version] = await dbCol.versions.find(
+                    { projectId: id, number },
+                    { limit: 1 }
+                );
+                if (!version)
+                    throw new WorkspaceError('Choose a saved version of this project.', 409);
+                const seed = await (
+                    await import('./branch')
+                ).experimentSeed(project, version, actor.email);
+                const next = await mutate(
+                    { branch: branch[1], baseVersion: version.id },
+                    async (session) => {
+                        const updated = await repo.setBase(base, version.id, session);
+                        await seed(branch[1]!, session);
+                        return updated;
+                    }
+                );
+                (await import('./studioBus')).announce(next._id, {
+                    type: 'change',
+                    path: '',
+                    version: next.version
+                });
+                process.__BROADCAST_PROJECTS_CHANGED__?.(id);
+                return json(summary(next));
+            }
             if (path === 'branch-ref' && method === 'PUT') {
-                if (!branch || !canManageExperiments(actor, !!auth.user?.impersonatedBy))
+                if (!branch || !manages(base.origin?.by))
                     return json(
-                        { error: 'Only people who can publish this project can do this.' },
+                        {
+                            error: 'Ask the experiment creator, project owner or an authorised operator.'
+                        },
                         403
                     );
                 const change = z
                     .union([
-                        z.object({ version: z.number(), name: z.string() }).strict(),
+                        z
+                            .object({
+                                version: z.number(),
+                                name: z.string(),
+                                description: z.string().trim().max(280).optional()
+                            })
+                            .strict(),
                         z.object({ version: z.number(), hidden: z.boolean() }).strict()
                     ])
                     .parse(JSON.parse(raw));
@@ -934,17 +1100,47 @@ async function handleRequest(
                         'Save main’s code as a version before branching.',
                         409
                     );
-                // The experiment starts from main's saved versions, so its unsaved slides are
-                // saved first rather than left behind.
-                const savedFirst = branch
-                    ? null
-                    : await saveMainSlides(
-                          await mergeDeps(),
-                          project,
-                          'Saved before starting ' + name,
-                          actor.email
-                      );
-                const created = await createSourceBranch(repo, base, name);
+                const key = branch?.[1] ?? '';
+                const savedFirst = await saveVersion(await mergeDeps(), {
+                    project,
+                    branch: key,
+                    message: 'Saved before starting ' + name,
+                    actor: actor.email,
+                    expectedCode: base.version
+                });
+                const version = savedFirst
+                    ? await dbCol.versions.findById(savedFirst.id)
+                    : await dbCol.versions.latest(id, key);
+                if (!version || (version.sourceCommit ?? '') !== base.commit)
+                    throw new WorkspaceError(
+                        'Save a version before starting an experiment. Reload if the code changed.',
+                        409
+                    );
+                const seed = await (
+                    await import('./branch')
+                ).experimentSeed(project, version, actor.email);
+                const created = await repo.createNamed(
+                    name,
+                    {
+                        files: base.files,
+                        commit: base.commit,
+                        pack: base.pack,
+                        origin: {
+                            via: 'studio',
+                            by: actor.email,
+                            at: Date.now(),
+                            baseVersion: version.id
+                        }
+                    },
+                    async (createdKey, session) => {
+                        await repo.assertHead(base, session);
+                        await seed(createdKey, session);
+                        await audit.record(session, {
+                            branch: createdKey,
+                            baseVersion: version.id
+                        });
+                    }
+                );
                 return json({ key: created._id.slice(25), name, savedFirst: !!savedFirst });
             }
 

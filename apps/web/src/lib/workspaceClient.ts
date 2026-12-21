@@ -7,6 +7,11 @@ export type SourceBranch = {
     commit: string;
     dirty: boolean;
     archived: boolean;
+    mayManage?: boolean;
+    reopenedFrom?: number;
+    needsBase?: boolean;
+    creator?: string;
+    description?: string;
     versioned?: boolean;
     settingsChanged?: boolean;
 };
@@ -79,7 +84,7 @@ export async function workspace<T>(
 export function changeBranchRef(
     id: string,
     loaded: Pick<Tree, 'version'> | undefined,
-    change: { name: string } | { hidden: boolean }
+    change: { name: string; description?: string } | { hidden: boolean }
 ) {
     if (!loaded)
         return Promise.reject(Error('This experiment hasn’t loaded yet. Try again in a moment.'));

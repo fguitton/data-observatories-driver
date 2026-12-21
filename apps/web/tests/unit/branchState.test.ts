@@ -95,9 +95,12 @@ test('Restore and the merge toast match who the server lets restore (VER-16)', (
     };
     expect(seen(editor)).toEqual({
         restore: false,
-        toast: 'Merged into main and archived. A publisher can restore it.'
+        toast: 'Merged into main and archived. Ask the experiment creator or project owner to restore it.'
     });
-    expect(seen(publisher)).toEqual({
+    expect(seen(publisher).restore).toBe(false);
+    expect(canManageExperiments(editor, false, true)).toBe(true);
+    expect(canManageExperiments(editor, true, true)).toBe(false);
+    expect(seen({ ...editor, role: 'operator' })).toEqual({
         restore: true,
         toast: 'Merged into main and archived. Restore it from Show archived.'
     });

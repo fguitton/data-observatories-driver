@@ -41,14 +41,19 @@ export function canPublishProject(actor: PublisherRoleHolder | null | undefined)
 }
 
 /**
- * Archiving, restoring and renaming an experiment by hand (VER-16): people who may publish, and
- * not while acting as someone else. The server's check and Studio's buttons both use this.
+ * Archiving, restoring and renaming an experiment by hand (VER-16): the creator, project owner or
+ * an authorised operator. The caller also checks edit access to this project.
  */
 export function canManageExperiments(
     actor: PublisherRoleHolder | null | undefined,
-    impersonating: boolean
+    impersonating: boolean,
+    owns = false
 ): boolean {
-    return canPublishProject(actor) && !impersonating;
+    return (
+        !impersonating &&
+        hasPermission(actor, 'projects.edit') &&
+        (owns || hasPermission(actor, 'experiments.manage'))
+    );
 }
 
 type AccessResult =

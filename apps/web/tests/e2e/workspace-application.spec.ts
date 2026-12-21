@@ -127,7 +127,18 @@ if (app)
                 new URL('/api/projects/' + project + '/git', gateway).href
             );
             const restored = process.env.VIZZY_PORT_RESTORED === '1';
-            if (!restored) await git('push', 'origin', 'FETCH_HEAD:refs/heads/main');
+            if (!restored) {
+                await expect(git('push', 'origin', 'FETCH_HEAD:refs/heads/main')).rejects.toThrow(
+                    /Main is protected/
+                );
+                await git(
+                    '-c',
+                    'http.extraHeader=X-Vizzy-Import: 1',
+                    'push',
+                    'origin',
+                    'FETCH_HEAD:refs/heads/main'
+                );
+            }
             const chooser = page.getByRole('dialog', { name: /^Publish / });
             const reviewing = page.getByRole('dialog', { name: /· Preview of / });
             // Only saved versions are published (decision 91): save the canvas as the newest
@@ -792,10 +803,20 @@ if (app)
                     '-m',
                     'test: Verify publication authority'
                 );
-                await git('push', 'origin', 'main');
+                await expect(git('push', 'origin', 'main')).rejects.toThrow(/Main is protected/);
+                await expect(
+                    git('-c', 'http.extraHeader=X-Vizzy-Import: 1', 'push', 'origin', 'main')
+                ).rejects.toThrow(/empty project/);
+                const main = (await (await page.request.get(base + 'tree')).json()).version;
+                const { key } = await post('branches', { version: main, name: 'test/authority' });
+                await git('push', 'origin', 'HEAD:refs/heads/test/authority');
+                const branch = (
+                    await (await page.request.get(base + 'branches/' + key + '/tree')).json()
+                ).version;
+                await post('branches/' + key + '/merge', { main, branch });
                 const second = await git('rev-parse', 'HEAD');
                 expect((await serviceRow())?.source).toBe(sha);
-                await saveCanvasVersion();
+                // The Studio merge already created the complete candidate version.
                 await openReview();
                 await reviewing
                     .getByRole('button', { name: 'Publish', exact: true })

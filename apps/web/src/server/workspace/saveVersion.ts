@@ -175,8 +175,10 @@ export async function saveVersion(
         /** The workspace branch key; '' is main. */
         branch: string;
         actor: string;
+        author?: import('./git').StudioAuthor;
         message: string;
         expectedHead?: string;
+        expectedCode?: number;
         /** Records the save in the audit log, in the save's transaction. */
         record?: (session: ClientSession) => Promise<void>;
     }
@@ -199,11 +201,24 @@ export async function saveVersion(
                 409
             );
     const code = await repo.head();
+    if (input.expectedCode !== undefined && (code.version !== input.expectedCode || code.dirty))
+        throw new WorkspaceError('Code changed before branching. Reload and try again.', 409);
+    if (code.origin?.pending)
+        throw new WorkspaceError(
+            'Choose the starting slide version in Versions before saving this experiment.',
+            409
+        );
     if (branch && (!code.version || code.gitHidden))
         throw new WorkspaceError('This experiment is archived or no longer exists. Reload.', 409);
     // The Git objects are written before the transaction; only the head moves inside it.
     const configuration = await deps.versions.configuration(project.id, branch);
-    const commit = code.dirty ? await prepareCommit(repo, code, message) : null;
+    const id = deps.versions.newId();
+    const commit = code.dirty
+        ? await prepareCommit(repo, code, message, {
+              ...(input.author ?? { id: actor }),
+              versionId: id
+          })
+        : null;
 
     const result = await holding(
         deps,
@@ -258,7 +273,7 @@ export async function saveVersion(
             const initial: VersionBuild = sourceCommit
                 ? { status: 'pending' }
                 : canvasBuild(slides);
-            const id = deps.versions.newId();
+
             return deps.workspace.client.withSession((session) =>
                 session.withTransaction(
                     async () => {

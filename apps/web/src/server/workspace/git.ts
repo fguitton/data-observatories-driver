@@ -8,6 +8,7 @@ import { gunzip } from 'node:zlib';
 import type { ClientSession } from 'mongodb';
 
 import {
+    digest,
     editorLimit,
     checkPath,
     validateTree,
@@ -21,7 +22,27 @@ import {
 const branchName = (repo: Repository, base: Head) =>
     base.refName ?? (repo.branch ? 'stage-' + repo.branch : 'main');
 const ref = (repo: Repository, base: Head) => 'refs/heads/' + branchName(repo, base);
-type Git = (args: string[], input?: string | Uint8Array, exits?: number[]) => Promise<Buffer>;
+export type StudioAuthor = { id: string; name?: string | null; versionId?: string };
+export function gitIdentity(author?: StudioAuthor) {
+    if (!author) return { name: 'Vizzy', email: 'studio@vizzy.invalid' };
+    const code = digest('vizzy-git/' + author.id.trim().toLowerCase()).slice(0, 20);
+    const name = author.name
+        ?.replace(/[<>\p{C}]/gu, '')
+        .trim()
+        .slice(0, 96);
+    return {
+        name: name && !name.includes('@') ? name : 'Vizzy contributor ' + code.slice(0, 7),
+        email: code + '@users.noreply.vizzy.invalid'
+    };
+}
+const withTrailer = (message: string, author?: StudioAuthor) =>
+    message + '\n' + (author?.versionId ? '\nVizzy-Version: ' + author.versionId + '\n' : '');
+type Git = (
+    args: string[],
+    input?: string | Uint8Array,
+    exits?: number[],
+    author?: StudioAuthor
+) => Promise<Buffer>;
 let active = 0;
 async function withRepo<T>(repo: Repository, base: Head, work: (git: Git) => Promise<T>) {
     if (active >= 6) throw new WorkspaceError('Git is busy', 503);
@@ -29,7 +50,7 @@ async function withRepo<T>(repo: Repository, base: Head, work: (git: Git) => Pro
     let dir: string | undefined;
     try {
         dir = await mkdtemp(join(tmpdir(), 'vizzy-git-'));
-        const git: Git = (args, input = '', exits = [0]) =>
+        const git: Git = (args, input = '', exits = [0], author) =>
             new Promise((resolve, reject) => {
                 const child = spawn(
                     'git',
@@ -56,9 +77,9 @@ async function withRepo<T>(repo: Repository, base: Head, work: (git: Git) => Pro
                             HOME: dir,
                             GIT_CONFIG_NOSYSTEM: '1',
                             GIT_TERMINAL_PROMPT: '0',
-                            GIT_AUTHOR_NAME: 'Vizzy',
+                            GIT_AUTHOR_NAME: gitIdentity(author).name,
                             GIT_COMMITTER_NAME: 'Vizzy',
-                            GIT_AUTHOR_EMAIL: 'studio@vizzy.invalid',
+                            GIT_AUTHOR_EMAIL: gitIdentity(author).email,
                             GIT_COMMITTER_EMAIL: 'studio@vizzy.invalid'
                         }
                     }
@@ -151,7 +172,13 @@ function revised(base: Head, files: Head['files']) {
     }));
 }
 /** Writes the shared draft as a Git tree and commit on top of the head's commit. */
-async function writeCommit(repo: Repository, base: Head, git: Git, message: string) {
+async function writeCommit(
+    repo: Repository,
+    base: Head,
+    git: Git,
+    message: string,
+    author?: StudioAuthor
+) {
     const index = [];
     for (const f of base.files) {
         const oid = (await git(['hash-object', '-w', '--stdin'], await repo.read(f.hash)))
@@ -164,7 +191,9 @@ async function writeCommit(repo: Repository, base: Head, git: Git, message: stri
     return (
         await git(
             ['commit-tree', tree, ...(base.commit ? ['-p', base.commit] : [])],
-            message + '\n'
+            withTrailer(message, author),
+            [0],
+            author
         )
     )
         .toString()
@@ -178,7 +207,8 @@ export function commitFiles(
     repo: Repository,
     base: Head,
     message: string,
-    initialize?: InitialCommit
+    initialize?: InitialCommit,
+    author?: StudioAuthor
 ) {
     checkMessage(base, message);
     return withRepo(repo, base, async (git) =>
@@ -186,7 +216,7 @@ export function commitFiles(
             repo,
             base,
             git,
-            await writeCommit(repo, base, git, message),
+            await writeCommit(repo, base, git, message, author),
             base.files,
             initialize
         )
@@ -197,10 +227,15 @@ export function commitFiles(
  * caller moves the head with `repo.stage` in its own transaction, so a version and its commit
  * land together. Objects written for a transaction that then fails are unreferenced and harmless.
  */
-export function prepareCommit(repo: Repository, base: Head, message: string) {
+export function prepareCommit(
+    repo: Repository,
+    base: Head,
+    message: string,
+    author?: StudioAuthor
+) {
     checkMessage(base, message);
     return withRepo(repo, base, async (git) => {
-        const commit = await writeCommit(repo, base, git, message);
+        const commit = await writeCommit(repo, base, git, message, author);
         const pack = await repo.put(
             await git(['pack-objects', '--stdout', '--revs'], commit + '\n')
         );
@@ -393,6 +428,14 @@ export type Landing = {
     candidate: Head;
     write: (session: ClientSession, slides?: PushedSlides) => Promise<Head>;
 };
+/** Only an explicit import into a completely empty workspace can populate main over Git. */
+export function projectPushPolicy(name: string, empty: boolean, importing: boolean) {
+    if (importing && (name !== 'main' || !empty))
+        return 'Import requires an empty project and HEAD:main. Push an experiment instead.';
+    if (name === 'main' && !importing)
+        return 'Main is protected. Use git push origin HEAD:refs/heads/my-experiment and merge in Studio.';
+    return null;
+}
 export function gitHttp(
     repo: Repository,
     base: Head,
@@ -400,6 +443,18 @@ export function gitHttp(
     path: string,
     push?: {
         by: string;
+        reopen?: (
+            ref: Repository,
+            archived: Head,
+            common: string,
+            patch: Pick<Head, 'commit' | 'pack' | 'files' | 'lastPush'>
+        ) => Promise<Head>;
+        prepareBranch?: (history: string[]) => Promise<{
+            origin: NonNullable<Head['origin']>;
+            initialize?: Parameters<Repository['createNamed']>[2];
+        }>;
+        denied?: () => void;
+        authorize: (name: string, empty: boolean) => string | null;
         land: (landing: Landing) => Promise<Head>;
         changed: (head: Head) => void;
     }
@@ -450,6 +505,7 @@ export function gitHttp(
             return result(service, false, Buffer.alloc(0));
         const { refs, capabilities } = commands(input);
         function reject(reason: string) {
+            push?.denied?.();
             if (!capabilities.some((c) => c === 'report-status' || c === 'report-status-v2'))
                 throw new WorkspaceError(reason, 409);
             const status =
@@ -470,11 +526,25 @@ export function gitHttp(
         const change = refs[0];
         if (!change.ref.startsWith('refs/heads/')) return reject('Only branches are supported');
         const name = change.ref.slice(11);
-        if (change.next === zero) return reject('Deleting project branches is disabled');
+        if (change.next === zero)
+            return reject(
+                'Deleting project branches is disabled. Archive an experiment in Studio.'
+            );
+        const refusal = push?.authorize(
+            name,
+            !base.version && !base.dirty && !base.commit && !base.files.length && !others.length
+        );
+        if (refusal) return reject(refusal);
         if (repo.branch && name !== branchName(repo, base))
             return reject('Use the project Git URL for other branches');
         const existing = others.find((r) => r.name === name);
-        if (existing?.gitHidden) return reject('Restore this branch in Studio before pushing');
+        if (
+            existing?.gitHidden &&
+            (!push?.reopen || !base.commit || base.dirty || !existing.commit || existing.dirty)
+        )
+            return reject(
+                'Restore this archived experiment in Studio before pushing. Its drafts are safe.'
+            );
         const target = existing ? repo.at(existing.key) : repo;
         const current = existing ? await target.head() : base;
         const creating = !existing && name !== branchName(repo, base);
@@ -491,7 +561,7 @@ export function gitHttp(
                 if (current.dirty)
                     return reject('Save the shared draft as a version in Studio first.');
                 if (
-                    change.old !== (current.commit || zero) ||
+                    change.old !== (existing?.gitHidden ? zero : current.commit || zero) ||
                     (existing && current.version !== existing.version)
                 )
                     return reject('Branch advanced. Fetch and retry');
@@ -502,6 +572,15 @@ export function gitHttp(
                 .toString()
                 .trim();
             if (tip !== change.next) return reject('Git did not accept the requested commit');
+            if (existing?.gitHidden) {
+                try {
+                    await git(['merge-base', '--is-ancestor', current.commit, tip]);
+                } catch {
+                    return reject(
+                        'This push would lose archived code. Restore in Studio first or use a new branch name.'
+                    );
+                }
+            }
             if (change.old !== zero) {
                 try {
                     await git(['merge-base', '--is-ancestor', change.old, tip]);
@@ -520,8 +599,33 @@ export function gitHttp(
             );
             const patch = { commit: tip, pack, dirty: false, files: revised(current, files) };
             let written: Head;
-            if (creating)
-                written = await repo.createNamed(name, { commit: tip, pack, files, lastPush });
+            if (existing?.gitHidden && push?.reopen) {
+                const common = (await git(['merge-base', '--all', base.commit, tip], '', [0, 1]))
+                    .toString()
+                    .trim();
+                if (!/^[0-9a-f]{40}$/.test(common))
+                    return reject(
+                        'No unique starting commit on main. Restore the experiment in Studio.'
+                    );
+                written = await push.reopen(target, current, common, {
+                    ...patch,
+                    lastPush: { ...lastPush!, version: current.version + 2 }
+                });
+            } else if (creating) {
+                const plan = push?.prepareBranch
+                    ? await push.prepareBranch(
+                          (await git(['rev-list', '--first-parent', '--max-count=1024', tip]))
+                              .toString()
+                              .trim()
+                              .split('\n')
+                      )
+                    : undefined;
+                written = await repo.createNamed(
+                    name,
+                    { commit: tip, pack, files, lastPush, origin: plan?.origin },
+                    plan?.initialize
+                );
+            }
             // Development tools push without a person: no activity, and no slides follow.
             else if (!push) written = await target.save(current, patch);
             else {
@@ -552,7 +656,10 @@ export function gitHttp(
                                 lastPush: { ...lastPush!, ...(slides ? { slides } : {}) }
                             },
                             session,
-                            { by: push.by }
+                            {
+                                by: push.by,
+                                initialize: !current.version && !repo.branch && !existing
+                            }
                         )
                 });
             }
@@ -571,11 +678,12 @@ export async function forkSource(
     source: Repository,
     name: string,
     pinned?: { source: string; pack?: string } | null,
-    initialize?: Parameters<Repository['createNamed']>[2]
+    initialize?: Parameters<Repository['createNamed']>[2],
+    origin?: Head['origin']
 ) {
     validateBranch(name);
     if (pinned === null)
-        return source.createNamed(name, { files: [], commit: '', pack: '' }, initialize);
+        return source.createNamed(name, { files: [], commit: '', pack: '', origin }, initialize);
     const base = await source.head();
     const commit = pinned ? pinned.source : base.commit;
     if (!commit && !pinned) return createSourceBranch(source, base, name);
@@ -585,7 +693,7 @@ export async function forkSource(
         const pack = await source.put(
             await git(['pack-objects', '--stdout', '--revs'], commit + '\n')
         );
-        return source.createNamed(name, { files, commit, pack }, initialize);
+        return source.createNamed(name, { files, commit, pack, origin }, initialize);
     });
 }
 
@@ -682,7 +790,8 @@ export async function mergeSource(
     branch: Head,
     message: string,
     /** For a file both sides changed: keep main's version of it or the branch's (VER-22). */
-    choices: Record<string, 'main' | 'branch'> = {}
+    choices: Record<string, 'main' | 'branch'> = {},
+    author?: StudioAuthor
 ): Promise<SourceMerge> {
     if (mainHead.dirty || branch.dirty)
         throw new WorkspaceError('Save the code as a version first.', 409);
@@ -727,7 +836,9 @@ export async function mergeSource(
                 commit = (
                     await git(
                         ['commit-tree', resolved, '-p', mainHead.commit, '-p', branch.commit],
-                        message + '\n'
+                        withTrailer(message, author),
+                        [0],
+                        author
                     )
                 )
                     .toString()

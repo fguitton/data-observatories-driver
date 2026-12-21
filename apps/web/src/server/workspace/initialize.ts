@@ -84,7 +84,8 @@ export async function initializeWorkspace(
     base: Head,
     project: Parameters<typeof starterFiles>[0],
     origin: string,
-    record: InitialCommit
+    record: InitialCommit,
+    author?: import('./git').StudioAuthor
 ) {
     if (repo.branch || base.version || base.commit || base.files.length || base.dirty)
         throw new WorkspaceError('Initialize an empty main branch only', 409);
@@ -92,5 +93,11 @@ export async function initializeWorkspace(
         Object.entries(starterFiles(project, origin)).map(([path, text]) => repo.entry(path, text))
     );
     // commitFiles publishes the complete tree with one version-checked head change.
-    return commitFiles(repo, { ...base, files, dirty: true }, 'Initialize Vizzy workspace', record);
+    return commitFiles(
+        repo,
+        { ...base, files, dirty: true },
+        'Initialize Vizzy workspace',
+        record,
+        author
+    );
 }

@@ -9,9 +9,11 @@ import { workspaceCollections } from '@repo/db/project-library';
 import { MongoClient, ObjectId } from 'mongodb';
 
 import type { WorkspaceDocuments } from '../collections';
-import { commitFiles, createSourceBranch, gitHttp } from './git';
+import { commitFiles, createSourceBranch, gitHttp, gitIdentity, projectPushPolicy } from './git';
 import type { MergeDeps } from './mergeIntoMain';
 import { landPush } from './pushedMerge';
+import { reopenExperiment } from './reopen';
+import { saveVersion } from './saveVersion';
 import { repository, type Head } from './store';
 
 const uri = process.env.LIBRARY_TEST_MONGO;
@@ -190,11 +192,14 @@ async function setUp(db: Db) {
     });
     const clone = local(db.dir);
     /** Pushes `next` to a branch over the project's Git URL; returns Git's report. */
-    async function push(name: string, old: string, next: string) {
+    async function push(name: string, old: string, next: string, protect = false) {
         const ref = 'refs/heads/' + name;
         const line = old + ' ' + next + ' ' + ref + '\0report-status\n';
         const pkt = (Buffer.byteLength(line) + 4).toString(16).padStart(4, '0') + line + '0000';
-        const pack = clone.git(['pack-objects', '--stdout', '--revs'], next + '\n^' + old + '\n');
+        const pack = clone.git(
+            ['pack-objects', '--stdout', '--revs'],
+            next + '\n' + (old === '0'.repeat(40) ? '' : '^' + old + '\n')
+        );
         const response = await gitHttp(
             main,
             await main.head(),
@@ -205,6 +210,28 @@ async function setUp(db: Db) {
             'git-receive-pack',
             {
                 by: 'dev@example.test',
+                reopen: async (ref, archived, common, patch) =>
+                    reopenExperiment(
+                        { commits, versions, workspace: ws },
+                        info,
+                        main,
+                        await main.head(),
+                        ref,
+                        archived,
+                        await versions.find({
+                            projectId: project,
+                            branch: '',
+                            sourceCommit: common
+                        }),
+                        patch,
+                        'dev@example.test',
+                        async (_, details) => {
+                            audits.push(details);
+                        }
+                    ),
+                // Exercise the landing transaction independently of the public endpoint policy.
+                authorize: (target, empty) =>
+                    protect ? projectPushPolicy(target, empty, false) : null,
                 land: async (landing) =>
                     (
                         await landPush(deps, info, {
@@ -224,6 +251,7 @@ async function setUp(db: Db) {
         commits,
         versions,
         main,
+        deps,
         mainHead: mainHead.id,
         v1,
         info,
@@ -497,3 +525,156 @@ for (const reason of [
             })
     );
 }
+
+test('main requires an explicit, first import and experiments stay writable (VER-19)', () => {
+    expect(projectPushPolicy('main', true, true)).toBeNull();
+    expect(projectPushPolicy('main', true, false)).toContain('protected');
+    expect(projectPushPolicy('main', false, true)).toContain('empty');
+    expect(projectPushPolicy('test/import', true, true)).toContain('HEAD:main');
+    expect(projectPushPolicy('test/experiment', false, false)).toBeNull();
+});
+
+test.skipIf(!uri)(
+    'protected Git refuses a main fast-forward without moving it (VER-19)',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            const base = await t.main.head();
+            await t.clone.fetch(t.main, base);
+            const response = await t.push('main', base.commit, t.clone.commit(base.commit), true);
+            expect(response).toContain('ng refs/heads/main Main is protected.');
+            expect((await t.main.head()).commit).toBe(base.commit);
+            expect(t.audits).toHaveLength(0);
+        })
+);
+
+test.skipIf(!uri)(
+    'Studio commits identify the contributor and version without disclosing login details (VER-32)',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            const repo = t.main;
+            const author = { id: 'private-user-id', name: 'Lee Test' };
+            await repo.save(await repo.head(), {
+                files: [await repo.entry('src/a.ts', 'export const a=1;')],
+                dirty: true
+            });
+            const saved = await saveVersion(t.deps, {
+                project: t.info,
+                branch: '',
+                actor: 'lee@example.test',
+                author,
+                message: 'Edit a'
+            });
+            expect(saved?.git).toBe(true);
+            const code = await repo.head();
+            await t.clone.fetch(repo, code);
+            const details = t.clone
+                .git(['show', '-s', '--format=%an %ae %B', code.commit])
+                .toString();
+            expect(details).toContain('Lee Test ' + gitIdentity(author).email);
+            expect(details).toContain('Vizzy-Version: ' + saved!.id);
+            expect(details).not.toContain('example.test');
+            expect(details).not.toContain(author.id);
+            expect(gitIdentity({ ...author, name: 'lee@example.test' }).name).not.toContain('@');
+        })
+);
+
+test.skipIf(!uri)(
+    'a stale visual editor cannot write to an archived experiment (VER-16)',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            const branch = await t.experiment('test/guard', await t.main.head());
+            const toggle = async (hidden: boolean) => {
+                const ref = await branch.repo.head();
+                await t.deps.workspace.client.withSession((session) =>
+                    session.withTransaction(() => branch.repo.changeRef(ref, { hidden }, session))
+                );
+            };
+            await t.edit(branch.head, moved({ cx: 1 }));
+            await toggle(true);
+            await expect(t.edit(branch.head, moved({ cx: 2 }))).rejects.toThrow('archived');
+            expect((await t.commits.findById(branch.head))!.content.slides).toEqual(
+                moved({ cx: 1 })
+            );
+            await toggle(false);
+            await t.edit(branch.head, moved({ cx: 3 }));
+        })
+);
+
+test.skipIf(!uri)('only one editor can resolve the shared starting version (VER-56)', async () =>
+    withDb(async (db) => {
+        const t = await setUp(db);
+        const head = await t.main.head();
+        const pending = await t.main.createNamed('test/pending', {
+            ...head,
+            origin: { via: 'git', at: Date.now(), by: 'dev@example.test', pending: true }
+        });
+        const key = pending._id.slice(25);
+        const repo = t.main.at(key);
+        await expect(
+            saveVersion(t.deps, {
+                project: t.info,
+                actor: 'dev@example.test',
+                branch: key,
+                message: 'No basis'
+            })
+        ).rejects.toThrow('starting slide');
+        const race = await Promise.allSettled(
+            ['first', 'second'].map((id) =>
+                t.deps.workspace.client.withSession((session) =>
+                    session.withTransaction(() => repo.setBase(pending, id, session))
+                )
+            )
+        );
+        expect(race.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+        const after = await repo.head();
+        expect(after.origin?.pending).toBeUndefined();
+        expect(after.commit).toBe(head.commit);
+        expect(after.origin?.by).toBe('dev@example.test');
+        expect((await repo.refs()).find((r) => r.key === key)?.origin).toEqual(after.origin);
+    })
+);
+
+for (const condition of ['clean', 'draft', 'ambiguous'] as const)
+    test.skipIf(!uri)(
+        'pushing an archived branch with a ' + condition + ' base preserves history (VER-62)',
+        async () =>
+            withDb(async (db) => {
+                const t = await setUp(db);
+                const main = await t.main.head();
+                const name = 'test/reopen';
+                const a = await t.experiment(name, main);
+                if (condition === 'draft') await t.edit(a.head, moved({ cy: 12 }));
+                if (condition === 'ambiguous') {
+                    await t.edit(t.mainHead, moved({ cy: 8 }));
+                    await t.save(t.mainHead, 'Another slide version at the same SHA');
+                }
+                const base = await a.repo.head();
+                await t.deps.workspace.client.withSession((session) =>
+                    session.withTransaction(() => a.repo.changeRef(base, { hidden: true }, session))
+                );
+                await t.clone.fetch(t.main, main);
+                const next = t.clone.commit(main.commit);
+                const status = await t.push(name, '0'.repeat(40), next, true);
+                const result = await a.repo.head();
+                if (condition === 'clean') {
+                    expect(status).toContain('ok refs/heads/' + name);
+                    expect(result.gitHidden).toBe(false);
+                    expect(result.commit).toBe(next);
+                    expect(result.reopened?.number).toBe(1);
+                    expect(t.audits.at(-1)?.event).toBe('BRANCH_REOPENED');
+                } else {
+                    expect(status).toContain('ng refs/heads/' + name);
+                    expect(result.gitHidden).toBe(true);
+                    expect(result.commit).toBe(main.commit);
+                    expect(t.audits).toHaveLength(0);
+                }
+                const row = await t.commits.findById(a.head);
+                expect(row?.parentId).toBe(t.v1);
+                expect(row?.content.slides).toEqual(
+                    condition === 'draft' ? moved({ cy: 12 }) : start
+                );
+            })
+    );

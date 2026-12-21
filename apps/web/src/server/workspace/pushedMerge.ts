@@ -68,6 +68,8 @@ export async function landPush(
             archived: false,
             ...(reason ? { reason } : {})
         });
+    if (landing.candidate.origin?.pending)
+        return unmerged('Choose the starting slides in Versions.');
     if (landing.joined.length !== 1)
         return unmerged('Several branches match this merge. Choose the source in Studio.');
     const source = repository(deps.workspace, deps.storage, project.id, from.key || undefined);
@@ -85,6 +87,7 @@ export async function landPush(
     const stages = project.stages.filter((s) => !s.archivedAt && s.headCommitId);
     if (
         sourceHead.gitHidden ||
+        sourceHead.origin?.pending ||
         sourceHead.dirty ||
         sourceHead.commit !== from.commit ||
         !version ||

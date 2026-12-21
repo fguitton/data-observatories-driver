@@ -343,7 +343,8 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
                               .updateOne(
                                   {
                                       _id: data.projectId + ':' + data.workspaceBranch,
-                                      gitHidden: { $ne: true }
+                                      gitHidden: { $ne: true },
+                                      'origin.pending': { $ne: true }
                                   },
                                   { $inc: { formatRevision: 1 } },
                                   { session }
@@ -622,7 +623,13 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         fields: Document,
         session?: ClientSession
     ) {
-        const guard = this.head(id, expected);
+        // A main edit stays a single conditional update. Branch writes also need to
+        // serialize with archive/restore on the workspace ref, including from an
+        // already-connected visual editor on another gateway.
+        const guard = {
+            ...this.head(id, expected),
+            ...(!session ? { workspaceBranch: { $in: [null, ''] } } : {})
+        };
         const options = session ? { session } : { writeConcern: { w: 'majority' as const } };
         const written = await this.raw.updateOne(
             {
@@ -726,6 +733,30 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         return row._id.toHexString();
     }
 
+    /** The caller has proved that this archived copy still matches its immutable parent. */
+    async restartExperiment(
+        session: ClientSession,
+        head: string,
+        revision: number,
+        parent: string,
+        base: Pick<CommitDocument, 'id' | 'content'>
+    ) {
+        const result = await this.raw.updateOne(
+            { ...this.head(head, revision), parentId: new OID(parent) },
+            {
+                $set: {
+                    parentId: new OID(base.id),
+                    content: projectSlides(base).content,
+                    updatedAt: Date.now(),
+                    contentRevision: revision + 1
+                },
+                $unset: { canvasIndex: '', canvasHistory: '', canvasCheckpoints: '' }
+            },
+            { session }
+        );
+        if (!result.matchedCount) throw new SlideRevisionConflict();
+    }
+
     async updateSlides(
         id: string | ObjectId,
         slides: CommitDocument['content']['slides'],
@@ -735,7 +766,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         canvasIndex?: string,
         canvasHistory?: string
     ): Promise<void> {
-        const result = await this.writeSlides(id, expected, {
+        const fields = {
             'content.slides': projectSlides({ content: { slides } }).content.slides,
             'content.slideSchema': 2,
             ...(canvasIndex ? { canvasIndex } : {}),
@@ -744,7 +775,36 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
             contentRevision: expected + 1,
             updatedAt: Date.now(),
             ...(message !== undefined ? { message } : {})
+        };
+        const result = await this.writeSlides(id, expected, fields);
+        if (result.matchedCount) return;
+        const row = await this.raw.findOne(this.head(id, expected), {
+            projection: { projectId: 1, workspaceBranch: 1 }
         });
-        if (!result.matchedCount) throw new SlideRevisionConflict();
+        if (!row?.workspaceBranch) throw new SlideRevisionConflict();
+        await this.database.client.withSession((session) =>
+            session.withTransaction(
+                async () => {
+                    const ref = await this.database
+                        .collection<Document & { _id: string }>('workspaceHeads')
+                        .updateOne(
+                            {
+                                _id: String(row.projectId) + ':' + row.workspaceBranch,
+                                gitHidden: { $ne: true },
+                                'origin.pending': { $ne: true }
+                            },
+                            { $set: { slideFence: new OID() } },
+                            { session }
+                        );
+                    if (!ref.matchedCount)
+                        throw new Error(
+                            'This experiment is archived or unavailable. Restore it in Versions before editing.'
+                        );
+                    if (!(await this.writeSlides(id, expected, fields, session)).matchedCount)
+                        throw new SlideRevisionConflict();
+                },
+                { writeConcern: { w: 'majority' } }
+            )
+        );
     }
 }

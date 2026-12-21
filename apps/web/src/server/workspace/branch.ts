@@ -14,7 +14,8 @@ export async function branchWorkspace(
     snapshot: PublicDoc<CommitDocument>,
     formats: Set<string>,
     name: string,
-    authorEmail: string
+    authorEmail: string,
+    automatic = false
 ) {
     const { projectId: project, id: commit, workspaceBranch: from, versionId } = snapshot;
     const db = collections.workspace;
@@ -42,42 +43,129 @@ export async function branchWorkspace(
         : (version?.configuration?.value ?? null);
     const links = version?.snapshots ?? [{ commitId: commit, stageId: snapshot.stageId }];
     let headId = '';
-    const created = await forkSource(source, name, base, async (key, session) => {
+    const created = await forkSource(
+        source,
+        name,
+        base,
+        async (key, session) => {
+            if (
+                config &&
+                !(await saveWorkspaceSettings(
+                    project + ':' + key,
+                    {
+                        sdk: config.sdk,
+                        ...(config.library ? { library: config.library } : {}),
+                        ...(config.services ? { services: config.services } : {}),
+                        ...(config.boundTasks ? { boundTasks: config.boundTasks } : {}),
+                        schedules: config.schedules
+                    },
+                    0,
+                    'presentation-fork',
+                    session
+                ))
+            )
+                throw new WorkspaceError('Could not save experiment settings.', 409);
+            for (const [i, link] of links.entries()) {
+                if (!formats.has(link.stageId)) continue;
+                const head = await dbCol.commits.insert(
+                    {
+                        workspaceBranch: key,
+                        projectId: project,
+                        stageId: link.stageId,
+                        parentId: link.commitId,
+                        authorEmail,
+                        message: 'HEAD',
+                        content: contents[i]!,
+                        isAutoSave: false,
+                        isMutableHead: true
+                    },
+                    session
+                );
+                if (link.commitId === commit) headId = head.id;
+            }
+        },
+        {
+            via: 'studio',
+            by: authorEmail,
+            at: Date.now(),
+            baseVersion: versionId ?? null,
+            automatic,
+            snapshot: commit
+        }
+    );
+    return { workspaceBranch: created._id.slice(project.length + 1), headId };
+}
+
+type Project = import('./mergeIntoMain').Project;
+type Version = PublicDoc<import('@repo/db/documents').VersionDocument>;
+
+/** Never substitute the current main working tree for a missing format. */
+export async function experimentSeed(project: Project, version: Version | null, by: string) {
+    const link = version?.snapshots[0];
+    const first = link ? await dbCol.commits.findById(link.commitId) : null;
+    const slides = version && first ? await versionSlides(dbCol.commits, version, first) : null;
+    if (version && (version.projectId !== project.id || !slides))
+        throw new WorkspaceError(
+            'The starting version is missing a saved format. Choose another version.',
+            409
+        );
+    const settings = version?.configuration?.value;
+    return async (key: string, session: import('mongodb').ClientSession) => {
         if (
-            config &&
+            settings &&
             !(await saveWorkspaceSettings(
-                project + ':' + key,
-                {
-                    sdk: config.sdk,
-                    ...(config.library ? { library: config.library } : {}),
-                    ...(config.services ? { services: config.services } : {}),
-                    ...(config.boundTasks ? { boundTasks: config.boundTasks } : {}),
-                    schedules: config.schedules
-                },
+                project.id + ':' + key,
+                settings,
                 0,
-                'presentation-fork',
+                'experiment',
                 session
             ))
         )
-            throw new WorkspaceError('Could not save experiment settings.', 409);
-        for (const [i, link] of links.entries()) {
-            if (!formats.has(link.stageId)) continue;
-            const head = await dbCol.commits.insert(
+            throw new WorkspaceError('Experiment settings changed. Reload and try again.', 409);
+        for (const stage of project.stages) {
+            if (stage.archivedAt || !stage.headCommitId) continue;
+            const index = version?.snapshots.findIndex((s) => s.stageId === stage.id) ?? -1;
+            await dbCol.commits.insert(
                 {
+                    projectId: project.id,
                     workspaceBranch: key,
-                    projectId: project,
-                    stageId: link.stageId,
-                    parentId: link.commitId,
-                    authorEmail,
+                    stageId: stage.id,
+                    parentId: version?.snapshots[index]?.commitId ?? null,
+                    authorEmail: by,
                     message: 'HEAD',
-                    content: contents[i]!,
                     isAutoSave: false,
-                    isMutableHead: true
+                    isMutableHead: true,
+                    content: slides?.[index] ?? {
+                        slides: [{ id: crypto.randomUUID(), order: 0, name: 'Slide 1', layers: [] }]
+                    }
                 },
                 session
             );
-            if (link.commitId === commit) headId = head.id;
         }
-    });
-    return { workspaceBranch: created._id.slice(project.length + 1), headId };
+    };
+}
+
+/** Git proves code ancestry only. A shared SHA cannot identify a particular slide edit. */
+export async function planGitExperiment(project: Project, by: string, history: string[]) {
+    const origin = { via: 'git' as const, by, at: Date.now() };
+    const projectId = project.id;
+    const matches = await dbCol.versions.find(
+        { projectId, sourceCommit: { $in: history } },
+        { projection: { _id: 1, sourceCommit: 1, number: 1 }, sort: { number: -1 } }
+    );
+    const saved = new Set(matches.map((v) => v.sourceCommit));
+    const nearest = history.find((commit) => saved.has(commit));
+    const likely = matches.filter((v) => v.sourceCommit === nearest);
+    const version = likely.length === 1 ? await dbCol.versions.findById(likely[0]!.id) : null;
+    if (
+        !version &&
+        (matches.length || (await dbCol.versions.find({ projectId }, { limit: 1 })).length)
+    )
+        return {
+            origin: { ...origin, pending: true, candidates: likely.slice(0, 64).map((v) => v.id) }
+        };
+    return {
+        origin: { ...origin, baseVersion: version?.id ?? null },
+        initialize: await experimentSeed(project, version, by)
+    };
 }

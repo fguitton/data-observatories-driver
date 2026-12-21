@@ -1,3 +1,6 @@
+import { db } from '@repo/db';
+import { hasPermission } from '@repo/db/permissions';
+import { RolesCollection } from '@repo/db/roles';
 import { ObjectId } from 'mongodb';
 
 import { markAccessTokenUsed, verifyAccessToken } from '~/server/accessTokens';
@@ -38,7 +41,9 @@ export async function gitAccount(
     request: Request,
     projectId: string,
     path: string
-): Promise<{ email: string } | Response> {
+): Promise<
+    { email: string; manage: boolean; tokenId: string; id: string; name?: string | null } | Response
+> {
     const given = credentials(request);
     if (!given) return challenge();
     const check = await verifyAccessToken(collections.accessTokens, given.token);
@@ -65,13 +70,13 @@ export async function gitAccount(
     }
     const { token } = check;
     const user = await account(token.owner);
-    if (
-        !user ||
-        user.banned ||
-        user.email.toLowerCase() !== given.username.trim().toLowerCase() ||
-        !(await canEditProject({ email: user.email, role: user.role ?? undefined }, projectId))
-    )
+    if (!user || user.banned || user.email.toLowerCase() !== given.username.trim().toLowerCase())
         return challenge();
+    const actor = await new RolesCollection(db).resolve({
+        email: user.email,
+        role: user.role ?? undefined
+    });
+    if (!(await canEditProject(actor, projectId))) return challenge();
     const push =
         path === 'git-receive-pack' ||
         (path === 'info/refs' &&
@@ -79,5 +84,11 @@ export async function gitAccount(
     if ((token.project && token.project !== projectId) || (push && token.scope !== 'push'))
         return new Response('This access token does not allow that.', { status: 403 });
     await markAccessTokenUsed(collections.accessTokens, token._id);
-    return { email: user.email };
+    return {
+        email: user.email,
+        manage: hasPermission(actor, 'experiments.manage'),
+        tokenId: String(token._id),
+        id: String(user._id),
+        name: user.name
+    };
 }

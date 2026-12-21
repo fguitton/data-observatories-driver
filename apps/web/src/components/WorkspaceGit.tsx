@@ -126,6 +126,25 @@ export function WorkspaceGit({
                                 ? 'Clones include committed files only. Commit Studio drafts before pushing from your editor.'
                                 : 'Your first clone adds the Vizzy SDK and a Welcome example. To bring in existing code, push it first.'}{' '}
                         You still publish from Versions.
+                        {branch === 'main' && (
+                            <span className="mt-2 block">
+                                Main is protected. Push a new experiment, then merge it in Studio.
+                                <code className="mt-1 block break-all">
+                                    git push origin HEAD:refs/heads/my-experiment
+                                </code>
+                            </span>
+                        )}
+                        {empty && (
+                            <span className="mt-2 block">
+                                To import your current repository instead, run this once before
+                                cloning.
+                                <code className="mt-1 block break-all">
+                                    {'git -c http.extraHeader="X-Vizzy-Import: 1" push ' +
+                                        url +
+                                        ' HEAD:main'}
+                                </code>
+                            </span>
+                        )}
                     </p>
                 </div>
                 <div className="min-w-0 space-y-3 border-t pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
@@ -183,7 +202,7 @@ export function WorkspaceGit({
                         <div className="space-y-3 border-t pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
                             <h4 className="font-semibold">Work in the browser</h4>
                             <p className="text-text-2">
-                                Add a Welcome example to main as the first version and edit it here.
+                                Add the Welcome example to main and edit it here.
                             </p>
                             <Button disabled={blocked} onClick={initialize}>
                                 Edit in Studio

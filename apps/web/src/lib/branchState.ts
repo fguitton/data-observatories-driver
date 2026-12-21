@@ -113,7 +113,7 @@ export function experimentActions(input: {
 export function mergedMessage(manage: boolean) {
     return manage
         ? 'Merged into main and archived. Restore it from Show archived.'
-        : 'Merged into main and archived. A publisher can restore it.';
+        : 'Merged into main and archived. Ask the experiment creator or project owner to restore it.';
 }
 
 /**

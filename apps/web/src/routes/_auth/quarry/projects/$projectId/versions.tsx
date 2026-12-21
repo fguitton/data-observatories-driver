@@ -56,7 +56,6 @@ import {
 } from '~/components/StudioShell';
 import { WorkspaceActivity } from '~/components/WorkspaceActivity';
 import { WorkspaceGit } from '~/components/WorkspaceGit';
-import { canManageExperiments } from '~/lib/authz';
 import {
     aheadDetail,
     aheadOf,
@@ -70,7 +69,6 @@ import {
 } from '~/lib/branchState';
 import { suggestExperimentName } from '~/lib/experimentName';
 import { canEditIn, formatLabel } from '~/lib/projectRole';
-import { useActingAs } from '~/lib/signOut';
 import { editLink } from '~/lib/studioLinks';
 import {
     publishedVersion,
@@ -230,7 +228,7 @@ function History({ projectId }: { projectId: string }) {
                                             {!b.key ? (
                                                 <span
                                                     className="inline-flex items-center gap-1 text-text-2"
-                                                    title="Edits in Vizzy and code pushed from a computer both land on main."
+                                                    title="Edit main in Studio. Push code from your computer to an experiment and merge it here."
                                                 >
                                                     <LockSimpleIcon aria-hidden /> Main
                                                 </span>
@@ -570,12 +568,6 @@ function FixRelease({
 }
 
 /** One branch's history: its slide versions in this format, then its code history. */
-/** Whether this person may archive, restore or rename experiments, as the server checks it. */
-function useMayManageExperiments() {
-    const { data: user } = useSuspenseQuery(authQueryOptions());
-    return canManageExperiments(user, useActingAs().actingFor !== null);
-}
-
 function BranchHistory({
     projectId,
     branch,
@@ -600,7 +592,7 @@ function BranchHistory({
     const id = branch.key ? projectId + ':' + branch.key : projectId;
     const actions = experimentActions({
         editor,
-        manage: useMayManageExperiments(),
+        manage: !!branch.mayManage,
         archived: branch.archived,
         main: !branch.key
     });
@@ -621,7 +613,7 @@ function BranchHistory({
         retry: false
     });
     const changeRef = useMutation({
-        mutationFn: (change: { name: string } | { hidden: boolean }) =>
+        mutationFn: (change: { name: string; description?: string } | { hidden: boolean }) =>
             changeBranchRef(id, tree.data, change),
         onSuccess: (_next, change) => {
             void queryClient.invalidateQueries({ queryKey: ['workspace-branches', projectId] });
@@ -680,7 +672,7 @@ function BranchHistory({
                                         <ArrowCounterClockwiseIcon /> Restore
                                     </Button>
                                 )
-                            ) : (
+                            ) : branch.needsBase ? null : (
                                 <Button
                                     variant="ghost"
                                     size="sm"
@@ -697,7 +689,7 @@ function BranchHistory({
                                     <PencilSimpleIcon /> Open in Edit
                                 </Button>
                             )}
-                            {actions.merge && aheadOf(divergence) > 0 && (
+                            {!branch.needsBase && actions.merge && aheadOf(divergence) > 0 && (
                                 <Button size="sm" onClick={() => setMerging(true)}>
                                     <GitMergeIcon /> Merge into main…
                                 </Button>
@@ -734,10 +726,20 @@ function BranchHistory({
                     Archived. Its versions and releases are kept.{' '}
                     {actions.restore
                         ? 'Choose Restore to bring it back.'
-                        : 'A publisher can restore it.'}
+                        : 'Ask the experiment creator or project owner to restore it.'}
                 </p>
             )}
-            {loading ? (
+            {branch.reopenedFrom && <p>Reopened from main at version {branch.reopenedFrom}</p>}
+            {branch.description && <p>{branch.description}</p>}
+            {branch.creator && <p className="text-sm text-text-2">Started by {branch.creator}</p>}
+            {branch.needsBase && !branch.archived && editor ? (
+                <StartingSlides
+                    key={id}
+                    id={id}
+                    projectId={projectId}
+                    current={tree.data?.version}
+                />
+            ) : loading ? (
                 <Skeleton className="h-48" />
             ) : versions.length === 0 ? (
                 <EmptyState
@@ -908,10 +910,11 @@ function BranchHistory({
             )}
             {renaming && (
                 <RenameBranch
+                    description={branch.description ?? ''}
                     name={branch.name}
                     pending={changeRef.isPending}
                     onClose={() => setRenaming(false)}
-                    onRename={(name) => changeRef.mutate({ name })}
+                    onRename={(name, description) => changeRef.mutate({ name, description })}
                 />
             )}
             <ConfirmDialog
@@ -950,7 +953,7 @@ function MergeIntoMain({
     onClose: (merged?: boolean) => void;
 }) {
     const queryClient = useQueryClient();
-    const manage = useMayManageExperiments();
+    const manage = !!branch.mayManage;
     const main = useQuery({
         queryKey: ['workspace-tree', projectId],
         queryFn: () => workspace<Tree>(projectId, 'tree')
@@ -1087,6 +1090,7 @@ function MergeIntoMain({
 }
 
 function RenameBranch({
+    description,
     name,
     pending,
     onClose,
@@ -1095,9 +1099,11 @@ function RenameBranch({
     name: string;
     pending: boolean;
     onClose: () => void;
-    onRename: (name: string) => void;
+    description: string;
+    onRename: (name: string, description: string) => void;
 }) {
     const [value, setValue] = useState(name);
+    const [note, setNote] = useState(description);
     return (
         <Dialog open onOpenChange={(open) => !open && onClose()}>
             <DialogContent size="sm">
@@ -1111,13 +1117,13 @@ function RenameBranch({
                         id="rename-branch"
                         onSubmit={(event) => {
                             event.preventDefault();
-                            onRename(value.trim());
+                            onRename(value.trim(), note.trim());
                         }}
                     >
                         <Field
                             id="branch-new-name"
                             label="New name"
-                            help="History and releases are kept."
+                            help="History and releases are kept. Remember to update the upstream branch in local clones."
                         >
                             <Input
                                 id="branch-new-name"
@@ -1125,6 +1131,14 @@ function RenameBranch({
                                 className="font-mono"
                                 value={value}
                                 onChange={(e) => setValue(e.target.value)}
+                            />
+                        </Field>
+                        <Field id="branch-description" label="Description (optional)">
+                            <Input
+                                id="branch-description"
+                                maxLength={280}
+                                value={note}
+                                onChange={(e) => setNote(e.target.value)}
                             />
                         </Field>
                     </form>
@@ -1136,7 +1150,11 @@ function RenameBranch({
                     <Button
                         type="submit"
                         form="rename-branch"
-                        disabled={pending || !value.trim() || value.trim() === name}
+                        disabled={
+                            pending ||
+                            !value.trim() ||
+                            (value.trim() === name && note.trim() === description)
+                        }
                     >
                         Rename
                     </Button>
@@ -1278,5 +1296,83 @@ function LocalDevelopment({ projectId }: { projectId: string }) {
                 })
             }
         />
+    );
+}
+
+function StartingSlides({
+    id,
+    projectId,
+    current
+}: {
+    id: string;
+    projectId: string;
+    current?: number;
+}) {
+    const cache = useQueryClient();
+    const [chosen, setChosen] = useState('');
+    const list = useQuery({
+        queryKey: ['starting-slides', id, current],
+        queryFn: () =>
+            workspace<{ number: number; message: string; match: boolean }[]>(id, 'branch-base'),
+        enabled: current !== undefined
+    });
+    const start = useMutation({
+        mutationFn: () =>
+            workspace<Tree>(id, 'branch-base', 'PUT', { version: current, number: Number(chosen) }),
+        onSuccess: () => {
+            toast.success('Starting slides saved. Your pushed code is unchanged.');
+            for (const key of [
+                ['workspace-tree', id],
+                ['workspace-branches', projectId],
+                ['projects', projectId],
+                ['workspace-divergence', projectId]
+            ])
+                void cache.invalidateQueries({ queryKey: key });
+        },
+        onError: (e) => toast.error(e.message)
+    });
+    return (
+        <div className="my-3 flex flex-col gap-3 rounded-lg border p-4">
+            <h3 className="font-medium">Which slides go with this code?</h3>
+            <p>
+                Your Git push added code. Choose a saved version for this experiment’s slides and
+                settings. Everyone on this experiment will share that choice. Main stays unchanged.
+            </p>
+            {list.isError && <p role="alert">{list.error.message}</p>}
+            <div className="flex flex-wrap gap-2">
+                {list.data?.slice(0, 6).map((v) => (
+                    <Button
+                        key={v.number}
+                        variant="outline"
+                        size="sm"
+                        aria-pressed={chosen === String(v.number)}
+                        onClick={() => setChosen(String(v.number))}
+                    >
+                        {v.match ? 'Matching code · ' : ''}Version {v.number} ·{' '}
+                        {v.message.slice(0, 55)}
+                    </Button>
+                ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+                <label>
+                    Version number{' '}
+                    <input
+                        type="number"
+                        min={1}
+                        className="w-28 rounded border bg-transparent p-2"
+                        value={chosen}
+                        onChange={(e) => setChosen(e.currentTarget.value)}
+                    />
+                </label>
+                <Button
+                    disabled={
+                        !/^[1-9]\d*$/.test(chosen) || current === undefined || start.isPending
+                    }
+                    onClick={() => start.mutate()}
+                >
+                    Use these slides and settings
+                </Button>
+            </div>
+        </div>
     );
 }

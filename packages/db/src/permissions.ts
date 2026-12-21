@@ -2,6 +2,8 @@
 export const catalogue = {
     'projects.edit': 'Create projects, edit slides and source, show drafts and build signage loops',
     'project.publish': 'Publish editable projects',
+    'experiments.manage':
+        'Rename, archive and restore other people’s experiments in editable projects',
     'project.audit.view': 'View project audits',
     'signage.manage': 'Manage every signage loop and where it plays',
     'media.public': 'Manage public assets',
@@ -47,6 +49,7 @@ export const builtins = {
         permissions: [
             'projects.edit',
             'project.publish',
+            'experiments.manage',
             'project.audit.view',
             'signage.manage',
             'media.public',

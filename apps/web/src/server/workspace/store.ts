@@ -39,10 +39,24 @@ export type PushedSlides = {
     archived: boolean;
     reason?: string;
 };
+export type ExperimentOrigin = {
+    by: string;
+    at: number;
+    via: 'studio' | 'git';
+    automatic?: boolean;
+    snapshot?: string;
+    baseVersion?: string | null;
+    /** A Git commit can back multiple versions of the slides. */
+    pending?: boolean;
+    candidates?: string[];
+};
 export type Head = {
+    origin?: ExperimentOrigin;
     moves?: { from: string; to: string }[];
     lastPush?: { by: string; commit: string; version: number; slides?: PushedSlides };
     refName?: string;
+    description?: string;
+    reopened?: { baseVersion: string; number: number; by: string; at: number };
     gitHidden?: boolean;
     mergeFence?: string;
     _id: string;
@@ -166,7 +180,7 @@ export function repository(
         // The transaction fence is internal. It must never appear as a change to Git.
         const found = await db.heads.findOne(
             { _id: headId },
-            { projection: { mergeFence: 0 }, readConcern: { level: 'majority' } }
+            { projection: { mergeFence: 0, slideFence: 0 }, readConcern: { level: 'majority' } }
         );
         return (
             found ??
@@ -245,9 +259,10 @@ export function repository(
         base: Head,
         patch: Partial<Pick<Head, 'files' | 'pack' | 'commit' | 'dirty' | 'lastPush' | 'moves'>>,
         session: ClientSession,
-        event: { by: string; path?: string; merged?: string }
+        event: { by: string; path?: string; merged?: string; initialize?: boolean }
     ) {
         requireOpen(base);
+        if (event.initialize) await reserveEmpty(session);
         const next = { ...base, ...patch, version: base.version + 1 };
         validateTree(next.files);
         const result = await db.heads.replaceOne({ _id: headId, version: base.version }, next, {
@@ -257,6 +272,20 @@ export function repository(
         if (!result.matchedCount && !result.upsertedCount) throw conflict();
         await record(next, event.by, event.path, session, event.merged);
         return next;
+    }
+    async function reserveEmpty(session: ClientSession) {
+        await db.heads.updateOne(
+            { _id: id + '#refs' },
+            { $inc: { version: 1 } },
+            { session, upsert: true }
+        );
+        if (
+            await db.heads.findOne(
+                { _id: { $regex: '^' + id + '(?::|$)' } },
+                { session, projection: { _id: 1 } }
+            )
+        )
+            throw conflict();
     }
     async function save(
         base: Head,
@@ -275,18 +304,7 @@ export function repository(
                 return await db.client.withSession((session) =>
                     session.withTransaction(
                         async () => {
-                            await db.heads.updateOne(
-                                { _id: id + '#refs' },
-                                { $inc: { version: 1 } },
-                                { session, upsert: true }
-                            );
-                            if (
-                                await db.heads.findOne(
-                                    { _id: { $regex: '^' + id + '(?::|$)' } },
-                                    { session, projection: { _id: 1 } }
-                                )
-                            )
-                                throw conflict();
+                            await reserveEmpty(session);
                             await db.heads.insertOne(next, { session });
                             await initialize(session, next.commit);
                             return next;
@@ -330,6 +348,9 @@ export function repository(
                         version: 1,
                         dirty: 1,
                         refName: 1,
+                        description: 1,
+                        reopened: 1,
+                        origin: 1,
                         gitHidden: 1
                     },
                     readConcern: { level: 'majority' }
@@ -341,6 +362,9 @@ export function repository(
             return {
                 key,
                 gitHidden: row.gitHidden,
+                origin: row.origin,
+                description: row.description,
+                reopened: row.reopened,
                 name: row.refName ?? (key ? 'stage-' + key : 'main'),
                 commit: row.commit,
                 pack: row.pack,
@@ -353,7 +377,7 @@ export function repository(
     // Existing heads still use independent compare-and-swap writes.
     async function createNamed(
         name: string,
-        patch: Pick<Head, 'files' | 'commit' | 'pack' | 'lastPush'>,
+        patch: Pick<Head, 'files' | 'commit' | 'pack' | 'lastPush' | 'origin'>,
         initialize?: (key: string, session: ClientSession) => Promise<void>
     ) {
         validateTree(patch.files);
@@ -363,6 +387,7 @@ export function repository(
             version: 1,
             dirty: false,
             refName: name,
+            ...(patch.origin ? { origin: patch.origin } : {}),
             files: patch.files,
             commit: patch.commit,
             pack: patch.pack,
@@ -382,7 +407,12 @@ export function repository(
         );
         return created;
     }
-    async function reserveRef(name: string, session: ClientSession, exclude?: string) {
+    async function reserveRef(
+        name: string,
+        session: ClientSession,
+        exclude?: string,
+        activating = true
+    ) {
         await db.heads.updateOne(
             { _id: id + '#refs' },
             { $inc: { version: 1 } },
@@ -391,10 +421,13 @@ export function repository(
         const names = await db.heads
             .find(
                 { _id: { $regex: '^' + id + ':' }, refName: { $exists: true } },
-                { session, projection: { refName: 1 } }
+                { session, projection: { refName: 1, gitHidden: 1 } }
             )
             .toArray();
-        if (!exclude && names.length >= 128)
+        if (
+            activating &&
+            names.filter((row) => !row.gitHidden && row._id !== exclude).length >= 128
+        )
             throw new WorkspaceError(
                 'This project has too many experiments. Archive one first.',
                 409
@@ -411,9 +444,26 @@ export function repository(
                 throw new WorkspaceError('Conflicting branch name', 409);
         }
     }
+    async function setBase(base: Head, version: string, session: ClientSession) {
+        requireOpen(base);
+        if (!branch || !base.origin?.pending || base._id !== headId) throw conflict();
+        const { pending: _pending, candidates: _candidates, ...origin } = base.origin;
+        const next = {
+            ...base,
+            origin: { ...origin, baseVersion: version },
+            version: base.version + 1
+        };
+        const result = await db.heads.replaceOne(
+            { _id: headId, version: base.version, 'origin.pending': true },
+            next,
+            { session }
+        );
+        if (!result.matchedCount) throw conflict();
+        return next;
+    }
     async function changeRef(
         base: Head,
-        change: { name: string } | { hidden: boolean },
+        change: { name: string; description?: string } | { hidden: boolean },
         session: ClientSession
     ) {
         if (!branch || !base.refName || base._id !== headId)
@@ -422,10 +472,18 @@ export function repository(
                 409
             );
         const name = 'name' in change ? change.name : base.refName;
-        await reserveRef(name, session, headId);
+        if (base.gitHidden && 'name' in change)
+            throw new WorkspaceError('Restore this experiment before renaming it.', 409);
+        await reserveRef(
+            name,
+            session,
+            headId,
+            !!base.gitHidden && 'hidden' in change && !change.hidden
+        );
         const next = {
             ...base,
             refName: name,
+            ...('description' in change ? { description: change.description } : {}),
             ...('hidden' in change ? { gitHidden: change.hidden } : {}),
             version: base.version + 1
         };
@@ -463,6 +521,7 @@ export function repository(
         refs,
         createNamed,
         changeRef,
+        setBase,
         at
     };
 }

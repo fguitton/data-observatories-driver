@@ -274,6 +274,7 @@ export async function mergeIntoMain(
         branch: string;
         expected: { main: number; branch: number };
         actor: string;
+        author?: import('./git').StudioAuthor;
         /** Records the merge in the audit log, in the merge's transaction. */
         record?: (session: ClientSession) => Promise<void>;
         /** The side a person chose for each conflict of an earlier attempt, by its key. */
@@ -286,6 +287,10 @@ export async function mergeIntoMain(
     const main = repository(deps.workspace, deps.storage, project.id);
     const branch = main.at(input.branch);
     const [mainCode, branchCode] = await Promise.all([main.head(), branch.head()]);
+    if (branchCode.origin?.pending)
+        throw new MergeRefused(
+            'Choose the starting slide version in Versions before merging this experiment.'
+        );
     if (!branchCode.version || branchCode.gitHidden)
         throw new WorkspaceError('This experiment is archived or no longer exists. Reload.', 404);
     const name = branchCode.refName ?? 'this experiment';
@@ -424,6 +429,7 @@ export async function mergeIntoMain(
         throw new MergeRefused(
             'The slides or code changed during review. Your choices were cleared. Check the latest changes and merge again.'
         );
+    const versionId = deps.versions.newId();
     const source = await mergeSource(
         main,
         mainCode,
@@ -433,7 +439,8 @@ export async function mergeIntoMain(
             Object.entries(choices)
                 .filter(([key]) => key.startsWith('code:'))
                 .map(([key, side]) => [key.slice('code:'.length), side])
-        )
+        ),
+        { ...(input.author ?? { id: actor }), versionId }
     );
     if (source.kind === 'conflict')
         for (const path of source.paths)
@@ -498,7 +505,7 @@ export async function mergeIntoMain(
     // Everything main gets lands in one transaction: the merged slides in every format, the
     // merged code, the record of who merged, and the experiment archived. A failure anywhere
     // leaves main and the experiment as they were.
-    const versionId = deps.versions.newId();
+
     const { ids, moved, prepared } = await holding(
         deps,
         [...mainCopies, ...branchCopies].map((p) => p.head),

@@ -96,3 +96,11 @@ Focused evidence lives in the workspace merge, pushed merge and save tests, plus
 - VER-38 and VER-63. Release numbers continue to belong to individual formats. Numbers allocated for project saves roll back on transaction failure. Separate publication event history is still outstanding.
 
 Focused evidence includes migrationCompatibility.db, upgrade.db, the versioning workspace tests, deployment transitions on Linux, and the development seed rehearsal. No physical qualification is implied by these checks.
+
+### Protected Git and experiment ownership
+
+- VER-09, VER-19, VER-32, VER-33, VER-47 and VER-57. The project endpoint refuses direct main updates, including fast-forwards, except explicit first import. Clone still seeds an empty workspace. A Git protocol refusal inside HTTP 200 records denial. Studio commits use contributor no-reply addresses and version trailers on version saves. Imported Git identities remain untouched. Verify token audit visibility and the staged application import with browsers.
+- VER-14–16, VER-46, VER-56 and VER-58. Experiment creation now records provenance, saves the selected starting point, and seeds format heads with settings. Ambiguous Git ancestry waits for a shared choice. Management uses the creator, current project owner or an authorised operator and requires edit access. Archived drafts reject late visual writes. Reopening a historical version reuses the author’s unsaved automatic experiment. Automatic idle archival and older experiments with unknown provenance need further review.
+- VER-62. A Git reopen requires a unique common main version, an authorised caller, fast-forward history and clean drafts. The starting slides, settings, ref and audit change together. Otherwise the author can explicitly restore the draft. Owner notification and reopening history still require follow-up.
+
+Regression evidence in pushedMerge.test.ts covers real Git responses, commit metadata, competing base choices, a stale visual editor and three archived push outcomes. The database fixture is a disposable replica set.
