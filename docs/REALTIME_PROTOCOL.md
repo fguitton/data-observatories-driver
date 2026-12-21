@@ -232,6 +232,8 @@ Lifecycle:
 
 ## Presentation collaboration (mesh protocol 5)
 
+Protocol 5 introduced this canvas transport. The [current gateway mesh](CLUSTER_STAGING.md) uses protocol 8. Earlier protocol numbers require a coordinated cutover.
+
 The existing editor bus terminates at the gateway. Zustand sends the changed fields on layer upserts. Each gateway holds a Yjs document for each loaded mutable slide, keyed by project, commit and slide. The gateway projects the result to existing layer messages. Screens and controllers keep their current protocol. Binary motion remains a preview. Playback uses its own clock, including during screen recovery.
 
 - **9A** Schema 1 seeds legacy layers in deterministic order. Numeric IDs still address binary packets. The identity map distinguishes replacements for undo. A compressed update and layer fingerprint live on the mutable commit. Embedded checkpoints share MongoDB's document size limit with slide data. Measure headroom on large projects.
