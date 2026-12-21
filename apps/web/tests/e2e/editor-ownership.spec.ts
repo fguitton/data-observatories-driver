@@ -1,6 +1,7 @@
 import {
     actorStorageState,
     endGalleryPresentation,
+    clearGalleryWall,
     installDeviceIdentity,
     readHarnessManifest,
     waitForCanvasReady,
@@ -76,15 +77,7 @@ test('editor takeover approval and last-editor disconnect hand ownership back to
             galleryPage.getByText('Harness Public Project', { exact: true }).first()
         ).toBeVisible();
 
-        await galleryPage.evaluate((wallId) => {
-            const engine = (
-                window as Window & {
-                    __GALLERY_ENGINE__?: { unbindWall: (targetWallId: string) => void };
-                }
-            ).__GALLERY_ENGINE__;
-            if (!engine) throw new Error('Gallery engine was not ready');
-            engine.unbindWall(wallId);
-        }, manifest.fixtures.ownershipWallId);
+        await clearGalleryWall(galleryPage, manifest.fixtures.ownershipWallId);
         await waitForWallCleared(wallPage);
 
         await loadPublicProject(galleryPage);

@@ -1,5 +1,6 @@
 import {
     actorStorageState,
+    clearGalleryWall,
     installDeviceIdentity,
     readHarnessManifest,
     readWallRuntimeState,
@@ -31,14 +32,6 @@ test('a Gallery that loses its wall to Studio returns its card to the feed and s
         contexts.push(context);
         return context;
     };
-    const unbind = (gallery: Page) =>
-        gallery.evaluate((id) => {
-            const engine = (
-                window as Window & { __GALLERY_ENGINE__?: { unbindWall: (wall: string) => void } }
-            ).__GALLERY_ENGINE__;
-            if (!engine) throw new Error('Gallery engine was not ready');
-            engine.unbindWall(id);
-        }, wallId);
 
     try {
         const wallContext = await createContext();
@@ -61,7 +54,7 @@ test('a Gallery that loses its wall to Studio returns its card to the feed and s
         ]);
         await waitForWallBusReady(wallPage);
         await expect(galleryPage.getByText(PROJECT, { exact: true }).first()).toBeVisible();
-        await unbind(galleryPage);
+        await clearGalleryWall(galleryPage, wallId);
         await waitForWallCleared(wallPage);
 
         await galleryPage
@@ -119,7 +112,7 @@ test('a Gallery that loses its wall to Studio returns its card to the feed and s
         // The Gallery has lost its wall: the card leaves full screen for the feed, says why,
         // and its controller stops connecting.
         await expect(
-            galleryPage.getByText('Someone else is presenting on this display now.', {
+            galleryPage.getByText('Editor Test took the display live from Studio.', {
                 exact: true
             })
         ).toBeVisible();
@@ -150,7 +143,7 @@ test('a Gallery that loses its wall to Studio returns its card to the feed and s
         contexts.splice(contexts.indexOf(editorContext), 1);
         await waitForWallHydrated(wallPage, { source: 'gallery', foregroundLayerCount: 6 });
         // The Gallery ends the presentation it got back; the display is left idle.
-        await unbind(galleryPage);
+        await clearGalleryWall(galleryPage, wallId);
         await waitForWallCleared(wallPage);
     } finally {
         await Promise.all(contexts.map((context) => context.close()));
@@ -223,11 +216,7 @@ test('a Gallery that gives the wall to another Gallery says so and takes nothing
         const a = await galleryContext.newPage();
         const b = await (await createContext(actorStorageState('user_admin'))).newPage();
         await open(a, true);
-        await a.evaluate((id) => {
-            (
-                window as unknown as { __GALLERY_ENGINE__: { unbindWall: (w: string) => void } }
-            ).__GALLERY_ENGINE__.unbindWall(id);
-        }, wallId);
+        await clearGalleryWall(a, wallId);
         await expect(a.getByText('Presenting', { exact: true })).toHaveCount(0, {
             timeout: 10_000
         });
@@ -295,11 +284,7 @@ test('a Gallery that gives the wall to another Gallery says so and takes nothing
         await expect(a.locator(`iframe[title="Controller for ${PROJECT}"]`)).toHaveCount(0);
 
         // Leave the wall empty: a later spec's Gallery would open B's presentation full screen.
-        await b.evaluate((id) => {
-            (
-                window as unknown as { __GALLERY_ENGINE__: { unbindWall: (w: string) => void } }
-            ).__GALLERY_ENGINE__.unbindWall(id);
-        }, wallId);
+        await clearGalleryWall(b, wallId);
         await expect(b.getByText('Presenting', { exact: true })).toHaveCount(0, {
             timeout: 10_000
         });

@@ -121,6 +121,28 @@ export async function waitForGalleryReady(page: Page): Promise<void> {
     );
 }
 
+// The Gallery renders its cards before it has authenticated the wall connection.
+// Check readiness and send the command in the same browser turn, exactly once.
+export async function clearGalleryWall(page: Page, wallId: string): Promise<void> {
+    await page.waitForFunction(
+        (id) => {
+            const engine = (
+                window as unknown as {
+                    __GALLERY_ENGINE__?: {
+                        bus: { ready: boolean };
+                        unbindWall: (wall: string) => void;
+                    };
+                }
+            ).__GALLERY_ENGINE__;
+            if (!engine?.bus.ready) return false;
+            engine.unbindWall(id);
+            return true;
+        },
+        wallId,
+        { timeout: 20_000 }
+    );
+}
+
 /**
  * A layer's row in the inspector's Layers tab, which lists layers by name. The editor draws text
  * on its canvas, so the Layers tab is where a layer's name can be read and picked.

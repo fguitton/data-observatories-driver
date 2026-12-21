@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 
 import {
+    clearGalleryWall,
     installDeviceIdentity,
     readHarnessManifest,
     waitForWallBusReady,
@@ -65,15 +66,7 @@ test('controller image zoom transforms the targeted bound image layer', async ({
             galleryPage.getByText('Harness Public Project', { exact: true }).first()
         ).toBeVisible();
 
-        await galleryPage.evaluate((wallId) => {
-            const engine = (
-                window as Window & {
-                    __GALLERY_ENGINE__?: { unbindWall: (targetWallId: string) => void };
-                }
-            ).__GALLERY_ENGINE__;
-            if (!engine) throw new Error('Gallery engine was not ready');
-            engine.unbindWall(wallId);
-        }, manifest.fixtures.galleryWallId);
+        await clearGalleryWall(galleryPage, manifest.fixtures.galleryWallId);
         await waitForWallCleared(wallPage);
 
         await galleryPage
@@ -280,15 +273,7 @@ test('controller image zoom transforms the targeted bound image layer', async ({
             )
             .toEqual(before.scaleX);
     } finally {
-        await galleryPage
-            .evaluate((wallId) => {
-                (
-                    window as Window & {
-                        __GALLERY_ENGINE__?: { unbindWall: (targetWallId: string) => void };
-                    }
-                ).__GALLERY_ENGINE__?.unbindWall(wallId);
-            }, manifest.fixtures.galleryWallId)
-            .catch(() => undefined);
+        await clearGalleryWall(galleryPage, manifest.fixtures.galleryWallId).catch(() => undefined);
         await context.close();
     }
 });

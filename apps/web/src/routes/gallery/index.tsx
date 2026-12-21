@@ -224,18 +224,18 @@ function HomePage() {
         };
         const updateCurrentGalleryBoundProject = (nextProjectId: string | null) => {
             const previousProjectId = lastGalleryBoundProjectRef.current;
-            if (previousProjectId && nextProjectId && previousProjectId !== nextProjectId) {
+            if (previousProjectId && previousProjectId !== nextProjectId) {
                 triggerSyncedCardClose(previousProjectId);
             }
             lastGalleryBoundProjectRef.current = nextProjectId;
         };
         // Another session now presents on this wall (a takeover, or the room's grant refused): the
         // card leaves full screen for the feed, which ends its controller, and the room is told.
-        // A refused grant names its own card, even once this Gallery has stopped recording it.
         const loseWall = (loss: WallLoss = 'taken', projectId?: string) => {
-            const lostProject = lastGalleryBoundProjectRef.current ?? projectId;
-            if (!lostProject) return;
-            triggerSyncedCardClose(lostProject);
+            // The old controller can finish a grant request after a handover. Its card has
+            // already closed. Leave the successor's binding and the room's notice intact.
+            const current = lastGalleryBoundProjectRef.current;
+            if (!current || (projectId && projectId !== current)) return;
             updateCurrentGalleryBoundProject(null);
             toast(WALL_LOSS_NOTICE[loss], { id: 'wall-lost' });
         };
@@ -384,15 +384,10 @@ function HomePage() {
                                 updateCurrentGalleryBoundProject(null);
                             else loseWall();
                         } else {
-                            const previouslyBoundProject = lastGalleryBoundProjectRef.current;
-                            if (previouslyBoundProject)
-                                triggerSyncedCardClose(previouslyBoundProject);
                             updateCurrentGalleryBoundProject(null);
                         }
                     } else {
                         handleLiveBindingStatus(currentWallId, false);
-                        const previouslyBoundProject = lastGalleryBoundProjectRef.current;
-                        if (previouslyBoundProject) triggerSyncedCardClose(previouslyBoundProject);
                         updateCurrentGalleryBoundProject(null);
                     }
                 }
@@ -421,8 +416,6 @@ function HomePage() {
                             toast(roomNotice(event.cause), { id: 'wall-lost' });
                     } else if (!event.bound) {
                         noticeEndedElsewhere(event.wallId, roomNotice(event.cause));
-                        const previouslyBoundProject = lastGalleryBoundProjectRef.current;
-                        if (previouslyBoundProject) triggerSyncedCardClose(previouslyBoundProject);
                         updateCurrentGalleryBoundProject(null);
                     } else {
                         // Studio's live draft or a signage loop, even of this very project.
@@ -453,8 +446,6 @@ function HomePage() {
                 if (wallId && event.wallId === wallId) {
                     setSession(undefined);
                     noticeEndedElsewhere(event.wallId);
-                    const previouslyBoundProject = lastGalleryBoundProjectRef.current;
-                    if (previouslyBoundProject) triggerSyncedCardClose(previouslyBoundProject);
                     updateCurrentGalleryBoundProject(null);
                 }
                 handleLiveBindingStatus(event.wallId, false);

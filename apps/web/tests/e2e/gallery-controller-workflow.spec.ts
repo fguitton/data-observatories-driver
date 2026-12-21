@@ -1,6 +1,7 @@
 import {
     endGalleryPresentation,
     forceRuntimeReconnect,
+    clearGalleryWall,
     installDeviceIdentity,
     readHarnessManifest,
     waitForCanvasReady,
@@ -71,15 +72,7 @@ test('gallery binding converges across the wall and enrolled controller while po
         ).toBeVisible();
 
         // Establish a retry-safe idle state through the authenticated gallery channel.
-        await galleryPage.evaluate((wallId) => {
-            const engine = (
-                window as Window & {
-                    __GALLERY_ENGINE__?: { unbindWall: (targetWallId: string) => void };
-                }
-            ).__GALLERY_ENGINE__;
-            if (!engine) throw new Error('Gallery engine was not ready');
-            engine.unbindWall(wallId);
-        }, manifest.fixtures.galleryWallId);
+        await clearGalleryWall(galleryPage, manifest.fixtures.galleryWallId);
 
         await expect(controllerPage.getByText('This display is free')).toBeVisible({
             timeout: 15_000
