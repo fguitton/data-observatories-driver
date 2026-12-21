@@ -303,7 +303,8 @@ export class WallsCollection extends BaseCollection<WallDocument> {
             /** What this binding replaced, given back when it ends; cleared otherwise. */
             previous?: WallDocument['previousBinding'];
             source: NonNullable<WallDocument['boundSource']>;
-        } | null
+        } | null,
+        session?: ClientSession
     ): Promise<boolean> {
         const bindings = this.raw as unknown as import('mongodb').Collection<
             WallDocument & {
@@ -357,7 +358,7 @@ export class WallsCollection extends BaseCollection<WallDocument> {
                     : {}),
                 $inc: { bindingRevision: 1 }
             },
-            { writeConcern: { w: 'majority' } }
+            session ? { session } : { writeConcern: { w: 'majority' } }
         );
         return result.matchedCount === 1;
     }

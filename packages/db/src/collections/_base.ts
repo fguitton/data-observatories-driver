@@ -281,16 +281,20 @@ export abstract class BaseCollection<TDoc extends BaseDoc> {
     }
 
     /** Soft-delete: stamps `deletedAt`, `deletedBy`, `updatedAt`, and `_version`. */
-    async softDelete(id: string | ObjectId, by: string): Promise<void> {
+    async softDelete(id: string | ObjectId, by: string, session?: ClientSession): Promise<void> {
         const now = Date.now();
-        await this.raw.updateOne(await this.currentId(id), {
-            $set: {
-                deletedAt: now,
-                deletedBy: by,
-                updatedAt: now,
-                _version: this.currentVersion
-            }
-        });
+        await this.raw.updateOne(
+            await this.currentId(id, session),
+            {
+                $set: {
+                    deletedAt: now,
+                    deletedBy: by,
+                    updatedAt: now,
+                    _version: this.currentVersion
+                }
+            },
+            { session }
+        );
     }
 
     /** Hard-delete — permanent removal. Use with care. */

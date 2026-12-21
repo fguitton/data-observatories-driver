@@ -1,54 +1,92 @@
-import { logAuditSuccess } from '~/server/audit';
+import { db } from '@repo/db';
+import { ObjectId, type ClientSession } from 'mongodb';
+
+import { logAudit } from '~/server/audit';
 import { dbCol } from '~/server/collections';
 
-/**
- * Displays presenting a project that the Gallery started (`boundSource: 'gallery'`), of one
- * format or of any. Studio's live presentations and signage loops are not the Gallery's.
- */
-export async function galleryPresentations(projectId: string, stageId?: string) {
-    const walls = await dbCol.walls.find({ boundProjectId: projectId, boundSource: 'gallery' });
-    if (stageId === undefined) return walls;
-    const stages = await Promise.all(
-        walls.map(async (wall) =>
-            wall.boundCommitId ? (await dbCol.commits.findById(wall.boundCommitId))?.stageId : null
-        )
+export function galleryTransaction<T>(work: (session: ClientSession) => Promise<T>) {
+    return db.client.withSession((session) =>
+        session.withTransaction(work, {
+            writeConcern: { w: 'majority' },
+            readConcern: { level: 'snapshot' }
+        })
     );
-    return walls.filter((_, i) => stages[i] === stageId);
 }
 
-/**
- * Unpublishing a format, or archiving its project, closes it in the Gallery (decision 121): a
- * presentation of it that the Gallery started on a display ends, as the Gallery's End ends it,
- * and a signage loop takes its display back. Each release is fenced by the binding it read, so a
- * display someone changed meanwhile keeps its new presentation. Activity records each one.
- */
-export async function endGalleryPresentations(input: {
-    projectId: string;
-    stageId?: string;
-    actorId: string;
-    cause: 'unpublished' | 'archived';
-}) {
-    const { releaseBinding, galleryPresenters } = await import('./bus/bus.binding');
-    let ended = 0;
-    for (const wall of await galleryPresentations(input.projectId, input.stageId)) {
-        if (!(await releaseBinding(wall.wallId, wall.bindingRevision ?? 0))) continue;
-        galleryPresenters.delete(wall.wallId);
-        ended++;
-        await logAuditSuccess({
-            action: 'WALL_PRESENTATION_STOPPED',
-            actorId: input.actorId,
-            projectId: input.projectId,
-            resourceType: 'wall',
-            resourceId: wall.wallId,
-            changes: {
-                cause: input.cause,
-                source: 'gallery',
-                roomAsked: false,
-                commitId: wall.boundCommitId ?? null
-            }
-        });
+/** Only Gallery sessions of the withdrawn format. Leave Studio and signage alone. */
+export async function galleryPresentations(
+    projectId: string,
+    stageId?: string,
+    session?: ClientSession
+) {
+    const walls = await dbCol.walls.find(
+        { boundProjectId: projectId, boundSource: 'gallery' },
+        { session }
+    );
+    if (stageId === undefined || !walls.length) return walls;
+    const ids = walls.flatMap((w) =>
+        w.boundCommitId && ObjectId.isValid(w.boundCommitId) ? [new ObjectId(w.boundCommitId)] : []
+    );
+    const snapshots = await dbCol.commits.find(
+        { _id: { $in: ids }, projectId: new ObjectId(projectId), stageId },
+        { session, projection: { _id: 1, projectId: 1, stageId: 1 } }
+    );
+    const matching = new Set(snapshots.map((s) => s.id));
+    return walls.filter((w) => w.boundCommitId && matching.has(w.boundCommitId));
+}
+
+/** Commit the pointer, stopped bindings and their activity together. The transaction may retry. */
+export async function endGalleryPresentations(
+    input: {
+        projectId: string;
+        stageId?: string;
+        actorId: string;
+        cause: 'unpublished' | 'archived';
+    },
+    session: ClientSession
+) {
+    const ended: string[] = [];
+    for (const wall of await galleryPresentations(input.projectId, input.stageId, session)) {
+        if (
+            !(await dbCol.walls.changeBinding(
+                wall.wallId,
+                wall.bindingRevision ?? 0,
+                null,
+                session
+            ))
+        )
+            throw Error('The display changed. Review the withdrawal again.');
+        ended.push(wall.wallId);
+        await logAudit(
+            {
+                action: 'WALL_PRESENTATION_STOPPED',
+                actorId: input.actorId,
+                projectId: input.projectId,
+                resourceType: 'wall',
+                resourceId: wall.wallId,
+                changes: {
+                    cause: input.cause,
+                    source: 'gallery',
+                    roomAsked: false,
+                    commitId: wall.boundCommitId ?? null
+                }
+            },
+            session
+        );
     }
-    // The signage planner takes back displays whose Gallery presentation ended.
-    if (ended) process.__SIGNAGE_CONFIG_CHANGED__?.();
     return ended;
+}
+
+/** Re-read committed bindings so a subsequent launch wins even if notifications arrive late. */
+export async function notifyGalleryWithdrawal(ended: string[]) {
+    if (!ended.length) return;
+    process.__SIGNAGE_CONFIG_CHANGED__?.();
+    const { refreshWithdrawnWall } = await import('./bus/bus.binding');
+    await Promise.all(
+        ended.map((wall) =>
+            refreshWithdrawnWall(wall).catch((error) =>
+                console.warn('[Gallery] Could not refresh withdrawn display', wall, error)
+            )
+        )
+    );
 }

@@ -23,7 +23,11 @@ import { unversioned } from '~/lib/versions';
 import type { AuditExecutionContextInput } from '~/server/audit';
 
 import { getCluster } from './cluster/access';
-import { endGalleryPresentations } from './galleryPresentations';
+import {
+    endGalleryPresentations,
+    notifyGalleryWithdrawal,
+    galleryTransaction
+} from './galleryPresentations';
 import { firstSlideContent, experimentStart } from './workspace/saveVersion';
 import { retrySlideCopy } from './yjs/retrySlideCopy';
 import { recordSlides } from './yjs/slideHistory';
@@ -530,7 +534,13 @@ export async function archiveProject(
     const existing = await dbCol.projects.findById(id);
     if (!existing) throw new Error('Project not found');
 
-    await dbCol.projects.softDelete(id, userEmail);
+    const ended = await galleryTransaction(async (session) => {
+        await dbCol.projects.softDelete(id, userEmail, session);
+        return endGalleryPresentations(
+            { projectId: id, actorId: userEmail, cause: 'archived' },
+            session
+        );
+    });
 
     await logAuditSuccess({
         action: 'PROJECT_ARCHIVED',
@@ -542,7 +552,7 @@ export async function archiveProject(
         ...withProjectAuditContext(auditContext)
     });
     // Archived, it leaves the Gallery and its Gallery presentations end too (decision 121).
-    await endGalleryPresentations({ projectId: id, actorId: userEmail, cause: 'archived' });
+    await notifyGalleryWithdrawal(ended);
 
     process.__BROADCAST_PROJECTS_CHANGED__?.(id);
 }
@@ -689,7 +699,17 @@ export async function publishCommit(
         before: stage.publishedCommitId ?? null
     };
     if (commitId) releaseNumber = await dbCol.commits.publishRelease(commitId, publish, change);
-    else await dbCol.commits.withdrawRelease(change, publish);
+    else {
+        let ended: string[] = [];
+        await dbCol.commits.withdrawRelease(change, async (session) => {
+            await publish(session);
+            ended = await endGalleryPresentations(
+                { projectId, stageId, actorId: userEmail, cause: 'unpublished' },
+                session
+            );
+        });
+        await notifyGalleryWithdrawal(ended);
+    }
 
     await logAuditSuccess({
         action: commitId ? 'STAGE_PUBLISHED' : 'STAGE_UNPUBLISHED',
@@ -704,16 +724,6 @@ export async function publishCommit(
         },
         ...withProjectAuditContext(auditContext)
     });
-
-    // Unpublished, it closes in the Gallery: the Gallery's presentations of it end (decision
-    // 121). Publishing another release disturbs nothing; what is showing keeps going (decision 43).
-    if (!commitId)
-        await endGalleryPresentations({
-            projectId,
-            stageId,
-            actorId: userEmail,
-            cause: 'unpublished'
-        });
 
     process.__BROADCAST_PROJECTS_CHANGED__?.(projectId);
     (await import('./workspace/studioBus')).projectUpdate(projectId, {

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test';
 
 import { installationVersion } from '@repo/db/installation';
 import { ObjectId } from 'mongodb';
@@ -740,6 +740,21 @@ run('unpublishing ends the Gallery’s presentations of that format, and nothing
             })
         ).toBe(true);
     };
+    const parallel = new ObjectId();
+    // oxlint-disable-next-line repo/no-direct-db-collection -- Another format in this project.
+    await db.collection('commits').insertOne({
+        _id: parallel,
+        projectId: project,
+        stageId: 'other',
+        parentId: null,
+        message: 'Other format',
+        content: { slides: [{ id: 'one', order: 0, name: 'One', layers: [] }] },
+        isMutableHead: false,
+        isAutoSave: false,
+        createdAt: now,
+        _version: 3
+    });
+    await showing('withdrawn-format', project, parallel, 'gallery');
     await showing('withdrawn-gallery', project, first, 'gallery');
     await showing('withdrawn-live', project, first, 'live');
     await showing('withdrawn-other', projectId, commitId, 'gallery');
@@ -758,6 +773,21 @@ run('unpublishing ends the Gallery’s presentations of that format, and nothing
     ).toBe(true);
     expect(await sources()).toEqual(['gallery', 'live', 'gallery']);
 
+    // Interrupt the withdrawal after the binding write. Neither pointer nor binding can escape.
+    const activity = spyOn(collections.dbCol.audits, 'insertLog').mockRejectedValueOnce(
+        new Error('interrupted stop')
+    );
+    try {
+        await expect(
+            publishCommit(id, 'main', null, email, undefined, second.toHexString())
+        ).rejects.toThrow('interrupted stop');
+    } finally {
+        activity.mockRestore();
+    }
+    expect(await sources()).toEqual(['gallery', 'live', 'gallery']);
+    expect((await collections.dbCol.projects.findById(id))?.stages[0]?.publishedCommitId).toBe(
+        second.toHexString()
+    );
     // Unpublished: only the Gallery's presentation of this project ends, and Activity says so.
     expect(await publishCommit(id, 'main', null, email, undefined, second.toHexString())).toBe(
         false
@@ -775,6 +805,18 @@ run('unpublishing ends the Gallery’s presentations of that format, and nothing
         })
     ]);
 
+    // Delayed requests for a withdrawn release cannot bind after cleanup.
+    expect(
+        await modules.binding.performLiveBind(
+            'withdrawn-gallery',
+            id,
+            second.toHexString(),
+            'one',
+            'gallery'
+        )
+    ).toMatchObject({ ok: false });
+    expect(await sources()).toEqual([null, 'live', 'gallery']);
+    expect((await stored('withdrawn-format'))?.boundSource).toBe('gallery');
     // Archiving the project closes it in the Gallery too, whichever format was presented.
     const { archiveProject } = await import('~/server/projects');
     const revision = (await stored('withdrawn-gallery'))?.bindingRevision ?? 0;
@@ -787,5 +829,6 @@ run('unpublishing ends the Gallery’s presentations of that format, and nothing
         })
     ).toBe(true);
     await archiveProject(id, email);
+    expect((await stored('withdrawn-format'))?.boundSource).toBeNull();
     expect(await sources()).toEqual([null, 'live', 'gallery']);
 });

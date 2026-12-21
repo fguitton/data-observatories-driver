@@ -37,6 +37,7 @@ import {
 import { getCluster } from '~/server/cluster/access';
 import { clusterWallPresence, distinctScreens } from '~/server/cluster/presence';
 import { dbCol } from '~/server/collections';
+import { galleryTransaction } from '~/server/galleryPresentations';
 import { loopPlayingOn } from '~/server/signageDisplays';
 
 import { checkBindTarget } from './bus.bindChecks';
@@ -348,19 +349,38 @@ async function performLiveBindNow(
         const bindingTime = Date.now();
         // Persist authorization metadata before telling wall clients to request
         // the newly bound project's assets.
-        if (
-            !(await dbCol.walls.changeBinding(wallId, revision, {
-                projectId,
-                commitId,
-                slideId: resolvedSlideId,
-                launchId,
-                bindingTime,
-                boundByEmail,
-                source,
-                previous: source === 'live' ? replacedBinding(wallExists) : null
-            }))
-        )
-            return { ok: false, error: 'stale_binding' };
+        const next = {
+            projectId,
+            commitId,
+            slideId: resolvedSlideId,
+            launchId,
+            bindingTime,
+            boundByEmail,
+            source,
+            previous: source === 'live' ? replacedBinding(wallExists) : null
+        };
+        // Navigation may continue on a previous release. A fresh launch has to win the
+        // same project write as publication, so a withdrawal cannot miss a racing launch.
+        const navigation =
+            source === 'gallery' &&
+            expectedRevision !== undefined &&
+            wallExists.boundSource === 'gallery' &&
+            wallExists.boundCommitId === commitId &&
+            wallExists.boundProjectId === projectId;
+        const changed =
+            source === 'gallery' && !navigation
+                ? await galleryTransaction(
+                      async (session) =>
+                          (await dbCol.projects.taskStage(
+                              projectId,
+                              stage.id,
+                              commitId,
+                              false,
+                              session
+                          )) && dbCol.walls.changeBinding(wallId, revision, next, session)
+                  )
+                : await dbCol.walls.changeBinding(wallId, revision, next);
+        if (!changed) return { ok: false, error: 'stale_binding' };
         previewWalls.delete(wallId);
         wallNavigation.set(wallId, { launchId, sequence: revision + 1, effectiveAt: bindingTime });
         applyBinding(wallId, revision + 1, scopeId, source);
@@ -429,7 +449,13 @@ function applyBinding(
     if (source !== 'signage') getCluster()?.relay({ kind: 'snapshot_request', wallId, revision });
 }
 
+export function refreshWithdrawnWall(wallId: string) {
+    getCluster()?.relay({ kind: 'binding', wallId });
+    return refreshBinding(wallId);
+}
+
 function applyUnbound(wallId: string, revision: number) {
+    galleryPresenters.delete(wallId);
     previewWalls.delete(wallId);
     wallNavigation.delete(wallId);
     installRevision(wallId, revision);
@@ -513,6 +539,7 @@ export async function givenBack(wall: StoredWall) {
     if (!published || !commit || slide < 0) return null;
     return {
         ...previous,
+        stageId: commit.stageId,
         projectName: project.name,
         releaseNumber: commit.releaseNumber ?? null,
         slideNumber: slide + 1
@@ -539,9 +566,28 @@ export async function releaseBinding(wallId: string, expectedRevision?: number, 
             launchId: crypto.randomUUID(),
             bindingTime: Date.now()
         };
-        if (!(await dbCol.walls.changeBinding(wallId, revision, next))) return false;
-        if (next) restored = true;
-        else applyUnbound(wallId, revision + 1);
+        if (back && next) {
+            const result = await galleryTransaction(async (session) => {
+                const available = await dbCol.projects.taskStage(
+                    back.projectId,
+                    back.stageId,
+                    back.commitId,
+                    false,
+                    session
+                );
+                const changed = await dbCol.walls.changeBinding(
+                    wallId,
+                    revision,
+                    available ? next : null,
+                    session
+                );
+                return { changed, available };
+            });
+            if (!result.changed) return false;
+            restored = result.available;
+        } else if (!(await dbCol.walls.changeBinding(wallId, revision, null))) return false;
+        if (!restored) applyUnbound(wallId, revision + 1);
+
         getCluster()?.relay({ kind: 'binding', wallId });
         return true;
     });

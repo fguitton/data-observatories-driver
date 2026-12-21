@@ -505,6 +505,8 @@ Choose **Compare versions…** under Releases in Versions. An experiment starts 
 
 The comparison shows changed formats, slides, layer fields, program settings and file line counts. Select a file to inspect its changes. Studio skips binary files and files over the editor limit. It checks the saved inputs for merge conflicts without changing the working copies. Merge checks the current drafts and build separately. Unknown ancestry or missing settings prevent a clean verdict.
 
+Withdrawing a release closes Gallery sessions for that format, including sessions still showing an older release. The release pointer, history and stops commit together. If a stop fails before commit, correct the problem and retry. Studio live sessions and other formats keep running. Archiving the whole project closes all its Gallery sessions. Signage is notified after commit. A gateway recovering from an interruption reads the stored bindings again.
+
 The Gallery can be ahead of main when a publisher releases a fix directly from an experiment. Check the ancestry warning before replacing that release. Compare the fix with the proposed version, then merge the experiment if the changes should carry forward.
 
 ### When an experiment disappears

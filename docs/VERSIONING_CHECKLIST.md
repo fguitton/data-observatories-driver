@@ -76,7 +76,7 @@ Starting point [dc8b65bc](https://github.com/dsi-icl/vizzy-studio/pull/201). A c
 - [x] **VER-61** No promote or destructive restore action remains. Branch creation pairs source and visual drafts. Compatibility routes still used by clients remain.
 - [x] **VER-62** Archived push requires an authorised user, fast-forward history, a unique saved base and no unaccounted draft. Reopen tests include a shared code commit and newer slide edits.
 - [x] **VER-63** Publication, rollback and restoration preserve per-format release numbers. Release history and Gallery feed tests cover independent format pointers and visibility.
-- [x] **VER-64** Withdrawal review targets one format. Matching Gallery bindings are ended with revision guards and signage is notified. Rollback keeps current sessions. Binding cleanup follows the pointer transaction.
+- [x] **VER-64** Withdrawal review targets one format. Matching Gallery bindings are ended with revision guards and signage is notified. Rollback keeps current sessions. Bindings and stop records commit with withdrawal. A delayed launch must recheck publication.
 
 ## Merge safety milestone
 
@@ -174,4 +174,5 @@ Focused tests exercise a pair of writers racing to share and complete the same r
 ### Studio navigation and history review
 
 - Sixteen focused checks covered Studio links, versions and publication impact. Twelve MongoDB cases covered competing clients, history projection, merge rollback, archive attribution, reopening and Git retention. The Git audit assertions verify the event in both directions.
+- Seven focused bus checks covered restart, handback, relaunch and withdrawal on a replica set. Injecting a stop audit failure rolls back the binding and pointer. The test also covers a late launch, another format, a live session and a different project.
 - A per-format timeline still transfers metadata for the complete graph. Only draft and parent pairs are compared in batches. Publication preview fetches the selected saved snapshot separately.

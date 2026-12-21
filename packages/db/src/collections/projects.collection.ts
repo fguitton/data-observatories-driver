@@ -184,7 +184,7 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
         );
     }
 
-    // Serialize task record writes with publication and archive changes.
+    // Serialize task writes and Gallery launches with publication and archive changes.
     async taskStage(
         project: string,
         stage: string,
