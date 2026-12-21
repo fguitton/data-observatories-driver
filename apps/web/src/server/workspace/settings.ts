@@ -14,18 +14,7 @@ import { WorkspaceError, type Repository, type Head } from './store';
 const scope = (repo: Repository) => (repo.branch ? repo.id + ':' + repo.branch : repo.id);
 export async function settings(repo: Repository) {
     const id = scope(repo);
-    let row = await getWorkspaceSettings(id);
-    // Pre-existing presentation forks shared main's settings. Snapshot them once.
-    if (!row && repo.branch && !(await repo.head()).refName) {
-        const previous = await getWorkspaceSettings(repo.id);
-        await saveWorkspaceSettings(
-            id,
-            previous?.value ?? { sdk: 1, schedules: {} },
-            0,
-            'workspace-migration'
-        );
-        row = await getWorkspaceSettings(id);
-    }
+    const row = await getWorkspaceSettings(id);
     return {
         version: row?.version ?? 0,
         value: workspaceSettings.parse(row?.value ?? { sdk: 1, schedules: {} })

@@ -413,7 +413,7 @@ rehearsal('simultaneous startup and a stale lease resume only the owned migratio
     expect((await inspect()).status).toBe('resume');
     expect(await holds.countDocuments({ reason: 'installation-upgrade-dead' })).toBe(1);
     await Promise.all([1, 2, 3].map(() => coordinateUpgrade(db, fixtureRuntime)));
-    expect(await state.countDocuments({ phase: 'ready', version: 5 })).toBe(1);
+    expect(await state.countDocuments({ phase: 'ready', version: 6 })).toBe(1);
     expect(await holds.countDocuments()).toBe(0);
     expect(
         await db.collection('config').countDocuments({ key: 'auth.allowedDomains', value: [] })
@@ -424,7 +424,7 @@ rehearsal('simultaneous startup and a stale lease resume only the owned migratio
     await db.collection('commits').updateOne({ _id: head }, { $set: { _version: 4 } });
     await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Unsupported schema/);
     await db.collection('commits').updateOne({ _id: head }, { $set: { _version: 3 } });
-    await state.updateOne({}, { $set: { version: 6 } });
+    await state.updateOne({}, { $set: { version: 7 } });
     expect((await inspect()).status).toBe('invalid');
     await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Unsupported installation/);
 });
@@ -868,7 +868,7 @@ rehearsal(
             deepZoom: { status: 'queued' },
             mediaFailure: { code: 'unknown' }
         });
-        expect(await state.findOne({})).toMatchObject({ phase: 'ready', version: 5, target: 5 });
+        expect(await state.findOne({})).toMatchObject({ phase: 'ready', version: 6, target: 6 });
         await assets.updateOne({ _id: id }, { $set: { 'deepZoom.schemaVersion': 2 } });
         await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Unsupported Deep Zoom/);
     }
@@ -913,7 +913,7 @@ rehearsal(
 );
 
 rehearsal(
-    'a ready installation 2 automatically upgrades paired history to installation 5 once',
+    'a ready installation 2 automatically upgrades paired history to installation 6 once',
     async (db) => {
         await coordinateUpgrade(db, fixtureRuntime);
         const state = installation(db);
@@ -933,7 +933,7 @@ rehearsal(
             build: { status: 'passed' }
         });
         await coordinateUpgrade(db, fixtureRuntime);
-        expect(await state.findOne({})).toMatchObject({ version: 5, target: 5, phase: 'ready' });
+        expect(await state.findOne({})).toMatchObject({ version: 6, target: 6, phase: 'ready' });
         const snapshot = await bytes(db, 'versions');
         await coordinateUpgrade(db, fixtureRuntime);
         expect(await bytes(db, 'versions')).toEqual(snapshot);
@@ -1085,3 +1085,135 @@ async function setupMail(db: Db, now: string) {
         }).map(([key, value]) => ({ key, value, version: 1 }))
     );
 }
+
+rehearsal(
+    'upgrade separates duplicate drafts without inventing snapshots or losing shared settings',
+    async (db) => {
+        const { projectId, commits, head } = await fixture(db);
+        const original = await commits.findOne({ _id: head });
+        assert(original);
+        const project = String(projectId),
+            branch = 'b'.repeat(32),
+            scope = project + ':' + branch;
+        const heads = db.collection<{ _id: string; [field: string]: unknown }>('workspaceHeads');
+        const copy = (updatedAt: number, workspaceBranch?: string) => ({
+            ...original,
+            _id: new ObjectId(),
+            updatedAt,
+            ...(workspaceBranch ? { workspaceBranch } : {}),
+            content: { slides: [{ id: 'a', order: 0, name: 'Draft ' + updatedAt, layers: [] }] }
+        });
+        const [older, newer, unassigned] = [copy(15, branch), copy(25, branch), copy(40)];
+        await commits.insertMany([older, newer, unassigned]);
+        for (const [id, refresh] of [
+            [project, 60],
+            [scope, 120]
+        ] as const) {
+            await heads.insertOne({
+                _id: id,
+                version: 7,
+                commit: '',
+                pack: '',
+                dirty: true,
+                files: [{ path: 'test.ts', hash: 'a'.repeat(64), size: refresh }],
+                ...(id === scope ? { refName: 'example', gitHidden: true } : {})
+            });
+            await db.collection('config').insertOne({
+                scope: 'workspace',
+                projectId: id,
+                key: 'workspace.' + id,
+                value: { sdk: 1, schedules: { refresh } },
+                version: 2,
+                encrypted: false
+            });
+        }
+        const plan = await planUpgrade(db, undefined, fixtureRuntime);
+        expect(plan.recoverDrafts).toHaveLength(2);
+        expect(await heads.countDocuments()).toBe(2);
+        await apply(db);
+        for (const [row, previous, refresh] of [
+            [older, scope, 120],
+            [unassigned, project, 60]
+        ] as const) {
+            const key = '00000000' + row._id,
+                id = project + ':' + key;
+            expect(await commits.findOne({ _id: row._id })).toMatchObject({
+                workspaceBranch: key,
+                isMutableHead: true,
+                content: row.content,
+                parentId: original.parentId
+            });
+            expect(await heads.findOne({ _id: id })).toMatchObject({
+                refName: 'legacy-' + row._id,
+                files: [{ size: refresh }],
+                dirty: true,
+                ...(previous === scope ? { gitHidden: true } : {})
+            });
+            expect(await db.collection('config').findOne({ projectId: id })).toMatchObject({
+                value: { sdk: 1, schedules: { refresh } }
+            });
+            expect(
+                await db
+                    .collection('workspaceActivity')
+                    .countDocuments({ event: 'BRANCH_MIGRATED', previous })
+            ).toBe(1);
+        }
+        expect(await commits.findOne({ _id: newer._id })).toMatchObject({
+            workspaceBranch: branch,
+            isMutableHead: true,
+            content: newer.content
+        });
+        expect(await commits.countDocuments({ isMutableHead: true })).toBe(4);
+        expect(await commits.indexExists('one_working_copy_per_branch')).toBe(true);
+        const before = await bytes(db, 'workspaceHeads');
+        expect((await apply(db)).recoverDrafts).toHaveLength(0);
+        expect(await bytes(db, 'workspaceHeads')).toEqual(before);
+    }
+);
+
+rehearsal(
+    'installation 5 promotes implicit refs and freezes inherited settings once',
+    async (db) => {
+        await coordinateUpgrade(db, fixtureRuntime);
+        const { projectId } = await fixture(db),
+            project = String(projectId);
+        const heads = db.collection<{ _id: string; [k: string]: unknown }>('workspaceHeads');
+        const key = 'c'.repeat(32),
+            id = project + ':' + key;
+        await heads.insertOne({
+            _id: id,
+            version: 3,
+            dirty: false,
+            files: [],
+            pack: '',
+            commit: ''
+        });
+        const config = db.collection('config'),
+            value = { sdk: 1, schedules: { update: 80 } };
+        await config.insertOne({
+            scope: 'workspace',
+            projectId: project,
+            key: 'workspace.' + project,
+            value,
+            version: 3,
+            encrypted: false
+        });
+        await installation(db).updateOne({}, { $set: { version: 5, target: 5 } });
+        expect((await planUpgrade(db, undefined, fixtureRuntime)).renameExperiments).toMatchObject([
+            { id, name: 'legacy-' + key }
+        ]);
+        await coordinateUpgrade(db, fixtureRuntime);
+        expect(await heads.findOne({ _id: id })).toMatchObject({
+            refName: 'legacy-' + key,
+            version: 4
+        });
+        await config.updateOne({ projectId: project }, { $set: { 'value.schedules.update': 140 } });
+        expect((await apply(db)).renameExperiments).toEqual([]);
+        expect(await config.findOne({ projectId: id })).toMatchObject({ value, version: 1 });
+        expect(
+            await db
+                .collection('workspaceActivity')
+                .countDocuments({ event: 'BRANCH_MIGRATED', previous: 'stage-' + key })
+        ).toBe(1);
+    }
+);

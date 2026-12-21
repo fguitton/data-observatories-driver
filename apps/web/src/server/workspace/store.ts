@@ -269,10 +269,27 @@ export function repository(
         if (event.initialize) await reserveEmpty(session);
         const next = { ...base, ...patch, version: base.version + 1 };
         validateTree(next.files);
-        const result = await db.heads.replaceOne({ _id: headId, version: base.version }, next, {
-            session,
-            upsert: base.version === 0
-        });
+        const result = await db.heads.updateOne(
+            { _id: headId, version: base.version },
+            {
+                $set: {
+                    ...patch,
+                    version: next.version,
+                    ...(base.version
+                        ? {}
+                        : {
+                              files: next.files,
+                              commit: next.commit,
+                              pack: next.pack,
+                              dirty: next.dirty
+                          })
+                }
+            },
+            {
+                session,
+                upsert: base.version === 0
+            }
+        );
         if (!result.matchedCount && !result.upsertedCount) throw conflict();
         await record(next, event.by, event.path, session, event.merged);
         return next;
@@ -326,10 +343,27 @@ export function repository(
                     )
                 );
             }
-            const result = await db.heads.replaceOne({ _id: headId, version: base.version }, next, {
-                upsert: base.version === 0,
-                ...majority
-            });
+            const result = await db.heads.updateOne(
+                { _id: headId, version: base.version },
+                {
+                    $set: {
+                        ...patch,
+                        version: next.version,
+                        ...(base.version
+                            ? {}
+                            : {
+                                  files: next.files,
+                                  commit: next.commit,
+                                  pack: next.pack,
+                                  dirty: next.dirty
+                              })
+                    }
+                },
+                {
+                    upsert: base.version === 0,
+                    ...majority
+                }
+            );
             if (!result.matchedCount && !result.upsertedCount) throw conflict();
             return next;
         } catch (e) {
@@ -369,7 +403,7 @@ export function repository(
                 origin: row.origin,
                 description: row.description,
                 reopened: row.reopened,
-                name: row.refName ?? (key ? 'stage-' + key : 'main'),
+                name: row.refName ?? (key ? 'legacy-' + key : 'main'),
                 commit: row.commit,
                 pack: row.pack,
                 version: row.version,
@@ -457,9 +491,9 @@ export function repository(
             origin: { ...origin, baseVersion: version },
             version: base.version + 1
         };
-        const result = await db.heads.replaceOne(
+        const result = await db.heads.updateOne(
             { _id: headId, version: base.version, 'origin.pending': true },
-            next,
+            { $set: { origin: next.origin, version: next.version } },
             { session }
         );
         if (!result.matchedCount) throw conflict();
@@ -491,9 +525,16 @@ export function repository(
             ...('hidden' in change ? { gitHidden: change.hidden } : {}),
             version: base.version + 1
         };
-        const result = await db.heads.replaceOne(
+        const result = await db.heads.updateOne(
             { _id: headId, version: base.version, refName: base.refName },
-            next,
+            {
+                $set: {
+                    refName: name,
+                    version: next.version,
+                    ...('description' in change ? { description: change.description } : {}),
+                    ...('hidden' in change ? { gitHidden: change.hidden } : {})
+                }
+            },
             { session }
         );
         if (!result.matchedCount) throw conflict();

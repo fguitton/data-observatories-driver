@@ -127,15 +127,17 @@ test('setup validates the tile backend before saving either environment', () => 
 });
 
 test('activation and rollback refuse unknown images and partial database upgrades', () => {
-    const labels = ['5', '5'];
+    const labels = ['6', '6'];
     const ready = {
         _id: 'studio' as const,
         phase: 'ready' as const,
-        target: 5,
-        version: 5,
+        target: 6,
+        version: 6,
         updatedAt: new Date()
     };
     checkTransition(ready, labels, true);
+    checkTransition({ ...ready, version: 5, target: 5 }, labels, false);
+    expect(() => checkTransition({ ...ready, version: 5, target: 5 }, labels, true)).toThrow();
     checkTransition(null, labels, false);
     checkTransition({ ...ready, version: 4, target: 4 }, labels, false);
     expect(() => checkTransition({ ...ready, version: 4, target: 4 }, labels, true)).toThrow();
@@ -150,7 +152,7 @@ test('activation and rollback refuse unknown images and partial database upgrade
     for (const phase of ['checking', 'applying', 'verifying', 'blocked'] as const)
         expect(() => checkTransition({ ...ready, phase }, labels, true)).toThrow();
     expect(() => checkTransition(null, labels, true)).toThrow();
-    expect(() => checkTransition({ ...ready, version: 6 }, labels, false)).toThrow();
+    expect(() => checkTransition({ ...ready, version: 7 }, labels, false)).toThrow();
     expect(() => checkTransition(ready, ['1', ''], false)).toThrow();
 });
 

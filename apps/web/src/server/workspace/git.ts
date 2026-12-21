@@ -21,7 +21,7 @@ import {
 } from './store';
 
 const branchName = (repo: Repository, base: Head) =>
-    base.refName ?? (repo.branch ? 'stage-' + repo.branch : 'main');
+    base.refName ?? (repo.branch ? 'legacy-' + repo.branch : 'main');
 const ref = (repo: Repository, base: Head) => 'refs/heads/' + branchName(repo, base);
 export type StudioAuthor = { id: string; name?: string | null; versionId?: string };
 export function gitIdentity(author?: StudioAuthor) {
@@ -380,7 +380,7 @@ const zero = '0'.repeat(40);
 export function validateBranch(name: string) {
     if (
         name.length > 128 ||
-        /^(?:main|head|stage-[a-f0-9]{32})(?:\/|$)/i.test(name) ||
+        /^(?:main|head)(?:\/|$)/i.test(name) ||
         name
             .split('/')
             .some(

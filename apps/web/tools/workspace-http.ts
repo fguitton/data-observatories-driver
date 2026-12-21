@@ -515,21 +515,22 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
     console.log('Presentation branch clone, independent commit and slide discovery passed');
     assert.ok((await tokens.findOne({ _id: access.row.id }))?.lastUsed);
     await revokeAccessToken(tokens, { id: access.row.id, owner: user.id, by: email });
+    const refused = () =>
+        collections.audits.countDocuments({
+            action: 'ACCESS_TOKEN_REFUSED',
+            reasonCode: 'TOKEN_REVOKED',
+            actorId: 'user:' + email
+        });
+    const prior = await refused();
     assert.equal((await readAsToken(snapshotURL)).status, 401);
+    assert.equal(await refused(), prior + 1, 'Presentation access refusal audited');
     const revoked = Bun.spawn(['git', 'ls-remote', projectGit], {
         env: gitEnv,
         stdout: 'ignore',
         stderr: 'ignore'
     });
     assert.notEqual(await revoked.exited, 0);
-    assert.equal(
-        await collections.audits.countDocuments({
-            action: 'ACCESS_TOKEN_REFUSED',
-            reasonCode: 'TOKEN_REVOKED',
-            actorId: 'user:' + email
-        }),
-        1
-    );
+    assert.equal(await refused(), prior + 2, 'Git access refusal audited separately');
     console.log('Authenticated Git clone with an access token and revocation passed');
     const eligible = await executionAvailable();
     if (!eligible && process.env.TEST_WORKSPACE_RUNNER === '1')

@@ -42,11 +42,11 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
     const fault = { codeWrite: false };
     const heads = new Proxy(stored.heads, {
         get(target, key, receiver) {
-            if (key === 'replaceOne' && fault.codeWrite)
-                return (...args: Parameters<typeof target.replaceOne>) => {
+            if (key === 'updateOne' && fault.codeWrite)
+                return (...args: Parameters<typeof target.updateOne>) => {
                     if (!((args[0] as { _id?: string })._id ?? '').includes(':'))
                         throw Error('The server stopped.');
-                    return target.replaceOne(...args);
+                    return target.updateOne(...args);
                 };
             const value = Reflect.get(target, key, receiver) as unknown;
             return typeof value === 'function' ? value.bind(target) : value;

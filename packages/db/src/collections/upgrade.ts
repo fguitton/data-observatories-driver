@@ -6,6 +6,7 @@ import { type Db, type Document, ObjectId } from 'mongodb';
 
 import { StageLayout, stageLayoutsEqual } from '../schema';
 import { ALLOWED_DOMAINS_KEY, parseAllowedDomains } from '../signIn';
+import { workspaceSettings } from '../workspaceSettings';
 import { schemaRange } from './_base';
 import { historyPlan, pairHistoricalSnapshots } from './historicalVersions';
 import { createCollections, numberExistingReleases, moveStoredBackgrounds } from './index';
@@ -208,19 +209,38 @@ export async function checkVersions(
     return legacyPublications.sort((a, b) => a.snapshot.localeCompare(b.snapshot));
 }
 
-type LegacyDraft = { project: string; stage: string; head: string; branch: string; name: string };
+type LegacyDraft = {
+    project: string;
+    stage: string;
+    head: string;
+    branch: string;
+    name: string;
+    from: string | null;
+    sourceVersion: number;
+    archived: boolean;
+};
 
 /** Main allowed several mutable heads without an experiment key, including a demoted main. */
 async function legacyDrafts(db: Db, failures: string[]) {
     const planned: LegacyDraft[] = [];
     const heads = db.collection<Document & { _id: string }>('workspaceHeads');
     const counts = new Map<string, number>();
+    const seen = new Set<string>();
     for await (const row of db
         .collection('commits')
         .find(
-            { isMutableHead: true, workspaceBranch: null },
-            { projection: { projectId: 1, stageId: 1, isAutoSave: 1, versionId: 1 } }
-        )) {
+            { isMutableHead: true },
+            {
+                projection: {
+                    projectId: 1,
+                    stageId: 1,
+                    isAutoSave: 1,
+                    versionId: 1,
+                    workspaceBranch: 1
+                }
+            }
+        )
+        .sort({ updatedAt: -1, createdAt: -1, _id: -1 })) {
         const head = String(row._id),
             project = String(row.projectId),
             stage = commitStage(row);
@@ -230,7 +250,27 @@ async function legacyDrafts(db: Db, failures: string[]) {
         const owner = raw && ((raw._version ?? 0) < 2 ? migrateProjectV1ToV2(raw) : raw);
         const format = owner?.stages?.find((item: Document) => item.id === stage);
         if (String(format?.headCommitId) === head) continue;
-        if (!format?.headCommitId || row.isAutoSave || row.versionId) {
+        const from = row.workspaceBranch ?? null;
+        if (from !== null && (typeof from !== 'string' || !/^[a-f0-9]{32}$/.test(from))) {
+            failures.push('Invalid experiment on working copy ' + head);
+            continue;
+        }
+        const source = await heads.findOne(
+            { _id: from ? project + ':' + from : project },
+            { projection: { version: 1, gitHidden: 1 } }
+        );
+        if (from) {
+            if (!source) {
+                failures.push('Missing experiment on working copy ' + head);
+                continue;
+            }
+            const key = JSON.stringify([project, stage, from]);
+            if (!seen.has(key)) {
+                seen.add(key);
+                continue;
+            }
+        }
+        if (!format || (!from && !format.headCommitId) || row.isAutoSave || row.versionId) {
             failures.push('Review unassigned working copy ' + head + ' in ' + project);
             continue;
         }
@@ -240,11 +280,13 @@ async function legacyDrafts(db: Db, failures: string[]) {
             counts.get(project) ??
             (await heads.countDocuments({
                 _id: { $regex: '^' + project + ':' },
-                refName: { $exists: true }
+                gitHidden: { $ne: true }
             }));
-        counts.set(project, count + 1);
+        if (!source?.gitHidden) counts.set(project, count + 1);
         if (
-            count >= 128 ||
+            (await db
+                .collection('config')
+                .findOne({ scope: 'workspace', projectId: project + ':' + branch })) ||
             (await heads.findOne({
                 $or: [
                     { _id: project + ':' + branch },
@@ -258,13 +300,116 @@ async function legacyDrafts(db: Db, failures: string[]) {
             failures.push('Cannot reserve experiment ' + name + ' in ' + project);
             continue;
         }
-        planned.push({ project, stage, head, branch, name });
+        planned.push({
+            project,
+            stage,
+            head,
+            branch,
+            name,
+            from,
+            sourceVersion: source?.version ?? 0,
+            archived: !!source?.gitHidden || count >= 128
+        });
     }
     return planned;
 }
 
+type LegacyRef = {
+    id: string;
+    name: string;
+    previous: string;
+    version: number;
+    inherited: boolean;
+};
+async function legacyRefs(db: Db, failures: string[], beforeSix: boolean) {
+    const heads = db.collection<Document & { _id: string }>('workspaceHeads');
+    const result: LegacyRef[] = [];
+    for await (const row of heads.find(
+        { _id: { $regex: '^[a-f0-9]{24}:[a-f0-9]{32}$' } },
+        { projection: { refName: 1, version: 1 } }
+    )) {
+        const [project, key] = row._id.split(':');
+        const previous = 'stage-' + key;
+        if (row.refName && !(beforeSix && row.refName === previous)) continue;
+        const name = 'legacy-' + key;
+        if (
+            !Number.isSafeInteger(row.version) ||
+            row.version < 1 ||
+            (await heads.findOne(
+                {
+                    _id: { $regex: '^' + project + ':' },
+                    refName: { $regex: '^' + name + '(/|$)', $options: 'i' }
+                },
+                { projection: { _id: 1 } }
+            ))
+        ) {
+            failures.push('Cannot name legacy experiment ' + row._id);
+            continue;
+        }
+        result.push({ id: row._id, name, previous, version: row.version, inherited: !row.refName });
+    }
+    return result;
+}
+
+async function nameLegacyRef(db: Db, ref: LegacyRef) {
+    const { id, name, previous, version, inherited } = ref;
+    await db.client.withSession((session) =>
+        session.withTransaction(
+            async () => {
+                const config = db.collection('config');
+                const project = id.slice(0, 24);
+                if (
+                    inherited &&
+                    !(await config.findOne({ scope: 'workspace', projectId: id }, { session }))
+                ) {
+                    const main = await config.findOne(
+                        { scope: 'workspace', projectId: project },
+                        { session }
+                    );
+                    if (main)
+                        await config.insertOne(
+                            {
+                                scope: 'workspace',
+                                projectId: id,
+                                key: 'workspace.' + id,
+                                value: main.value,
+                                version: 1,
+                                updatedAt: new Date().toISOString(),
+                                updatedBy: 'installation-upgrade',
+                                encrypted: false
+                            },
+                            { session }
+                        );
+                }
+                const updated = await db
+                    .collection<Document & { _id: string }>('workspaceHeads')
+                    .updateOne(
+                        { _id: id, version, refName: inherited ? { $in: [null, ''] } : previous },
+                        { $set: { refName: name }, $inc: { version: 1 } },
+                        { session }
+                    );
+                if (!updated.matchedCount) throw Error('Experiment changed during upgrade ' + id);
+                const next = version + 1;
+                await db.collection<Document & { _id: string }>('workspaceActivity').insertOne(
+                    {
+                        _id: id + '/' + String(next).padStart(16, '0'),
+                        version: next,
+                        at: new Date(),
+                        by: 'Studio',
+                        event: 'BRANCH_MIGRATED',
+                        previous,
+                        name
+                    },
+                    { session }
+                );
+            },
+            { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } }
+        )
+    );
+}
+
 async function recoverDraft(db: Db, draft: LegacyDraft) {
-    const { project, stage, head, branch, name } = draft;
+    const { project, stage, head, branch, name, from, sourceVersion, archived } = draft;
     await db.client.withSession((session) =>
         session.withTransaction(
             async () => {
@@ -275,23 +420,73 @@ async function recoverDraft(db: Db, draft: LegacyDraft) {
                         projectId: new ObjectId(project),
                         stageId: stage,
                         isMutableHead: true,
-                        workspaceBranch: null
+                        workspaceBranch: from
                     },
                     { $set: { workspaceBranch: branch } },
                     { session }
                 );
                 if (!result.matchedCount)
                     throw Error('Working copy changed during upgrade ' + head);
-                await db.collection<Document & { _id: string }>('workspaceHeads').insertOne(
+                const heads = db.collection<Document & { _id: string }>('workspaceHeads');
+                const previous = from ? project + ':' + from : project,
+                    id = project + ':' + branch;
+                const source = await heads.findOne({ _id: previous }, { session });
+                if ((source?.version ?? 0) !== sourceVersion)
+                    throw Error('Source changed during upgrade ' + head);
+                const config = db.collection('config');
+                const lookup = (key: string) =>
+                    config.findOne(
+                        { scope: 'workspace', projectId: key, key: 'workspace.' + key },
+                        { session }
+                    );
+                const recorded =
+                    (await lookup(previous)) ??
+                    (from && !source?.refName ? await lookup(project) : null);
+                if (recorded) {
+                    if (recorded.encrypted || !workspaceSettings.safeParse(recorded.value).success)
+                        throw Error('Unsupported workspace settings for ' + previous);
+                    await config.insertOne(
+                        {
+                            scope: 'workspace',
+                            projectId: id,
+                            key: 'workspace.' + id,
+                            value: recorded.value,
+                            version: 1,
+                            updatedAt: new Date().toISOString(),
+                            updatedBy: 'installation-upgrade',
+                            encrypted: false
+                        },
+                        { session }
+                    );
+                }
+                await heads.insertOne(
                     {
-                        _id: project + ':' + branch,
+                        _id: id,
                         refName: name,
                         version: 1,
-                        files: [],
-                        commit: '',
-                        pack: '',
-                        dirty: false,
-                        legacyVisual: { version: 1, head }
+                        files: source?.files ?? [],
+                        commit: source?.commit ?? '',
+                        pack: source?.pack ?? '',
+                        dirty: source?.dirty ?? false,
+                        ...(archived ? { gitHidden: true } : {}),
+                        description: from
+                            ? 'Recovered shared draft. Code and settings were copied from its experiment during upgrade.'
+                            : 'Recovered draft. Code was shared with main and copied during upgrade.',
+                        legacyVisual: { version: 1, head, from, sourceVersion }
+                    },
+                    { session }
+                );
+                await db.collection<Document & { _id: string }>('workspaceActivity').insertOne(
+                    {
+                        _id: id + '/0000000000000001',
+                        version: 1,
+                        at: new Date(),
+                        by: 'Studio',
+                        commit: source?.commit ?? '',
+                        event: 'BRANCH_MIGRATED',
+                        previous,
+                        head,
+                        archived
                     },
                     { session }
                 );
@@ -493,6 +688,12 @@ export async function installationIntegrity(db: Db, runtime?: UpgradeRuntime, cu
     const references = await checkReferences(db, runtime);
     const { failures, freezePublications } = references;
     if (current) {
+        if (await db.collection('commits').findOne({ stageId: null }, { projection: { _id: 1 } }))
+            failures.push('Missing format on restored commit. Run installation upgrade.');
+        if ((await legacyRefs(db, failures, false)).length)
+            failures.push('Restored experiments require installation upgrade.');
+        if ((await legacyDrafts(db, failures)).length)
+            failures.push('Restored drafts require installation upgrade.');
         for (const repo of Object.values(createCollections(db))) {
             const bad = await db.collection(repo.collectionName).findOne(
                 {
@@ -703,6 +904,7 @@ export async function planUpgrade(
         accessReview,
         freezePublications,
         legacyPublications,
+        renameExperiments: await legacyRefs(db, failures, installation.version < 6),
         recoverDrafts: await legacyDrafts(db, failures),
         bindings,
         clearLive,
@@ -794,6 +996,11 @@ export async function applyUpgrade(
             await recoverDraft(db, draft);
         }
         await ownership?.();
+        await repos.commits.ensureWorkingCopyIndex();
+        for (const ref of before.renameExperiments) {
+            await ownership?.();
+            await nameLegacyRef(db, ref);
+        }
         const releases = await numberExistingReleases(db, true);
         if (releases.refused.length) throw Error('Release numbering refused');
         await pairHistoricalSnapshots(db, ownership, initial.installation.version < 4);
@@ -824,6 +1031,7 @@ export async function applyUpgrade(
             after.retireSignageIndex ||
             after.freezePublications.length ||
             after.recoverDrafts.length ||
+            after.renameExperiments.length ||
             after.unnumberedVersions ||
             after.history.unpaired.length ||
             after.history.review.length ||

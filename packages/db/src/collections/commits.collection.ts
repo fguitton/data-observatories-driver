@@ -273,11 +273,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         stageId: string,
         options?: FindOptions
     ): Promise<PublicDoc<CommitDocument>[]> {
-        const stageFilter =
-            stageId === 'main'
-                ? { $or: [{ stageId }, { stageId: { $exists: false } }] }
-                : { stageId };
-        return this.find({ projectId: new OID(projectId), ...stageFilter }, options);
+        return this.find({ projectId: new OID(projectId), stageId }, options);
     }
 
     /** A comparison traverses identifiers, never an entire presentation per generation. */
@@ -305,95 +301,32 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
     }
 
     private workingCopyIndex?: Promise<string>;
-    /**
-     * Archives duplicate branch working copies so the unique index can be built: per project,
-     * format and branch the copy its format points at is kept, else the most recently updated one.
-     * The others stay as plain saved commits whose message says why, so no content is lost.
-     */
-    async archiveDuplicateWorkingCopies() {
-        const groups = await this.raw
-            .aggregate<{ _id: Document; ids: OID[] }>([
-                { $match: { isMutableHead: true, workspaceBranch: { $type: 'string' } } },
-                { $sort: { updatedAt: -1, createdAt: -1, _id: -1 } },
+    // Only upgrade can decide which existing drafts to separate. Opening an
+    // experiment must never turn somebody else's work into a saved snapshot.
+    async ensureWorkingCopyIndex() {
+        this.workingCopyIndex ??= this.raw
+            .createIndex(
+                { projectId: 1, stageId: 1, workspaceBranch: 1 },
                 {
-                    $group: {
-                        _id: {
-                            projectId: '$projectId',
-                            stageId: '$stageId',
-                            workspaceBranch: '$workspaceBranch'
-                        },
-                        ids: { $push: '$_id' }
-                    }
-                },
-                { $match: { 'ids.1': { $exists: true } } }
-            ])
-            .toArray();
-        const archived: { id: string; kept: string }[] = [];
-        for (const group of groups) {
-            const project = await this.database
-                .collection('projects')
-                .findOne(
-                    { _id: group._id.projectId },
-                    { projection: { 'stages.headCommitId': 1 } }
-                );
-            const heads = new Set(
-                ((project?.stages ?? []) as Document[]).map((stage) => String(stage.headCommitId))
-            );
-            const kept = group.ids.find((id) => heads.has(String(id))) ?? group.ids[0]!;
-            for (const id of group.ids) {
-                if (id.equals(kept)) continue;
-                await this.raw.updateOne(
-                    { _id: id, isMutableHead: true, ...this.supportedSchema },
-                    {
-                        $set: {
-                            isMutableHead: false,
-                            message: `Archived duplicate working copy (kept ${String(kept)})`,
-                            updatedAt: Date.now()
-                        }
-                    }
-                );
-                console.warn(
-                    `[Commits] Archived duplicate working copy ${String(id)} of project ` +
-                        `${String(group._id.projectId)}, format ${String(group._id.stageId)}, ` +
-                        `branch ${String(group._id.workspaceBranch)}; kept ${String(kept)}`
-                );
-                archived.push({ id: String(id), kept: String(kept) });
-            }
-        }
-        return archived;
+                    unique: true,
+                    partialFilterExpression: {
+                        isMutableHead: true,
+                        workspaceBranch: { $type: 'string' }
+                    },
+                    name: 'one_working_copy_per_branch'
+                }
+            )
+            .catch((error) => {
+                this.workingCopyIndex = undefined;
+                throw error;
+            });
+        await this.workingCopyIndex;
     }
-
-    /**
-     * Inserts a branch's working copy in a format, or returns the one already there: a unique
-     * index keeps one per project, format and branch, so two gateways opening it at once cannot
-     * both create one. `created` is false when another opening made it first. The index is built
-     * on first use, after archiving duplicates; if it cannot be built, this opening fails (and the
-     * next one tries again) rather than risk another duplicate.
-     */
     async insertBranchWorkingCopy(
         data: CommitInsertData & { workspaceBranch: string },
         requireOpen = false
     ) {
-        this.workingCopyIndex ??= this.archiveDuplicateWorkingCopies()
-            .then(() =>
-                this.raw.createIndex(
-                    { projectId: 1, stageId: 1, workspaceBranch: 1 },
-                    {
-                        unique: true,
-                        partialFilterExpression: {
-                            isMutableHead: true,
-                            workspaceBranch: { $type: 'string' }
-                        },
-                        name: 'one_working_copy_per_branch'
-                    }
-                )
-            )
-            .catch((error) => {
-                this.workingCopyIndex = undefined;
-                console.error('[Commits] Could not build the working-copy index', error);
-                throw error;
-            });
-        await this.workingCopyIndex;
+        await this.ensureWorkingCopyIndex();
         try {
             // Opening a new format must serialize with archiving the experiment, even
             // if that format did not exist in the merge transaction's snapshot.
@@ -431,21 +364,6 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
             if (!existing) throw error;
             return { commit: existing, created: false };
         }
-    }
-
-    async findMutableHead(
-        projectId: string | ObjectId,
-        stageId: string
-    ): Promise<PublicDoc<CommitDocument> | null> {
-        const stageFilter =
-            stageId === 'main'
-                ? { $or: [{ stageId }, { stageId: { $exists: false } }] }
-                : { stageId };
-        return this.findOne({
-            projectId: new OID(projectId),
-            isMutableHead: true,
-            ...stageFilter
-        });
     }
 
     // Include legacy HEADs with no revision on their first conditional write.

@@ -125,7 +125,7 @@ export function summary(head: Head) {
         namedRef: !!head.refName,
         gitHidden: !!head.gitHidden,
         refName:
-            head.refName ?? (head._id.includes(':') ? 'stage-' + head._id.split(':')[1] : 'main'),
+            head.refName ?? (head._id.includes(':') ? 'legacy-' + head._id.split(':')[1] : 'main'),
         commit: head.commit,
         dirty: head.dirty,
         files,
