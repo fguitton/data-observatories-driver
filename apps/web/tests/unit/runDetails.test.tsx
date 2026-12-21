@@ -1,3 +1,4 @@
+/// <reference types="bun" />
 import { afterAll, afterEach, describe, expect, spyOn, test } from 'bun:test';
 
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -24,6 +25,7 @@ const run = {
     pending: 2,
     error: false,
     due: null,
+    checkpointAt: Date.UTC(2026, 11, 19, 14, 55),
     updated: Date.UTC(2026, 11, 19, 15, 0),
     durationMs: 12,
     failures: 1,
@@ -70,10 +72,16 @@ describe('Run service details (OPS-P-170)', () => {
             'Generation 7',
             '4 recoveries',
             '2 pending',
-            'from f00dfeedc0, contract 3',
+            'Checkpoint ' +
+                new Date(run.checkpointAt).toLocaleString() +
+                ' from f00dfeedc0, contract 3',
             'Warm standby on gateway-2, checkpoint 41'
         ])
             expect(shown).toContain(fact);
+        const unsaved = services('p', release, 0, [{ ...run, checkpointAt: null }], 'run')[0]!;
+        expect(text(renderToStaticMarkup(<ServiceDetails service={unsaved} />))).toContain(
+            'Nothing saved yet'
+        );
         const cold = text(
             renderToStaticMarkup(<ServiceDetails service={{ ...service!, standby: null }} />)
         );

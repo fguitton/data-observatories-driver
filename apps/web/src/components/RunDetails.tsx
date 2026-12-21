@@ -76,7 +76,7 @@ export function ServiceDetails({ service }: { service: Service }) {
                 <dd>
                     {run?.checkpointAt ? (
                         <>
-                            Checkpoint {time(run.updated)} from{' '}
+                            Checkpoint {time(run.checkpointAt)} from{' '}
                             <span className="font-mono">
                                 {run.source?.slice(0, 10) ?? 'unknown'}
                             </span>

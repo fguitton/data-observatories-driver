@@ -68,12 +68,22 @@ test('a task that loses the project capacity after claiming keeps its schedule',
         // request slot, as the scheduler's concurrent steps do after its capacity check.
         async findOneAndUpdate(_filter: unknown, pipeline: unknown) {
             for (let i = 0; i < limits.request; i++) others.push(await isolate('x', project));
-            const merged = (
+            // The claim may also merge conditional fault-budget resets. Read the actual
+            // attempt fence, independent of the position of those conditional updates.
+            const fields = (
                 pipeline as {
-                    $replaceWith: { $cond: [unknown, { $mergeObjects: [unknown, Run] }] };
+                    $replaceWith: { $cond: [unknown, { $mergeObjects: unknown[] }] };
                 }[]
-            )[0]!.$replaceWith.$cond[1].$mergeObjects[1];
-            return { _id: 'r1:task:Bound', state: '1', attempt: merged.attempt, owner: 'gateway' };
+            )[0]!.$replaceWith.$cond[1].$mergeObjects;
+            const claim = fields.find(
+                (item): item is Pick<Run, 'attempt'> =>
+                    !!item &&
+                    typeof item === 'object' &&
+                    'attempt' in item &&
+                    typeof item.attempt === 'string'
+            );
+            if (!claim) throw Error('Missing attempt in scheduler claim');
+            return { _id: 'r1:task:Bound', state: '1', attempt: claim.attempt, owner: 'gateway' };
         },
         async updateOne(_filter: unknown, update: unknown) {
             writes.push(update);
