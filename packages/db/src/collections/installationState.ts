@@ -21,6 +21,7 @@ export async function inspectCoordinator(
     ownHold?: string
 ): Promise<{
     version: number;
+    pendingDestination?: string;
     phase: string;
     status:
         | 'invalid'
@@ -41,11 +42,46 @@ export async function inspectCoordinator(
     const row = await state.findOne(key, { session });
     const hold = await holds(db).findOne({ _id: 'editing' }, { session });
     const moving = row && ['checking', 'applying', 'verifying'].includes(row.phase);
-    const info = { version: row?.version ?? 0, phase: row?.phase ?? 'absent' };
+    // A previous coordinator may have stopped after staging a video but before pinning
+    // the destination. Its shared queue identity contains the same namespace digest.
+    let pendingDestination = row?.pendingDestination;
+    if (row && previousInstallation(row) && row.mutated && !pendingDestination) {
+        const pin = await db
+            .collection('config')
+            .findOne({ key: 'storage.destination' }, { session, projection: { value: 1 } });
+        const pools = await db
+            .collection('jobs')
+            .distinct(
+                'nodeId',
+                { nodeId: /^media:[a-f0-9]{64}$/, status: { $in: ['queued', 'running'] } },
+                { session }
+            );
+        const identities = new Set<string>(pools.map((pool) => pool.replace(/^media:/, 's3:')));
+        if (pin) identities.add(pin.value);
+        if (identities.size !== 1)
+            return {
+                version: row.version,
+                phase: row.phase,
+                status: 'invalid',
+                failure:
+                    'Interrupted older upgrade without a unique storage destination. Resume with the original binaries and settings or restore the pre-upgrade backup.'
+            };
+        pendingDestination = [...identities][0];
+    }
+    const info = {
+        version: row?.version ?? 0,
+        phase: row?.phase ?? 'absent',
+        pendingDestination
+    };
     if (
         row &&
         (!Number.isSafeInteger(row.version) ||
             row.version < 0 ||
+            (row.pendingDestination !== undefined &&
+                (row.phase === 'ready' ||
+                    typeof row.pendingDestination !== 'string' ||
+                    !/^(local|s3:[0-9a-f]{64})$/.test(row.pendingDestination))) ||
+            (row.target === installationVersion && row.mutated && !row.pendingDestination) ||
             row.version > installationVersion ||
             (row.target !== installationVersion && !previousInstallation(row)) ||
             (!moving && !['ready', 'blocked'].includes(row.phase)) ||

@@ -413,7 +413,7 @@ rehearsal('simultaneous startup and a stale lease resume only the owned migratio
     expect((await inspect()).status).toBe('resume');
     expect(await holds.countDocuments({ reason: 'installation-upgrade-dead' })).toBe(1);
     await Promise.all([1, 2, 3].map(() => coordinateUpgrade(db, fixtureRuntime)));
-    expect(await state.countDocuments({ phase: 'ready', version: 6 })).toBe(1);
+    expect(await state.countDocuments({ phase: 'ready', version: 7 })).toBe(1);
     expect(await holds.countDocuments()).toBe(0);
     expect(
         await db.collection('config').countDocuments({ key: 'auth.allowedDomains', value: [] })
@@ -424,7 +424,7 @@ rehearsal('simultaneous startup and a stale lease resume only the owned migratio
     await db.collection('commits').updateOne({ _id: head }, { $set: { _version: 4 } });
     await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Unsupported schema/);
     await db.collection('commits').updateOne({ _id: head }, { $set: { _version: 3 } });
-    await state.updateOne({}, { $set: { version: 7 } });
+    await state.updateOne({}, { $set: { version: 8 } });
     expect((await inspect()).status).toBe('invalid');
     await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Unsupported installation/);
 });
@@ -829,6 +829,34 @@ rehearsal(
     }
 );
 
+rehearsal(
+    'missing registration on an upgraded site never becomes open registration',
+    async (db) => {
+        await setupMail(db, new Date().toISOString());
+        await db.collection('user').insertOne({ email: 'owner@outside.test', role: 'admin' });
+        const site = {
+            ...fixtureRuntime,
+            settings: { ...fixtureRuntime.settings, VITE_BASE_URL: 'https://wall.imperial.ac.uk' }
+        };
+        await coordinateUpgrade(db, site);
+        const config = db.collection('config');
+        await config.deleteOne({ key: 'auth.allowedDomains' });
+        for (const version of [7, 6, 5, 1]) {
+            await installation(db).updateOne({}, { $set: { version, target: version } });
+            for (const force of [false, true]) {
+                await assert.rejects(
+                    coordinateUpgrade(db, site, { force, registration: 'imperial.ac.uk' }),
+                    /Missing registration policy/
+                );
+                expect(await config.countDocuments({ key: 'auth.allowedDomains' })).toBe(0);
+            }
+        }
+        await config.insertOne({ key: 'auth.allowedDomains', value: [], version: 1 });
+        await coordinateUpgrade(db, site);
+        expect((await config.findOne({ key: 'auth.allowedDomains' }))!.value).toEqual([]);
+    }
+);
+
 rehearsal('a partial restore never initializes a missing storage destination again', async (db) => {
     await coordinateUpgrade(db, fixtureRuntime);
     const config = db.collection('config');
@@ -868,7 +896,7 @@ rehearsal(
             deepZoom: { status: 'queued' },
             mediaFailure: { code: 'unknown' }
         });
-        expect(await state.findOne({})).toMatchObject({ phase: 'ready', version: 6, target: 6 });
+        expect(await state.findOne({})).toMatchObject({ phase: 'ready', version: 7, target: 7 });
         await assets.updateOne({ _id: id }, { $set: { 'deepZoom.schemaVersion': 2 } });
         await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Unsupported Deep Zoom/);
     }
@@ -913,7 +941,7 @@ rehearsal(
 );
 
 rehearsal(
-    'a ready installation 2 automatically upgrades paired history to installation 6 once',
+    'a ready installation 2 automatically upgrades paired history to installation 7 once',
     async (db) => {
         await coordinateUpgrade(db, fixtureRuntime);
         const state = installation(db);
@@ -933,7 +961,7 @@ rehearsal(
             build: { status: 'passed' }
         });
         await coordinateUpgrade(db, fixtureRuntime);
-        expect(await state.findOne({})).toMatchObject({ version: 6, target: 6, phase: 'ready' });
+        expect(await state.findOne({})).toMatchObject({ version: 7, target: 7, phase: 'ready' });
         const snapshot = await bytes(db, 'versions');
         await coordinateUpgrade(db, fixtureRuntime);
         expect(await bytes(db, 'versions')).toEqual(snapshot);

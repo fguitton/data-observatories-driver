@@ -358,17 +358,65 @@ export async function verifyArchive(dir: string, expected: string) {
     await coverage(dir, entries, archive.destination, archive.installation);
     return entries;
 }
+// Shared workers claim by storage namespace, including completed jobs used for re-encoding.
+// Preserve the independently configured tile pool and never redirect a machine-local input.
+function restoreJob(doc: Document, source: string | undefined, target: string, env: Env) {
+    const pending = doc.status === 'queued' || doc.status === 'running';
+    if (doc.type === 'process_image_tiles') {
+        if (!pending) return;
+        if (env.IMAGE_DEEP_ZOOM_NODE_ID) doc.nodeId = env.IMAGE_DEEP_ZOOM_NODE_ID;
+        if (!doc.nodeId) throw Error('Missing restored tile worker pool');
+    } else if (
+        ['process_video_asset', 'process_image_asset', 'recognize_image_text'].includes(doc.type)
+    ) {
+        if (
+            !source ||
+            doc.nodeId !== source ||
+            (doc.type === 'process_video_asset' && !doc.payload?.pooled) ||
+            doc.payload?.sourcePath ||
+            doc.payload?.outputPath ||
+            doc.payload?.previewPath
+        ) {
+            if (pending)
+                throw Error(
+                    'Cannot restore media job outside the source storage pool. Drain it before backup.'
+                );
+            return;
+        }
+        doc.nodeId = target;
+    } else return;
+    if (doc.status === 'running') {
+        doc.status = 'queued';
+        doc.runAfter = new Date(0);
+        doc.attempts = Math.max(0, Number(doc.attempts ?? 1) - 1);
+        for (const field of [
+            'leaseOwner',
+            'leaseUntil',
+            'startedAt',
+            'lastHeartbeatAt',
+            'lastProgressAt'
+        ])
+            delete doc[field];
+    }
+}
+
 export async function restore(db: Db, env: Env, dir: string, expected: string) {
     const entries = await verifyArchive(dir, expected);
     const config = entries.findIndex((e) => e.kind === 'collection' && e.name === 'config');
-    let pinned = false;
+    let sourcePool: string | undefined;
     if (config >= 0)
         for await (const item of documents(file(dir, config))) {
-            if (item.key === destinationKey) pinned = true;
+            if (item.key === destinationKey) sourcePool = item.value.replace(/^s3:/, 'media:');
             if (item.encrypted) decryptValue(item.secret, env.SERVER_CONFIG_ENCRYPTION_KEY ?? '');
         }
     const { store, keys } = await inventory(env);
     if (keys.size || (await collections(db)).length) throw Error('Restore requires empty targets');
+    const targetPool = destinationId(store.namespace).replace(/^s3:/, 'media:');
+    // Validate before the first write, even if jobs precede config in the archive.
+    const jobs = entries.findIndex((e) => e.kind === 'collection' && e.name === 'jobs');
+    if (jobs >= 0)
+        for await (const doc of documents(file(dir, jobs)))
+            restoreJob(doc, sourcePool, targetPool, env);
     for (const [i, e] of entries.entries()) {
         if (e.kind !== 'object') continue;
         await store.file(e.name, file(dir, i), undefined, true);
@@ -395,6 +443,7 @@ export async function restore(db: Db, env: Env, dir: string, expected: string) {
                 );
                 doc.secret = encryptValue(target, env.SERVER_CONFIG_ENCRYPTION_KEY ?? '');
             }
+            if (e.name === 'jobs') restoreJob(doc, sourcePool, targetPool, env);
             batch.push(doc);
             if (batch.length >= 50)
                 await collection.insertMany(batch.splice(0), { writeConcern: { w: 'majority' } });
@@ -404,7 +453,7 @@ export async function restore(db: Db, env: Env, dir: string, expected: string) {
             throw Error('Collection count mismatch');
         if (indexes.length) await collection.createIndexes(indexes);
     }
-    if (pinned) await verifyDestination(db, store.namespace, false);
+    if (sourcePool) await verifyDestination(db, store.namespace, false);
     return entries.length;
 }
 if (import.meta.main) {

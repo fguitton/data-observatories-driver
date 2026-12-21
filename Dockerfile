@@ -40,7 +40,7 @@ RUN --mount=from=image-worker-node,source=/usr/local/bin/node,target=/usr/local/
 
 # The queue consumer and native slicer run together with their own resource limits.
 FROM image-worker-node AS image-worker
-LABEL io.vizzy.installation-version="6"
+LABEL io.vizzy.installation-version="7"
 ENV NODE_ENV=production \
     APP_DATA_DIR=/app/data \
     ASSET_DIR=/app/data/assets \
@@ -67,7 +67,7 @@ ENTRYPOINT ["tini", "--", "sh", "-ec", \
     exec node /app/image-worker/queue.mjs"]
 
 FROM docker.io/oven/bun:1.4.5 AS runtime
-LABEL io.vizzy.installation-version="6"
+LABEL io.vizzy.installation-version="7"
 ARG KEEP_SOURCE_MAPS=false
 
 ARG OCI_CREATED=unknown

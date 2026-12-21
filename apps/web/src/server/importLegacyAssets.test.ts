@@ -2,16 +2,19 @@ import { Database } from 'bun:sqlite';
 import { test, expect } from 'bun:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { installation } from '@repo/db/installation';
 import { coordinateUpgrade } from '@repo/db/installation-upgrade';
 import { operationsCollections, projectLibraryCollections } from '@repo/db/project-library';
 import { planUpgrade } from '@repo/db/upgrade';
 import { MongoClient, ObjectId } from 'mongodb';
 import sharp from 'sharp';
 
+import { backup, restore } from '../../tools/storage-archive';
 import { upgradeRuntime } from './workspace/upgradeRuntime';
 
 const uri = process.env.LIBRARY_TEST_MONGO ?? process.env.VIZZY_TEST_MONGO;
@@ -36,7 +39,26 @@ test.skipIf(!uri)(
             async fetch(req) {
                 const key = new URL(req.url).pathname;
                 if (deny) return new Response(null, { status: 403 });
-                if (key === '/test/' && req.method === 'HEAD') return new Response(null);
+                if (new URL(req.url).searchParams.has('list-type')) {
+                    const contents = [...objects.entries()]
+                        .filter(([name]) => name.startsWith(key + '/'))
+                        .map(
+                            ([name, data]) =>
+                                '<Contents><Key>' +
+                                name.slice(key.length + 1) +
+                                '</Key><Size>' +
+                                data.length +
+                                '</Size><ETag>abc</ETag></Contents>'
+                        )
+                        .join('');
+                    return new Response(
+                        '<ListBucketResult><IsTruncated>false</IsTruncated>' +
+                            contents +
+                            '</ListBucketResult>'
+                    );
+                }
+                if ((key === '/test/' || key === '/restored/') && req.method === 'HEAD')
+                    return new Response(null);
                 if (req.method === 'DELETE') {
                     objects.delete(key);
                     return new Response(null);
@@ -203,6 +225,21 @@ test.skipIf(!uri)(
                 fixed.close();
             }
             await local.checkLocalTiles!(db);
+            const other = upgradeRuntime({ ...runtime.settings, VIZZY_S3_BUCKET: 'restored' });
+            for (const wrong of [other, local]) {
+                await assert.rejects(coordinateUpgrade(db, wrong), /original storage destination/);
+                expect((await planUpgrade(db, undefined, wrong)).failures.join(' ')).toContain(
+                    'original storage destination'
+                );
+                expect(await destination()).toBeNull();
+            }
+            if (movie) {
+                await installation(db).updateOne(
+                    {},
+                    { $set: { target: 6 }, $unset: { pendingDestination: '' } }
+                );
+                await assert.rejects(coordinateUpgrade(db, local), /original storage destination/);
+            }
             await Promise.all([start(), start()]);
             expect((await destination())?.value).toMatch(/^s3:/);
             expect(objects.get('/test/tiles/' + sourceId + '/0/0/0.webp')).toEqual(tile);
@@ -227,6 +264,53 @@ test.skipIf(!uri)(
             expect(await Bun.file(join(dir, 'photo.png')).arrayBuffer()).toEqual(
                 Uint8Array.from(original).buffer
             );
+            const pool = (r: typeof runtime) =>
+                'media:' + createHash('sha256').update(r.namespace(r.settings)!).digest('hex');
+            const sourcePool = pool(runtime),
+                targetPool = pool(other);
+            await jobs.insertMany([
+                {
+                    nodeId: sourcePool,
+                    type: 'process_image_asset',
+                    status: 'running',
+                    leaseOwner: 'previous',
+                    leaseUntil: new Date(Date.now() + 30000),
+                    attempts: 2,
+                    payload: { sourceFilename: 'photo.png' }
+                },
+                { nodeId: sourcePool, type: 'recognize_image_text', status: 'queued', payload: {} },
+                {
+                    nodeId: sourcePool,
+                    type: 'process_video_asset',
+                    status: 'completed',
+                    payload: { pooled: true }
+                }
+            ]);
+            const target = client.db('restored_' + new ObjectId());
+            try {
+                const archivePath = join(root, 'archive');
+                const digest = await backup(db, runtime.settings, archivePath);
+                await restore(target, other.settings, archivePath, digest);
+                await coordinateUpgrade(target, other);
+                const restored = operationsCollections(target).jobs;
+                expect(await restored.countDocuments({ nodeId: sourcePool })).toBe(0);
+                expect(
+                    await restored.countDocuments({ nodeId: targetPool, status: 'queued' })
+                ).toBe(movie ? 3 : 2);
+                expect(await restored.findOne({ type: 'process_image_asset' })).toMatchObject({
+                    attempts: 1,
+                    status: 'queued',
+                    runAfter: new Date(0)
+                });
+                expect(await restored.countDocuments({ leaseOwner: { $exists: true } })).toBe(0);
+                expect(
+                    await restored.countDocuments({ nodeId: targetPool, status: 'completed' })
+                ).toBe(1);
+                if (movie)
+                    expect(objects.get('/restored/video-inputs/broken_raw.mov')).toEqual(movie);
+            } finally {
+                await target.dropDatabase();
+            }
             deny = true;
             await assert.rejects(start(), /access denied/);
             deny = false;
@@ -239,5 +323,5 @@ test.skipIf(!uri)(
             await rm(root, { recursive: true, force: true, maxRetries: 4 });
         }
     },
-    30000
+    90000
 );

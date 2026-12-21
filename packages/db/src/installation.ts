@@ -2,7 +2,7 @@ import type { Db, ClientSession } from 'mongodb';
 
 // Bump this when the previous image cannot safely read the new storage shape.
 // Keep the OCI compatibility label in sync (checked by the packaging tests).
-export const installationVersion = 6;
+export const installationVersion = 7;
 export type Phase = 'checking' | 'applying' | 'verifying' | 'ready' | 'blocked';
 export interface Installation {
     _id: 'studio';
@@ -12,6 +12,7 @@ export interface Installation {
     owner?: string;
     until?: Date;
     mutated?: boolean;
+    pendingDestination?: string;
     updatedAt: Date;
 }
 // oxlint-disable-next-line repo/no-direct-db-collection -- Shared installation state also used by the standalone worker and deployment agent.
@@ -24,7 +25,8 @@ export function previousInstallation(row: Installation) {
             row.target === 2 ||
             row.target === 3 ||
             row.target === 4 ||
-            row.target === 5) &&
+            row.target === 5 ||
+            row.target === 6) &&
         Number.isSafeInteger(row.version) &&
         row.version >= 0 &&
         row.version <= row.target &&

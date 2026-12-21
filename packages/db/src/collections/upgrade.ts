@@ -6,6 +6,7 @@ import { type Db, type Document, ObjectId } from 'mongodb';
 
 import { StageLayout, stageLayoutsEqual } from '../schema';
 import { ALLOWED_DOMAINS_KEY, parseAllowedDomains } from '../signIn';
+import { destinationId } from '../storageDestination';
 import { workspaceSettings } from '../workspaceSettings';
 import { schemaRange } from './_base';
 import { historyPlan, pairHistoricalSnapshots } from './historicalVersions';
@@ -813,6 +814,22 @@ export async function planUpgrade(
         failures.push(
             'Missing storage destination on an upgraded installation. Restore the original configuration.'
         );
+    if (
+        installation.pendingDestination &&
+        runtime &&
+        installation.pendingDestination !== destinationId(runtime.namespace(runtime.settings))
+    )
+        failures.push('Resume the interrupted upgrade with the original storage destination.');
+    const registration = await registrationPlan(
+        db,
+        failures,
+        registrationChoice,
+        runtime?.settings.VITE_BASE_URL
+    );
+    if (installation.version > 0 && registration.action === 'initialize')
+        failures.push(
+            'Missing registration policy on an upgraded database. Restore auth.allowedDomains before restarting.'
+        );
     const auditExpiry = await repos.audits.expiryPlan();
     failures.push(...auditExpiry.failures);
     const signage = await repos.signageSlideshows.checkUpgrade();
@@ -889,12 +906,7 @@ export async function planUpgrade(
         ),
         configuration,
         mediaImport,
-        registration: await registrationPlan(
-            db,
-            failures,
-            registrationChoice,
-            runtime?.settings.VITE_BASE_URL
-        ),
+        registration,
         schemas,
         history: await historyPlan(db, installation.version < 4),
         unnumberedVersions,

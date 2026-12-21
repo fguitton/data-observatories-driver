@@ -1,7 +1,7 @@
 import type { Db } from 'mongodb';
 
 import { installation, installationVersion, type Phase } from '../installation';
-import { destinationKey, verifyDestination } from '../storageDestination';
+import { destinationId, destinationKey, verifyDestination } from '../storageDestination';
 import { reason, holds, live, key, inspectCoordinator } from './installationState';
 import { applyUpgrade, installationIntegrity, registrationPlan } from './upgrade';
 import { inspectConfiguration, type UpgradeRuntime } from './upgradeConfig';
@@ -10,7 +10,7 @@ const majority = { writeConcern: { w: 'majority' as const } };
 const ttl = 30000;
 const extend = { $add: ['$$NOW', ttl] };
 
-async function claim(db: Db, owner: string, force: boolean) {
+async function claim(db: Db, owner: string, force: boolean, destination: string) {
     return db.client.withSession((session) =>
         session.withTransaction(
             async () => {
@@ -18,6 +18,10 @@ async function claim(db: Db, owner: string, force: boolean) {
                 const report = await inspectCoordinator(db, session);
                 if (report.status === 'active') return 'wait';
                 if (report.failure) throw Error(report.failure);
+                if (report.pendingDestination && report.pendingDestination !== destination)
+                    throw Error(
+                        'Resume the interrupted upgrade with the original storage destination.'
+                    );
                 if (
                     report.version > 0 &&
                     !(await db
@@ -37,6 +41,9 @@ async function claim(db: Db, owner: string, force: boolean) {
                                 version: report.version,
                                 target: installationVersion,
                                 phase: 'checking',
+                                ...(report.pendingDestination
+                                    ? { pendingDestination: report.pendingDestination }
+                                    : {}),
                                 owner,
                                 updatedAt: '$$NOW',
                                 until: extend
@@ -82,10 +89,12 @@ export async function coordinateUpgrade(
     const target = runtime.namespace(runtime.settings);
     for (;;) {
         if (options.stopping?.()) throw Error('Stopping during upgrade');
-        const status = await claim(db, owner, !!options.force).catch((err: unknown) => {
-            if ((err as { code?: number }).code === 11000) return 'wait';
-            throw err;
-        });
+        const status = await claim(db, owner, !!options.force, destinationId(target)).catch(
+            (err: unknown) => {
+                if ((err as { code?: number }).code === 11000) return 'wait';
+                throw err;
+            }
+        );
         if (status === 'ready') {
             await checkCurrent(db, runtime);
             await verifyDestination(db, target, false);
@@ -107,7 +116,9 @@ export async function coordinateUpgrade(
                         until: extend,
                         updatedAt: '$$NOW',
                         ...(phase ? { phase } : {}),
-                        ...(phase === 'applying' ? { mutated: true } : {})
+                        ...(phase === 'applying'
+                            ? { mutated: true, pendingDestination: destinationId(target) }
+                            : {})
                     }
                 }
             ],
@@ -132,7 +143,7 @@ export async function coordinateUpgrade(
                             ? { phase: 'ready', version: installationVersion, mutated: false }
                             : { phase: 'blocked' },
                         $currentDate: { updatedAt: true },
-                        $unset: { owner: '', until: '' }
+                        $unset: { owner: '', until: '', ...(ok ? { pendingDestination: '' } : {}) }
                     },
                     { session }
                 );
