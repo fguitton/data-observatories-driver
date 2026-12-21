@@ -270,7 +270,21 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             ? await db.db().collection('commits').findOne({ _id: mainHead.parentId })
             : null;
         const savedBase = saved && !saved.isMutableHead && !saved.isAutoSave ? saved._id : null;
-        expect(fork?.parentId ?? null).toEqual(savedBase);
+        // Resolving the missing visual base completes the original Git push exactly once.
+        const incoming = await db.db().collection('commits').findOne({ _id: fork!.parentId });
+        expect(incoming?.parentId).toEqual(savedBase);
+        expect(incoming?.content.slides).toEqual(saved?.content.slides);
+        const pushed = await db
+            .db()
+            .collection('versions')
+            .findOne({ _id: new ObjectId(incoming!.versionId) });
+        expect(pushed).toMatchObject({
+            branch: key,
+            kind: 'push',
+            sourceCommit: sha,
+            parents: [saved!.versionId]
+        });
+        expect(incoming?.isMutableHead).toBe(false);
         expect(head).not.toBe(f.commit);
         const currentStage = async () =>
             (
@@ -527,9 +541,15 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         );
         expect(archived.ok()).toBeTruthy();
         expect(await archived.json()).toMatchObject({ source: sha, text: expect.any(String) });
-        // Save the pushed code, then edit and save a new version before reviewing this one.
-        await post('versions', { message: 'Intermediate release candidate' });
+        // A push already saved this candidate. An unchanged save cannot allocate another version.
         const intermediate = await savedSnapshot();
+        const redundant = await page.request.post(base + 'versions', {
+            headers,
+            data: { message: 'Unchanged' }
+        });
+        expect(redundant.status()).toBe(409);
+        expect((await redundant.json()).error).toContain('No changes since version');
+        expect(await savedSnapshot()).toBe(intermediate);
         expect(intermediate).not.toBe(savedVersion);
         const savedRow = await db
             .db()
@@ -539,7 +559,12 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             .db()
             .collection('versions')
             .findOne({ _id: new ObjectId(savedRow!.versionId) });
-        expect(paired!.sourceCommit).toBe(advanced.commit);
+        expect(paired).toMatchObject({
+            sourceCommit: advanced.commit,
+            kind: 'push',
+            build: { status: 'passed' }
+        });
+        expect(savedRow!.parentId).toEqual(new ObjectId(savedVersion));
         const file = 'files/elements/Chart.tsx';
         const old = await (await page.request.get(base + file)).json();
         const edit = await page.request.put(base + file, {
