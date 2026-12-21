@@ -35,6 +35,9 @@ export type WorkspaceDocuments = {
     objects: Stored;
 };
 export const collections = {
+    editorVisits: db.collection<{ _id: string; scope: string; name: string; expires: Date }>(
+        'workspaceEditorVisits'
+    ),
     previewSessions: db.collection<import('./workspace/previewSession').PreviewSession>(
         'workspacePreviewSessions'
     ),

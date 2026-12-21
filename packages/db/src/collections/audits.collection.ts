@@ -167,6 +167,35 @@ export class AuditsCollection extends BaseCollection<AuditLogDocument> {
         };
     }
 
+    /** Personal Git feedback. Never return the audit document or token identifier. */
+    async lastGitRefusal(project: string, email: string) {
+        await this.ensureIndexes();
+        const row = await this.raw.findOne(
+            {
+                projectId: new OID(project),
+                actorId: 'user:' + email.toLowerCase(),
+                action: 'workspace.git',
+                reasonCode: 'GIT_REF_REFUSED',
+                createdAt: { $gte: Date.now() - 86400000 }
+            },
+            {
+                sort: { createdAt: -1, _id: -1 },
+                projection: {
+                    createdAt: 1,
+                    'executionContext.details.branch': 1,
+                    'executionContext.details.advice': 1
+                }
+            }
+        );
+        const details = row?.executionContext?.details;
+        return row && typeof details?.advice === 'string'
+            ? {
+                  createdAt: row.createdAt,
+                  branch: typeof details.branch === 'string' ? details.branch : '',
+                  advice: details.advice
+              }
+            : null;
+    }
     async findByProject(
         projectId: string | ObjectId,
         options?: FindOptions

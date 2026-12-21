@@ -430,6 +430,31 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
         assert.equal(await child.exited, 0, 'Failed Git ' + args[0]);
         return (await new Response(child.stdout).text()).trim();
     };
+    // A refused update is visible only as bounded guidance to the account that pushed.
+    assert.equal(await request('my-git-refusal'), null);
+    await command('switch', '-c', 'local-check');
+    await command(
+        '-c',
+        'user.email=test@example.test',
+        '-c',
+        'user.name=Fixture',
+        'commit',
+        '--allow-empty',
+        '-m',
+        'Test protected main'
+    );
+    const rejected = Bun.spawn(['git', 'push', 'origin', 'HEAD:main'], {
+        cwd: join(root, 'repo'),
+        env: gitEnv,
+        stdout: 'ignore',
+        stderr: 'ignore'
+    });
+    assert.notEqual(await rejected.exited, 0);
+    const help = await request('my-git-refusal');
+    assert.equal(help?.branch, 'main');
+    assert.match(help.advice, /experiment/);
+    assert.deepEqual(Object.keys(help).sort(), ['advice', 'branch', 'createdAt']);
+    await command('switch', 'main');
     await command('switch', '-c', 'feat/chart');
     await command('push', '-u', 'origin', 'feat/chart');
     const named = (await request('branches')).find(
@@ -460,6 +485,12 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
         version: (await request(prefix + 'tree')).version,
         number: originalVersion.number
     });
+    await request('visit?editing=1', 'POST', {});
+    await request(prefix + 'visit?editing=1', 'POST', {});
+    await request(prefix + 'visit?editing=1', 'POST', {});
+    const online = await request(prefix + 'merge-editors');
+    assert.equal(online.main.length, 1);
+    assert.deepEqual(online.experiment, online.main);
     const localView = await readAsToken(base + prefix + 'presentation');
     assert.equal(localView.status, 200);
     assert.equal((await localView.json()).slides[0].name, 'Clock');

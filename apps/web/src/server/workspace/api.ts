@@ -44,11 +44,37 @@ import { landPush } from './pushedMerge';
 import { review } from './review';
 import { runsProjectCode, startsTestRuns } from './runAccess';
 import { controlTask } from './runs';
-import { noChanges, saveVersion, SourceDecisionRequired } from './saveVersion';
+import { NoChanges, saveVersion, SourceDecisionRequired } from './saveVersion';
 import { openWorkspace, settings, updateSettings } from './settings';
 import { repository, WorkspaceError, conflict, digest, editorLimit, type Head } from './store';
 import { workspaceWriteRefusal } from './writeAccess';
 
+let visitIndexes: Promise<unknown> | undefined;
+async function visit(project: string, branch: string, email: string) {
+    // Presence is advisory and short lived. Do not change the draft revision,
+    // create a source head or depend on a browser closing cleanly.
+    const visits = collections.editorVisits;
+    await (visitIndexes ??= Promise.all([
+        visits.createIndex({ expires: 1 }, { expireAfterSeconds: 0 }, {}),
+        visits.createIndex({ scope: 1, expires: 1 })
+    ]).catch((error) => {
+        visitIndexes = undefined;
+        throw error;
+    }));
+    const scope = project + ':' + branch;
+    const user = await collections.users.findOne({ email }, { projection: { name: 1 } });
+    await visits.updateOne(
+        { _id: digest(scope + '/' + email.toLowerCase()) },
+        {
+            $set: {
+                scope,
+                name: user?.name?.trim().slice(0, 96) || 'An editor',
+                expires: new Date(Date.now() + 90000)
+            }
+        },
+        { upsert: true }
+    );
+}
 const json = (value: unknown, status = 200) =>
     Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
 async function mergeDeps(): Promise<MergeDeps> {
@@ -156,6 +182,7 @@ export async function workspaceRequest(
         actorId: undefined as string | undefined,
         tokenId: undefined as string | undefined,
         refused: false,
+        refusal: undefined as { branch: string; advice: string } | undefined,
         readOnly: false,
         action: operation
     };
@@ -213,6 +240,7 @@ export async function workspaceRequest(
                                 : '/api/projects/:projectId/workspace/' + action,
                         details: {
                             ...details,
+                            ...audit.refusal,
                             ...(audit.tokenId ? { tokenId: audit.tokenId } : {}),
                             status: response.status,
                             ...(wall && /^[a-zA-Z0-9_-]{1,128}$/.test(wall) ? { wall } : {}),
@@ -246,6 +274,7 @@ async function handleRequest(
         actorId?: string;
         tokenId?: string;
         refused: boolean;
+        refusal?: { branch: string; advice: string };
         readOnly: boolean;
         action: string;
     },
@@ -356,8 +385,9 @@ async function handleRequest(
                 },
                 prepareBranch: async (history) =>
                     (await import('./branch')).planGitExperiment(project, user.email, history),
-                denied: () => {
+                denied: (ref, advice) => {
                     audit.refused = true;
+                    audit.refusal = { branch: ref, advice };
                 },
                 authorize: (name, empty) =>
                     projectPushPolicy(name, empty, request.headers.get('x-vizzy-import') === '1'),
@@ -457,7 +487,26 @@ async function handleRequest(
                 'Choose the starting slides in Versions first. Your Git changes are already saved.',
                 409
             );
-        if (branch && path === 'visit' && method === 'POST') {
+        if (path === 'my-git-refusal' && method === 'GET' && !branch) {
+            return json(await dbCol.audits.lastGitRefusal(id, actor.email));
+        }
+        if (path === 'merge-editors' && method === 'GET' && branch) {
+            const main = id + ':',
+                experiment = main + branch[1];
+            const rows = await collections.editorVisits
+                .find(
+                    { scope: { $in: [main, experiment] }, expires: { $gt: new Date() } },
+                    { projection: { scope: 1, name: 1 } }
+                )
+                .toArray();
+            const names = (scope: string) =>
+                rows
+                    .filter((row) => row.scope === scope)
+                    .map((row) => row.name)
+                    .sort();
+            return json({ main: names(main), experiment: names(experiment) });
+        }
+        if (path === 'visit' && method === 'POST') {
             audit.readOnly = true;
             if (branchState?.origin?.automatic && branchState.version === 1) {
                 const touched = await collections.workspace.heads.updateOne(
@@ -466,6 +515,12 @@ async function handleRequest(
                 );
                 if (!touched.matchedCount) throw conflict();
             }
+            if (
+                new URL(request.url).searchParams.get('editing') === '1' &&
+                auth.user &&
+                !auth.user.impersonatedBy
+            )
+                await visit(id, branch?.[1] ?? '', actor.email);
             return json({ active: true });
         }
         if (path === 'recovery-key' && method === 'POST') {
@@ -1141,6 +1196,7 @@ async function handleRequest(
                 const key = branch?.[1] ?? '';
                 const saved = await saveVersion(deps, {
                     expectedHead: input.head,
+                    reportUnchanged: true,
                     sourceDecision: input.sourceDecision,
                     project,
                     branch: key,
@@ -1149,7 +1205,7 @@ async function handleRequest(
                     message: input.message,
                     record: (session) => audit.record(session, { branch: key })
                 });
-                if (!saved) throw await noChanges(deps, project, key, input.format);
+                if (!saved) throw new NoChanges();
                 if (saved.code)
                     (await import('./studioBus')).announce(saved.code._id, {
                         type: 'change',
@@ -1389,6 +1445,22 @@ async function handleRequest(
         }
         return json({ error: 'Unknown operation' }, 404);
     } catch (e) {
+        if (e instanceof NoChanges && e.author && e.at && e.at >= Date.now() - 60000) {
+            const saver = await collections.users.findOne(
+                { email: e.author },
+                { projection: { name: 1 } }
+            );
+            const name = saver?.name?.trim();
+            return json(
+                {
+                    error:
+                        e.message +
+                        (name ? ' ' + name + ' just saved it.' : ' It was just saved.') +
+                        ' Later edits stay in the draft.'
+                },
+                409
+            );
+        }
         if (e instanceof SourceDecisionRequired)
             return json({ error: e.message, sourceDecision: e.decision }, 409);
         if (e instanceof WorkspaceError) return json({ error: e.message }, e.status);

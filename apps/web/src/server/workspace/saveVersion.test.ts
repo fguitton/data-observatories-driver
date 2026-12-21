@@ -8,7 +8,7 @@ import type { WorkspaceDocuments } from '../collections';
 import { compareVersions } from './compareVersions';
 import { commitFiles, history } from './git';
 import type { MergeDeps } from './mergeIntoMain';
-import { ensureBuilt, noChanges, saveVersion, unbuilt } from './saveVersion';
+import { ensureBuilt, NoChanges, saveVersion, unbuilt } from './saveVersion';
 import { SourceDecisionRequired } from './saveVersion';
 import { CodeUnavailable, repository, WorkspaceError } from './store';
 
@@ -233,14 +233,27 @@ test.skipIf(!uri)(
             const t = await setUp(db);
             expect(await t.save('Nothing')).toBeNull();
             expect(await t.versions.count()).toBe(1);
-            expect((await noChanges(t.deps, t.info, '', 'wide')).message).toBe(
-                'No changes since version 1.'
-            );
+            const again = () =>
+                saveVersion(t.deps, {
+                    project: t.info,
+                    branch: '',
+                    actor: 'other@example.test',
+                    message: 'Again',
+                    reportUnchanged: true
+                }).catch((e: unknown) => {
+                    if (e instanceof NoChanges) return e;
+                    throw e;
+                });
+            expect(await again()).toMatchObject({
+                message: 'No changes since version 1.',
+                author: 'editor@example.test'
+            });
             await t.editCode('two\n');
             await t.save('Code only');
-            expect((await noChanges(t.deps, t.info, '', 'tall')).message).toBe(
-                'No changes since version 2.'
-            );
+            expect(await again()).toMatchObject({
+                message: 'No changes since version 2.',
+                author: 'amira@example.test'
+            });
             expect(await t.save('Again')).toBeNull();
         })
 );

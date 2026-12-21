@@ -73,10 +73,17 @@ export function useProjectUpdates(
             }
         };
         const visit = () => {
-            if (branch) void workspace(project + ':' + branch, 'visit', 'POST', {}).catch(() => {});
+            if (branch || editing)
+                void workspace(
+                    branch ? project + ':' + branch : project,
+                    editing ? 'visit?editing=1' : 'visit',
+                    'POST',
+                    {}
+                ).catch(() => {});
         };
         visit();
-        const visiting = branch ? window.setInterval(visit, 5 * 60_000) : undefined;
+        const visiting =
+            branch || editing ? window.setInterval(visit, editing ? 30000 : 5 * 60_000) : undefined;
         const focus = () => refresh();
         window.addEventListener('vizzy:project', receive);
         window.addEventListener('focus', focus);

@@ -1217,3 +1217,35 @@ rehearsal(
         ).toBe(1);
     }
 );
+
+rehearsal(
+    'personal Git refusal guidance excludes other actors and private audit metadata',
+    async (db) => {
+        const projectId = new ObjectId(),
+            actorId = 'user:author@example.test',
+            action = 'workspace.git';
+        const audits = createCollections(db).audits;
+        const latest = () => audits.lastGitRefusal(String(projectId), 'Author@example.test');
+        const createdAt = Date.now(),
+            advice = 'Use an experiment.',
+            branch = 'main';
+        const event = {
+            projectId,
+            actorId,
+            action,
+            reasonCode: 'GIT_REF_REFUSED',
+            createdAt,
+            _version: 2,
+            executionContext: { details: { advice, branch, tokenId: 'private' } }
+        };
+        await db.collection('audits').insertMany([
+            { ...event, projectId: new ObjectId() },
+            { ...event, actorId: 'user:other@example.test' },
+            { ...event, createdAt: createdAt - 86400001 },
+            { ...event, reasonCode: 'OTHER' }
+        ]);
+        expect(await latest()).toBeNull();
+        await db.collection('audits').insertOne(event);
+        expect(await latest()).toEqual({ createdAt, advice, branch });
+    }
+);

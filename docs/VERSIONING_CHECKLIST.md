@@ -27,12 +27,12 @@ Starting point [dc8b65bc](https://github.com/dsi-icl/vizzy-studio/pull/201). Eac
 - [ ] **VER-12** Existing behaviour to verify. Pending, passed and failed results exist. Pending builds can be retried on review. A successful build is not proof that dependencies are unchanged. See 24 and 60.
 - [ ] **VER-13** Partial at baseline. Ordered local queues, snapshot transactions and revision comparisons guard writes. Demonstrate two-gateway races, report who saved and retain post-save edits. Require tested outcomes before adding a new lock.
 - [x] **VER-14** The experiment flow records the saved base, source and settings with the relevant formats. An unknown source requires an explicit choice. See forkSource, versions and the workspace HTTP rehearsal.
-- [ ] **VER-15** Partial at baseline. Validation, rename and name suggestions exist. Add durable creator, lifecycle and ownership checks. Preserve history under rename.
+- [x] **VER-15** Creator and management permissions guard rename and archive. Migration names legacy refs independently of email and removes the reserved stage pattern. Recovering old experiments updates the upstream while preserving the branch key.
 - [x] **VER-16** Read-only archive guards cover slide edits, source, settings, merges, and unsafe direct push. Tests cover concurrent archiving and two cleanup workers.
 - [ ] **VER-17** Partial at baseline. A branch key follows several Studio views. Verify deep links, reload, project navigation, tab switches and branch changes consistently preserve the selected format and experiment.
 - [x] **VER-18** Version graph tests cover shortcut edges, cyclic and incomplete histories and multiple best bases. A real merge no longer reverses a revert.
 - [x] **VER-19** The server protects main, supports explicit import into an empty project and gives Studio merge instructions. Tested in the Linux application rehearsal and focused Git tests.
-- [ ] **VER-20** Defect at baseline. The final Studio merge has strong transactional checks. Earlier saves can persist even when the dialog reports nothing changed. A slide-only merge can omit an unchanged format. Settings are not merged.
+- [x] **VER-20** The dialog lists recent editors on both branches and explains persisted checkpoints. Merge saves edits across formats before resolving choices. Tests cover aborts, shared conflicts, changed drafts, transaction rollback and preserved bindings.
 - [x] **VER-21** Slide merge tests exercise separate field choices, program parameters, cues, restart and replacement conflicts, additions and deletions.
 - [ ] **VER-22** Partial at baseline. Conflict descriptions and side selection exist. Present actual values and a resulting preview. Distinguish deleted content and support independent choices. Stored stills are optional for the first pass.
 - [x] **VER-23** Manual conflict resolution and independent Git hunks are validated before committing. Covered by merge and shared review tests.
@@ -44,8 +44,8 @@ Starting point [dc8b65bc](https://github.com/dsi-icl/vizzy-studio/pull/201). Eac
 - [ ] **VER-29** Missing at baseline. Per-version stored slide images for history are missing. Defer capture technology until decision 13b. Text and structured comparisons can ship independently.
 - [ ] **VER-30** Missing at baseline. The Versions path reads stage history and computes lists on the client. Add paged, projected summaries and measure large histories.
 - — **VER-31** Deferred at baseline. An ordinary push changes the committed code. Save version pairs it later. Some pushed merges create a merge version. Keep automatic versions per push deferred as recorded in the handoff.
-- [ ] **VER-32** Partial at baseline. Basic refusal messages exist. Give users an actionable next step for stale, protected, dirty and archived refs. Attribute and record refusals, including the affected branch.
-- [ ] **VER-33** Existing behaviour to verify. Scoped tokens check the current account and project edit eligibility. Read and push scopes are distinguished. Renewal notices and richer refusal feedback remain adjacent work.
+- [x] **VER-32** Git ref refusals return direct advice and log an attributed refusal. Local development shows a bounded personal message for one day. Tests isolate the response by project, actor and age and omit token details.
+- [x] **VER-33** Editor roles are rechecked with personal token access. Renewal, scope and revocation remain separate from publishing. Token use is attributed. A push by itself does not make a publishable version under the approved policy.
 - [x] **VER-34** The local SDK command and Vite simulator use the Studio browser channel with explicit slide sharing. A two-screen browser test checks real cue navigation. No application token is passed to the local server.
 - [x] **VER-35** The authorised presentation endpoint and SDK development command supply real slide data, navigation and resolved media outside Git. Two-screen browser rehearsal covers controller navigation. Local preview renders program views, with Studio responsible for the visual canvas.
 - [ ] **VER-36** Partial at baseline. Code-backed releases pin source, pack, compiled artifact and configuration. Publication targets a snapshot. There is no uniform first-class release record with branch and version links for every case.
@@ -61,7 +61,7 @@ Starting point [dc8b65bc](https://github.com/dsi-icl/vizzy-studio/pull/201). Eac
 - [x] **VER-46** Creator, owner and operator management are separate from an editor’s merge and a human publisher’s release rights. Tested by the workspace roles and permission checks.
 - [ ] **VER-47** Partial at baseline. Save and Studio merge have transactional audit hooks. Complete attribution for automatic saves, ignored or refused pushes, archival, reopening and release pointer changes.
 - [ ] **VER-48** Missing at baseline. No durable recipient-specific notification workflow for these events. Start with in-context updates for affected editors, independently of a future notification inbox.
-- [ ] **VER-49** Partial at baseline. Source and merged slides have announcements. Include complete branch, archive, version and conflict state on all gateways. Reconcile from durable state after a missed event.
+- [x] **VER-49** Studio project subscriptions refresh across gateways. A shared review polls its exact input set and keeps local choices if another editor completes it. Editor presence is advisory and expires after 90 seconds.
 - [x] **VER-50** The storage index reuses Git segments and the gateway caches immutable pack indexes. See measured costs below. Mutable repository directories stay request-local.
 - [x] **VER-51** Approved multi-format model. One version covers all active variants, unchanged snapshots can be reused and historical format membership is retained. Owners review ambiguous legacy groupings.
 - [ ] **VER-52** Partial at baseline. Much legacy copy has gone. Finish terminology, route and documentation alignment. Keep Git vocabulary in developer-facing explanations.
@@ -159,3 +159,9 @@ Focused tests exercise a pair of writers racing to share and complete the same r
 - VER-08 and VER-13. Conditional writes update only the fields being changed. A concurrent visit, format fence or merge marker survives a source save, rename and base selection.
 - VER-33. The Linux HTTP rehearsal checks the two refused requests after revocation independently, once for reading the presentation and once for Git.
 - Evidence includes 56 selected migration, working-copy and merge tests, a six-case repeat including installation 5, and the five Linux agent deployment checks. The original branch key remains the cross-format join key. Unknown ownership stays subject to project management permissions.
+
+### Shared draft feedback and personal Git refusals
+
+- VER-13 and VER-20. An unchanged save now reports the precise version it compared inside the transaction. It includes the recent author's display name when available. A changed working set still stops the save. The merge dialog shows display names from a short-lived editor presence collection across gateways, deduplicated by account and branch.
+- VER-32, VER-33 and VER-48. Local development projects one day's latest personal refusal from the audit log. The editor sees a bounded branch name, time and fixed guidance. The message excludes the token reference, diagnostic payloads and other people's push attempts. Expired credentials still require sign-in.
+- Ten targeted tests passed for protected pushes, private activity, migration replay, concurrent format creation, settings and unchanged-save attribution. The Linux HTTP fixture exercises both branch visits, duplicate heartbeats and a rejected push.

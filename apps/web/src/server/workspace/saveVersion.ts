@@ -43,8 +43,17 @@ export class SourceDecisionRequired extends WorkspaceError {
 
 /** *Save version* found nothing new on the branch since its last version. */
 export class NoChanges extends WorkspaceError {
-    constructor(message: string) {
-        super(message, 409);
+    readonly author: string | null;
+    readonly at: number | null;
+    constructor(version?: Pick<VersionDocument, 'number' | 'authorEmail' | 'createdAt'>) {
+        super(
+            version?.number
+                ? 'No changes since version ' + version.number + '.'
+                : 'No changes since the last version.',
+            409
+        );
+        this.author = version?.authorEmail ?? null;
+        this.at = version?.createdAt ?? null;
     }
 }
 
@@ -235,6 +244,7 @@ export async function saveVersion(
         expectedHead?: string;
         sourceDecision?: string;
         expectedCode?: number;
+        reportUnchanged?: boolean;
         /** Records the save in the audit log, in the save's transaction. */
         record?: (session: ClientSession) => Promise<void>;
     }
@@ -385,7 +395,22 @@ export async function saveVersion(
                                 'The working copies changed. Reload and save again.',
                                 409
                             );
-                        if (unchanged) return null;
+                        if (unchanged) {
+                            // Report the version that was compared, even if the branch advances
+                            // immediately afterwards. Never scan every snapshot to label a no-op.
+                            if (
+                                !same(
+                                    configuration,
+                                    await deps.versions.configuration(project.id, branch, session)
+                                )
+                            )
+                                throw new WorkspaceError(
+                                    'Program settings changed. Review the changes and try again.',
+                                    409
+                                );
+                            if (input.reportUnchanged) throw new NoChanges(versions[0]);
+                            return null;
+                        }
                         const moved = commit
                             ? await repo.stage(code, commit, session, { by: actor })
                             : null;
@@ -452,26 +477,4 @@ export async function saveVersion(
         configuration
     );
     return { ...version, build: await deps.versions.setBuild(version.id, resultBuild) };
-}
-
-/**
- * Why *Save version* had nothing to save, in the words the Versions page uses: "No changes since
- * version 6", using the permanent project number.
- */
-export async function noChanges(
-    deps: MergeDeps,
-    project: Project,
-    branch: string,
-    format: string | undefined
-) {
-    const copy = (await workingCopies(deps, project, branch)).find((c) => c.stageId === format);
-    if (copy) {
-        const commits = await deps.commits.findByProjectStage(project.id, copy.stageId);
-        const head = commits.find((c) => c.id === copy.head);
-        const number = head?.parentId
-            ? (await numbers(deps, commits)).get(head.parentId)
-            : undefined;
-        if (number) return new NoChanges('No changes since version ' + number + '.');
-    }
-    return new NoChanges('No changes since the last version.');
 }

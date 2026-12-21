@@ -510,7 +510,7 @@ export function gitHttp(
             origin: NonNullable<Head['origin']>;
             initialize?: Parameters<Repository['createNamed']>[2];
         }>;
-        denied?: () => void;
+        denied?: (branch: string, advice: string) => void;
         authorize: (name: string, empty: boolean) => string | null;
         land: (landing: Landing) => Promise<Head>;
         changed: (head: Head) => void;
@@ -562,7 +562,21 @@ export function gitHttp(
             return result(service, false, Buffer.alloc(0));
         const { refs, capabilities } = commands(input);
         function reject(reason: string) {
-            push?.denied?.();
+            // Only retain bounded ref names and fixed help text in the audit log.
+            const name = refs.length === 1 ? refs[0].ref.replace(/^refs\/heads\//, '') : '';
+            push?.denied?.(
+                /^[a-zA-Z0-9._/-]{1,160}$/.test(name) ? name : '',
+                reason.startsWith('Main is protected')
+                    ? 'Push an experiment with git push origin HEAD:refs/heads/my-experiment, then merge it in Studio.'
+                    : /draft|unsaved/i.test(reason)
+                      ? 'Save the shared draft as a version in Studio before pushing.'
+                      : /archiv|delet/i.test(reason)
+                        ? 'Manage archived experiments in Versions. Ask an owner if you cannot reopen one.'
+                        : /branch advanced|non-fast-forward/i.test(reason)
+                          ? 'Fetch the latest changes and merge locally before pushing again.'
+                          : 'Check the Git message. Push one experiment at a time using the project clone address.'
+            );
+
             if (!capabilities.some((c) => c === 'report-status' || c === 'report-status-v2'))
                 throw new WorkspaceError(reason, 409);
             const status =

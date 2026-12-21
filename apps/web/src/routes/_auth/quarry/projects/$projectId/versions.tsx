@@ -1053,6 +1053,12 @@ function MergeIntoMain({
     const [review, setReview] = useState<string>();
     const [revision, setRevision] = useState(0);
     const id = projectId + ':' + branch.key;
+    const editors = useQuery({
+        queryKey: ['merge-editors', id],
+        queryFn: () => workspace<{ main: string[]; experiment: string[] }>(id, 'merge-editors'),
+        refetchInterval: 15000,
+        retry: false
+    });
     const route = 'merge-review?review=' + review;
     const queryKey = ['merge-review', id, route];
     const shared = useQuery({
@@ -1241,6 +1247,7 @@ function MergeIntoMain({
                     <Button
                         disabled={
                             !main.data ||
+                            editors.isPending ||
                             merge.isPending ||
                             share.isPending ||
                             completed ||
@@ -1419,6 +1426,16 @@ function LocalDevelopment({ projectId }: { projectId: string }) {
     const queryClient = useQueryClient();
     const editor = canEditIn(project, user);
     const branches = useBranches(projectId);
+    const refusal = useQuery({
+        queryKey: ['my-git-refusal', projectId, user?.email],
+        queryFn: () =>
+            workspace<{ createdAt: number; branch: string; advice: string } | null>(
+                projectId,
+                'my-git-refusal'
+            ),
+        enabled: editor,
+        refetchInterval: 60000
+    });
     const tree = useQuery({
         queryKey: ['workspace-tree', id],
         queryFn: () => workspace<Tree>(id, 'tree'),
@@ -1456,18 +1473,30 @@ function LocalDevelopment({ projectId }: { projectId: string }) {
         }
     };
     return (
-        <WorkspaceGit
-            refs={branches.data}
-            projectId={projectId}
-            tree={base}
-            blocked={busy}
-            initialize={() =>
-                void action(async () => {
-                    await workspace<Tree>(id, 'initialize', 'POST', { version: base.version });
-                    toast.success('Created the first version on main');
-                })
-            }
-        />
+        <>
+            {refusal.data && (
+                <aside className="rounded-lg border p-4" role="status">
+                    <h3 className="font-medium wrap-anywhere">
+                        Your last rejected push
+                        {refusal.data.branch ? ' to ' + refusal.data.branch : ''} ·{' '}
+                        {new Date(refusal.data.createdAt).toLocaleString()}
+                    </h3>
+                    <p>{refusal.data.advice}</p>
+                </aside>
+            )}
+            <WorkspaceGit
+                refs={branches.data}
+                projectId={projectId}
+                tree={base}
+                blocked={busy}
+                initialize={() =>
+                    void action(async () => {
+                        await workspace<Tree>(id, 'initialize', 'POST', { version: base.version });
+                        toast.success('Created the first version on main');
+                    })
+                }
+            />
+        </>
     );
 }
 
