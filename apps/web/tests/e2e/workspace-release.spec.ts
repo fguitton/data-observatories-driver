@@ -626,11 +626,10 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         await page.getByRole('button', { name: 'Compare versions…' }).click();
         const comparing = page.getByRole('dialog', { name: 'Compare saved versions' });
         const earlier = comparing.getByRole('combobox').first();
-        const option = earlier
-            .locator('option')
-            .filter({ hasText: 'Intermediate release candidate' });
-        await expect(option).toHaveCount(1);
-        await earlier.selectOption((await option.getAttribute('value'))!);
+        // Select by the permanent project number, then check the push is paired to the right source.
+        const option = earlier.locator('option[value="' + paired!.number + '"]');
+        await expect(option).toContainText('Git push · ' + advanced.commit.slice(0, 10));
+        await earlier.selectOption(String(paired!.number));
         await comparing.getByRole('button', { name: /elements\/Chart\.tsx/ }).click();
         await expect(comparing.locator('[data-code-diff]')).toBeVisible();
         await page.keyboard.press('Escape');
