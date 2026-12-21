@@ -231,6 +231,10 @@ test('a Gallery that gives the wall to another Gallery says so and takes nothing
             .click();
         await expect(presenting(b)).toBeVisible({ timeout: 20_000 });
         await hideControls(b);
+        // The browser Gallery opens straight onto the feed, even when no screens are online.
+        await expect(b.getByRole('complementary', { name: 'Filters' })).toBeVisible();
+        await expect(b.getByText('Test Gallery Wall', { exact: true })).toBeHidden();
+        await expect(b.getByText(/Screens offline|screens online\./)).toBeHidden();
         await (
             await openCard(b, { hasNotText: PROJECT })
         )

@@ -6,7 +6,6 @@ import { Button } from '@repo/ui/components/button';
 import { EmptyState } from '@repo/ui/components/feedback';
 import { Logo } from '@repo/ui/components/logo';
 import type { Project } from '@repo/ui/components/project-card';
-import { WallGlyph } from '@repo/ui/components/wall-glyph';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useLocation } from '@tanstack/react-router';
 import { AnimatePresence, motion } from 'motion/react';
@@ -194,13 +193,6 @@ function HomePage() {
             screens();
         };
     }, [galleryEngine, wallId]);
-    const total = assignedWallLayout ? assignedWallLayout.columns * assignedWallLayout.rows : 0;
-    const online =
-        positions && positions.wallId === wallId && positions.complete && assignedWallLayout
-            ? positions.online.filter(
-                  (p) => p.c < assignedWallLayout.columns && p.r < assignedWallLayout.rows
-              ).length
-            : undefined;
 
     useEffect(() => {
         liveBoundForTargetRef.current = false;
@@ -737,26 +729,8 @@ function HomePage() {
     return (
         <div className="flex h-full flex-col overflow-hidden bg-bg text-text">
             {device ? (
-                <GalleryRoomHeader
-                    wallName={wallName}
-                    layout={assignedWallLayout}
-                    onAbout={() => setAboutOpen(true)}
-                />
-            ) : wallId ? (
-                <div className="flex h-bar shrink-0 items-center gap-3 px-gutter text-body font-medium">
-                    {assignedWallLayout ? <WallGlyph wall={assignedWallLayout} size={5} /> : null}
-                    <span className="truncate">{wallName}</span>
-                </div>
+                <GalleryRoomHeader wallName={wallName} onAbout={() => setAboutOpen(true)} />
             ) : null}
-            {(reconnecting || (online !== undefined && online < total && !!boundProjectName)) && (
-                <p role="status" className="px-gutter py-2 text-ui text-text-2">
-                    {reconnecting
-                        ? 'Reconnecting… Display controls will return when Gallery reconnects.'
-                        : online === 0
-                          ? 'Screens offline · the presentation resumes when they return.'
-                          : `${online} of ${total} screens online. The others will rejoin the presentation automatically.`}
-                </p>
-            )}
             {wallId && liveWall?.boundProjectId && liveWall.boundCommitId && (
                 <LiveGalleryController
                     screens={roomScreens(
@@ -788,7 +762,7 @@ function HomePage() {
                 <aside
                     ref={filtersAsideRef}
                     aria-label="Filters"
-                    className="flex w-full shrink-0 flex-col gap-3 lg:min-h-0 lg:w-60 xl:w-72"
+                    className="flex w-full shrink-0 flex-col gap-3 lg:min-h-0 lg:w-60 lg:pt-2 xl:w-72"
                 >
                     <div className="flex gap-1.5 lg:grid lg:grid-cols-3">
                         <Button

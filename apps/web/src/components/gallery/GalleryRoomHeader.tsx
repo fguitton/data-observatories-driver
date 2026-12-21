@@ -22,7 +22,6 @@ import {
 } from '@repo/ui/components/dropdown-menu';
 import { Logo } from '@repo/ui/components/logo';
 import { Switch } from '@repo/ui/components/switch';
-import { WallGlyph, type WallGeometry } from '@repo/ui/components/wall-glyph';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -44,11 +43,9 @@ import { useLongPress } from './useLongPress';
  */
 export function GalleryRoomHeader({
     wallName,
-    layout,
     onAbout
 }: {
     wallName: string | null;
-    layout: WallGeometry | null;
     onAbout: () => void;
 }) {
     const { user } = useAuth();
@@ -110,7 +107,6 @@ export function GalleryRoomHeader({
                         />
                     }
                 >
-                    {layout ? <WallGlyph wall={layout} size={5} /> : null}
                     <span className="truncate">{wallName ?? 'Gallery'}</span>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent className="w-80">
