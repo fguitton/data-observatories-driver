@@ -857,6 +857,50 @@ rehearsal(
     }
 );
 
+rehearsal(
+    'ready restore refuses unpaired historical snapshots until coordinated repair',
+    async (db) => {
+        const { commits, published } = await fixture(db);
+        const original = await commits.findOne({ _id: published });
+        await coordinateUpgrade(db, fixtureRuntime);
+        const earlier = new ObjectId();
+        await commits.insertOne({ ...original, _id: earlier, _version: 3, createdAt: 10 });
+        await commits.updateOne({ _id: published }, { $set: { parentId: earlier } });
+        const before = await bytes(db, 'commits');
+        await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Unpaired historical snapshot/);
+        expect(await bytes(db, 'commits')).toEqual(before);
+        await coordinateUpgrade(db, fixtureRuntime, { force: true });
+        const repaired = await commits.findOne({ _id: earlier });
+        expect(repaired?.versionId).toBeString();
+        expect(repaired?.sourceNotRecorded).toBe(true);
+        await coordinateUpgrade(db, fixtureRuntime);
+        expect((await commits.findOne({ _id: earlier }))?.versionId).toBe(repaired?.versionId);
+    }
+);
+
+rehearsal('structured media failures are validated even without legacy flags', async (db) => {
+    await coordinateUpgrade(db, fixtureRuntime);
+    const assets = db.collection('assets');
+    const valid = { code: 'timeout', at: 123, jobId: String(new ObjectId()) };
+    const id = new ObjectId();
+    await assets.insertOne({ _id: id, _version: 2, url: 'sample.mp4', mediaFailure: valid });
+    await coordinateUpgrade(db, fixtureRuntime);
+    for (const invalid of [
+        { code: 'future-code' },
+        { jobId: 'invalid' },
+        { at: -1 },
+        { at: 'today' }
+    ]) {
+        await assets.updateOne({ _id: id }, { $set: { mediaFailure: { ...valid, ...invalid } } });
+        const before = await bytes(db, 'assets');
+        expect((await planUpgrade(db, undefined, fixtureRuntime)).failures.join(' ')).toContain(
+            'Invalid media failure'
+        );
+        await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Invalid media failure/);
+        expect(await bytes(db, 'assets')).toEqual(before);
+    }
+});
+
 rehearsal('a partial restore never initializes a missing storage destination again', async (db) => {
     await coordinateUpgrade(db, fixtureRuntime);
     const config = db.collection('config');

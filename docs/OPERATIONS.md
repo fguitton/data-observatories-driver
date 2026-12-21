@@ -128,6 +128,8 @@ bun --no-env-file --conditions=production apps/web/tools/upgrade.ts
 bun --no-env-file --conditions=production apps/web/tools/upgrade.ts --apply --offline --database NAME
 ```
 
+**Partial history or damaged processing records.** A ready installation refuses restored immutable snapshots without version links. Stop writers, back up the installation and use the coordinated upgrade above to pair historical snapshots. Review Versions before reopening editing. An invalid media failure code, timestamp or job reference also blocks startup. Restore the affected record from a verified backup. The upgrade preserves valid failures and never guesses a replacement for malformed current data.
+
 **Reclaim unused Git packs.** Add `--reclaim-git` to the first command for an inventory. Review the estimated object count and bytes. Only use the second command with that option when you have a verified independent backup, every writer is stopped and no other database or restore uses the same storage namespace. Deletion is irreversible. The installation coordinator verifies retained source history and the storage destination before reclaiming. It checks its lease for each removal.
 
 Only Git packs and indexes with allocation records older than seven days qualify. Active and archived refs, shared segments, dirty files and release objects stay protected. Earlier untracked objects, media, arbitrary source files and projects with no remaining heads are left alone. A crash can leave a receipt for an already removed object. Repeating the operation clears it. Normal startup and automatic upgrades leave reclamation off.

@@ -1,6 +1,9 @@
 import { type Db, ObjectId } from 'mongodb';
 
 const unpaired = { versionId: null, isMutableHead: { $ne: true }, isAutoSave: { $ne: true } };
+export function unpairedSnapshot(db: Db) {
+    return db.collection('commits').findOne(unpaired, { projection: { _id: 1 } });
+}
 export async function historyPlan(db: Db, reviewFormats: boolean) {
     const groups = await db
         .collection('commits')

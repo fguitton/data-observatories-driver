@@ -21,13 +21,23 @@ export async function inspectMedia(db: Db, failures: string[]) {
     let pending = 0;
     for await (const row of db
         .collection('assets')
-        .find(legacy, { projection: { mediaFailed: 1, mediaFailure: 1 } })) {
-        pending++;
-        if (
-            (row.mediaFailed != null && typeof row.mediaFailed !== 'boolean') ||
-            (row.mediaFailure != null && !mediaFailureCodes.includes(row.mediaFailure.code))
-        )
+        .find(
+            { $or: [...legacy.$or, { mediaFailure: { $exists: true } }] },
+            { projection: { mediaFailed: 1, mediaFailure: 1, 'deepZoom.status': 1 } }
+        )) {
+        if (Object.hasOwn(row, 'mediaFailed') || row.deepZoom?.status === 'failed') pending++;
+        if (row.mediaFailed != null && typeof row.mediaFailed !== 'boolean')
             failures.push('Review invalid legacy failure on asset ' + String(row._id));
+        const failure = row.mediaFailure;
+        if (
+            failure != null &&
+            (!mediaFailureCodes.includes(failure.code) ||
+                !Number.isSafeInteger(failure.at) ||
+                failure.at < 0 ||
+                (failure.jobId !== null &&
+                    (typeof failure.jobId !== 'string' || !ObjectId.isValid(failure.jobId))))
+        )
+            failures.push('Invalid media failure on asset ' + String(row._id));
     }
     return pending;
 }

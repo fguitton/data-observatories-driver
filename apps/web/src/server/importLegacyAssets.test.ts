@@ -118,6 +118,7 @@ test.skipIf(!uri)(
             await assert.rejects(start(), /Cannot migrate library asset/);
             expect(objects.size).toBe(0);
             await writeFile(join(dir, 'photo.png'), original);
+            await writeFile(join(dir, 'photo_16.webp'), Buffer.alloc(0));
             const plan = await planUpgrade(db, undefined, runtime);
             expect(plan.mediaImport).toMatchObject({ assets: 1, missing: 2, rebuilt: 1 });
             expect(objects.size).toBe(0);
@@ -164,6 +165,8 @@ test.skipIf(!uri)(
                     { url: 'missing.mp4', mediaFailed: true }
                 ]);
                 await writeFile(join(tmp, 'broken_raw.mov'), movie);
+                await writeFile(join(dir, 'broken.mp4'), Buffer.alloc(0));
+                await writeFile(join(dir, 'movie.jpg'), 'corrupt poster');
                 await jobs.insertOne({
                     type: 'process_video_asset',
                     nodeId: 'legacy',

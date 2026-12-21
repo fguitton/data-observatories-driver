@@ -9,18 +9,32 @@ import sharp from 'sharp';
 import { assetKey, type ObjectStore } from '../lib/assetStorage';
 import { checkImage } from '../lib/jobs/mediaIntegrity';
 import { publishTiles } from '../lib/jobs/publishTiles';
+import { MediaIntegrityError } from '../lib/mediaFailure';
 import { verifiedCopy } from '../lib/verifiedCopy';
 import { checkSource } from './legacySource';
 import { posterFrame, recoverVideo } from './recoverLegacyVideo';
 import { pyramidPlan } from './tileRetention';
 
-async function regular(path: string) {
+async function regular(path: string, recoverable = false) {
     const info = await lstat(path).catch((e: NodeJS.ErrnoException) => {
         if (e.code !== 'ENOENT') throw e;
         return null;
     });
-    if (info && (!info.isFile() || !info.size)) throw Error('Invalid or empty media file');
-    return !!info;
+    if (info && !info.isFile()) throw Error('Invalid media file');
+    if (info && !info.size && !recoverable) throw Error('Empty media file');
+    return !!info?.size;
+}
+
+// Only derived bytes may be replaced. A link, directory or access error must still stop the import.
+async function readableImage(path: string) {
+    if (!(await regular(path, true))) return false;
+    try {
+        await checkImage(path);
+        return true;
+    } catch (error) {
+        if (!(error instanceof MediaIntegrityError)) throw error;
+        return false;
+    }
 }
 
 // Import only media named in MongoDB, including recoverable soft deletions.
@@ -79,7 +93,7 @@ export async function importLegacyAssets(
             const video = asset.url.endsWith('.mp4');
             const file = pathFor(asset.url);
             if (video) {
-                const exists = await regular(file);
+                const exists = await regular(file, true);
                 const usable =
                     exists &&
                     (await checkSource(file, asset).then(
@@ -108,36 +122,33 @@ export async function importLegacyAssets(
             } else await original(asset.url, (path) => checkSource(path, asset));
             let source: string | Buffer = file;
             if (asset.previewUrl) {
-                if (
+                const preview = pathFor(asset.previewUrl);
+                const rebuildable =
                     video &&
                     !asset.mediaIndex &&
-                    asset.previewUrl === asset.url.slice(0, -4) + '.jpg' &&
-                    !(await regular(pathFor(asset.previewUrl)))
-                ) {
+                    !asset.deletedAt &&
+                    asset.previewUrl === asset.url.slice(0, -4) + '.jpg';
+                if (!rebuildable) source = await original(asset.previewUrl);
+                else if (await readableImage(preview)) {
+                    source = preview;
+                    await copy(assetKey(asset.previewUrl), Bun.file(preview));
+                } else {
                     source = await posterFrame(file);
                     await copy(
                         assetKey(asset.previewUrl),
                         new Blob([new Uint8Array(source)], { type: 'image/jpeg' })
                     );
                     report.rebuilt++;
-                } else source = await original(asset.previewUrl);
+                }
             }
             const ext = extname(asset.url);
             for (const width of new Set<number>(asset.sizes ?? [])) {
                 if (!Number.isSafeInteger(width) || width <= 0 || !ext)
                     throw Error('Invalid image variant');
                 const name = asset.url.slice(0, -ext.length) + '_' + width + '.webp';
-                if (await regular(pathFor(name))) {
-                    const valid = await checkImage(pathFor(name)).then(
-                        () => true,
-                        () => false
-                    );
-                    if (valid) {
-                        await copy(assetKey(name), Bun.file(pathFor(name)));
-                        continue;
-                    }
-                    if (asset.mediaIndex || asset.deepZoom)
-                        throw Error('Corrupt protected variant ' + name);
+                if (await readableImage(pathFor(name))) {
+                    await copy(assetKey(name), Bun.file(pathFor(name)));
+                    continue;
                 }
                 const meta = await sharp(source).metadata();
                 // WebP uploads use the original for the full width.

@@ -9,7 +9,7 @@ import { ALLOWED_DOMAINS_KEY, parseAllowedDomains } from '../signIn';
 import { destinationId } from '../storageDestination';
 import { workspaceSettings } from '../workspaceSettings';
 import { schemaRange } from './_base';
-import { historyPlan, pairHistoricalSnapshots } from './historicalVersions';
+import { historyPlan, pairHistoricalSnapshots, unpairedSnapshot } from './historicalVersions';
 import { createCollections, numberExistingReleases, moveStoredBackgrounds } from './index';
 import { inspectCoordinator } from './installationState';
 import { adoptLegacyJob, inspectLegacyJobs } from './legacyJobs';
@@ -712,6 +712,13 @@ export async function installationIntegrity(db: Db, runtime?: UpgradeRuntime, cu
                     'Unsupported schema in ' + repo.collectionName + ' on ' + String(bad._id)
                 );
         }
+        const unpaired = await unpairedSnapshot(db);
+        if (unpaired)
+            failures.push(
+                'Unpaired historical snapshot ' +
+                    String(unpaired._id) +
+                    '. Run the coordinated installation upgrade before reopening Studio.'
+            );
         await inspectHistory(db, failures);
         await inspectSlides(db, failures);
         if (await inspectMedia(db, failures)) failures.push('Unconverted legacy media failures');
