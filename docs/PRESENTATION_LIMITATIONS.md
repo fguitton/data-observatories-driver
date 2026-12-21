@@ -2,6 +2,17 @@
 
 See the [integration record](INTEGRATION_STATUS.md) for the scope through Phase 15. See the [staging workflow](WORKSPACE_STAGING.md) and [decision record](PHASE_10_DECISIONS.md). These checks remain open for deployment.
 
+## Saved presentation previews
+
+Accepted for the current iteration on 21 December 2026. These limits apply to [stored stills](CAPTURE.md). They do not relax the [physical qualification gate](STUDIO_RC.md#physical-qualification-before-merge) for PR #201.
+
+- **Display and runtime fidelity.** Chromium renders each tile with the wall engine. A still cannot establish frame synchronisation, physical seam alignment, WebGPU support or production sandbox compatibility. Before sign-off, run the target image as the production user with the sandbox enabled. Check representative GPU scenes and video seeks against the actual wall, then check motion on the wall itself.
+- **Wall size.** The two-screen check rendered real browser content across a seam. The 16 × 4 check joined synthetic pixels. It verifies tile placement only. Before sizing workers, render a representative 64-screen deck in Chromium and record queue delay, peak memory, render time and failures under concurrent requests. The stored panorama is bounded to 4096 × 2160 even when the source wall is larger.
+- **External resources.** The offline renderer blocks external websites, remote map providers, glyphs and sprites. Use the local map archive where available. A layer can be incomplete or the slide can fall back to a labelled layout. Revisit only with a concrete need and a bounded source of permitted assets. Keep the worker offline.
+- **Historical geometry.** When an older save lacks dimensions, capture uses the stage layout at first enqueue. If the stage has changed, the image may differ from the original display. A successful historical image stays fixed. Refreshing the published preview cannot correct historical geometry. Recover original dimensions from authoritative records before claiming exact historical reproduction.
+
+Every still starts on the selected slide at a fixed time two seconds after mount. The [backend data rules](CAPTURE.md#backend-contract) allow opted-in public data, a project sample or a single isolated start. An image cannot reconstruct earlier interactions, accumulated simulation state or audience input. Use live playback to assess those behaviours.
+
 ## Mixed-slide staging checks
 
 | ID  | Current limitation                                                                                                                     | Evidence needed to close                                                                        |

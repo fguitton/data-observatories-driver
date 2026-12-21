@@ -1,5 +1,7 @@
 # Vizzy integration status
 
+[Work register and next priorities](WORK_REGISTER.md) · [Versioning checklist](VERSIONING_CHECKLIST.md) · [Preview limits](PRESENTATION_LIMITATIONS.md#saved-presentation-previews)
+
 [Operator guide](OPERATIONS.md) · [Permissions and outstanding decisions](PERMISSIONS.md)
 
 [RC5.2, upgrade and rollback](STUDIO_RC.md) · [Physical qualification before merge](STUDIO_RC.md#physical-qualification-before-merge)

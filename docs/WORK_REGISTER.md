@@ -1,0 +1,97 @@
+# Vizzy V2 work register
+
+Updated 21 December 2026 against `feat/studio-integration` through `e5aa3945`. The capture commit is local at this checkpoint. [PR #201](https://github.com/dsi-icl/vizzy-studio/pull/201) stays on hold until [physical qualification](STUDIO_RC.md#physical-qualification-before-merge).
+
+This is the working update to `port-gaps-at-fb64b1bb.md`. Keep that handoff and its five inventories as the dated baseline. Its 353 entries count features that were missing or partial **then**. The index below preserves all IDs, including GAL-01, GAL-76 and GAL-91 from the Gallery inventory omitted from the handoff's Gallery section. The index records updates or scope decisions for 76 IDs, including partial changes. Another 272 retain their original assessment pending a fresh check, and five depend on facility API v1. These are tracking counts, not a completion percentage.
+
+## What changed
+
+- **Versioning.** The [delivery checklist](VERSIONING_CHECKLIST.md#register) covers the 48 handoff items within 62 checked decisions and two withdrawn entries. Main rejects direct pushes. A normal push saves one project version for its final tip. Multiple visual saves can share that tip. Studio forks from the exact selected version. Git-only branches use the latest saved version at the nearest matching commit. Ambiguous imports and unsafe merges still need review. VER-27 and VER-31 are implemented. Keep the compatibility fields and measure large per-format histories before further storage changes.
+- **Room continuity.** Takeovers survive gateway changes (GAL-48, `3cf0992a`). Decision 121 supersedes the earlier expectation in GAL-16. Withdrawal ends matching Gallery presentations atomically and rejects late launches (`43c76417`). Rolling back a release leaves current sessions running.
+- **Operations and media.** Lost audit writes now count under Needs attention (OPS-44, `dc8b65bc`). Shared media removal and restore, current browser records and Gallery chrome changes landed through `0d774b84` (AUT-61, AUT-103, OPS-100, PLT-78, PLT-88, GAL-01, GAL-17, GAL-73, GAL-76, GAL-91). Retest these behaviours when changing access or device identity.
+- **Capture.** Decision 13b is settled for server-rendered stills. [Worker and data contract](CAPTURE.md) · [Accepted limits](PRESENTATION_LIMITATIONS.md#saved-presentation-previews). No further renderer work is required for this iteration.
+
+### Preview coverage at e5aa3945
+
+| Scope                                          | Delivered                                                                                                                                                             | Boundary                                                                                                                                        |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| AUT-01, AUT-02, AUT-03, PLT-80                 | Offline wall rendering, distributed leases, fingerprint reuse, stored WebPs and authorised reads. Dedicated mode uses the web image with `VIZZY_CAPTURE_WORKER=only`. | No public capture endpoint or wall credential. Qualify the production sandbox and resources before deployment.                                  |
+| VER-29, AUT-05, AUT-06, AUT-21, GAL-09, GAL-26 | History and Compare use immutable images. Published images refresh separately. Controller sidebar and signage consume published stills.                               | Per-conflict images, other controller surfaces and continuous draft thumbnails need their own checks. Author-chosen art stays independent.      |
+| AUT-04, AUT-35, AUT-109, AUT-111, AUT-113      | SDK readiness and a frozen public state shared by all tiles.                                                                                                          | Capture samples and opt-in checkpoints do not guarantee live recovery when a provider fails. Check canvas previews and live data independently. |
+| OPS-69                                         | Capacity shows queue health, failures, retry and published refresh.                                                                                                   | The browser check covered two screens. Only synthetic pixels exercised 64-tile composition.                                                     |
+
+## Next large work items
+
+In recommended order. Each has a software acceptance check that can run before access to the room.
+
+1. **Protect controller grants and device identity** (GAL-30, GAL-51, GAL-49). [ProjectCard](../packages/ui/components/project-card.tsx) still appends both token aliases to controller URLs. [Device identity](../apps/web/src/lib/deviceIdentity.ts) persists exportable private keys. Agree a transition for external controllers, move grant delivery and renewal to a verified frame handshake, and migrate enrolled devices to non-exportable keys with versioned storage and recovery. Check native, SDK and external controllers, grant expiry, revocation, reconnect and upgrade without duplicate enrolment.
+2. **Make room handovers predictable** (GAL-03, GAL-31, GAL-40–44, GAL-56, GAL-58–59, OPS-02). Give Gallery, Studio and signage the same account of what is playing, who changed it and how a session ends. Rehearse simultaneous takeover, reconnect, expiry, withdrawal and late joins through two gateways. Confirm one binding, the expected controller and an attributable outcome after each race.
+3. **Contain failed programs and stale feeds** (AUT-67, AUT-68, AUT-109–111, OPS-52–55). [Service status](../apps/web/src/server/workspace/serviceState.ts) reports crashes and restarts. The [engine breaker](../apps/web/src/server/workspace/isolate.ts) covers a different failure. Bound repeated program failures across owners, expose a safe retry and show data age. Simulate gateway loss during a crash loop and provider outage. Verify one feeder, bounded retries, preserved checkpoints and recovery without duplicate input.
+4. **Connect visual and code authoring** (AUT-29–34, AUT-16–18, AUT-52). Start with a selected layer, navigate to its source and back, surface diagnostics beside the affected program and preserve branch, format and slide. Test two editors and a controller through a failing build, a concurrent push and recovery. Keep the last good display until a replacement is ready.
+5. **Make shared media replacement safe** (AUT-55–60, OPS-63, OPS-67). Show usage and processing status before replacing a file. Exercise replacement, failed processing, Trash and restore across two projects. Verify existing releases retain their pinned content and operators can account for retained storage.
+
+Run the focused checks for each change. Before lifting the hold, also record the physical wall, GPU, sandbox, media timing and network results in the release qualification record. Facility integrations OPS-84–88 wait for facility API v1. Keep withdrawn items, pilot template exclusions and listing decisions out of the active queue.
+
+## Handoff index
+
+Use the IDs in the five original inventories for detailed criteria. **Updated** means delivery or a change in scope recorded above. It can cover only part of an entry. The other columns preserve the original assessment for items awaiting a fresh check. Move an ID when evidence changes and record the remaining boundary above.
+
+### Versioning (48)
+
+All listed items have an update in the [versioning register](VERSIONING_CHECKLIST.md#register).
+
+- **Git pushes as versions** — VER-08, VER-09, VER-19, VER-31, VER-32, VER-34, VER-35, VER-50, VER-56, VER-60, VER-62.
+- **Merging and conflicts** — VER-22, VER-23, VER-24, VER-25.
+- **Releases, history and Compare** — VER-27, VER-28, VER-29, VER-30, VER-36, VER-38, VER-39, VER-40, VER-42, VER-63.
+- **Version and branch model** — VER-01, VER-03, VER-04, VER-10, VER-13, VER-15, VER-16, VER-17, VER-43, VER-44, VER-46, VER-49, VER-51, VER-57, VER-58.
+- **Notifications, migration and tests** — VER-05, VER-06, VER-47, VER-48, VER-52, VER-53, VER-54, VER-61.
+
+### Authoring (94)
+
+| Area                      | Updated                                                 | Partial at baseline                                            | Missing at baseline                                            | Waiting |
+| ------------------------- | ------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------- | ------- |
+| Source and build feedback | AUT-04                                                  | AUT-33, AUT-34                                                 | AUT-29, AUT-30, AUT-31, AUT-32, AUT-37                         | —       |
+| Media                     | —                                                       | AUT-55, AUT-59, AUT-60, AUT-62                                 | AUT-11, AUT-56, AUT-57, AUT-58, AUT-63, AUT-64, AUT-65, AUT-74 | —       |
+| Previews and stills       | AUT-01, AUT-02, AUT-03, AUT-05, AUT-06, AUT-21, AUT-113 | AUT-07, AUT-15, AUT-16, AUT-17, AUT-20, AUT-22                 | AUT-09, AUT-12, AUT-13, AUT-14, AUT-18, AUT-19, AUT-23         | —       |
+| Live elements and data    | AUT-35, AUT-109, AUT-111                                | AUT-24, AUT-26, AUT-36, AUT-39                                 | AUT-25, AUT-27, AUT-28, AUT-40, AUT-41, AUT-110                | —       |
+| Live on a display         | —                                                       | AUT-42, AUT-43, AUT-44, AUT-45, AUT-48, AUT-50, AUT-52, AUT-53 | AUT-49, AUT-51                                                 | —       |
+| Projects and formats      | —                                                       | AUT-83, AUT-88, AUT-89, AUT-90, AUT-91                         | AUT-82, AUT-84, AUT-85, AUT-92, AUT-94                         | —       |
+| Server code               | —                                                       | AUT-66, AUT-68, AUT-70, AUT-73, AUT-133                        | AUT-67, AUT-69, AUT-71                                         | —       |
+| Accessibility             | —                                                       | AUT-75, AUT-78, AUT-116                                        | AUT-76, AUT-77, AUT-79, AUT-80, AUT-81                         | —       |
+| Shared work               | —                                                       | AUT-104, AUT-105, AUT-107, AUT-108                             | AUT-106                                                        | —       |
+
+### Gallery (65)
+
+| Area                        | Updated                | Partial at baseline                                                                                                                                            | Missing at baseline                                    | Waiting |
+| --------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ------- |
+| Room safety                 | GAL-48                 | GAL-36, GAL-38, GAL-39, GAL-46, GAL-49, GAL-56, GAL-66, GAL-88                                                                                                 | GAL-30, GAL-51                                         | —       |
+| Gallery and controller      | GAL-01, GAL-16, GAL-91 | GAL-08, GAL-12, GAL-18, GAL-19, GAL-22, GAL-24, GAL-25, GAL-27, GAL-29, GAL-32, GAL-34, GAL-35, GAL-41, GAL-42, GAL-43, GAL-50, GAL-53, GAL-54, GAL-81, GAL-82 | GAL-10, GAL-13, GAL-14, GAL-33, GAL-40, GAL-44         | —       |
+| Stills and the landing page | GAL-09, GAL-26, GAL-76 | GAL-71, GAL-72                                                                                                                                                 | GAL-87                                                 | —       |
+| Releases and sessions       | —                      | GAL-59, GAL-61                                                                                                                                                 | GAL-57, GAL-58                                         | —       |
+| Signage                     | —                      | GAL-62, GAL-67, GAL-69                                                                                                                                         | —                                                      | —       |
+| Foundations and tests       | —                      | GAL-05, GAL-06, GAL-78, GAL-80, GAL-84                                                                                                                         | GAL-03, GAL-04, GAL-07, GAL-31, GAL-77, GAL-79, GAL-83 | —       |
+
+### Operations (80)
+
+| Area                                        | Updated         | Partial at baseline                                    | Missing at baseline                                                                            | Waiting                                |
+| ------------------------------------------- | --------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Operational safeguards                      | —               | OPS-02, OPS-13, OPS-17, OPS-59, OPS-77                 | —                                                                                              | —                                      |
+| Finding and fixing a screen                 | —               | OPS-15, OPS-18, OPS-22, OPS-28, OPS-75                 | OPS-03, OPS-04, OPS-05, OPS-09, OPS-21, OPS-23, OPS-24, OPS-30, OPS-31                         | —                                      |
+| Service recovery                            | —               | OPS-53, OPS-57                                         | OPS-52, OPS-54, OPS-55, OPS-56, OPS-58, OPS-60, OPS-61, OPS-62, OPS-71                         | —                                      |
+| Navigation, permissions, settings and audit | OPS-44, OPS-100 | OPS-40, OPS-41, OPS-42, OPS-72, OPS-73, OPS-76, OPS-82 | OPS-43, OPS-74                                                                                 | —                                      |
+| Incidents and notifications                 | —               | OPS-36, OPS-49                                         | OPS-32, OPS-33, OPS-34, OPS-35, OPS-37, OPS-38, OPS-39, OPS-45, OPS-46, OPS-47, OPS-48, OPS-50 | —                                      |
+| Storage and processing                      | OPS-69          | OPS-67, OPS-68                                         | OPS-63, OPS-64, OPS-65, OPS-70, OPS-91                                                         | —                                      |
+| Telemetry, gateways and tests               | —               | OPS-80, OPS-81                                         | OPS-01, OPS-06, OPS-07, OPS-08, OPS-10, OPS-11, OPS-12, OPS-16, OPS-78, OPS-79                 | —                                      |
+| Facility API v1                             | —               | —                                                      | —                                                                                              | OPS-84, OPS-85, OPS-86, OPS-87, OPS-88 |
+
+### Platform (66)
+
+| Area                                      | Updated        | Partial at baseline                                                                                                                            | Missing at baseline                                    | Waiting |
+| ----------------------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ------- |
+| Permissions                               | —              | PLT-08, PLT-11, PLT-14, PLT-15, PLT-41                                                                                                         | PLT-79                                                 | —       |
+| People and invitations                    | —              | PLT-07, PLT-09, PLT-17, PLT-18, PLT-19, PLT-20                                                                                                 | PLT-05, PLT-16                                         | —       |
+| Notifications, activity and collaboration | —              | PLT-35, PLT-37, PLT-61                                                                                                                         | PLT-21, PLT-30, PLT-31, PLT-32, PLT-33, PLT-34, PLT-36 | —       |
+| Tokens and credentials                    | —              | PLT-27                                                                                                                                         | PLT-28, PLT-29                                         | —       |
+| Data, audit and operations                | PLT-78, PLT-80 | PLT-62, PLT-64, PLT-65, PLT-67                                                                                                                 | PLT-63, PLT-74, PLT-75                                 | —       |
+| Shell, design system and wording          | PLT-88         | PLT-39, PLT-40, PLT-42, PLT-45, PLT-46, PLT-47, PLT-48, PLT-49, PLT-51, PLT-54, PLT-56, PLT-57, PLT-60, PLT-76, PLT-77, PLT-83, PLT-85, PLT-86 | PLT-50, PLT-52, PLT-53, PLT-58, PLT-59                 | —       |
+| Tests                                     | —              | —                                                                                                                                              | PLT-55, PLT-68, PLT-69, PLT-70, PLT-71, PLT-72         | —       |

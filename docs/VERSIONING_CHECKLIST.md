@@ -2,6 +2,8 @@
 
 Starting point [dc8b65bc](https://github.com/dsi-icl/vizzy-studio/pull/201). A check records coverage under the approved decisions. Qualifications and compatibility limits are recorded with each item. Deferred and withdrawn items stay out of the implementation queue.
 
+See the [cross-track work register](WORK_REGISTER.md) for follow-up outside versioning and the [accepted preview limitations](PRESENTATION_LIMITATIONS.md#saved-presentation-previews) for VER-29.
+
 ## Approved constraints
 
 - Studio saves an entire project version. Formats release independently. Settings travel with content, secrets and permissions do not.
@@ -34,7 +36,7 @@ Starting point [dc8b65bc](https://github.com/dsi-icl/vizzy-studio/pull/201). A c
 - [x] **VER-19** The server protects main, supports explicit import into an empty project and gives Studio merge instructions. Tested in the Linux application rehearsal and focused Git tests.
 - [x] **VER-20** The dialog lists recent editors on both branches and explains persisted checkpoints. Merge saves edits across formats before resolving choices. Tests cover aborts, shared conflicts, changed drafts, transaction rollback and preserved bindings.
 - [x] **VER-21** Slide merge tests exercise separate field choices, program parameters, cues, restart and replacement conflicts, additions and deletions.
-- [x] **VER-22** The merge review exposes conflicting values, deletion and manual choices. Independent text hunks and resulting values are tested. VER-29 supplies layout previews.
+- [x] **VER-22** The merge review exposes conflicting values, deletion and manual choices. Independent text hunks and resulting values are tested. History and Compare use VER-29. Showing those stills on individual conflict cards remains an authoring follow-up under AUT-06.
 - [x] **VER-23** Manual conflict resolution and independent Git hunks are validated before committing. Covered by merge and shared review tests.
 - [x] **VER-24** Version schema 2 preserves settings inline. Settings plans merge schedules, services, bindings and library keys. Save and merge tests cover races and conflicts.
 - [x] **VER-25** Shared review choices use an input fingerprint and compare-and-swap. The transaction records completion. Competing decisions and completion are exercised by mergeIntoMain.test.ts.
