@@ -92,6 +92,7 @@ export function workspaceCollections<
         partitions: Document;
         journal: Document;
         runs: Document;
+        reviews?: Document;
         activity: Document;
         heads: Document;
         objects: Document;
@@ -103,6 +104,7 @@ export function workspaceCollections<
         partitions: db.collection<T['partitions']>('workspacePartitions'),
         journal: db.collection<T['journal']>('workspaceJournal'),
         runs: db.collection<T['runs']>('workspaceRuns'),
+        reviews: db.collection<NonNullable<T['reviews']>>('workspaceMergeReviews'),
         activity: db.collection<T['activity']>('workspaceActivity'),
         heads: db.collection<T['heads']>('workspaceHeads'),
         objects: db.collection<T['objects']>('workspaceObjects')

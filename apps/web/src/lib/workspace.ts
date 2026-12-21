@@ -21,6 +21,9 @@ export function manifest(
         if (!names.has('service/' + name)) throw Error('Unknown service ' + name);
     for (const task of Object.keys(settings.schedules))
         if (!names.has('task/' + task)) throw Error('Unknown scheduled task ' + task);
+    for (const task of settings.boundTasks ?? [])
+        if (!Object.hasOwn(settings.schedules, task))
+            throw Error('Bound task ' + task + ' needs a schedule');
     return { ...settings, entries };
 }
 export function scaffold(kind: Kind, name: string) {

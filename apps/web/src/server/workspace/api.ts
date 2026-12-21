@@ -605,6 +605,51 @@ async function handleRequest(
                 )
             );
 
+        if (path === 'merge-review' && branch && (method === 'GET' || method === 'PUT')) {
+            const { getReview, reviewState, shareReview } = await import('./mergeReviews');
+            const hash = z
+                .string()
+                .regex(/^[a-f0-9]{64}$/)
+                .parse(new URL(request.url).searchParams.get('review'));
+            const row = await getReview(collections.workspace, hash, id, branch[1]!);
+            if (method === 'GET') return json(reviewState(row));
+            const body = z
+                .object({
+                    revision: z.number().int().nonnegative(),
+                    choices: z
+                        .array(
+                            z.union([
+                                z
+                                    .object({
+                                        key: z.string().max(600),
+                                        side: z.enum(['main', 'branch'])
+                                    })
+                                    .strict(),
+                                z
+                                    .object({
+                                        key: z.string().max(600),
+                                        text: z.string().max(256000)
+                                    })
+                                    .strict()
+                            ])
+                        )
+                        .max(500)
+                })
+                .strict()
+                .parse(JSON.parse((await limitedBody(request, 300000)).toString()));
+            const shared = await mutate({ branch: branch[1], review: hash }, async (session) => {
+                await repo.assertHead(branchState!, session);
+                return shareReview(
+                    collections.workspace,
+                    row,
+                    body.revision,
+                    actor.email,
+                    body.choices,
+                    session
+                );
+            });
+            return json(shared);
+        }
         if (path === 'preview-runtime') {
             const preview = await import('./previewSession');
             const source = repo.branch ? id + ':' + repo.branch : id;
@@ -901,13 +946,17 @@ async function handleRequest(
                 );
             }
             if (path === 'merge' && method === 'POST' && branch) {
-                const { review, choices, ...expected } = z
+                const { review, choices, manual, reviewRevision, ...expected } = z
                     .object({
                         main: z.number().int(),
                         branch: z.number().int(),
                         review: z
                             .string()
                             .regex(/^[a-f0-9]{64}$/)
+                            .optional(),
+                        reviewRevision: z.number().int().nonnegative().optional(),
+                        manual: z
+                            .record(z.string().startsWith('code:').max(600), z.string().max(256000))
                             .optional(),
                         choices: z
                             .record(z.string().max(600), z.enum(['main', 'branch']))
@@ -922,6 +971,8 @@ async function handleRequest(
                         branch: branch[1],
                         expected,
                         choices,
+                        manual,
+                        reviewRevision,
                         review,
                         actor: actor.email,
                         author: await author(),
@@ -940,7 +991,8 @@ async function handleRequest(
                             {
                                 error: error.message,
                                 conflicts: error.conflicts,
-                                review: error.review
+                                review: error.review,
+                                shared: error.shared
                             },
                             409
                         );

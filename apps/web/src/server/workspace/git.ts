@@ -760,13 +760,81 @@ export type SourceMerge =
           files: Head['files'];
           moves: NonNullable<Head['moves']>;
       }
-    | { kind: 'conflict'; paths: string[] };
+    | {
+          kind: 'conflict';
+          paths: string[];
+          files: Map<string, NonNullable<import('~/lib/mergeReview').ConflictItem['file']>>;
+      };
+
+/** Bound the entire review as well as each blob. Large assets use whole-side choices. */
+async function readConflicts(
+    git: Git,
+    paths: string[],
+    base: string,
+    main: string,
+    branch: string,
+    tree: string
+) {
+    const files = new Map<string, NonNullable<import('~/lib/mergeReview').ConflictItem['file']>>();
+    let budget = 512000;
+    for (const path of paths) {
+        if (budget <= 0) break;
+        if (path.startsWith('assets/') || path.startsWith('vendor/')) continue;
+        const read = async (source: string) => {
+            if (!source) return '';
+            const entry = source + ':' + checkPath(path);
+            const size = Number((await git(['cat-file', '-s', entry])).toString());
+            if (!Number.isSafeInteger(size) || size > 64000 || size > budget) return;
+            budget -= size;
+            return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+                await git(['cat-file', 'blob', entry])
+            );
+        };
+        try {
+            const left = await read(main),
+                right = await read(branch),
+                original = await read(base),
+                combined = await read(tree);
+            if (
+                left !== undefined &&
+                right !== undefined &&
+                original !== undefined &&
+                combined !== undefined
+            )
+                files.set(path, { main: left, branch: right, base: original, combined });
+        } catch {
+            // Delete/modify and non-text conflicts offer whole-side choices.
+        }
+    }
+    return files;
+}
 
 /** `tree` with each path as it is in the chosen side's commit, or without it if it isn't there. */
-async function choose(git: Git, tree: string, paths: string[], side: (path: string) => string) {
+async function choose(
+    git: Git,
+    tree: string,
+    paths: string[],
+    side: (path: string) => string,
+    manual: Record<string, string>
+) {
     await git(['read-tree', tree]);
     const lines = [];
     for (const path of paths) {
+        checkPath(path);
+        if (Object.hasOwn(manual, path)) {
+            const text = manual[path]!;
+            if (
+                Buffer.byteLength(text) > editorLimit ||
+                /^(?:<<<<<<< |=======\r?$|>>>>>>> )/m.test(text)
+            )
+                throw new WorkspaceError(
+                    'Check the size and remove conflict markers in ' + path,
+                    409
+                );
+            const blob = (await git(['hash-object', '-w', '--stdin'], text)).toString().trim();
+            lines.push('100644 ' + blob + '\t' + path);
+            continue;
+        }
         const [entry] = (await git(['ls-tree', '-z', side(path), '--', path]))
             .toString()
             .split('\0')
@@ -791,7 +859,8 @@ export async function mergeSource(
     message: string,
     /** For a file both sides changed: keep main's version of it or the branch's (VER-22). */
     choices: Record<string, 'main' | 'branch'> = {},
-    author?: StudioAuthor
+    author?: StudioAuthor,
+    manual: Record<string, string> = {}
 ): Promise<SourceMerge> {
     if (mainHead.dirty || branch.dirty)
         throw new WorkspaceError('Save the code as a version first.', 409);
@@ -826,11 +895,29 @@ export async function mergeSource(
                     .split('\0')
                     .filter(Boolean);
                 const conflicted = [...new Set(paths)].sort();
-                const open = conflicted.filter((path) => !choices[path]);
-                if (open.length) return { kind: 'conflict', paths: open };
+                const open = conflicted.filter(
+                    (path) => !Object.hasOwn(choices, path) && !Object.hasOwn(manual, path)
+                );
+                if (open.length)
+                    return {
+                        kind: 'conflict',
+                        paths: open,
+                        files: await readConflicts(
+                            git,
+                            open,
+                            base,
+                            mainHead.commit,
+                            branch.commit,
+                            tree
+                        )
+                    };
                 const resolved = conflicted.length
-                    ? await choose(git, tree, conflicted, (path) =>
-                          choices[path] === 'main' ? mainHead.commit : branch.commit
+                    ? await choose(
+                          git,
+                          tree,
+                          conflicted,
+                          (path) => (choices[path] === 'main' ? mainHead.commit : branch.commit),
+                          manual
                       )
                     : tree;
                 commit = (

@@ -208,3 +208,13 @@ test('preview headroom is bounded by supervisor slots, memory and available CPUs
     expect([0, 1.5, 17, Infinity, '1'].some(validBudget)).toBe(false);
     expect(validBudget(6)).toBe(true);
 });
+
+test('a settings merge cannot leave a bound task without a schedule', () => {
+    expect(() =>
+        manifest(new Map([['tasks/Report.ts', '']]), {
+            sdk: 1,
+            schedules: {},
+            boundTasks: ['Report']
+        })
+    ).toThrow('needs a schedule');
+});

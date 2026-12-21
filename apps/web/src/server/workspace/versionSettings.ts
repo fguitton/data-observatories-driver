@@ -3,6 +3,8 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { workspaceSettings, type Settings } from '@repo/db/workspace-settings';
 import type { ClientSession } from 'mongodb';
 
+import { conflictValues, type ConflictItem } from '~/lib/mergeReview';
+
 import type { MergeDeps } from './mergeIntoMain';
 
 type Config = { version: number; value: Settings };
@@ -15,12 +17,12 @@ export function mergeSettings(
     branch: Settings,
     choices: Choices = {}
 ) {
-    const conflicts: { key: string; what: string }[] = [];
+    const conflicts: ConflictItem[] = [];
     const choose = <T>(path: string, what: string, old: T, left: T, right: T): T => {
         if (equal(left, right) || equal(old, right)) return left;
         if (equal(old, left)) return right;
         const key = 'settings:' + path;
-        if (!choices[key]) conflicts.push({ key, what });
+        if (!choices[key]) conflicts.push({ key, what, values: conflictValues(old, left, right) });
         return choices[key] === 'branch' ? right : left;
     };
     if (equal(main, branch)) return { value: main, conflicts };

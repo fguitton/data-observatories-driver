@@ -69,6 +69,7 @@ export type Head = {
 export type Stored = { _id: string; data: string };
 export type WorkspaceDB = {
     client: MongoClient;
+    reviews?: Collection<import('./mergeReviews').Review>;
     activity?: Collection<Activity>;
     heads: Collection<Head>;
     objects: Collection<Stored>;

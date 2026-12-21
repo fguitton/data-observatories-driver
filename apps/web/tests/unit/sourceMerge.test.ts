@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 
+import { assemble, conflictParts } from '../../src/lib/mergeReview';
 import { commitFiles, divergence, mergeSource } from '../../src/server/workspace/git';
 import { digest, type Head, type Repository } from '../../src/server/workspace/store';
-
 // The repository's objects live in memory; Git itself runs as it does on the server.
 function repository() {
     const objects = new Map<string, Buffer>();
@@ -93,7 +93,7 @@ test('the same line changed on both sides is a conflict, and nothing is merged',
     const base = await save(repo, empty, { 'src/a.ts': lines('a', 'b') }, 'Start');
     const main = await save(repo, base, { 'src/a.ts': lines('main', 'b') }, 'Main');
     const branch = await save(repo, base, { 'src/a.ts': lines('branch', 'b') }, 'Branch');
-    expect(await mergeSource(repo, main, branch, 'Merge')).toEqual({
+    expect(await mergeSource(repo, main, branch, 'Merge')).toMatchObject({
         kind: 'conflict',
         paths: ['src/a.ts']
     });
@@ -107,4 +107,31 @@ test('unsaved code on either side is refused before anything merges', async () =
         (e: Error) => e.message
     );
     expect(refused).toBe('Save the code as a version first.');
+});
+
+test('separate Git hunks can be combined, edited and saved without accepting markers (VER-23)', async () => {
+    const repo = repository();
+    const path = 'src/a.ts';
+    const source = (a: string, b: string) =>
+        lines(a, 'one', 'two', 'three', 'four', 'five', 'six', 'seven', b);
+    const base = await save(repo, empty, { [path]: source('a', 'b') }, 'Start');
+    const main = await save(repo, base, { [path]: source('left', 'L') }, 'Main');
+    const branch = await save(repo, base, { [path]: source('right', 'R') }, 'Branch');
+    const conflict = await mergeSource(repo, main, branch, 'Merge');
+    if (conflict.kind !== 'conflict') throw Error('Expected a conflict');
+    const file = conflict.files.get(path)!;
+    expect(file.base).toBe(source('a', 'b'));
+    expect(file.main).toBe(source('left', 'L'));
+    expect(file.branch).toBe(source('right', 'R'));
+    const parts = conflictParts(file.combined);
+    expect(assemble(parts, {})).toBeUndefined();
+    expect(assemble(parts, { 0: 'main', 2: 'branch' })).toBe(source('left', 'R'));
+    await expect(
+        mergeSource(repo, main, branch, 'Merge', {}, undefined, { [path]: file.combined })
+    ).rejects.toThrow('markers');
+    const merged = await mergeSource(repo, main, branch, 'Merge', {}, undefined, {
+        [path]: source('edited', 'R')
+    });
+    if (merged.kind !== 'merge') throw Error('Expected a merge');
+    expect(await text(repo, merged, path)).toBe(source('edited', 'R'));
 });

@@ -5,6 +5,7 @@ import { auditStub, collectionsStub, uploadTokensStub } from './serverStubs';
 // A branch's working copy is made from the commits and heads given; the database stays out
 // (commits.workingCopy.db.test.ts checks the index itself).
 const branch = 'a'.repeat(32);
+let origin: { baseVersion?: string; pending?: boolean } | undefined;
 let commits: Record<string, unknown>[] = [];
 const project = {
     id: 'project',
@@ -14,6 +15,16 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 mock.module('../../src/server/collections', () =>
     collectionsStub({
         dbCol: {
+            versions: {
+                findById: async (id: string) =>
+                    id === 'version-one'
+                        ? {
+                              id,
+                              projectId: project.id,
+                              snapshots: [{ commitId: 'v1', stageId: 'main-format' }]
+                          }
+                        : null
+            },
             projects: { findById: async () => project },
             commits: {
                 findByProjectStage: async (projectId: string, stageId: string) => {
@@ -40,7 +51,7 @@ mock.module('../../src/server/collections', () =>
                 }
             }
         },
-        collections: { workspace: { heads: { findOne: async () => ({ _id: 'head' }) } } }
+        collections: { workspace: { heads: { findOne: async () => ({ _id: 'head', origin }) } } }
     })
 );
 const audits: string[] = [];
@@ -54,6 +65,7 @@ const { openBranchHead } = await import('../../src/server/projects');
 
 beforeEach(() => {
     audits.length = 0;
+    origin = undefined;
     commits = [
         {
             id: 'main-head',
@@ -82,10 +94,21 @@ test("a branch's copy of a format main has not edited yet starts with Slide 1", 
     expect(copy.content.slides.map((s) => s.name)).toEqual(['Slide 1']);
 });
 
-test('a branch starts from main’s last saved version and records it, without main’s unsaved edits', async () => {
-    commits[0]!.parentId = 'v1';
+test('an experiment still starts from its recorded version if main advances before first open', async () => {
+    origin = { baseVersion: 'version-one' };
+    commits[0]!.parentId = 'v2';
+    commits.push({
+        id: 'v2',
+        versionId: 'version-two',
+        projectId: 'project',
+        stageId: 'main-format',
+        isMutableHead: false,
+        isAutoSave: false,
+        content: { slides: [{ id: 's', order: 0, name: 'Later edit', layers: [] }] }
+    });
     commits.push({
         id: 'v1',
+        versionId: 'version-one',
         projectId: 'project',
         stageId: 'main-format',
         isMutableHead: false,
@@ -99,4 +122,19 @@ test('a branch starts from main’s last saved version and records it, without m
     };
     expect(copy.parentId).toBe('v1');
     expect(copy.content.slides.map((s) => s.name)).toEqual(['Saved']);
+});
+
+test('unresolved Git ancestry blocks the first visual edit rather than copying main', async () => {
+    origin = { pending: true };
+    await expect(
+        openBranchHead('project', 'main-format', branch, 'editor@test.local')
+    ).rejects.toThrow('Choose the starting slides');
+    expect(commits).toHaveLength(1);
+});
+test('a missing recorded basis cannot fall through to a blank slide', async () => {
+    origin = { baseVersion: 'missing' };
+    await expect(
+        openBranchHead('project', 'main-format', branch, 'editor@test.local')
+    ).rejects.toThrow('starting version is missing');
+    expect(commits).toHaveLength(1);
 });

@@ -69,6 +69,7 @@ export async function workspace<T>(
     if (!response.ok)
         throw Object.assign(Error(data.error ?? 'Workspace unavailable'), {
             status: response.status,
+            shared: data.shared,
             review: typeof data.review === 'string' ? data.review : undefined,
             conflicts: Array.isArray(data.conflicts)
                 ? (data.conflicts as { key: string; what: string }[])

@@ -29,6 +29,7 @@ export type WorkspaceDocuments = {
     partitions: Partition;
     journal: Journal;
     runs: Run;
+    reviews: import('./workspace/mergeReviews').Review;
     activity: Activity;
     heads: Head;
     objects: Stored;

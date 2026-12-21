@@ -159,7 +159,9 @@ export async function planGitExperiment(project: Project, by: string, history: s
     const version = likely.length === 1 ? await dbCol.versions.findById(likely[0]!.id) : null;
     if (
         !version &&
-        (matches.length || (await dbCol.versions.find({ projectId }, { limit: 1 })).length)
+        (matches.length ||
+            project.stages.some((s) => !s.archivedAt && s.headCommitId) ||
+            (await dbCol.versions.find({ projectId }, { limit: 1 })).length)
     )
         return {
             origin: { ...origin, pending: true, candidates: likely.slice(0, 64).map((v) => v.id) }

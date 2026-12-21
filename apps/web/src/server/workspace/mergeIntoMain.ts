@@ -5,6 +5,7 @@ import type { CommitDocument } from '@repo/db/documents';
 import type { ClientSession } from 'mongodb';
 
 import type { ObjectStore } from '~/lib/assetStorage';
+import type { ConflictItem, ReviewChoice, ReviewState } from '~/lib/mergeReview';
 import { checkPrograms, type ProgramInfo } from '~/lib/releaseChecks';
 import { mergeSlides, type MergeChoices } from '~/lib/slideMerge';
 import { makeScopeLabel, type Layer } from '~/lib/types';
@@ -14,6 +15,7 @@ import { Canvas } from '../yjs/canvas';
 import { fingerprint } from '../yjs/canvasFingerprint';
 import { editIndex } from '../yjs/slideIndex';
 import { divergence as codeDivergence, mergeSource } from './git';
+import { openReview, getReview, checkReview, shareReview, reviewState } from './mergeReviews';
 import { holding, numbers, same, saveVersion, type SavedVersion } from './saveVersion';
 import { CodeUnavailable, repository, WorkspaceError, type Head, type WorkspaceDB } from './store';
 import { settingsPlan } from './versionSettings';
@@ -108,14 +110,15 @@ export type MergeChange = {
  * One thing both sides changed differently. `key` names it for a choice sent back with the next
  * attempt (VER-22): `slides:<format>:<slide>[/…]` or `code:<path>`.
  */
-export type MergeConflict = { key: string; what: string };
+export type MergeConflict = ConflictItem;
 
 /** A merge refused before applying the result, possibly after saving drafts; `conflicts` lists what both sides changed. */
 export class MergeRefused extends WorkspaceError {
     constructor(
         message: string,
         readonly conflicts: MergeConflict[] = [],
-        readonly review?: string
+        readonly review?: string,
+        readonly shared?: ReviewState
     ) {
         super(message, 409);
     }
@@ -279,6 +282,8 @@ export async function mergeIntoMain(
         record?: (session: ClientSession) => Promise<void>;
         /** The side a person chose for each conflict of an earlier attempt, by its key. */
         choices?: MergeChoices;
+        manual?: Record<string, string>;
+        reviewRevision?: number;
         review?: string;
     }
 ) {
@@ -312,12 +317,14 @@ export async function mergeIntoMain(
         project,
         branch: '',
         actor,
+        expectedCode: mainCode.version,
         message: 'Saved before merging ' + name
     });
     const branchCheckpoint = await saveVersion(deps, {
         project,
         branch: input.branch,
         actor,
+        expectedCode: branchCode.version,
         message: 'Saved before merging into main'
     });
     const saved = [mainCheckpoint && 'main', branchCheckpoint && name].filter(Boolean);
@@ -394,6 +401,7 @@ export async function mergeIntoMain(
         for (const c of result.conflicts)
             conflicts.push({
                 key: prefix + c.key,
+                values: c.values,
                 what: stage.name + ', slide “' + c.slideName + '”: ' + c.what
             });
         plans.push({
@@ -409,26 +417,32 @@ export async function mergeIntoMain(
     conflicts.push(...config.conflicts);
     // A conflict decision belongs to one review, even across gateway changes.
     // Slide-only saves need not advance either Git ref.
-    const review = createHash('sha256')
-        .update(
-            JSON.stringify([
-                project.id,
-                input.branch,
-                mainCode.version,
-                mainCode.commit,
-                branchCode.version,
-                branchCode.commit,
-                config.left,
-                config.right,
-                mainCopies,
-                branchCopies
-            ])
-        )
-        .digest('hex');
-    if (Object.keys(choices).length && review !== input.review)
+    const inputs = JSON.stringify([
+        project.id,
+        input.branch,
+        mainCode.version,
+        mainCode.commit,
+        branchCode.version,
+        branchCode.commit,
+        config.left,
+        config.right,
+        mainCopies,
+        branchCopies
+    ]);
+    const review = createHash('sha256').update(inputs).digest('hex');
+    const selected: ReviewChoice[] = [
+        ...Object.entries(choices).map(([key, side]) => ({ key, side })),
+        ...Object.entries(input.manual ?? {}).map(([key, text]) => ({ key, text }))
+    ];
+    if ((input.review || selected.length) && review !== input.review)
         throw new MergeRefused(
-            'The slides or code changed during review. Your choices were cleared. Check the latest changes and merge again.'
+            'The slides or code changed during review. Keep your choices for comparison and start a new review. ' +
+                outcome
         );
+    const prior = input.review
+        ? await getReview(deps.workspace, review, project.id, input.branch)
+        : null;
+    if (prior) checkReview(prior, input.reviewRevision ?? 0, selected);
     const versionId = deps.versions.newId();
     const source = await mergeSource(
         main,
@@ -440,18 +454,36 @@ export async function mergeIntoMain(
                 .filter(([key]) => key.startsWith('code:'))
                 .map(([key, side]) => [key.slice('code:'.length), side])
         ),
-        { ...(input.author ?? { id: actor }), versionId }
+        { ...(input.author ?? { id: actor }), versionId },
+        Object.fromEntries(
+            Object.entries(input.manual ?? {}).map(([key, value]) => [key.slice(5), value])
+        )
     );
     if (source.kind === 'conflict')
         for (const path of source.paths)
-            conflicts.push({ key: 'code:' + path, what: path + ': changed on both sides' });
+            conflicts.push({
+                key: 'code:' + path,
+                what: path + ': changed on both sides',
+                file: source.files.get(path)
+            });
     if (conflicts.length)
         throw new MergeRefused(
             conflicts.length === 1
                 ? '1 conflict with main. ' + outcome
                 : conflicts.length + ' conflicts with main. ' + outcome,
             conflicts,
-            review
+            review,
+            reviewState(
+                await openReview(
+                    deps.workspace,
+                    review,
+                    project.id,
+                    input.branch,
+                    actor,
+                    inputs,
+                    conflicts
+                )
+            )
         );
     if (!plans.length && !config.changed && source.kind === 'in-main')
         throw new MergeRefused(name + ' has nothing main doesn’t have. Archive it instead.');
@@ -603,6 +635,16 @@ export async function mergeIntoMain(
                             sourceCommit: (moved ?? mainCode).commit || null,
                             build: { status: 'passed' }
                         });
+                        if (prior)
+                            await shareReview(
+                                deps.workspace,
+                                prior,
+                                input.reviewRevision ?? 0,
+                                actor,
+                                selected,
+                                session,
+                                versionId
+                            );
                         await input.record?.(session);
                         return { ids, moved, prepared };
                     },

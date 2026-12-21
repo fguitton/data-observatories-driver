@@ -18,6 +18,7 @@ import {
     type MergeChange,
     type MergeDeps
 } from './mergeIntoMain';
+import { getReview, shareReview } from './mergeReviews';
 import { CodeUnavailable, repository, WorkspaceError, type Head } from './store';
 
 const uri = process.env.LIBRARY_TEST_MONGO;
@@ -352,7 +353,7 @@ test.skipIf(!uri)(
                 );
             const refused = await attempt();
             expect(refused.message).toBe('2 conflicts with main. Nothing changed.');
-            expect(refused.conflicts).toEqual([
+            expect(refused.conflicts).toMatchObject([
                 {
                     key: 'slides:wide:intro/layer/1',
                     what: 'Wide, slide “Intro”: the shape layer’s position'
@@ -893,5 +894,70 @@ test.skipIf(!uri)(
             });
             expect(await t.deps.versions.configuration(project, '')).toEqual(saved!.configuration!);
             expect(result.versions[0]?.number).toBe(saved!.number!);
+        })
+);
+
+test.skipIf(!uri)(
+    'shared reviews protect simultaneous choices and commit the completed result exactly once (VER-25)',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            const path = 'src/a.ts';
+            await t.code(t.main, { [path]: lines('left', 'b', 'c', 'd') });
+            await t.code(t.main.at(t.key), { [path]: lines('right', 'b', 'c', 'd') });
+            const request = {
+                project: t.info,
+                branch: t.key,
+                expected: await t.expected(),
+                actor: 'a@example.test'
+            };
+            const attempt = () =>
+                mergeIntoMain(t.deps, request).then(
+                    () => {
+                        throw Error('Expected a conflict');
+                    },
+                    (e: { review: string }) => e.review
+                );
+            const review = await attempt();
+            expect(review).toHaveLength(64);
+            expect(await attempt()).toBe(review);
+            const get = () => getReview(t.deps.workspace, review, t.info.id, t.key);
+            await expect(getReview(t.deps.workspace, review, t.info.id, 'foreign')).rejects.toThrow(
+                'unavailable'
+            );
+            const original = await get();
+            const key = 'code:' + path;
+            const contenders = await Promise.allSettled(
+                ['a', 'b'].map((by) =>
+                    t.deps.workspace.client.withSession((session) =>
+                        session.withTransaction(() =>
+                            shareReview(
+                                t.deps.workspace,
+                                original,
+                                0,
+                                by,
+                                [{ key, text: by }],
+                                session
+                            )
+                        )
+                    )
+                )
+            );
+            expect(contenders.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+            const shared = await get();
+            expect(shared.choices).toEqual([{ key, text: shared.by }]);
+            const resolve = { ...request, manual: { [key]: 'combined' }, review };
+            await expect(mergeIntoMain(t.deps, resolve)).rejects.toThrow('review changed');
+            expect((await t.main.at(t.key).head()).gitHidden).toBeFalsy();
+            const done = await Promise.allSettled(
+                ['a', 'b'].map((actor) =>
+                    mergeIntoMain(t.deps, { ...resolve, actor, reviewRevision: 1 })
+                )
+            );
+            expect(done.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+            const result = await get();
+            expect(result.state).toBe('merged');
+            expect(result.versionId).toBe((await t.deps.versions.latest(t.info.id, ''))?.id);
+            expect(await text(t.main, await t.main.head(), path)).toBe('combined');
         })
 );

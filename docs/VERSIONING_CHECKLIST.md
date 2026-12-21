@@ -104,3 +104,10 @@ Focused evidence includes migrationCompatibility.db, upgrade.db, the versioning 
 - VER-62. A Git reopen requires a unique common main version, an authorised caller, fast-forward history and clean drafts. The starting slides, settings, ref and audit change together. Otherwise the author can explicitly restore the draft. Owner notification and reopening history still require follow-up.
 
 Regression evidence in pushedMerge.test.ts covers real Git responses, commit metadata, competing base choices, a stale visual editor and three archived push outcomes. The database fixture is a disposable replica set.
+
+### Shared conflict review
+
+- VER-21–25 and VER-49. The editor shows old, main and experiment values and supports separate Git hunk choices and manual text. A schema 1 review in `workspaceMergeReviews` binds the project, both refs, both settings and every working copy to a single review ID. The latest shared choices are checked by revision. The successful merge, completed review, archive and new version commit together. Other open review dialogs poll every three seconds and retain private changes for comparison. Broader project events, detailed spatial labels and updating an experiment from main still need review.
+- VER-14 and VER-56. A Git import into a project with an unsaved visual draft requires an explicit first save in Studio. Git never snapshots the current working tree. The Linux release rehearsal now checks this before opening the original editable layer.
+
+Focused tests exercise a pair of writers racing to share and complete the same review, Git hunk choices and marker refusals, stale review inputs, first-open ancestry and settings validation. Review state is server-side. Include the collection in Mongo backups along with versions, settings and workspace objects.

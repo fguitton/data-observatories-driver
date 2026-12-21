@@ -57,7 +57,7 @@ test('the same attribute changed differently on both sides is a conflict, named 
         ...s,
         layers: [layer(1, { cx: 70, label: 'Legend' }), layer(2)]
     }));
-    expect(mergeSlides(base, main, branch).conflicts).toEqual([
+    expect(mergeSlides(base, main, branch).conflicts).toMatchObject([
         {
             key: 'intro/layer/1',
             slide: 'intro',
@@ -73,7 +73,7 @@ test('the same attribute changed differently on both sides is a conflict, named 
 test('a slide deleted on one side and changed on the other is a conflict; unchanged, it goes', () => {
     const deleted = base.filter((s) => s.id !== 'map');
     const changed = edit(base, 'map', (s) => ({ ...s, layers: [layer(1, { cx: 5 })] }));
-    expect(mergeSlides(base, changed, deleted).conflicts).toEqual([
+    expect(mergeSlides(base, changed, deleted).conflicts).toMatchObject([
         {
             key: 'map',
             slide: 'map',

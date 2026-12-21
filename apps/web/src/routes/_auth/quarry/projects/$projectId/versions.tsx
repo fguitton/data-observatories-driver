@@ -46,6 +46,7 @@ import { createFileRoute, Link, useLocation, useNavigate } from '@tanstack/react
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { MergeConflictCard } from '~/components/MergeConflictCard';
 import { NewTabLink } from '~/components/NewTabLink';
 import { PublishDialog, UnpublishDialog, useMayPublish } from '~/components/PublishDialog';
 import {
@@ -68,6 +69,7 @@ import {
     type BranchDivergence
 } from '~/lib/branchState';
 import { suggestExperimentName } from '~/lib/experimentName';
+import type { ReviewState, ConflictItem, ReviewChoice } from '~/lib/mergeReview';
 import { canEditIn, formatLabel } from '~/lib/projectRole';
 import { editLink } from '~/lib/studioLinks';
 import {
@@ -958,13 +960,53 @@ function MergeIntoMain({
         queryKey: ['workspace-tree', projectId],
         queryFn: () => workspace<Tree>(projectId, 'tree')
     });
-    const [choices, setChoices] = useState<Record<string, 'main' | 'branch'>>({});
+    const [choices, setChoices] = useState<Record<string, ReviewChoice>>({});
+    const [conflicts, setConflicts] = useState<ConflictItem[]>([]);
     const [review, setReview] = useState<string>();
+    const [revision, setRevision] = useState(0);
+    const id = projectId + ':' + branch.key;
+    const route = 'merge-review?review=' + review;
+    const queryKey = ['merge-review', id, route];
+    const shared = useQuery({
+        queryKey,
+        queryFn: () => workspace<ReviewState>(id, route),
+        enabled: !!review,
+        refetchInterval: (query) => (query.state.data?.state === 'merged' ? false : 3000),
+        retry: false
+    });
+    const latest = shared.data;
+    const completed = latest?.state === 'merged';
+    const behindReview = !!latest && latest.revision !== revision;
+    const share = useMutation({
+        mutationFn: () =>
+            workspace<ReviewState>(id, route, 'PUT', { revision, choices: Object.values(choices) }),
+        onSuccess: (row) => {
+            setRevision(row.revision);
+            queryClient.setQueryData(queryKey, row);
+            toast.success('Choices shared. Nothing has merged yet.');
+        },
+        onError: (e) => {
+            toast.error(e.message);
+            void shared.refetch();
+        }
+    });
     const merge = useMutation({
         onError: (failure) => {
-            const next = (failure as Error & { review?: string }).review;
-            if (!next || next !== review) setChoices({});
-            setReview(next);
+            const result = failure as Error & {
+                review?: string;
+                conflicts?: ConflictItem[];
+                shared?: ReviewState;
+            };
+            if (result.review && result.conflicts && result.shared && !review) {
+                setReview(result.review);
+                setConflicts(result.conflicts);
+                setRevision(result.shared.revision);
+                setChoices(Object.fromEntries(result.shared.choices.map((c) => [c.key, c])));
+                queryClient.setQueryData(
+                    ['merge-review', id, 'merge-review?review=' + result.review],
+                    result.shared
+                );
+            } else if (review) void shared.refetch();
         },
         mutationFn: () =>
             workspace<{
@@ -973,7 +1015,22 @@ function MergeIntoMain({
             }>(projectId + ':' + branch.key, 'merge', 'POST', {
                 main: main.data!.version,
                 branch: branchVersion,
-                ...(Object.keys(choices).length ? { choices, review } : {})
+                ...(review
+                    ? {
+                          review,
+                          reviewRevision: revision,
+                          choices: Object.fromEntries(
+                              Object.values(choices).flatMap((c) =>
+                                  'side' in c ? [[c.key, c.side]] : []
+                              )
+                          ),
+                          manual: Object.fromEntries(
+                              Object.values(choices).flatMap((c) =>
+                                  'text' in c ? [[c.key, c.text]] : []
+                              )
+                          )
+                      }
+                    : {})
             }),
         onSuccess: (merged) => {
             const number = merged.versions[0]?.number;
@@ -988,13 +1045,11 @@ function MergeIntoMain({
         }
     });
     const behind = (divergence.slides?.behind ?? 0) + (divergence.code?.behind ?? 0);
-    const error = merge.error as (Error & { conflicts?: { key: string; what: string }[] }) | null;
-    // Conflict cards (VER-22): each thing both sides changed, with a choice of side.
-    const conflicts = error?.conflicts ?? [];
+    const error = merge.error;
     const undecided = conflicts.filter((c) => !choices[c.key]).length;
     return (
         <Dialog open onOpenChange={(open) => !open && onClose()}>
-            <DialogContent size={conflicts.length ? 'md' : 'sm'}>
+            <DialogContent size={conflicts.length ? 'lg' : 'sm'}>
                 <DialogHeader>
                     <DialogTitle>
                         Merge <span className="font-mono">{branch.name}</span> into main
@@ -1012,7 +1067,51 @@ function MergeIntoMain({
                         first. The experiment is then archived; Show archived brings it back.
                         Nothing is published until you publish.
                     </p>
-                    {error && !conflicts.length && <ErrorNotice title={error.message} />}
+                    {error && !completed && <ErrorNotice title={error.message} />}
+                    {completed && latest && (
+                        <output>
+                            {latest.by} merged this experiment. Your local choices remain here for
+                            comparison.
+                        </output>
+                    )}
+                    {shared.isError && <p role="alert">{shared.error.message}</p>}
+                    {latest && !completed && (
+                        <div className="flex flex-wrap items-center gap-2 text-sm">
+                            <span>
+                                {latest.revision
+                                    ? 'Choices shared by ' + latest.by
+                                    : 'Only you see your choices until you share or merge.'}
+                            </span>
+                            {behindReview ? (
+                                <>
+                                    <p>
+                                        Someone changed the shared choices. Compare them below
+                                        before continuing.
+                                    </p>
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => setRevision(latest.revision)}
+                                    >
+                                        Keep my choices after comparison
+                                    </Button>
+                                </>
+                            ) : (
+                                <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={
+                                        share.isPending ||
+                                        merge.isPending ||
+                                        !Object.keys(choices).length
+                                    }
+                                    onClick={() => share.mutate()}
+                                >
+                                    Share choices
+                                </Button>
+                            )}
+                        </div>
+                    )}
                     {conflicts.length > 0 && (
                         <section aria-label="Conflicts" className="flex flex-col gap-2">
                             <p>
@@ -1026,43 +1125,21 @@ function MergeIntoMain({
                                 Choose which to keep for each, then merge. Everything else merges as
                                 before.
                             </p>
-                            <ul className="flex max-h-72 flex-col gap-2 overflow-auto">
-                                {conflicts.map((c) => (
-                                    <li key={c.key}>
-                                        <fieldset className="rounded-md border p-3">
-                                            <legend className="px-1">{c.what}</legend>
-                                            <span className="flex flex-wrap gap-4">
-                                                {(['main', 'branch'] as const).map((side) => (
-                                                    <label
-                                                        key={side}
-                                                        className="flex items-center gap-2"
-                                                    >
-                                                        <input
-                                                            type="radio"
-                                                            name={c.key}
-                                                            checked={choices[c.key] === side}
-                                                            onChange={() =>
-                                                                setChoices((old) => ({
-                                                                    ...old,
-                                                                    [c.key]: side
-                                                                }))
-                                                            }
-                                                        />
-                                                        {side === 'main' ? (
-                                                            'Keep main’s'
-                                                        ) : (
-                                                            <span>
-                                                                Use{' '}
-                                                                <span className="font-mono">
-                                                                    {branch.name}
-                                                                </span>
-                                                                ’s
-                                                            </span>
-                                                        )}
-                                                    </label>
-                                                ))}
-                                            </span>
-                                        </fieldset>
+                            <ul className="flex flex-col gap-3">
+                                {conflicts.map((item) => (
+                                    <li key={item.key}>
+                                        <MergeConflictCard
+                                            item={item}
+                                            branch={branch.name}
+                                            choice={choices[item.key]}
+                                            shared={latest?.choices.find((c) => c.key === item.key)}
+                                            choose={(choice) =>
+                                                setChoices((old) => ({
+                                                    ...old,
+                                                    [item.key]: choice
+                                                }))
+                                            }
+                                        />
                                     </li>
                                 ))}
                             </ul>
@@ -1074,7 +1151,14 @@ function MergeIntoMain({
                         Cancel
                     </Button>
                     <Button
-                        disabled={!main.data || merge.isPending || undecided > 0}
+                        disabled={
+                            !main.data ||
+                            merge.isPending ||
+                            share.isPending ||
+                            completed ||
+                            behindReview ||
+                            undecided > 0
+                        }
                         onClick={() => merge.mutate()}
                     >
                         {merge.isPending
@@ -1316,6 +1400,21 @@ function StartingSlides({
             workspace<{ number: number; message: string; match: boolean }[]>(id, 'branch-base'),
         enabled: current !== undefined
     });
+    const first = useMutation({
+        mutationFn: () =>
+            workspace<{ number: number }>(projectId, 'versions', 'POST', {
+                message: 'Starting slides for an imported experiment'
+            }),
+        onSuccess: (saved) => {
+            setChosen(String(saved.number));
+            void list.refetch();
+            void cache.invalidateQueries({ queryKey: ['projects', projectId] });
+        },
+        onError: (e) => {
+            toast.error(e.message);
+            void list.refetch();
+        }
+    });
     const start = useMutation({
         mutationFn: () =>
             workspace<Tree>(id, 'branch-base', 'PUT', { version: current, number: Number(chosen) }),
@@ -1339,6 +1438,21 @@ function StartingSlides({
                 settings. Everyone on this experiment will share that choice. Main stays unchanged.
             </p>
             {list.isError && <p role="alert">{list.error.message}</p>}
+            {list.data?.length === 0 && (
+                <>
+                    <p>
+                        Main has no saved version yet. Saving one includes everyone’s current edits
+                        to the slides, code and settings on main. This does not publish them.
+                    </p>
+                    <Button
+                        variant="outline"
+                        disabled={first.isPending}
+                        onClick={() => first.mutate()}
+                    >
+                        Save the first version of main
+                    </Button>
+                </>
+            )}
             <div className="flex flex-wrap gap-2">
                 {list.data?.slice(0, 6).map((v) => (
                     <Button

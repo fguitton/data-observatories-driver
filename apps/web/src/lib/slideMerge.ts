@@ -1,6 +1,7 @@
 import type { CommitDocument } from '@repo/db/documents';
 
 import { canvasFields, layerFromFields } from './canvasFields';
+import { conflictValues, type ConflictValues } from './mergeReview';
 import type { Layer } from './types';
 
 type Slide = CommitDocument['content']['slides'][number];
@@ -14,6 +15,7 @@ export type SlideConflict = {
     slideName: string;
     layer?: number;
     what: string;
+    values?: ConflictValues;
 };
 /** Which side a person chose for each conflict, by its key: main's or the experiment's. */
 export type MergeChoices = Record<string, 'main' | 'branch'>;
@@ -88,7 +90,7 @@ function mergeLayer(
     base: Stored | undefined,
     main: Stored,
     branch: Stored,
-    conflict: (what: string, field?: string) => void,
+    conflict: (what: string, field?: string, values?: ConflictValues) => void,
     choice: (field?: string) => 'main' | 'branch' | undefined
 ): Stored {
     const b = fields(base) ?? new Map<string, unknown>(),
@@ -113,7 +115,8 @@ function mergeLayer(
                     '’s ' +
                     label +
                     (separate ? ' (' + key.replace(/^config\./, '') + ')' : ''),
-                field
+                field,
+                conflictValues(b.get(key), m.get(key), x.get(key))
             );
         }
         const value = (side === 'branch' ? x : m).get(key);
@@ -132,7 +135,7 @@ function mergeLayers(
     base: Stored[],
     main: Stored[],
     branch: Stored[],
-    conflict: (what: string, layer?: number, part?: string) => void,
+    conflict: (what: string, layer?: number, part?: string, values?: ConflictValues) => void,
     choice: (layer: number, field?: string) => 'main' | 'branch' | undefined
 ) {
     const id = (layer: Stored) => Number(layer.numericId);
@@ -152,7 +155,9 @@ function mergeLayers(
                 else if (!choice(key))
                     conflict(
                         `the ${layerName(mine)}: removed on one side, changed on the other`,
-                        key
+                        key,
+                        undefined,
+                        conflictValues(layerName(original), layerName(mine), undefined)
                     );
             }
             continue;
@@ -167,7 +172,8 @@ function mergeLayers(
                 original,
                 mine,
                 theirs,
-                (what, field) => conflict(what, key, field ? layerPart(key, field) : undefined),
+                (what, field, values) =>
+                    conflict(what, key, field ? layerPart(key, field) : undefined, values),
                 (field) => choice(key, field)
             )
         );
@@ -185,7 +191,9 @@ function mergeLayers(
             else if (!choice(key))
                 conflict(
                     `the ${layerName(theirs)}: removed on one side, changed on the other`,
-                    key
+                    key,
+                    undefined,
+                    conflictValues(layerName(original), undefined, layerName(theirs))
                 );
         }
     }
@@ -233,12 +241,13 @@ export function mergeSlides(
             theirs = x.get(id),
             original = b.get(id);
         const keyOf = (part?: string) => id + (part ? '/' + part : '');
-        const conflict = (what: string, layer?: number, part?: string) =>
+        const conflict = (what: string, layer?: number, part?: string, values?: ConflictValues) =>
             conflicts.push({
                 key: keyOf(part ?? (layer !== undefined ? 'layer/' + layer : undefined)),
                 slide: id,
                 slideName: names.get(id) ?? 'A slide',
                 what,
+                values,
                 ...(layer !== undefined ? { layer } : {})
             });
         const chosen = <T>(part: string | undefined, onMain: T, onBranch: T) => {
@@ -251,7 +260,13 @@ export function mergeSlides(
             if (!original) merged.set(id, kept);
             else if (!same(content(original), content(kept))) {
                 const choice = chosen(undefined, mine, theirs);
-                if (!choice) conflict('the slide: deleted on one side, changed on the other');
+                if (!choice)
+                    conflict(
+                        'the slide: deleted on one side, changed on the other',
+                        undefined,
+                        undefined,
+                        conflictValues(original.name, mine?.name, theirs?.name)
+                    );
                 else if (choice.value) merged.set(id, choice.value);
             }
             continue;
@@ -277,7 +292,7 @@ export function mergeSlides(
                 const part = 'background/' + field;
                 const result = picked(part, base, a, b);
                 if ('value' in result) return result.value;
-                conflict(label, undefined, part);
+                conflict(label, undefined, part, conflictValues(base, a, b));
                 return a;
             };
             const params = new Map<string, string | boolean | number>();
@@ -312,8 +327,20 @@ export function mergeSlides(
                 }
             };
         }
-        if ('conflict' in name) conflict('its name', undefined, 'name');
-        if ('conflict' in program) conflict('its background', undefined, 'background');
+        if ('conflict' in name)
+            conflict(
+                'its name',
+                undefined,
+                'name',
+                conflictValues(original?.name, mine.name, theirs.name)
+            );
+        if ('conflict' in program)
+            conflict(
+                'its background',
+                undefined,
+                'background',
+                conflictValues(before, left, right)
+            );
         merged.set(id, {
             ...mine,
             name: 'value' in name ? name.value : mine.name,

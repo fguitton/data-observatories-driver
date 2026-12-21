@@ -188,6 +188,17 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
             await expect(history(to)).toBeVisible();
         };
+        // An unrelated Git history cannot implicitly adopt whichever draft is on main.
+        const firstVersion = page.getByRole('button', { name: 'Save the first version of main' });
+        await expect(firstVersion).toBeVisible();
+        await firstVersion.click();
+        const choose = page.getByRole('button', { name: 'Use these slides and settings' });
+        await expect(choose).toBeEnabled();
+        await choose.click();
+        await expect(
+            history('feat/chart').getByText('Open in Edit', { exact: true })
+        ).toBeVisible();
+        expect((await tree()).commit).toBe(sha);
         await rename('feat/chart', 'feat/review');
         await more('feat/review').click();
         await page.getByRole('menuitem', { name: 'Archive…' }).click();
@@ -238,7 +249,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             }
         });
         expect(settings.ok(), await settings.text()).toBe(true);
-        // Open in Edit on the paired branch: its slides start from main's working copy.
+        // Open the saved slides chosen for the experiment above.
         await page.goto('/quarry/editor/' + project + '?branch=' + key);
         await page.waitForURL('**/editor/*/*/**');
         const head = page.url().split('/editor/')[1].split('/')[1];
