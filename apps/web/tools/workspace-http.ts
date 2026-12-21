@@ -518,6 +518,38 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
     ).tree;
     await command('pull', '--ff-only');
     assert.equal(await command('rev-parse', 'HEAD'), saved.commit);
+    const historyPath = 'version-history?branch=' + named.key + '&limit=1';
+    const previousPage = await request(historyPath);
+    for (const message of ['First local commit', 'Second local commit']) {
+        await command(
+            '-c',
+            'user.email=test@example.test',
+            '-c',
+            'user.name=Fixture',
+            'commit',
+            '--allow-empty',
+            '-m',
+            message
+        );
+    }
+    await command('push', 'origin', 'feat/chart');
+    const nextPage = await request(historyPath);
+    const nextTip = nextPage.items[0];
+    assert.equal(nextTip.kind, 'push');
+    assert.equal(nextTip.source, await command('rev-parse', 'HEAD'));
+    assert.equal(nextTip.number, previousPage.items[0].number + 1);
+    assert.equal(nextTip.ancestry[0].number, previousPage.items[0].number);
+    assert.equal(nextPage.draft.source, nextTip.source);
+    assert.equal(
+        (await request(historyPath + '&before=' + nextPage.before)).items[0].number,
+        previousPage.items[0].number
+    );
+    const figures = await request(
+        'version-preview?version=' + nextTip.number + '&format=' + encodeURIComponent(stage)
+    );
+    assert.match(figures.previews[0].image, /^data:image\/webp;base64,/);
+    assert.equal(figures.previews[0].name, 'Clock');
+    assert.deepEqual(figures.changes, { added: 0, removed: 0, edited: 0 });
     assert.equal((await request('settings')).value.schedules.refresh, 60);
     const original = await repo.head();
     const restored = await forkSource(repo, 'experiment/globe', {
@@ -752,6 +784,14 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
             // Main has no experiment chip (decision 109): experiments start from Versions.
             await branchPage.locator('button[data-node="elements/Clock.tsx"]').waitFor();
             assert.equal(await branches.count(), 0);
+            const historyURL = new URL('versions', codeUrl);
+            historyURL.searchParams.set('branch', named.key);
+            await branchPage.goto(historyURL.href);
+            await branchPage
+                .getByRole('button', { name: 'Slides and code changes' })
+                .first()
+                .click();
+            await branchPage.getByRole('img', { name: 'Layout of Clock' }).first().waitFor();
             await branchPage.goto(new URL('versions', codeUrl).href);
             await branchPage.getByRole('button', { name: 'New experiment' }).click();
             const dialog = branchPage.getByRole('dialog', { name: 'New experiment' });

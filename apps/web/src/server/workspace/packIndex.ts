@@ -86,27 +86,40 @@ function create(git: Command, repo: Repository, dir: string) {
         }
         loaded.add(key);
     }
-    async function load(head: Pick<Head, 'commit' | 'pack'>) {
-        const key = head.pack;
-        if (indexes.has(key)) return;
-        const raw = await repo.read(key);
-        const index = decodePackIndex(raw);
-        if (!index) {
-            await loadPart(key, raw);
-            indexes.set(key, [{ tip: head.commit, parts: [key], depth: 1, size: raw.length }]);
-            return;
-        }
-        const required = [...new Set(index.segments.flatMap((s) => s.parts))].filter(
-            (k) => !loaded.has(k)
+    type PackHead = Pick<Head, 'commit' | 'pack'>;
+    const load = (head: PackHead) => loadMany([head]);
+    // Load refs in bounded windows. Every ref can share pack parts with any other.
+    // Only reads overlap, so Git and cleanup never race writes to the same directory.
+    async function loadMany(heads: PackHead[]) {
+        const pending = new Map(
+            heads.filter((h) => !indexes.has(h.pack)).map((h) => [h.pack, h.commit])
         );
-        // Read ahead in small windows on remote object stores. Verify and materialize parts
-        // in order. Never leave writes racing request-directory cleanup on failure.
-        for (let i = 0; i < required.length; i += 4) {
-            const keys = required.slice(i, i + 4);
-            const data = await Promise.all(keys.map((key) => repo.read(key)));
-            for (const [j, key] of keys.entries()) await loadPart(key, data[j]!);
+        const keys = [...pending.keys()];
+        for (let i = 0; i < keys.length; i += 4) {
+            const batch = keys.slice(i, i + 4);
+            const bytes = await Promise.all(batch.map((key) => repo.read(key)));
+            const required = new Set<string>();
+            for (const [j, key] of batch.entries()) {
+                const data = bytes[j]!;
+                const index = decodePackIndex(data);
+                if (!index) {
+                    await loadPart(key, data);
+                    indexes.set(key, [
+                        { tip: pending.get(key)!, parts: [key], depth: 1, size: data.length }
+                    ]);
+                } else {
+                    indexes.set(key, index.segments);
+                    for (const segment of index.segments)
+                        for (const k of segment.parts) required.add(k);
+                }
+            }
+            const parts = [...required].filter((k) => !loaded.has(k));
+            for (let offset = 0; offset < parts.length; offset += 4) {
+                const chunk = parts.slice(offset, offset + 4);
+                const data = await Promise.all(chunk.map((k) => repo.read(k)));
+                for (const [j, k] of chunk.entries()) await loadPart(k, data[j]!);
+            }
         }
-        indexes.set(key, index.segments);
     }
     async function save(tip: string, base?: Pick<Head, 'pack' | 'commit'>) {
         if (!oid.test(tip)) throw new WorkspaceError('Invalid Git commit');
@@ -143,5 +156,5 @@ function create(git: Command, repo: Repository, dir: string) {
             'index'
         );
     }
-    return { load, save };
+    return { load, loadMany, save };
 }

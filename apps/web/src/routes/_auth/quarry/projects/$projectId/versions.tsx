@@ -56,6 +56,7 @@ import {
     useStudioFormat
 } from '~/components/StudioShell';
 import { VersionComparison } from '~/components/VersionComparison';
+import { VersionFigures } from '~/components/VersionFigures';
 import { WorkspaceActivity } from '~/components/WorkspaceActivity';
 import { WorkspaceGit } from '~/components/WorkspaceGit';
 import {
@@ -709,6 +710,7 @@ function BranchHistory({
     const [archiving, setArchiving] = useState(false);
     const [merging, setMerging] = useState(false);
     const [all, setAll] = useState(false);
+    const [showGit, setShowGit] = useState(false);
     const tree = useQuery({
         queryKey: ['workspace-tree', id],
         queryFn: () => workspace<Tree>(id, 'tree'),
@@ -718,7 +720,7 @@ function BranchHistory({
     const code = useQuery({
         queryKey: ['workspace-history', id, tree.data?.version],
         queryFn: () => workspace<string[]>(id, 'history'),
-        enabled: editor && !!tree.data?.commit,
+        enabled: editor && showGit && !!tree.data?.commit,
         retry: false
     });
     const changeRef = useMutation({
@@ -757,7 +759,10 @@ function BranchHistory({
         },
         onError: (e) => toast.error(e.message)
     });
-    const shown = all ? versions : versions.slice(0, 8);
+    const ordered = [...versions].sort(
+        (a, b) => Number(b.working) - Number(a.working) || (b.number ?? 0) - (a.number ?? 0)
+    );
+    const shown = all ? ordered : ordered.slice(0, 8);
     return (
         <section aria-labelledby="branch-history">
             <SectionHead
@@ -849,7 +854,11 @@ function BranchHistory({
                     <DateDisplay value={branch.archiveTime} fallback="" />
                 </p>
             )}
-            {branch.reopenedFrom && <p>Reopened from main at version {branch.reopenedFrom}</p>}
+            {branch.reopenedFrom ? (
+                <p>Reopened from main at version {branch.reopenedFrom}</p>
+            ) : branch.startedFrom ? (
+                <p>Started from version {branch.startedFrom}</p>
+            ) : null}
             {branch.description && <p>{branch.description}</p>}
             {branch.creator && <p className="text-sm text-text-2">Started by {branch.creator}</p>}
             {branch.needsBase && !branch.archived && editor ? (
@@ -887,7 +896,7 @@ function BranchHistory({
                                         'mt-1.5 size-2.5 border-2',
                                         v.working
                                             ? 'rounded-full border-text-2 bg-bg'
-                                            : v.pinnedBuild
+                                            : v.paired?.git
                                               ? 'border-text bg-text'
                                               : 'rounded-full border-text bg-text'
                                     )}
@@ -909,7 +918,31 @@ function BranchHistory({
                                     {v.legacyNumber &&
                                         v.legacyNumber !== v.number &&
                                         ' · Formerly version ' + v.legacyNumber + ' in this format'}
-                                    {v.pinnedBuild && <>{' · includes code'}</>}
+                                    {v.releaseNumber && <> · Release {v.releaseNumber}</>}
+                                    {v.paired?.source && (
+                                        <span title={v.paired.source}>
+                                            {' '}
+                                            ·{' '}
+                                            {v.paired.kind === 'push'
+                                                ? 'Pushed'
+                                                : v.paired.git
+                                                  ? 'Code'
+                                                  : 'Same code'}{' '}
+                                            <code>{shortCommit(v.paired.source)}</code>
+                                        </span>
+                                    )}
+                                    {v.paired?.parents?.some(Boolean) && (
+                                        <>
+                                            {' '}
+                                            · {v.paired.kind === 'merge'
+                                                ? 'Merged'
+                                                : 'Based on'}{' '}
+                                            {v.paired.parents
+                                                .map((n) => (n ? 'v' + n : 'unknown'))
+                                                .join(' + ')}
+                                        </>
+                                    )}
+                                    {v.build?.status === 'pending' && <> · Build pending</>}
                                     {!v.working &&
                                         !v.pinnedBuild &&
                                         (!v.versionId || v.sourceNotRecorded) &&
@@ -924,6 +957,13 @@ function BranchHistory({
                                         <span className="text-err">{' · didn’t build'}</span>
                                     )}
                                 </span>
+                                {editor && v.number && (
+                                    <VersionFigures
+                                        project={projectId}
+                                        version={v.number}
+                                        format={stageId}
+                                    />
+                                )}
                             </span>
                             <span className="flex items-center gap-1">
                                 {!v.working && (
@@ -966,17 +1006,17 @@ function BranchHistory({
                 <p className="mt-2 flex flex-wrap gap-x-5 text-text-2">
                     <span className="inline-flex items-center gap-1.5">
                         <span aria-hidden className="size-2.5 bg-text" />
-                        Version that includes code
+                        Git commit
                     </span>
                     <span className="inline-flex items-center gap-1.5">
                         <span aria-hidden className="size-2.5 rounded-full bg-text" />
-                        Slides only
+                        Visual or settings change
                     </span>
                 </p>
             )}
             {editor && (
                 <div className="mt-8 flex flex-col gap-3">
-                    <h3 className="font-semibold">Code</h3>
+                    <h3 className="font-semibold">Source</h3>
                     {tree.isError ? (
                         <ErrorNotice
                             title="Couldn’t load the code history. Your code is safe. Try again shortly."
@@ -996,7 +1036,15 @@ function BranchHistory({
                                 {tree.data.dirty ? ' · there are unsaved code changes' : ''}
                                 {tree.data.lastPush && <> · last push by {tree.data.lastPush.by}</>}
                             </p>
-                            {code.data?.length ? (
+                            <button
+                                type="button"
+                                aria-expanded={showGit}
+                                className="text-link w-fit"
+                                onClick={() => setShowGit(!showGit)}
+                            >
+                                {showGit ? 'Hide Git commits' : 'Show individual Git commits'}
+                            </button>
+                            {showGit && code.data?.length ? (
                                 <ol className="flex flex-col divide-y divide-line font-mono text-text-2">
                                     {code.data.slice(0, 10).map((line) => {
                                         const { commit, subject } = codeVersion(line);

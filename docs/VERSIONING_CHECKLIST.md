@@ -5,8 +5,8 @@ Starting point [dc8b65bc](https://github.com/dsi-icl/vizzy-studio/pull/201). A c
 ## Approved constraints
 
 - Studio saves an entire project version. Formats release independently. Settings travel with content, secrets and permissions do not.
-- Keep source in Git and visual history in MongoDB. Multiple slide versions can share the same Git commit. An ordinary push alone does not save a presentation version.
-- Protect main from direct Git pushes while preserving authorised Studio edits and merges. Resolve ambiguous ancestry explicitly.
+- Keep source in Git and visual history in MongoDB. Multiple slide versions can share the same Git commit. One ordinary Git push saves one presentation version for its final tip. Visual saves never create Git commits on their own.
+- Protect main from direct Git pushes while preserving authorised Studio edits and merges. Keep the exact Studio fork base. Git-only branches use the latest saved version at the nearest matching commit.
 - Collaborators share one review of precise inputs. No stale resolution, archive or merge should silently take newer work.
 - Preserve historical identities and unknown provenance. A human publisher can release an eligible experiment. Withdrawal follows decision 121.
 - Keep PR #201 in draft until physical qualification.
@@ -22,7 +22,7 @@ Starting point [dc8b65bc](https://github.com/dsi-icl/vizzy-studio/pull/201). A c
 - [x] **VER-07** Save version holds the working copies in stable order and checks source and settings revisions inside the snapshot transaction. Save and merge tests cover races and failure rollback.
 - [x] **VER-08** Prepared Git data, conditional ref writes and per-version activity share the publication transaction for the reference change. Rejected writes leave unreachable Git allocations for controlled reclamation. General media retention remains separate.
 - [x] **VER-09** Studio author identity, stable no-reply address and version trailer are covered by the Git tests. Existing commits remain unchanged.
-- [x] **VER-10** A Git push leaves the source ahead until it is paired by a save. Settings-only changes are also represented independently of Git. See branchState and latestSources.
+- [x] **VER-10** The Git tip and latest saved source are compared separately. A push records the tip immediately except when provenance or a visual merge needs review. Settings-only changes also remain visible.
 - [x] **VER-11** Slides, Source and Split invoke the project save. No manual stage_save path remains. Saving is separate from publication.
 - [x] **VER-12** Validation at save and merge records the outcome. Publication checks the immutable candidate and its dependencies again. Pending builds can be retried during review.
 - [x] **VER-13** Two independent MongoDB clients saving one draft produce one version. Later changes stay in the draft. Unchanged saves report who saved the version when known.
@@ -34,18 +34,18 @@ Starting point [dc8b65bc](https://github.com/dsi-icl/vizzy-studio/pull/201). A c
 - [x] **VER-19** The server protects main, supports explicit import into an empty project and gives Studio merge instructions. Tested in the Linux application rehearsal and focused Git tests.
 - [x] **VER-20** The dialog lists recent editors on both branches and explains persisted checkpoints. Merge saves edits across formats before resolving choices. Tests cover aborts, shared conflicts, changed drafts, transaction rollback and preserved bindings.
 - [x] **VER-21** Slide merge tests exercise separate field choices, program parameters, cues, restart and replacement conflicts, additions and deletions.
-- [x] **VER-22** The merge review exposes conflicting values, deletion and manual choices. Independent text hunks and resulting values are tested. Image capture is deferred with VER-29.
+- [x] **VER-22** The merge review exposes conflicting values, deletion and manual choices. Independent text hunks and resulting values are tested. VER-29 supplies layout previews.
 - [x] **VER-23** Manual conflict resolution and independent Git hunks are validated before committing. Covered by merge and shared review tests.
 - [x] **VER-24** Version schema 2 preserves settings inline. Settings plans merge schedules, services, bindings and library keys. Save and merge tests cover races and conflicts.
 - [x] **VER-25** Shared review choices use an input fingerprint and compare-and-swap. The transaction records completion. Competing decisions and completion are exercised by mergeIntoMain.test.ts.
 - — **VER-26** Withdrawn at baseline. Restoring a version over the draft was withdrawn. Keep branching from historical versions.
-- — **VER-27** Deferred at baseline. The handoff defers a unified timeline. Keep Git and visual history linked by exact IDs even if presented separately.
+- [x] **VER-27** Paired timeline. Branch-scoped draft, version ancestry, source SHA, author, release and build markers. Load first-parent changes on demand. Individual Git commits remain available as detail.
 - [x] **VER-28** The Versions comparison shows slide, file and settings differences with a merge preview. It uses the selected immutable numbers and preserves project and format scope.
-- — **VER-29** Deferred until decision 13b. History uses structured comparisons without stored slide images.
+- [x] **VER-29** Cached layout thumbnails for history and comparison, generated after save and on demand. These represent geometry and text. Media and programmable content use labels. Full rendered wall captures remain part of the separate Gallery capture work.
 - [x] **VER-30** Paged project comparisons and release history use summaries. The per-format list still reads all row metadata, but slide content stays on the server until selected. See the scale rehearsal below.
-- — **VER-31** Deferred at baseline. An ordinary push changes the committed code. Save version pairs it later. Some pushed merges create a merge version. Keep automatic versions per push deferred as recorded in the handoff.
+- [x] **VER-31** One automatic project version for a normal push, even with multiple commits. The ref and snapshots share a transaction. A verified merge saves once. Unsafe visual merges, unpaired legacy slides and missing bases stay explicitly unpaired.
 - [x] **VER-32** Git ref refusals return direct advice and log an attributed refusal. Local development shows a bounded personal message for one day. Tests isolate the response by project, actor and age and omit token details.
-- [x] **VER-33** Editor roles are rechecked with personal token access. Renewal, scope and revocation remain separate from publishing. Token use is attributed. A push by itself does not make a publishable version under the approved policy.
+- [x] **VER-33** Token access is rechecked and attributed separately from publish rights. A push can create a version. It cannot publish it.
 - [x] **VER-34** The local SDK command and Vite simulator use the Studio browser channel with explicit slide sharing. A two-screen browser test checks real cue navigation. No application token is passed to the local server.
 - [x] **VER-35** The authorised presentation endpoint and SDK development command supply real slide data, navigation and resolved media outside Git. Two-screen browser rehearsal covers controller navigation. Local preview renders program views, with Studio responsible for the visual canvas.
 - [x] **VER-36** Format snapshots retain permanent release numbers. Project versions link source, settings and branch. Release pins and the publication journal preserve earlier choices without inventing missing history.
@@ -68,13 +68,13 @@ Starting point [dc8b65bc](https://github.com/dsi-icl/vizzy-studio/pull/201). A c
 - [x] **VER-53** Focused regressions cover parallel clients, stale inputs, Git pushes, history, restore and publication. Browser and gateway checks complement them. Physical wall qualification is outstanding.
 - [x] **VER-54** Upgrade repairs implicit stage IDs and duplicate drafts before enabling uniqueness. Retain legacy snapshot fields and the branch join key for historical reads and recovery. Destructive field removal remains gated on compatibility.
 - — **VER-55** Withdrawn at baseline. Presentation content in the Git tree was withdrawn. Keep authoritative slides in MongoDB and large media outside Git.
-- [x] **VER-56** Git-created experiments infer a starting version only when unambiguous. Studio requires a choice otherwise. Push and workspace HTTP tests cover overlapping commits and competing choices.
+- [x] **VER-56** Studio forks keep their exact visual bases. Git-only branch creation takes the latest saved version at the nearest matching commit. Missing history still requires a choice.
 - [x] **VER-57** Approved first-clone starter and explicit import supersede the empty initial Git commit. Pure visual saves use explicit no-code status.
 - [x] **VER-58** Starting from a historical snapshot reuses a matching automatic experiment for its creator. The idle sweeper protects modified, reviewed and active branches. See releaseNumbers and fork tests.
 - [x] **VER-59** A release can start a named fix experiment. Version warnings follow actual ancestry including second parents. Branch state labels the common release as a starting point.
 - [x] **VER-60** The push path preserves both drafts, validates the combined result and only archives the exact merged source. Tests cover stale destination and source, missing programs and conflicts.
 - [x] **VER-61** No promote or destructive restore action remains. Branch creation pairs source and visual drafts. Compatibility routes still used by clients remain.
-- [x] **VER-62** Archived push requires an authorised user, fast-forward history, a unique saved base and no unaccounted draft. Reopen tests include a shared code commit and newer slide edits.
+- [x] **VER-62** Authorised fast-forward reopen requires a clean archive. Rebase on the latest saved main version at the common commit. Tests cover shared SHAs and dirty drafts.
 - [x] **VER-63** Publication, rollback and restoration preserve per-format release numbers. Release history and Gallery feed tests cover independent format pointers and visibility.
 - [x] **VER-64** Withdrawal review targets one format. Matching Gallery bindings are ended with revision guards and signage is notified. Rollback keeps current sessions. Bindings and stop records commit with withdrawal. A delayed launch must recheck publication.
 
@@ -176,3 +176,10 @@ Focused tests exercise a pair of writers racing to share and complete the same r
 - Sixteen focused checks covered Studio links, versions and publication impact. Twelve MongoDB cases covered competing clients, history projection, merge rollback, archive attribution, reopening and Git retention. The Git audit assertions verify the event in both directions.
 - Seven focused bus checks covered restart, handback, relaunch and withdrawal on a replica set. Injecting a stop audit failure rolls back the binding and pointer. The test also covers a late launch, another format, a live session and a different project.
 - A per-format timeline still transfers metadata for the complete graph. Only draft and parent pairs are compared in batches. Publication preview fetches the selected saved snapshot separately.
+
+## Paired history and storage follow-up
+
+- VER-27, VER-31 and VER-56. Two Studio forks from different visual versions of one Git commit both received the same two-commit push. Each retained its own parent, immutable slides and later draft edits. A separate test reopened an archived branch using the latest saved visual version at the shared commit.
+- VER-29. History and comparison use the same authorised, project-scoped preview cache. Historical rows need no offline migration. No code or external URL executes during layout rendering.
+- VER-50. Run `bun --no-env-file --conditions=production apps/web/tools/version-scale.ts --s3` with the five VIZZY_S3 connection variables for a disposable test bucket. The fixture uses a random prefix and deletes its test keys in a finally block. The in-memory default stays offline.
+- On Windows with a disposable SeaweedFS 4.58 endpoint, 100 revisions and 30 branches, read-ahead in groups of four reduced clone/fetch times at 0, 10 and 30 ms added per storage operation from 1438/1042, 2267/1824 and 3686/3035 ms to 1010/864, 1279/1162 and 1706/1302 ms. One run per condition. The client uses 70 object reads. This measures Git pack delivery to a local client with simulated delay. Real inter-host throughput, replication, jitter, competing users and physical display playback still need qualification.

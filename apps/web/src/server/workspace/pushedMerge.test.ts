@@ -13,6 +13,7 @@ import { commitFiles, createSourceBranch, gitHttp, gitIdentity, projectPushPolic
 import type { MergeDeps } from './mergeIntoMain';
 import { readPackParts } from './packIndex';
 import { landPush } from './pushedMerge';
+import { pairPush } from './pushVersion';
 import { reopenExperiment } from './reopen';
 import { saveVersion } from './saveVersion';
 import { repository, type Head } from './store';
@@ -168,17 +169,18 @@ async function setUp(db: Db) {
     await code(main, 'a\n');
     const v1 = await save(mainHead.id, 'Start');
     /** An experiment as Studio makes one, from `from`'s code and main's first version. */
-    async function experiment(name: string, from: Head) {
+    async function experiment(name: string, from: Head, snapshot = v1) {
+        const base = (await commits.findById(snapshot))!;
         const created = await createSourceBranch(main, from, name);
         const key = created._id.slice(25);
         const { commit } = await commits.insertBranchWorkingCopy({
             workspaceBranch: key,
             projectId: project,
             stageId: 'wide',
-            parentId: v1,
+            parentId: snapshot,
             authorEmail: 'editor@example.test',
             message: 'HEAD',
-            content: { slides: start },
+            content: base.content,
             isAutoSave: false,
             isMutableHead: true
         });
@@ -212,6 +214,9 @@ async function setUp(db: Db) {
             'git-receive-pack',
             {
                 by: 'dev@example.test',
+                pair: async (head, session) => {
+                    await pairPush({ commits, versions }, info, head, session);
+                },
                 reopen: async (ref, archived, common, patch) =>
                     reopenExperiment(
                         { commits, versions, workspace: ws },
@@ -476,11 +481,24 @@ test.skipIf(!uri)(
                 commit: merge,
                 version: mainCode.version + 1
             });
-            expect((await t.commits.findById(t.mainHead))!).toMatchObject({
+            const latest = await t.versions.latest(t.info.id, '');
+            expect(latest).toMatchObject({
+                kind: 'push',
+                git: true,
+                sourceCommit: merge,
+                authorEmail: 'dev@example.test',
+                build: { status: 'pending' }
+            });
+            const snapshot = latest!.snapshots[0]!.commitId;
+            expect(await t.commits.findById(snapshot)).toMatchObject({
                 parentId: before.parentId,
                 content: before.content
             });
-            expect(await t.branchVersions('')).toBe(versions);
+            expect(await t.commits.findById(t.mainHead)).toMatchObject({
+                parentId: snapshot,
+                content: before.content
+            });
+            expect(await t.branchVersions('')).toBe(versions + 1);
             expect((await a.repo.head()).gitHidden).toBeFalsy();
             expect(t.audits).toEqual([]);
         })
@@ -646,7 +664,7 @@ test.skipIf(!uri)('only one editor can resolve the shared starting version (VER-
     })
 );
 
-for (const condition of ['clean', 'draft', 'ambiguous'] as const)
+for (const condition of ['clean', 'draft', 'shared SHA'] as const)
     test.skipIf(!uri)(
         'pushing an archived branch with a ' + condition + ' base preserves history (VER-62)',
         async () =>
@@ -656,7 +674,7 @@ for (const condition of ['clean', 'draft', 'ambiguous'] as const)
                 const name = 'test/reopen';
                 const a = await t.experiment(name, main);
                 if (condition === 'draft') await t.edit(a.head, moved({ cy: 12 }));
-                if (condition === 'ambiguous') {
+                if (condition === 'shared SHA') {
                     await t.edit(t.mainHead, moved({ cy: 8 }));
                     await t.save(t.mainHead, 'Another slide version at the same SHA');
                 }
@@ -668,11 +686,11 @@ for (const condition of ['clean', 'draft', 'ambiguous'] as const)
                 const next = t.clone.commit(main.commit);
                 const status = await t.push(name, '0'.repeat(40), next, true);
                 const result = await a.repo.head();
-                if (condition === 'clean') {
+                if (condition !== 'draft') {
                     expect(status).toContain('ok refs/heads/' + name);
                     expect(result.gitHidden).toBe(false);
                     expect(result.commit).toBe(next);
-                    expect(result.reopened?.number).toBe(1);
+                    expect(result.reopened?.number).toBe(condition === 'shared SHA' ? 2 : 1);
                     expect(t.audits.at(-1)?.event).toBe('BRANCH_REOPENED');
                 } else {
                     expect(status).toContain('ng refs/heads/' + name);
@@ -681,9 +699,53 @@ for (const condition of ['clean', 'draft', 'ambiguous'] as const)
                     expect(t.audits).toHaveLength(0);
                 }
                 const row = await t.commits.findById(a.head);
-                expect(row?.parentId).toBe(t.v1);
+                expect(row?.parentId).toBe(
+                    condition === 'shared SHA'
+                        ? (await t.commits.findById(t.mainHead))?.parentId
+                        : t.v1
+                );
                 expect(row?.content.slides).toEqual(
-                    condition === 'draft' ? moved({ cy: 12 }) : start
+                    condition === 'draft'
+                        ? moved({ cy: 12 })
+                        : condition === 'shared SHA'
+                          ? moved({ cy: 8 })
+                          : start
                 );
             })
     );
+
+test.skipIf(!uri)(
+    'a tip push on each of two Studio forks retains the chosen visual version at the same Git commit',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            const code = await t.main.head();
+            await t.edit(t.mainHead, moved({ cy: 40 }));
+            const v2 = await t.save(t.mainHead, 'Only the slides moved');
+            const a = await t.experiment('studio/v1', code, t.v1);
+            const b = await t.experiment('studio/v2', code, v2);
+            await t.clone.fetch(t.main, code);
+            const tip = t.clone.commit(t.clone.commit(code.commit));
+            for (const [experiment, base, name, slides] of [
+                [a, t.v1, 'studio/v1', start],
+                [b, v2, 'studio/v2', moved({ cy: 40 })]
+            ] as const) {
+                expect(await t.push(name, code.commit, tip, true)).toContain(
+                    'ok refs/heads/' + name
+                );
+                expect(await t.branchVersions(experiment.key)).toBe(1);
+                const version = (await t.versions.latest(t.info.id, experiment.key))!;
+                expect(version).toMatchObject({
+                    sourceCommit: tip,
+                    kind: 'push',
+                    parents: [(await t.commits.findById(base))!.versionId]
+                });
+                await t.edit(experiment.head, moved({ cx: 88 }));
+                const copy = (await t.commits.findById(version.snapshots[0]!.commitId))!;
+                expect(copy.parentId).toBe(base);
+                expect(copy.content.slides).toEqual(slides);
+            }
+            expect((await t.main.head()).commit).toBe(code.commit);
+            expect((await t.commits.findById(t.mainHead))?.parentId).toBe(v2);
+        })
+);

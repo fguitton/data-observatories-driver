@@ -311,6 +311,7 @@ export async function landPush(
             }
         );
         const { prepared, ...result } = landed;
+        deps.scheduleFigures?.(versionId);
         for (const p of prepared) for (const delta of p.deltas) deps.relay(delta);
         await deps
             .announce({

@@ -151,7 +151,7 @@ export async function experimentSeed(project: Project, version: Version | null, 
     };
 }
 
-/** Git proves code ancestry only. A shared SHA cannot identify a particular slide edit. */
+/** Git proves code ancestry only. Multiple visual versions between commits resolve to the latest saved one. */
 export async function planGitExperiment(project: Project, by: string, history: string[]) {
     const origin = { via: 'git' as const, by, at: Date.now() };
     const projectId = project.id;
@@ -159,7 +159,7 @@ export async function planGitExperiment(project: Project, by: string, history: s
     const saved = new Set(matches.map((v) => v.sourceCommit));
     const nearest = history.find((commit) => saved.has(commit));
     const likely = matches.filter((v) => v.sourceCommit === nearest);
-    const version = likely.length === 1 ? await dbCol.versions.findById(likely[0]!.id) : null;
+    const version = likely.length ? await dbCol.versions.findById(likely[0]!.id) : null;
     if (
         !version &&
         (matches.length ||

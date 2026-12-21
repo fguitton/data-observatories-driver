@@ -506,6 +506,7 @@ export function gitHttp(
             common: string,
             patch: Pick<Head, 'commit' | 'pack' | 'files' | 'lastPush'>
         ) => Promise<Head>;
+        pair?: (head: Head, session: ClientSession) => Promise<void>;
         prepareBranch?: (history: string[]) => Promise<{
             origin: NonNullable<Head['origin']>;
             initialize?: Parameters<Repository['createNamed']>[2];
@@ -528,9 +529,10 @@ export function gitHttp(
         // The project URL exposes committed refs only. A scoped repository is used only by the internal smoke harness.
         const others = repo.branch ? [] : (await repo.refs()).filter((row) => row.key);
         const updates: string[] = [];
+        await packs(git).loadMany(others.filter((row) => row.commit && !row.gitHidden));
         for (const row of others) {
             if (!row.commit || row.gitHidden) continue;
-            await packs(git).load(row);
+
             if (!/^[a-f0-9]{40}$/.test(row.commit) || /[\s\0]/.test(row.name))
                 throw new WorkspaceError('Invalid Git reference');
             updates.push('update refs/heads/' + row.name + ' ' + row.commit + '\n');
@@ -699,7 +701,10 @@ export function gitHttp(
                 written = await repo.createNamed(
                     name,
                     { commit: tip, pack, files, lastPush, origin: plan?.origin },
-                    plan?.initialize
+                    async (key, session, head) => {
+                        await plan?.initialize?.(key, session, head);
+                        await push?.pair?.(head, session);
+                    }
                 );
             }
             // Development tools push without a person: no activity, and no slides follow.
@@ -723,8 +728,8 @@ export function gitHttp(
                     candidate: { ...current, ...patch, version: current.version + 1 },
                     joined:
                         change.old === zero ? [] : await joinedBranches(git, change.old, tip, open),
-                    write: (session, slides) =>
-                        target.stage(
+                    write: async (session, slides) => {
+                        const next = await target.stage(
                             current,
                             {
                                 ...patch,
@@ -736,7 +741,10 @@ export function gitHttp(
                                 by: push.by,
                                 initialize: !current.version && !repo.branch && !existing
                             }
-                        )
+                        );
+                        if (!slides) await push.pair?.(next, session);
+                        return next;
+                    }
                 });
             }
             push?.changed(written);
@@ -1065,7 +1073,8 @@ export async function compareSavedCode(
     repo: Repository,
     from: SavedCode,
     to: SavedCode,
-    path?: string
+    path?: string,
+    summaryOnly = false
 ) {
     if (path !== undefined) checkPath(path);
     const left = from.sourceCommit,
@@ -1129,7 +1138,7 @@ export async function compareSavedCode(
             };
         });
         const conflicts =
-            left && right
+            !summaryOnly && left && right
                 ? (
                       await git(
                           [

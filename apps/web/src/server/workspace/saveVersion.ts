@@ -347,8 +347,7 @@ export async function saveVersion(
                     });
             }
             const sourceCommit = commit?.commit ?? (code.commit || null);
-            // A push is not a version by itself (VER-31), but Save version saves the code as it is
-            // now: code pushed since the last version is saved with the current slides.
+            // Legacy and unresolved pushes can still be ahead of the last paired version.
             const versions = await deps.versions.findByIds(parents.map((p) => p.versionId!));
             if (parents.some((parent) => !versions.some((v) => matchesSnapshot(v, parent))))
                 throw new WorkspaceError(
@@ -467,6 +466,7 @@ export async function saveVersion(
     );
     if (!result) return null;
     const { slides, ...version } = result;
+    deps.scheduleFigures?.(version.id);
     if (!version.sourceCommit) return version;
     const resultBuild = await buildVersion(
         deps,

@@ -1,5 +1,8 @@
+/// <reference types="bun" />
 import assert from 'node:assert/strict';
-/** Bounded, offline comparison of Git storage changes. Uses real Git and an in-memory object store. */
+
+import { createObjectStore } from '../src/lib/assetStorage';
+/** Uses real Git. An explicit --s3 exercises a disposable object store in a unique prefix. */
 function fixture(i: number) {
     let state = i + 1;
     const bytes = Buffer.alloc(8192);
@@ -15,12 +18,22 @@ function fixture(i: number) {
 import { commitFiles, gitHttp, history, mergeSource } from '../src/server/workspace/git';
 import { digest, type Head, type Repository } from '../src/server/workspace/store';
 
+const s3 = process.argv.includes('--s3') ? createObjectStore(process.env) : null;
+if (process.argv.includes('--s3') && !s3)
+    throw Error('Set credentials for a disposable test bucket');
+const prefix = 'version-scale/' + crypto.randomUUID() + '/';
 const objects = new Map<string, Buffer>();
+let latency = 0;
+const sizesByKey = new Map<string, number>();
 const refs: Array<Head & { key: string; name: string }> = [];
 const put = async (data: Uint8Array) => {
     assert(data.length <= 10000000);
     const hash = digest(data);
-    objects.set(hash, Buffer.from(data));
+    if (s3) {
+        if (latency) await Bun.sleep(latency);
+        sizesByKey.set(hash, data.length);
+        await s3.put(prefix + hash, new Blob([Buffer.from(data)]));
+    } else objects.set(hash, Buffer.from(data));
     return hash;
 };
 let reads = 0;
@@ -29,7 +42,11 @@ const repo = {
     put,
     read: async (hash: string) => {
         reads++;
-        return objects.get(hash)!;
+        if (!s3) return objects.get(hash)!;
+        if (latency) await Bun.sleep(latency);
+        const bytes = Buffer.from(await (await s3.read(prefix + hash)).arrayBuffer());
+        assert.equal(digest(bytes), hash);
+        return bytes;
     },
     entry: async (path: string, text: string) => ({
         path,
@@ -64,33 +81,56 @@ async function transfer(have?: string) {
     assert(pack.includes(Buffer.from('PACK')));
     return pack.length;
 }
-const sizes = () => [...objects.values()].reduce((n, b) => n + b.length, 0);
+const sizes = () =>
+    s3
+        ? [...sizesByKey.values()].reduce((a, b) => a + b, 0)
+        : [...objects.values()].reduce((n, b) => n + b.length, 0);
 const measure = async (name: string, fn: () => Promise<unknown>) => {
     const start = performance.now();
     reads = 0;
     const value = await fn();
     console.log({
         name,
+        latency,
         ms: Math.round(performance.now() - start),
         reads,
         bytes: sizes(),
         result: value
     });
 };
-let previous = '';
-await measure('commit 100', async () => {
-    for (let i = 0; i < 100; i++) {
-        previous = main.commit;
-        main = await change(main, i);
+try {
+    let previous = '';
+    await measure('commit 100', async () => {
+        for (let i = 0; i < 100; i++) {
+            previous = main.commit;
+            main = await change(main, i);
+        }
+        return main.version;
+    });
+    await measure('branch 30', async () => {
+        for (let i = 0; i < 30; i++)
+            refs.push({ ...(await change(main, 100 + i)), key: 'b' + i, name: 'b' + i });
+        return refs.length;
+    });
+    for (const delay of s3 ? [0, 10, 30] : [0]) {
+        latency = delay;
+        await measure('clone', () => transfer());
+        await measure('fetch', () => transfer(previous));
+        await measure(
+            'merge',
+            async () => (await mergeSource(repo, refs[0]!, refs[1]!, 'Combine')).kind
+        );
+        await measure('history', async () => (await history(repo, main)).length);
     }
-    return main.version;
-});
-await measure('branch 30', async () => {
-    for (let i = 0; i < 30; i++)
-        refs.push({ ...(await change(main, 100 + i)), key: 'b' + i, name: 'b' + i });
-    return refs.length;
-});
-await measure('clone', () => transfer());
-await measure('fetch', () => transfer(previous));
-await measure('merge', async () => (await mergeSource(repo, refs[0]!, refs[1]!, 'Combine')).kind);
-await measure('history', async () => (await history(repo, main)).length);
+} finally {
+    if (s3) {
+        const failed: string[] = [];
+        for (const hash of sizesByKey.keys())
+            try {
+                await s3.remove(prefix + hash);
+            } catch {
+                failed.push(hash);
+            }
+        if (failed.length) throw Error('Check remaining test objects in ' + prefix);
+    }
+}

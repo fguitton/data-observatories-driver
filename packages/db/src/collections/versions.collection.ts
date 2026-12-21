@@ -100,6 +100,42 @@ export class VersionsCollection extends BaseCollection<VersionDocument> {
         return this.indexes;
     }
 
+    // Disposable derivatives, separate from immutable versions. Unavailable entries
+    // are rebuilt from the snapshots, so neither backup nor upgrade depends on this cache.
+    private previewIndex?: Promise<string>;
+    async derivative(project: string, key: string, generate: () => Promise<string>) {
+        const cache = this.database.collection<{
+            _id: string;
+            schema: 1;
+            value: string;
+            expires: Date;
+        }>('versionPreviewCache');
+        const _id = project + ':1:' + key;
+        this.previewIndex ??= cache
+            .createIndex({ expires: 1 }, { expireAfterSeconds: 0 }, {})
+            .catch((error) => {
+                this.previewIndex = undefined;
+                throw error;
+            });
+        await this.previewIndex;
+        const cached = await cache.findOne({ _id, schema: 1 });
+        if (cached) return cached.value;
+        const value = await generate();
+        if (value.length < 256000)
+            await cache.updateOne(
+                { _id },
+                {
+                    $setOnInsert: {
+                        schema: 1,
+                        value,
+                        expires: new Date(Date.now() + 30 * 86400000)
+                    }
+                },
+                { upsert: true }
+            );
+        return value;
+    }
+
     /** A new version's identity, given before its snapshots are written so they can name it. */
     newId() {
         return new OID().toHexString();
@@ -199,7 +235,9 @@ export class VersionsCollection extends BaseCollection<VersionDocument> {
     }
 
     /** Stable cursor even if a newer save lands between pages. Never load settings or slides for a list. */
-    async page(projectId: string, before?: number, branch?: string) {
+    async page(projectId: string, before?: number, branch?: string, limit = 30) {
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50)
+            throw Error('Choose 1 to 50 versions');
         const rows = await this.find(
             {
                 projectId,
@@ -219,13 +257,53 @@ export class VersionsCollection extends BaseCollection<VersionDocument> {
                     createdAt: 1,
                     sourceCommit: 1,
                     'build.status': 1,
-                    'snapshots.stageId': 1
+                    authorEmail: 1,
+                    snapshots: 1
                 },
                 sort: { number: -1 },
-                limit: 31
+                limit: limit + 1
             }
         );
-        const items = rows.slice(0, 30).map((v) => ({
+        const page = rows.slice(0, limit);
+        const parents = [...new Set(page.flatMap((v) => v.parents ?? []))];
+        const links = new Map(
+            (parents.length
+                ? await this.find(
+                      { projectId, _id: { $in: parents.map((id) => new OID(id)) } },
+                      { projection: { _id: 1, _version: 1, branch: 1, number: 1, sourceCommit: 1 } }
+                  )
+                : []
+            ).map((v) => [v.id, v])
+        );
+        const releases = await this.database
+            .collection('commits')
+            .find(
+                {
+                    projectId: new OID(projectId),
+                    _id: {
+                        $in: page.flatMap((v) => v.snapshots.map((link) => new OID(link.commitId)))
+                    },
+                    releaseNumber: { $gt: 0 }
+                },
+                { projection: { releaseNumber: 1, stageId: 1, versionId: 1 } }
+            )
+            .toArray();
+        const items = page.map((v) => ({
+            author: v.authorEmail,
+            ancestry:
+                v.parents?.map((id) => {
+                    const p = links.get(id);
+                    return p ? { number: p.number, branch: p.branch } : null;
+                }) ?? null,
+            releases: releases
+                .filter((r) => r.versionId === v.id)
+                .map((r) => ({ format: r.stageId as string, number: r.releaseNumber as number })),
+            sourceChanged:
+                v.parents === null
+                    ? null
+                    : (v.sourceCommit ?? null) !==
+                      (links.get(v.parents?.[0] ?? '')?.sourceCommit ?? null),
+            snapshots: v.snapshots,
             number: v.number!,
             branch: v.branch,
             parents: v.parents?.length ?? null,
@@ -237,7 +315,7 @@ export class VersionsCollection extends BaseCollection<VersionDocument> {
             status: v.build.status,
             formats: v.snapshots.map((s) => s.stageId)
         }));
-        return { items, before: rows.length > 30 ? items.at(-1)!.number : null };
+        return { items, before: rows.length > limit ? items.at(-1)!.number : null };
     }
 
     async numbered(projectId: string, number: number) {

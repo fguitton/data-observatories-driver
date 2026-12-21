@@ -1104,6 +1104,20 @@ export async function getProjectCommits(projectId: string, stageId: string) {
             ])
         ).map((v) => [v.id, v])
     );
+    const paired = new Map(
+        [...versions.values()]
+            .filter((v) => v.projectId === projectId)
+            .map((v) => [
+                v.id,
+                {
+                    kind: v.kind,
+                    git: v.git,
+                    source: v.sourceCommit,
+                    parents:
+                        v.parents?.map((parent) => versions.get(parent)?.number ?? null) ?? null
+                }
+            ])
+    );
     const archived = new Set(
         sources.filter((s) => s.gitHidden).map((s) => s._id.slice(projectId.length + 1))
     );
@@ -1125,6 +1139,7 @@ export async function getProjectCommits(projectId: string, stageId: string) {
         settingsRecorded: commit.versionId
             ? !!versions.get(commit.versionId)?.configuration
             : undefined,
+        paired: commit.versionId ? paired.get(commit.versionId) : undefined,
         versionNumber: commit.versionId ? versions.get(commit.versionId)?.number : undefined,
         legacyNumber: commit.versionId
             ? versions

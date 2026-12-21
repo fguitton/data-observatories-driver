@@ -300,6 +300,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
                     parentId: { $toString: '$parentId' },
                     mergeParentId: { $toString: '$mergeParentId' },
                     versionId: 1,
+                    sourceNotRecorded: 1,
                     workspaceBranch: 1,
                     authorEmail: 1,
                     message: 1,
@@ -504,7 +505,8 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         stageId: string,
         expected: string | null,
         authorEmail: string,
-        initial?: CommitDocument['content']
+        initial?: CommitDocument['content'],
+        transaction?: ClientSession
     ) {
         const project = new OID(projectId);
         if (
@@ -518,48 +520,47 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
                     workspaceBranch: null,
                     ...this.supportedSchema
                 },
-                { projection: { _id: 1 } }
+                { projection: { _id: 1 }, session: transaction }
             ))
         )
             return { id: expected, created: false };
         const projects = new ProjectsCollection(this.database);
-        return this.database.client.withSession((session) =>
-            session.withTransaction(
-                async () => {
-                    const stage = await projects.stageForEdit(session, projectId, stageId);
-                    const id = stage.headCommitId ? String(stage.headCommitId) : null;
-                    const stored = id
-                        ? await this.raw.findOne(
-                              { _id: new OID(id), projectId: project },
-                              { session }
-                          )
-                        : null;
-                    const head = stored ? this.fromDB(stored) : null;
-                    if (id && (!head || head.stageId !== stageId || head.workspaceBranch))
-                        throw new SlideRevisionConflict();
-                    if (head?.isMutableHead && (id === expected || head.parentId === expected))
-                        return { id: head.id, created: false };
-                    const content = head?.content ?? initial;
-                    if (id !== expected || !content || head?.isAutoSave || head?.isMutableHead)
-                        throw new SlideRevisionConflict();
-                    const next = await this.insert(
-                        {
-                            projectId,
-                            stageId,
-                            parentId: id,
-                            content,
-                            authorEmail,
-                            message: 'HEAD',
-                            isMutableHead: true,
-                            isAutoSave: false
-                        },
-                        session
-                    );
-                    await projects.setStageHeadCommit(projectId, stageId, next.id, session);
-                    return { id: next.id, created: true };
+        const ensure = async (session: ClientSession) => {
+            const stage = await projects.stageForEdit(session, projectId, stageId);
+            const id = stage.headCommitId ? String(stage.headCommitId) : null;
+            const stored = id
+                ? await this.raw.findOne({ _id: new OID(id), projectId: project }, { session })
+                : null;
+            const head = stored ? this.fromDB(stored) : null;
+            if (id && (!head || head.stageId !== stageId || head.workspaceBranch))
+                throw new SlideRevisionConflict();
+            if (head?.isMutableHead && (id === expected || head.parentId === expected))
+                return { id: head.id, created: false };
+            const content = head?.content ?? initial;
+            if (id !== expected || !content || head?.isAutoSave || head?.isMutableHead)
+                throw new SlideRevisionConflict();
+            const next = await this.insert(
+                {
+                    projectId,
+                    stageId,
+                    parentId: id,
+                    content,
+                    authorEmail,
+                    message: 'HEAD',
+                    isMutableHead: true,
+                    isAutoSave: false
                 },
-                { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } }
-            )
+                session
+            );
+            await projects.setStageHeadCommit(projectId, stageId, next.id, session);
+            return { id: next.id, created: true };
+        };
+        if (transaction) return ensure(transaction);
+        return this.database.client.withSession((session) =>
+            session.withTransaction(ensure, {
+                readConcern: { level: 'snapshot' },
+                writeConcern: { w: 'majority' }
+            })
         );
     }
 

@@ -753,6 +753,25 @@ test.skipIf(!uri)(
                 1
             ]);
             expect(page.items[0]).not.toHaveProperty('configuration');
+            const first = await t.versions.page(t.info.id, undefined, '', 1);
+            expect(first.before).toBe(2);
+            expect(first.items[0]?.ancestry).toEqual([{ number: 1, branch: '' }]);
+            expect(first.items[0]?.sourceChanged).toBe(true);
+            expect((await t.versions.page(t.info.id, first.before!, '', 1)).items[0]?.number).toBe(
+                1
+            );
+            const { versionPreview } = await import('./versionPreview');
+            const layout = { rows: 1, columns: 2, screenWidth: 1920, screenHeight: 1080 };
+            const figures = await versionPreview(t, t.repo, 2, 'wide', layout, 0, true);
+            expect(figures.changes).toEqual({ added: 1, edited: 1, removed: 0 });
+            expect(figures.source).toBe('1 file · +1 / −1');
+            expect(figures.previews[0]?.image).toStartWith('data:image/webp;base64,');
+            expect((await versionPreview(t, t.repo, 2, 'wide', layout, 0, false)).previews).toEqual(
+                figures.previews
+            );
+            await expect(versionPreview(t, t.repo, 2, 'missing', layout, 0, false)).rejects.toThrow(
+                'no snapshot'
+            );
             const diff = await compareVersions(t, t.repo, 1, 2);
             expect(diff).toMatchObject({
                 files: [{ path: 'src/a.ts', added: 1, removed: 1 }],

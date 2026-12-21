@@ -8,6 +8,12 @@ export type Commit = Omit<PublicDoc<CommitDocument>, 'content'> & {
     firstSlideId?: string;
     draftChanged?: boolean;
     versionNumber?: number;
+    paired?: {
+        kind: import('@repo/db/documents').VersionDocument['kind'];
+        git: boolean;
+        source: string | null;
+        parents: (number | null)[] | null;
+    };
     legacyNumber?: number;
     settingsRecorded?: boolean;
     sourceName?: string;

@@ -41,12 +41,14 @@ import {
 import { parameters } from './parameters';
 import { program, pin } from './program';
 import { landPush } from './pushedMerge';
+import { pairPush } from './pushVersion';
 import { review } from './review';
 import { runsProjectCode, startsTestRuns } from './runAccess';
 import { controlTask } from './runs';
-import { NoChanges, saveVersion, SourceDecisionRequired } from './saveVersion';
+import { buildVersion, NoChanges, saveVersion, SourceDecisionRequired } from './saveVersion';
 import { openWorkspace, settings, updateSettings } from './settings';
 import { repository, WorkspaceError, conflict, digest, editorLimit, type Head } from './store';
+import { scheduleFigures } from './versionPreview';
 import { workspaceWriteRefusal } from './writeAccess';
 
 let visitIndexes: Promise<unknown> | undefined;
@@ -106,6 +108,7 @@ async function mergeDeps(): Promise<MergeDeps> {
         },
         build: async (repo, head, configuration) =>
             (await buildRevision(repo, head, configuration ?? (await settings(repo)))).programs,
+        scheduleFigures,
         announce: announceMerge
     };
 }
@@ -288,6 +291,39 @@ async function handleRequest(
         const project = await dbCol.projects.findById(id);
         if (!project || project.deletedAt) return json({ error: 'Project unavailable' }, 404);
         const method = request.method;
+        const pending: { version?: Awaited<ReturnType<typeof pairPush>> } = {};
+        const pair = async (head: Head, session: ClientSession) => {
+            pending.version = await pairPush(dbCol, project, head, session);
+        };
+        const finishPush = async () => {
+            const saved = pending.version;
+            if (!saved) return;
+            scheduleFigures(saved.id);
+            // Release the Git worker before compiling. Retry interrupted builds during publication review.
+            try {
+                const source = repository(
+                    collections.workspace,
+                    objectStore(),
+                    id,
+                    saved.branch || undefined
+                );
+                const result = await buildVersion(
+                    await mergeDeps(),
+                    source,
+                    saved.head,
+                    saved.slides,
+                    undefined,
+                    saved.configuration
+                );
+                await dbCol.versions.setBuild(saved.id, result);
+            } catch (error) {
+                console.warn('[Versions] Could not finish push validation', error);
+            }
+            (await import('./studioBus')).projectUpdate(id, {
+                kind: 'version_saved',
+                branch: saved.branch
+            });
+        };
         if (surface === 'workspace' && path === 'presentation' && method === 'GET') {
             if (request.headers.has('authorization')) {
                 const user = await gitAccount(request, id, 'presentation');
@@ -346,7 +382,8 @@ async function handleRequest(
                 }
             }
             const { announce } = await import('./studioBus');
-            return await gitHttp(repo, head, request, path, {
+            const response = await gitHttp(repo, head, request, path, {
+                pair,
                 by: user.email,
                 reopen: async (ref, archived, common, patch) => {
                     if (
@@ -360,7 +397,7 @@ async function handleRequest(
                         );
                     const candidates = await dbCol.versions.find(
                         { projectId: id, branch: '', sourceCommit: common },
-                        { limit: 2 }
+                        { sort: { number: -1 }, limit: 1 }
                     );
                     const next = await (
                         await import('./reopen')
@@ -378,7 +415,8 @@ async function handleRequest(
                         candidates,
                         patch,
                         user.email,
-                        audit.record
+                        audit.record,
+                        pair
                     );
                     process.__BROADCAST_PROJECTS_CHANGED__?.(id);
                     return next;
@@ -424,6 +462,8 @@ async function handleRequest(
                     });
                 }
             });
+            await finishPush();
+            return response;
         }
         const actor = actorFromAuthContext(auth);
         const author = async () => {
@@ -574,6 +614,30 @@ async function handleRequest(
                 );
             return json(await libraryCall(repo, bundle.media, name, input));
         }
+        if (method === 'GET' && !branch && path === 'version-preview') {
+            audit.readOnly = true;
+            const params = new URL(request.url).searchParams;
+            const format = project.stages.find((s) => s.id === params.get('format'));
+            if (!format) throw new WorkspaceError('Choose a format in this project.', 404);
+            const number = z.coerce.number().int().positive().parse(params.get('version'));
+            const offset = z.coerce
+                .number()
+                .int()
+                .nonnegative()
+                .parse(params.get('offset') ?? 0);
+            const { versionPreview } = await import('./versionPreview');
+            return json(
+                await versionPreview(
+                    dbCol,
+                    repo,
+                    number,
+                    format.id,
+                    format.layout,
+                    offset,
+                    params.get('source') === '1'
+                )
+            );
+        }
         if (
             method === 'GET' &&
             !branch &&
@@ -592,7 +656,20 @@ async function handleRequest(
                           .regex(/^([a-f0-9]{32})?$/)
                           .parse(params.get('branch'))
                     : undefined;
-                return json(await dbCol.versions.page(id, before, selected));
+                const limit = params.has('limit') ? number.max(50).parse(params.get('limit')) : 30;
+                const page = await dbCol.versions.page(id, before, selected, limit);
+                if (before || selected === undefined) return json(page);
+                const current = await repo.at(selected || undefined).head();
+                const draft = current.gitHidden
+                    ? null
+                    : {
+                          branch: selected,
+                          source: current.commit || null,
+                          dirty: current.dirty,
+                          needsBase: !!current.origin?.pending,
+                          base: current.origin?.baseVersion ?? null
+                      };
+                return json({ ...page, draft });
             }
             const { compareVersions } = await import('./compareVersions');
             return json(
@@ -621,7 +698,21 @@ async function handleRequest(
         }
         if (method === 'GET' && path === 'branches') {
             const sources = await dbCol.versions.latestSources(id);
-            const rows = (await repo.refs()).map(
+            const refs = await repo.refs();
+            const starts = new Map(
+                (
+                    await dbCol.versions.findByIds([
+                        ...new Set(
+                            refs.flatMap((ref) =>
+                                ref.origin?.baseVersion ? [ref.origin.baseVersion] : []
+                            )
+                        )
+                    ])
+                )
+                    .filter((v) => v.projectId === id)
+                    .map((v) => [v.id, v.number])
+            );
+            const rows = refs.map(
                 ({
                     key,
                     name,
@@ -654,6 +745,7 @@ async function handleRequest(
                     Math.max(origin.at, lastVisit ?? 0) <= Date.now() - 23 * 86400000
                         ? { archiveReview: Math.max(origin.at, lastVisit ?? 0) + 30 * 86400000 }
                         : {}),
+                    startedFrom: origin?.baseVersion ? starts.get(origin.baseVersion) : undefined,
                     reopenedFrom: reopened?.number,
                     description,
                     mayManage: !!key && manages(origin?.by),
@@ -672,6 +764,7 @@ async function handleRequest(
             if (!rows.some((r) => !r.key))
                 rows.unshift({
                     mayManage: false,
+                    startedFrom: undefined,
                     reopenedFrom: undefined,
                     needsBase: false,
                     creator: undefined,
@@ -1318,6 +1411,7 @@ async function handleRequest(
                     async (session) => {
                         const updated = await repo.setBase(base, version.id, session);
                         await seed(branch[1]!, session);
+                        await pair(updated, session);
                         return updated;
                     }
                 );
@@ -1330,6 +1424,7 @@ async function handleRequest(
                     kind: 'branch_changed',
                     branch: branch[1]!
                 });
+                await finishPush();
                 return json(summary(next));
             }
             if (path === 'branch-ref' && method === 'PUT') {

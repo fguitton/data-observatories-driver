@@ -106,6 +106,7 @@ export type MergeDeps = {
      * Tells everyone showing main what the merge changed, as a slide or code save does: editors
      * and controllers get the slide list, displays get changed slide programs and the new code.
      */
+    scheduleFigures?(id: string): void;
     announce(change: MergeChange): Promise<void>;
 };
 export type MergeChange = {
@@ -705,6 +706,7 @@ export async function mergeIntoMain(
         }
     );
     for (const p of prepared) for (const delta of p.deltas) deps.relay(delta);
+    deps.scheduleFigures?.(versionId);
     await deps
         .announce({
             project: project.id,

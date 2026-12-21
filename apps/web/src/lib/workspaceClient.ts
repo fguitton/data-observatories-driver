@@ -8,6 +8,7 @@ export type SourceBranch = {
     dirty: boolean;
     archived: boolean;
     mayManage?: boolean;
+    startedFrom?: number;
     reopenedFrom?: number;
     needsBase?: boolean;
     creator?: string;

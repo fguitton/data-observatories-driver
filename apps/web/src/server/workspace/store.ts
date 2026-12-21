@@ -446,7 +446,7 @@ export function repository(
     async function createNamed(
         name: string,
         patch: Pick<Head, 'files' | 'commit' | 'pack' | 'lastPush' | 'origin'>,
-        initialize?: (key: string, session: ClientSession) => Promise<void>
+        initialize?: (key: string, session: ClientSession, head: Head) => Promise<void>
     ) {
         validateTree(patch.files);
         const key = randomUUID().replaceAll('-', '');
@@ -466,7 +466,7 @@ export function repository(
                 async () => {
                     await reserveRef(name, session);
                     await db.heads.insertOne(created, { session });
-                    await initialize?.(key, session);
+                    await initialize?.(key, session, created);
                     if (created.lastPush)
                         await record(created, created.lastPush.by, undefined, session);
                 },

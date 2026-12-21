@@ -29,9 +29,10 @@ export async function reopenExperiment(
     candidates: PublicDoc<VersionDocument>[],
     patch: Pick<Head, 'commit' | 'pack' | 'files' | 'lastPush'>,
     by: string,
-    record: (session: ClientSession, details: Record<string, string | boolean>) => Promise<void>
+    record: (session: ClientSession, details: Record<string, string | boolean>) => Promise<void>,
+    pair?: (head: Head, session: ClientSession) => Promise<void>
 ) {
-    const base = candidates[0];
+    const base = [...candidates].sort((a, b) => (b.number ?? 0) - (a.number ?? 0))[0];
     const key = ref.branch;
     const stages = project.stages.filter((s) => s.headCommitId && !s.archivedAt);
     if (
@@ -40,7 +41,6 @@ export async function reopenExperiment(
         archived.dirty ||
         archived.origin?.pending ||
         !base ||
-        candidates.length !== 1 ||
         base.branch !== '' ||
         base.projectId !== project.id ||
         !base.configuration ||
@@ -124,6 +124,7 @@ export async function reopenExperiment(
                     session,
                     { by }
                 );
+                await pair?.(next, session);
                 await record(session, {
                     event: 'BRANCH_REOPENED',
                     branch: key,

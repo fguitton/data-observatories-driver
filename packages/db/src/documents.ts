@@ -169,7 +169,7 @@ export interface VersionDocument {
     projectId: string;
     /** The workspace branch key; '' is main. */
     branch: string;
-    kind: 'save' | 'merge' | 'migrated';
+    kind: 'save' | 'merge' | 'push' | 'migrated';
     sourceNotRecorded?: boolean;
     git: boolean;
     message: string;

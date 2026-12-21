@@ -12,6 +12,7 @@ import { useState } from 'react';
 import { workspace, type SourceBranch } from '~/lib/workspaceClient';
 
 import { CodeDiff } from './CodeDiff';
+import { VersionFigures } from './VersionFigures';
 
 type HistoryPage = Awaited<ReturnType<import('@repo/db/collections').VersionsCollection['page']>>;
 type Comparison = Extract<
@@ -171,6 +172,19 @@ function Compare({ project, branch, branches, formats }: Props) {
                         {result.changes.map((c) => (
                             <div className="mt-2" key={c.format}>
                                 <b>{formats.find((f) => f.id === c.format)?.name ?? c.format}</b>
+                                {from && to && (
+                                    <div className="my-2 grid gap-3 sm:grid-cols-2">
+                                        {[from, to].map((number) => (
+                                            <VersionFigures
+                                                key={number}
+                                                project={project}
+                                                version={number}
+                                                format={c.format}
+                                                expanded
+                                            />
+                                        ))}
+                                    </div>
+                                )}
                                 <ul className="list-inside list-disc">
                                     {c.items.map((item, i) => (
                                         <li key={i}>{item}</li>
