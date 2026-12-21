@@ -248,6 +248,11 @@ export class BusClient {
         if (typeof event.data !== 'string') return false;
 
         let parsed:
+            | {
+                  type: 'studio_project';
+                  project: string;
+                  update: import('./projectUpdates').ProjectUpdate;
+              }
             | { type: 'studio_source'; source: string }
             | GSMessage
             | Snapshot
@@ -259,6 +264,10 @@ export class BusClient {
             return false;
         }
 
+        if (parsed.type === 'studio_project') {
+            window.dispatchEvent(new CustomEvent('vizzy:project', { detail: parsed }));
+            return true;
+        }
         if (parsed.type === 'studio_source') {
             window.dispatchEvent(new CustomEvent('vizzy:source', { detail: parsed.source }));
             return true;

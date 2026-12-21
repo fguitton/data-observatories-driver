@@ -24,13 +24,16 @@ const relative = z.object({
 const packet = z.object({
     source: z.string().regex(/^[a-f0-9]{24}(:[a-f0-9]{32})?$/),
     path: z.string().max(256),
+    watch: z.boolean().optional(),
     seed: z.string().max(120).optional(),
     cursor: z.object({ anchor: relative, head: relative }).nullish(),
     request: z.uuid().optional(),
     version: z.number().int().nonnegative().optional(),
     update: z.string().max(900000).optional()
 });
+type ProjectUpdate = import('~/lib/projectUpdates').ProjectUpdate;
 type Event =
+    | { type: 'project'; update: ProjectUpdate }
     | { type: 'preview' }
     | { type: 'prepared'; id: string; boot: string }
     | { type: 'progress'; wall: string; ready: number; total: number; at: number; done: boolean }
@@ -48,7 +51,7 @@ type Event =
       };
 const subscriptions = new WeakMap<
     PeerEntry['peer'],
-    { source: string; expires: number; sent: number }
+    { source: string; expires: number; sent: number; watch?: boolean }
 >();
 // Aggregate once per gateway. A common deadline still works if the coordinator leaves.
 const rounds = new Map<
@@ -135,6 +138,20 @@ export async function deliverStudio(source: string, event: Event) {
         for (const id of round.recipients) peers.get(id)?.peer.send(message);
         return;
     }
+    if (event.type === 'project') {
+        const project = source.split(':')[0];
+        const payload = JSON.stringify({ type: 'studio_project', project, update: event.update });
+        for (const entry of peers.values()) {
+            if (entry.meta.specimen !== 'editor') continue;
+            const sub = subscriptions.get(entry.peer);
+            if (
+                entry.meta.scope?.projectId === project ||
+                (sub && sub.expires > Date.now() && sub.source.split(':')[0] === project)
+            )
+                entry.peer.send(payload);
+        }
+        return;
+    }
     const payload = JSON.stringify({ type: 'studio', source, event });
     const now = Date.now();
     for (const entry of peers.values()) {
@@ -149,6 +166,7 @@ export async function deliverStudio(source: string, event: Event) {
             entry.peer.id !== (event.type === 'cursor' ? event.peer : '') &&
             entry.meta.specimen === 'editor' &&
             sub?.source === source &&
+            !sub.watch &&
             sub.expires > now
         )
             entry.peer.send(payload);
@@ -212,6 +230,9 @@ export async function deliverStudio(source: string, event: Event) {
     for (const [id, notice] of toSend) peers.get(id)?.peer.send(notice);
     if (!recipients.size) notify();
 }
+export function projectUpdate(project: string, update: ProjectUpdate) {
+    announce(project, { type: 'project', update });
+}
 export function announce(source: string, event: Event) {
     void deliverStudio(source, event).catch(() => {});
     getCluster()?.relay({ kind: 'studio', source, payload: JSON.stringify(event) });
@@ -234,9 +255,10 @@ export async function studioMessage(entry: PeerEntry, input: unknown) {
             return;
         }
         const sent = sub?.source === source ? sub.sent : 0;
-        sub = { source, expires: Date.now() + 10000, sent };
+        sub = { source, expires: Date.now() + 10000, sent, watch: data.watch };
         subscriptions.set(entry.peer, sub);
     }
+    if (data.watch) return;
     if (update && request && version !== undefined) {
         if (!path || path.split('/').some((p) => !p || p === '..' || p === '.')) return;
         const { workspaceRequest } = await import('./api');
@@ -285,6 +307,7 @@ export function studioSnapshot(
         if (
             meta.specimen !== 'editor' ||
             sub?.source !== source ||
+            sub.watch ||
             sub.expires < Date.now() ||
             delivered.get(peer) === signature
         )

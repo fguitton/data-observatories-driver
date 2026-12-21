@@ -498,3 +498,9 @@ Choose **Compare versions…** under Releases in Versions. An experiment starts 
 The comparison shows changed formats, slides, layer fields, program settings and file line counts. Select a file to inspect its changes. Studio skips binary files and files over the editor limit. It checks the saved inputs for merge conflicts without changing the working copies. Merge checks the current drafts and build separately. Unknown ancestry or missing settings prevent a clean verdict.
 
 The Gallery can be ahead of main when a publisher releases a fix directly from an experiment. Check the ancestry warning before replacing that release. Compare the fix with the proposed version, then merge the experiment if the changes should carry forward.
+
+### When an experiment disappears
+
+Use **Show archived** in Versions to find earlier experiments. Opening the same old version again reuses your open automatic experiment if it has no saved version of its own. An unused automatic experiment may be archived after 30 days. Renamed, restored and manually created experiments are excluded. Active visits, draft changes, saved versions, releases, open reviews, previews and bound displays protect the work. A daily check records the automatic archive in Activity. No files or slides are deleted.
+
+Studio refreshes project history across gateways. If another editor merges or archives your branch, keep any pending local edits before switching to main. Reopening an archived experiment in Studio preserves its draft. A Git push can only reopen it when the base and work are unambiguous.

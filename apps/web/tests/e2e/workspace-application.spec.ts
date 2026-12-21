@@ -163,7 +163,7 @@ if (app)
             // Publish… lists the saved versions that are not live, newest first. A version with
             // programs opens the release review. The server-rendered button can precede
             // hydration, so retry only opening these read-only dialogs.
-            const openReview = async () => {
+            const openReview = async (snapshot?: string) => {
                 await page.goto('/quarry/projects/' + project + '/versions');
                 await expect(async () => {
                     if (!(await reviewing.isVisible())) {
@@ -173,10 +173,10 @@ if (app)
                                 .getByRole('button', { name: 'Publish…', exact: true })
                                 .first()
                                 .click({ timeout: 1500 });
-                        await chooser
-                            .getByRole('radio', { name: /^Version \d+/ })
-                            .first()
-                            .check({ timeout: 1500 });
+                        const choice = snapshot
+                            ? chooser.locator('#publish-version-' + snapshot)
+                            : chooser.getByRole('radio', { name: /^Version \d+/ }).first();
+                        await choice.check({ timeout: 1500 });
                         await chooser
                             .getByRole('button', { name: 'Preview…' })
                             .click({ timeout: 1500 });
@@ -833,9 +833,8 @@ if (app)
                 await expect
                     .poll(async () => (await state())[counter], { timeout: 20000 })
                     .toBeGreaterThan(observed(moved));
-                // Restoring publishes the earlier pinned version again: it is now the newest
-                // version not live, and its review compares it with the live release.
-                await openReview();
+                // The experiment checkpoint is newer than the previous release. Select the exact pin.
+                await openReview(release);
                 await reviewing.getByRole('button', { name: 'Go back to this release' }).click();
                 await expect(reviewing).toBeHidden({ timeout: 20000 });
                 await expect

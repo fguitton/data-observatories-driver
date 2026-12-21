@@ -52,6 +52,8 @@ export type ExperimentOrigin = {
     candidates?: string[];
 };
 export type Head = {
+    lastVisit?: number;
+    idleArchive?: number;
     origin?: ExperimentOrigin;
     moves?: { from: string; to: string }[];
     lastPush?: { by: string; commit: string; version: number; slides?: PushedSlides };

@@ -49,6 +49,19 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
         storageState: actorStorageState('user_editor')
     });
     try {
+        // Keep Versions open on the other gateway. No reload or focus change after the push.
+        let subscribed = false;
+        second.on('websocket', (ws) =>
+            ws.on('framesent', (frame) => {
+                if (typeof frame.payload === 'string' && frame.payload.includes('"watch":true'))
+                    subscribed = true;
+            })
+        );
+        await second.goto('/quarry/projects/' + id + '/versions');
+        const experiments = second.getByRole('list', { name: 'Main and experiments' });
+        await expect(experiments).toBeVisible();
+        await expect.poll(() => subscribed).toBe(true);
+        await expect(experiments.getByText(name, { exact: true })).toHaveCount(0);
         await git('clone', baseURL + api + '/git', '.');
         await git('switch', '-c', name);
         await mkdir(join(dir, 'elements'), { recursive: true });
@@ -59,6 +72,7 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
         await git('add', 'elements/Recovery.tsx');
         await save('first');
         await git('push', 'origin', name);
+        await expect(experiments.getByText(name, { exact: true })).toBeVisible({ timeout: 10000 });
         const refs = await (await page.request.get(base + 'branches')).json();
         const branch = refs.find((ref: { name: string }) => ref.name === name).key;
         const url = '/quarry/projects/' + id + '/source?branch=' + branch + '&file=' + file;

@@ -61,6 +61,7 @@ import { toast } from 'sonner';
 import { isAdmin } from '~/lib/authz';
 import { experimentChip } from '~/lib/branchState';
 import { canEditIn, formatLabel } from '~/lib/projectRole';
+import { useProjectUpdates } from '~/lib/projectUpdates';
 import { editLink, type EditPlace, type StudioMode } from '~/lib/studioLinks';
 import { workspace, type SavedVersion, type SourceBranch, type Tree } from '~/lib/workspaceClient';
 import { projectQueryOptions } from '~/server/projects.queries';
@@ -454,6 +455,7 @@ export function StudioShell({
     const [publishing, setPublishing] = useState(false);
     const admin = isAdmin(user?.role);
     const editor = canEditIn(project, user);
+    useProjectUpdates(projectId, branch, editor, !!mode);
     const search = { branch: branch || undefined };
     const place: EditPlace = {
         branch,

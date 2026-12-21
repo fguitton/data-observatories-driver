@@ -345,17 +345,30 @@ async function handleRequest(
                         record: (session, details) => audit.record(session, details)
                     });
                     if (landed.archived)
+                        announce(id, {
+                            type: 'project',
+                            update: { kind: 'merged', branch: landed.archived._id.slice(25) }
+                        });
+                    if (landed.archived)
                         announce(landed.archived._id, {
                             type: 'change',
                             path: '',
                             version: landed.archived.version
                         });
                     if (landed.head.lastPush?.slides?.merged)
-                        process.__BROADCAST_PROJECTS_CHANGED__?.(id);
+                        announce(id, {
+                            type: 'project',
+                            update: { kind: 'version_saved', branch: landed.head._id.slice(25) }
+                        });
                     return landed.head;
                 },
-                changed: (next) =>
-                    announce(next._id, { type: 'change', path: '', version: next.version })
+                changed: (next) => {
+                    announce(next._id, { type: 'change', path: '', version: next.version });
+                    announce(id, {
+                        type: 'project',
+                        update: { kind: 'branch_changed', branch: next._id.slice(25) }
+                    });
+                }
             });
         }
         const actor = actorFromAuthContext(auth);
@@ -420,6 +433,17 @@ async function handleRequest(
                 'Choose the starting slides in Versions first. Your Git changes are already saved.',
                 409
             );
+        if (branch && path === 'visit' && method === 'POST') {
+            audit.readOnly = true;
+            if (branchState?.origin?.automatic && branchState.version === 1) {
+                const touched = await collections.workspace.heads.updateOne(
+                    { _id: branchState._id, version: 1, gitHidden: { $ne: true } },
+                    { $max: { lastVisit: Date.now() } }
+                );
+                if (!touched.matchedCount) throw conflict();
+            }
+            return json({ active: true });
+        }
         if (path === 'recovery-key' && method === 'POST') {
             if (!auth.user || auth.device || auth.portal || auth.user.impersonatedBy)
                 throw new WorkspaceError('Draft recovery locked', 403);
@@ -693,6 +717,10 @@ async function handleRequest(
                     body.choices,
                     session
                 );
+            });
+            (await import('./studioBus')).projectUpdate(id, {
+                kind: 'merge_state',
+                branch: branch[1]!
             });
             return json(shared);
         }
@@ -1025,7 +1053,10 @@ async function handleRequest(
                         record: (session) =>
                             audit.record(session, { branch: branch[1], merged: true })
                     });
-                    process.__BROADCAST_PROJECTS_CHANGED__?.(id);
+                    (await import('./studioBus')).projectUpdate(id, {
+                        kind: 'merged',
+                        branch: branch[1]!
+                    });
                     return json({
                         name: merged.name,
                         versions: merged.versions,
@@ -1081,7 +1112,10 @@ async function handleRequest(
                         path: '',
                         version: saved.code.version
                     });
-                process.__BROADCAST_PROJECTS_CHANGED__?.(id);
+                (await import('./studioBus')).projectUpdate(id, {
+                    kind: 'version_saved',
+                    branch: key
+                });
                 const paired = await dbCol.versions.findById(saved.id);
                 return json({
                     id: saved.id,
@@ -1156,7 +1190,10 @@ async function handleRequest(
                     path: '',
                     version: next.version
                 });
-                process.__BROADCAST_PROJECTS_CHANGED__?.(id);
+                (await import('./studioBus')).projectUpdate(id, {
+                    kind: 'branch_changed',
+                    branch: branch[1]!
+                });
                 return json(summary(next));
             }
             if (path === 'branch-ref' && method === 'PUT') {
@@ -1192,6 +1229,10 @@ async function handleRequest(
                     type: 'change',
                     path: '',
                     version: next.version
+                });
+                (await import('./studioBus')).projectUpdate(id, {
+                    kind: next.gitHidden ? 'archived' : 'branch_changed',
+                    branch: branch[1]!
                 });
                 return json(summary(next));
             }
@@ -1244,6 +1285,10 @@ async function handleRequest(
                         });
                     }
                 );
+                (await import('./studioBus')).projectUpdate(id, {
+                    kind: 'branch_changed',
+                    branch: created._id.slice(25)
+                });
                 return json({ key: created._id.slice(25), name, savedFirst: !!savedFirst });
             }
 

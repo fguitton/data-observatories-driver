@@ -716,6 +716,10 @@ export async function publishCommit(
         });
 
     process.__BROADCAST_PROJECTS_CHANGED__?.(projectId);
+    (await import('./workspace/studioBus')).projectUpdate(projectId, {
+        kind: 'published',
+        branch: ''
+    });
 
     if (commitId) {
         // The people who asked for this format to be published are told (row 26).
@@ -931,6 +935,10 @@ export async function createBranchHead(
             workspaceBranch
         },
         ...withProjectAuditContext(auditContext)
+    });
+    (await import('./workspace/studioBus')).projectUpdate(projectId, {
+        kind: 'branch_changed',
+        branch: workspaceBranch
     });
     return headId;
 }

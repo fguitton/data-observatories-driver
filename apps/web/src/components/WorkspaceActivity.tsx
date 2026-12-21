@@ -10,6 +10,7 @@ type Event = {
     commit: string;
     path?: string;
     merged?: string;
+    idleArchive?: boolean;
 };
 
 export function WorkspaceActivity({ id, version }: { id: string; version: number }) {
@@ -38,7 +39,9 @@ export function WorkspaceActivity({ id, version }: { id: string; version: number
                 {activity.data.pages.flat().map((event) => (
                     <li key={event.version} className="py-2 break-all">
                         {event.by}{' '}
-                        {event.merged ? (
+                        {event.idleArchive ? (
+                            'archived the unused experiment after 30 days'
+                        ) : event.merged ? (
                             <>
                                 merged <span className="font-mono">{event.merged}</span> into main
                             </>

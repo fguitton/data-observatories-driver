@@ -8,6 +8,7 @@ import type { CommitDocument, VersionBuild, VersionDocument } from '../documents
 import { workspaceSettings } from '../workspaceSettings';
 import { type MigrationMap, type PublicDoc, BaseCollection } from './_base';
 import type { CommitsCollection } from './commits.collection';
+import { archiveIdle } from './idleExperiments';
 import { sequences, validNumber, versionParents } from './versionNumbers';
 
 type VersionInsertData = Omit<VersionDocument, '_id' | 'id' | 'createdAt' | '_version'>;
@@ -72,6 +73,10 @@ export class VersionsCollection extends BaseCollection<VersionDocument> {
 
     constructor(private readonly database: Db) {
         super(database.collection('versions'));
+    }
+
+    archiveIdleExperiments(now: number, notify: (project: string, branch: string) => void) {
+        return archiveIdle(this.database, now, notify);
     }
 
     /** Creates the indexes once; call before a transaction writes the first version. */

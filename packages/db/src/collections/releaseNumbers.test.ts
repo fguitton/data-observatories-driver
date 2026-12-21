@@ -375,3 +375,109 @@ test.skipIf(!uri)(
             expect((await db.collection('versions').findOne({ _id: a }))?.number).toBeUndefined();
         })
 );
+
+test.skipIf(!uri)(
+    'only pristine automatic experiments idle for 30 days archive, once across gateways (VER-16, VER-58)',
+    async () =>
+        fixture(async (db) => {
+            const projectId = new ObjectId(),
+                project = String(projectId),
+                now = Date.now(),
+                old = now - 31 * 86400000;
+            const refs = db.collection<{
+                _id: string;
+                version: number;
+                gitHidden?: boolean;
+                dirty: boolean;
+                origin: { via: string; automatic: boolean; at: number };
+                lastVisit?: number;
+                commit: string;
+            }>('workspaceHeads');
+            const content = { slides: [{ name: 'Original' }] };
+            const parentId = (
+                await db
+                    .collection('commits')
+                    .insertOne({ projectId, stageId: 'main', isMutableHead: false, content })
+            ).insertedId;
+            const names = [
+                'idle',
+                'manual',
+                'new',
+                'changed',
+                'visit',
+                'code',
+                'slides',
+                'settings',
+                'review',
+                'bound',
+                'saved',
+                'autosave',
+                'preview'
+            ];
+            const branchOf = (name: string) => String(names.indexOf(name)).padStart(32, '0');
+            for (const name of names) {
+                const branch = branchOf(name),
+                    _id = project + ':' + branch;
+                await refs.insertOne({
+                    _id,
+                    version: name === 'changed' ? 2 : 1,
+                    dirty: name === 'code',
+                    origin: {
+                        via: 'studio',
+                        automatic: name !== 'manual',
+                        at: name === 'new' ? now : old
+                    },
+                    commit: '',
+                    ...(name === 'visit' ? { lastVisit: now } : {})
+                });
+                const copy = await db.collection('commits').insertOne({
+                    projectId,
+                    stageId: 'main',
+                    workspaceBranch: branch,
+                    parentId,
+                    isMutableHead: true,
+                    content: name === 'slides' ? { slides: [] } : content
+                });
+                if (name === 'settings')
+                    await db
+                        .collection('config')
+                        .insertOne({ scope: 'workspace', projectId: _id, version: 2 });
+                if (name === 'review')
+                    await db
+                        .collection('workspaceMergeReviews')
+                        .insertOne({ project, branch, state: 'open' });
+                if (name === 'bound')
+                    await db.collection('walls').insertOne({
+                        boundProjectId: project,
+                        boundCommitId: String(copy.insertedId)
+                    });
+                if (name === 'saved')
+                    await db.collection('versions').insertOne({ projectId: project, branch });
+                if (name === 'autosave')
+                    await db
+                        .collection('commits')
+                        .insertOne({ projectId, workspaceBranch: branch, isAutoSave: true });
+                if (name === 'preview')
+                    await db
+                        .collection<{ _id: string; expires: Date }>('workspacePreviewSessions')
+                        .insertOne({ _id, expires: new Date(now + 10000) });
+            }
+            const { VersionsCollection } = await import('./versions.collection');
+            const events: string[] = [];
+            const sweep = () =>
+                new VersionsCollection(db).archiveIdleExperiments(now, (p, b) =>
+                    events.push(p + ':' + b)
+                );
+            await Promise.all([sweep(), sweep()]);
+            await sweep();
+            expect(events).toEqual([project + ':' + branchOf('idle')]);
+            expect(await refs.countDocuments({ gitHidden: true })).toBe(1);
+            expect(
+                await db.collection('workspaceActivity').countDocuments({ idleArchive: true })
+            ).toBe(1);
+            expect(await db.collection('commits').countDocuments({ isMutableHead: true })).toBe(
+                names.length
+            );
+        }),
+    30000
+);

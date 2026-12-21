@@ -459,12 +459,32 @@ function runWorkspaceRuntime() {
         for (const id of jobs.keys()) launch(id);
         void previews.publish().catch(() => {});
     }
+    let archiving: Promise<void> | undefined;
+    const archive = () => {
+        if (stopped || archiving) return;
+        archiving = import('./studioBus')
+            .then(({ projectUpdate }) =>
+                dbCol.versions.archiveIdleExperiments(Date.now(), (project, branch) =>
+                    projectUpdate(project, { kind: 'archived', branch })
+                )
+            )
+            .catch(() => console.warn('[Workspace] Idle experiment review will retry'))
+            .finally(() => {
+                archiving = undefined;
+            });
+    };
+    // Give already open editors time to reconnect on restart.
+    const initialArchive = setTimeout(archive, 5 * 60_000).unref();
+    const intervalArchive = setInterval(archive, 24 * 3600_000).unref();
     const timer = setInterval(pulse, 400).unref();
     pulse();
     return async () => {
         stopped = true;
         routing.onWake(undefined);
         clearInterval(timer);
+        clearTimeout(initialArchive);
+        clearInterval(intervalArchive);
+        await archiving;
         getCluster()?.onDrain(undefined);
         getCluster()?.workspace.listen(undefined);
         routing.advertise(false);
