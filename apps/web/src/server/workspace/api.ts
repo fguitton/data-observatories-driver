@@ -79,7 +79,7 @@ async function visit(project: string, branch: string, email: string) {
 }
 const json = (value: unknown, status = 200) =>
     Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
-async function mergeDeps(): Promise<MergeDeps> {
+export async function mergeDeps(): Promise<MergeDeps> {
     const { flushLocal, flushPeers } = await import('../yjs/canvasSave');
     const { receiveCanvas } = await import('../yjs/canvasBridge');
     const { runCommitPersistenceTask } = await import('~/lib/busState.persistence');

@@ -61,6 +61,7 @@ import { FontPlaceholder } from '~/components/FontPlaceholder';
 import { MoveToFolderDialog, dragMediaItems, folderLabel } from '~/components/media/MediaFolders';
 import { MediaLayout, NoMedia } from '~/components/media/MediaLayout';
 import { mediaRow, useMediaSelection } from '~/components/media/mediaRows';
+import { MediaSwapDialog } from '~/components/media/MediaSwapDialog';
 import { ProjectTrash, useMediaTrash } from '~/components/media/MediaTrash';
 import { useMediaFolders } from '~/components/media/useMediaFolders';
 import { VideoThumb } from '~/components/media/VideoThumb';
@@ -68,6 +69,7 @@ import { STUDIO_PAGE } from '~/components/StudioShell';
 import { UploadDialog } from '~/components/UploadDialog';
 import { mediaFailureText, retryHelps } from '~/lib/mediaFailure';
 import { mediaSummary } from '~/lib/mediaSummary';
+import { mediaKind } from '~/lib/mediaSwap';
 import {
     assetProcessingLabel,
     isFontAsset,
@@ -168,6 +170,7 @@ function MediaPage() {
     const [kind, setKind] = usePreference<Kind>('project-assets-kind-filter', 'media');
     const [sort, setSort] = usePreference<Sort>('media-sort', 'date-desc');
     const [folder, setFolder] = useState<string | null>(null);
+    const [reviewing, setReviewing] = useState<Asset | null>(null);
     const [preview, setPreview] = useState<{
         src: string;
         name: string;
@@ -239,6 +242,7 @@ function MediaPage() {
             canEdit &&
             ((asset: Asset) =>
                 setMoving({ ids: [asset.id], title: asset.name, current: asset.folder ?? '' })),
+        review: canEdit && ((asset: Asset) => setReviewing(asset)),
         remove: canEdit && ((asset: Asset) => remove.mutate(asset)),
         retry: (asset: Asset) =>
             !!user &&
@@ -430,6 +434,14 @@ function MediaPage() {
                 )}
             </MediaLayout>
             <AssetPreviewPortal preview={preview} onClose={() => setPreview(null)} />
+            {reviewing && (
+                <MediaSwapDialog
+                    asset={reviewing}
+                    assets={assets}
+                    close={() => setReviewing(null)}
+                    refresh={refresh}
+                />
+            )}
             <MoveToFolderDialog
                 manager={manager}
                 ids={moving?.ids ?? null}
@@ -453,6 +465,7 @@ function MediaPage() {
 }
 
 type Actions = {
+    review: false | ((asset: Asset) => void);
     preview: (asset: Asset) => void;
     download: (asset: Asset) => void;
     move: false | ((asset: Asset) => void);
@@ -656,6 +669,11 @@ function More({ asset, actions }: { asset: Asset; actions: Actions }) {
                 {retry && (
                     <DropdownMenuItem onClick={retry}>
                         <ArrowClockwiseIcon aria-hidden /> Try again
+                    </DropdownMenuItem>
+                )}
+                {actions.review && own && mediaKind(asset) && (
+                    <DropdownMenuItem onClick={() => actions.review && actions.review(asset)}>
+                        Usage and replacement…
                     </DropdownMenuItem>
                 )}
                 {actions.move && own && (

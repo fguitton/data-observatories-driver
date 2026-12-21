@@ -27,7 +27,11 @@ export async function numbers(deps: MergeDeps, commits: Commit[]) {
 }
 
 /** Runs `task` while holding every working copy's save queue, in one order to avoid deadlock. */
-export function holding<T>(deps: MergeDeps, ids: string[], task: () => Promise<T>): Promise<T> {
+export function holding<T>(
+    deps: Pick<MergeDeps, 'serialize'>,
+    ids: string[],
+    task: () => Promise<T>
+): Promise<T> {
     const [first, ...rest] = [...new Set(ids)].sort();
     return first ? deps.serialize(first, () => holding(deps, rest, task)) : task();
 }

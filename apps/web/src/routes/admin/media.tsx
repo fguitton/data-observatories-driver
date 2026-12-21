@@ -52,6 +52,20 @@ function MediaAndStorage() {
                     </Metric>
                 </Link>
             </div>
+            {summary && (
+                <div className="grid gap-2 text-sm text-text-2">
+                    <p>
+                        Shared library · {bytes(summary.retained.available.bytes)} across{' '}
+                        {summary.retained.available.count} files. Trash across all libraries ·{' '}
+                        {bytes(summary.retained.trash.bytes)} across {summary.retained.trash.count}{' '}
+                        files.
+                    </p>
+                    <p>
+                        Recorded upload sizes only. Each file counts once. Totals exclude hidden
+                        files, additional renditions, builds and storage replicas.
+                    </p>
+                </div>
+            )}
             <ProjectReport section="storage" account={account} />
         </>
     );

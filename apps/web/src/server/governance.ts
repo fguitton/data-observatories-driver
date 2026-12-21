@@ -4,6 +4,7 @@ import { ObjectId, type Db, type Document } from 'mongodb';
 import { reviewLabels, type ReportOptions, type StaffFilters } from '../lib/projectLibrary';
 import { checks, inspections } from './libraryMaintenance';
 import type { Actor } from './librarySearch';
+import { recordedStorage } from './mediaAccounting';
 
 type Flag = NonNullable<StaffFilters['review']>;
 // Members are the collaborators alone, as in `projectRoleOf`: creating a project grants nothing.
@@ -108,7 +109,7 @@ export async function projectReport(db: Db, actor: Actor, archived = false) {
         );
     }
     const assets = projectLibraryCollections(db).assets.aggregate([
-        { $match: { deletedAt: null, hidden: { $ne: true } } },
+        { $match: { deletedAt: null, hidden: { $ne: true }, public: { $ne: true } } },
         { $project: { projectId: 1, name: 1, url: 1, size: 1, mediaFailure: 1 } },
         { $lookup: { from: inspections, localField: '_id', foreignField: '_id', as: 'files' } }
     ]);
@@ -156,9 +157,12 @@ export async function reportPage(
     actor: Actor,
     { section, group, page, term }: ReportOptions
 ) {
-    const projects = await projectReport(db, actor);
+    const [projects, retained] = await Promise.all([
+        projectReport(db, actor),
+        recordedStorage(db, null)
+    ]);
     const counts = { inactive: 0, missing: 0, failed: 0, duplicates: 0, ownerless: 0 };
-    const summary = { projects: projects.length, checked: 0, bytes: 0, media: 0, counts };
+    const summary = { retained, projects: projects.length, checked: 0, bytes: 0, media: 0, counts };
     const search = term.trim().toLowerCase();
     const groups = new Map<string, { label: string; projects: number; bytes: number }>();
     const rows: ReportRow[] = [];

@@ -131,6 +131,12 @@ test.skipIf(!uri)(
                 }))
             );
             expect((await operationHistory(other))[0]).toMatchObject({ total: 3, skipped: 2 });
+            await projectLibraryCollections(db).assets.insertMany([
+                { projectId: new ObjectId(ids[0]), public: true, size: 12 },
+                { projectId: new ObjectId(ids[0]), public: true, size: 23, deletedAt: 5 },
+                { projectId: new ObjectId(ids[0]), size: 17, deletedAt: 6 },
+                { projectId: new ObjectId(ids[0]), hidden: true, public: true, size: 100 }
+            ]);
             const grouped = await reportPage(db, admin, {
                 section: 'storage',
                 group: 'owner',
@@ -140,6 +146,10 @@ test.skipIf(!uri)(
             expect(grouped.groups).toHaveLength(2);
             expect(grouped.rows).toEqual([]);
             expect(grouped.summary.bytes).toBe(10);
+            expect(grouped.summary.retained).toMatchObject({
+                available: { bytes: 12, count: 1 },
+                trash: { bytes: 40, count: 2 }
+            });
             await projectLibraryCollections(db).projects.insertMany(
                 Array.from({ length: 22 }, (_, n) => ({ name: 'Page ' + n }))
             );

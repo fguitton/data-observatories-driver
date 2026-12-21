@@ -215,7 +215,11 @@ export type Plan = {
  * changed slides (and the changes to send to their open editors) and the slide index. A new
  * edit invalidates the checked result.
  */
-export async function prepareSlides(deps: MergeDeps, plan: Plan, project: string) {
+export async function prepareSlides(
+    deps: { commits: Pick<MergeDeps['commits'], 'readCanvasHead'> },
+    plan: Plan,
+    project: string
+) {
     const head = await deps.commits.readCanvasHead(plan.head);
     if (!head?.isMutableHead) throw new MergeRefused('The working copy no longer exists. Reload.');
     if (head.parentId !== plan.mainTip || !same(head.content.slides, plan.main))

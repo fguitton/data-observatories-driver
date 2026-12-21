@@ -23,12 +23,114 @@ const fixture = (name: string, extra: object = {}) => ({
     name,
     url: randomUUID().replaceAll('-', '') + '.png',
     size: 2048,
+    // These are catalogue fixtures without backing bytes. Keep them out of the live indexer.
+    mediaRetryAt: Date.now() + 3600000,
     mimeType: 'image/png',
     createdBy: 'user_editor@example.test',
     createdAt: Date.now(),
     _version: 1,
     ...extra
 });
+
+for (const shared of [true, false])
+    test.describe(shared ? 'shared media' : 'project media', () => {
+        test.use({ storageState: actorStorageState(shared ? 'user_admin' : 'user_editor') });
+
+        test('reviews usage and replaces ready media in the draft only', async ({ page }) => {
+            const { client, assets } = await harnessAssets();
+            // oxlint-disable-next-line repo/no-direct-db-collection -- Disposable copy of a harness project.
+            const projects = client.db().collection('projects');
+            // oxlint-disable-next-line repo/no-direct-db-collection -- Dedicated working copy invisible to other tests.
+            const commits = client.db().collection('commits');
+            const projectId = new ObjectId();
+            const head = new ObjectId();
+            const old = fixture('original.png', { public: shared, projectId });
+            const next = fixture('replacement.png', { public: shared, projectId });
+            const busy = fixture('processing.png', {
+                public: shared,
+                projectId,
+                mediaProcessing: true
+            });
+            try {
+                const copy = await projects.findOne({
+                    _id: new ObjectId(readHarnessManifest().fixtures.privateProjectId)
+                });
+                if (!copy) throw Error('Missing fixture');
+                await projects.insertOne({
+                    ...copy,
+                    _id: projectId,
+                    name: 'Review draft ' + projectId,
+                    stages: [{ ...copy.stages[0], headCommitId: head }]
+                });
+                await assets.insertMany([old, next, busy]);
+                await commits.insertOne({
+                    _id: head,
+                    _version: 3,
+                    isMutableHead: true,
+                    isAutoSave: false,
+                    projectId,
+                    stageId: 'main',
+                    parentId: null,
+                    createdAt: Date.now(),
+                    updatedAt: Date.now(),
+                    content: {
+                        slideSchema: 2,
+                        slides: [
+                            {
+                                id: 'one',
+                                name: 'Review slide',
+                                order: 0,
+                                layers: [
+                                    {
+                                        type: 'image',
+                                        url: '/api/assets/' + old.url,
+                                        blurhash: '',
+                                        numericId: 1,
+                                        config: {
+                                            cx: 0,
+                                            cy: 0,
+                                            zIndex: 1,
+                                            width: 64,
+                                            height: 40,
+                                            visible: true
+                                        }
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                });
+                await page.goto(
+                    shared ? '/admin/shared-media' : '/quarry/projects/' + projectId + '/media'
+                );
+                await page
+                    .getByRole('button', {
+                        name: shared ? 'Actions for original.png' : 'More actions for original.png'
+                    })
+                    .click();
+                await page.getByRole('menuitem', { name: /Usage and replacement/ }).click();
+                const dialog = page.getByRole('dialog', { name: 'Usage and replacement' });
+                await expect(dialog).toContainText('Review slide');
+                await expect(
+                    dialog.locator('option').filter({ hasText: busy.name })
+                ).toBeDisabled();
+                await dialog.getByText(/library storage/).click();
+                await expect(dialog).toContainText('Recorded upload sizes');
+                await dialog.getByRole('combobox').selectOption(String(next._id));
+                await dialog.getByRole('button', { name: 'Replace in drafts' }).click();
+                await expect(dialog).toHaveCount(0);
+                expect(
+                    (await commits.findOne({ _id: head }))?.content.slides[0].layers[0].url
+                ).toBe('/api/assets/' + next.url);
+                expect(await assets.countDocuments({ projectId, deletedAt: null })).toBe(3);
+            } finally {
+                await commits.deleteOne({ _id: head });
+                await projects.deleteOne({ _id: projectId });
+                await assets.deleteMany({ projectId });
+                await client.close();
+            }
+        });
+    });
 
 test.describe('an editor', () => {
     test.use({ storageState: actorStorageState('user_editor') });

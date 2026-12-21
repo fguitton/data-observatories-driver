@@ -10,6 +10,7 @@ test.describe('project library pilot', () => {
     }) => {
         await page.goto('/admin/media');
         await expect(page.getByRole('heading', { name: 'Storage', exact: true })).toBeVisible();
+        await expect(page.getByText(/Shared library · .*Trash across all libraries/)).toBeVisible();
         await page.getByLabel('Group storage by').selectOption('owner');
         await expect(page.getByRole('columnheader', { name: 'Owner', exact: true })).toBeVisible();
         await page.goto('/admin/projects');

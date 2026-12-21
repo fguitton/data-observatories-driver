@@ -1,8 +1,8 @@
 # Vizzy V2 work register
 
-Updated 21 December 2026 against `feat/studio-integration` including the local room updates. [PR #201](https://github.com/dsi-icl/vizzy-studio/pull/201) stays on hold until [physical qualification](STUDIO_RC.md#physical-qualification-before-merge).
+Updated 21 December 2026 against `feat/studio-integration` including local changes through the media replacement work. [PR #201](https://github.com/dsi-icl/vizzy-studio/pull/201) stays on hold until [physical qualification](STUDIO_RC.md#physical-qualification-before-merge).
 
-This is the working update to `port-gaps-at-fb64b1bb.md`. Keep that handoff and its five inventories as the dated baseline. Its 353 entries count features that were missing or partial **then**. The index below preserves all IDs, including GAL-01, GAL-76 and GAL-91 from the Gallery inventory omitted from the handoff's Gallery section. The index records updates or scope decisions for 108 IDs, including partial changes. Another 240 retain their original assessment pending a fresh check, and five depend on facility API v1. These are tracking counts, not a completion percentage.
+This is the working update to `port-gaps-at-fb64b1bb.md`. Keep that handoff and its five inventories as the dated baseline. Its 353 entries count features that were missing or partial **then**. The index below preserves all IDs, including GAL-01, GAL-76 and GAL-91 from the Gallery inventory omitted from the handoff's Gallery section. The index records updates or scope decisions for 114 IDs, including partial changes. Another 234 retain their original assessment pending a fresh check, and five depend on facility API v1. These are tracking counts, not a completion percentage.
 
 ## What changed
 
@@ -20,17 +20,25 @@ This is the working update to `port-gaps-at-fb64b1bb.md`. Keep that handoff and 
 | AUT-04, AUT-35, AUT-109, AUT-111, AUT-113      | SDK readiness and a frozen public state shared by all tiles.                                                                                                          | Capture samples and opt-in checkpoints do not guarantee live recovery when a provider fails. Check canvas previews and live data independently. |
 | OPS-69                                         | Capacity shows queue health, failures, retry and published refresh.                                                                                                   | The browser check covered two screens. Only synthetic pixels exercised 64-tile composition.                                                     |
 
-## Next large work items
+## Five work items and evidence
 
-In recommended order. Each has a software acceptance check that can run before access to the room.
+Implemented and tested locally. The checks below identify which behaviours were exercised and where the evidence stops.
 
 1. **Protect controller grants and device identity** (GAL-30, GAL-51). Implemented locally. See [upgrade and rollback](BUS_AUTH.md#device-identity-upgrade) and the [external controller migration](../packages/sdk/README.md#external-gallery-controllers). Run `bun tools/room-identity-check.ts` from apps/web to check device migration, role reuse, concurrent enrolment, cross-origin renewal, navigation and reload in Chromium. The focused credential tests also cover expiry, terminal refusal and explicit revocation. Native and SDK controls also ran in Chromium with two gateways. The SDK source changes still need distribution.
 2. **Make room handovers predictable** (GAL-03, GAL-31, GAL-40–44, GAL-56, GAL-58–59, OPS-02). Implemented [launch fencing and recovery](BUS_AUTH.md#room-sessions) including Gallery action attribution and signage return (GAL-49, GAL-66). Six Chromium journeys across two gateways covered reload, takeover, relaunch and SDK control. Fifteen Mongo checks covered restart, withdrawal, signage, late joins and stale actions. Unknown device presence stays distinct from offline. Historical sessions have no inferred start time. Physical screen output remains unqualified.
 3. **Contain failed programs and stale feeds** (AUT-67, AUT-68, AUT-109–111, OPS-52–55). Implemented [cross-owner retry limits and feed recovery](WORKSPACE_STAGING.md#program-recovery) and [draft input choices](STUDIO_LIVE.md#test-a-controller-without-a-wall). The two-owner Mongo tests cover forced loss, fenced recovery, approved input isolation and stale callbacks. They do not reproduce a whole node crash. Capacity shows recent problems and current slots. Long-term slot trends, log search and a daily log quota remain separate work. Provider replay still needs application deduplication.
 4. **Connect visual and code authoring** (AUT-29–34, AUT-16–18, AUT-52). Implemented [editing round trips and previews](STUDIO_LIVE.md#moving-between-slides-and-source). The selected layer, slide and format survive switching. Current-file type hints and compiler links complement the retained build. Two-gateway Chromium checks covered two editors, a controller, a failing build, adjacent tiles, recovery and a separate concurrent Git push. The temporary supervisor used the real compiler and a fixed voting fixture. No OCI isolation or performance guarantee follows from this. Preview grids stop at four tiles. No duration forecast or full project type check yet.
-5. **Make shared media replacement safe** (AUT-55–60, OPS-63, OPS-67). Show usage and processing status before replacing a file. Exercise replacement, failed processing, Trash and restore across two projects. Verify existing releases retain their pinned content and operators can account for retained storage.
+5. **Make shared media replacement safe** (AUT-55–60, OPS-63, OPS-67). Implemented [review and replacement](PROJECT_LIBRARY.md#replace-media-in-drafts) in project and shared libraries. Ten focused tests cover two projects, active experiments, protected releases, failed processing, concurrent edits, transaction rollback, Trash, restore and storage totals. Five Chromium journeys covered shared and project replacements, undo, operator restore and Operations storage. These use catalogue fixtures, so they do not exercise object transfer. The review covers layer URLs, deep zoom IDs and project library keys. Uploads remain distinct. File integrity checks (AUT-55), a common picker across every surface (AUT-59), custom program parameters and physical storage reconciliation remain open.
 
 Run the focused checks for each change. Before lifting the hold, also record the physical wall, GPU, sandbox, media timing and network results in the release qualification record. Facility integrations OPS-84–88 wait for facility API v1. Keep withdrawn items, pilot template exclusions and listing decisions out of the active queue.
+
+## Recommended follow-up
+
+1. **Qualify the upgrade on a staging cluster.** Distribute the controller helper to a test consumer, upgrade two gateways with enrolled devices, then exercise reconnection, revoked access and rollback. Run the failure and live editing journeys with real OCI guests and terminate a node while it owns a feed. Capture the gap and replay behaviour. Keep the physical room hold in place.
+2. **Find and repair the right screen** (OPS-03, OPS-09, OPS-18, OPS-22, OPS-30). Recheck the current enrolment and position model. Demonstrate that stale or duplicate connections cannot impersonate a healthy tile. Give an operator enough evidence to identify a single bad position, authorise a repair and confirm its outcome.
+3. **Propagate permission changes and incidents** (PLT-08, PLT-11, PLT-14–15, OPS-13, OPS-45–47). Check revocation across already open tabs and gateways, including impersonation. Connect confirmed failures to the people who can act, with deduplication, acknowledgement and recovery.
+
+These are proposed checks against the current implementation. Their IDs retain the baseline assessment until reviewed.
 
 ## Handoff index
 
@@ -48,17 +56,17 @@ All listed items have an update in the [versioning register](VERSIONING_CHECKLIS
 
 ### Authoring (94)
 
-| Area                      | Updated                                                                         | Partial at baseline                                    | Missing at baseline                                            | Waiting |
-| ------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------- | ------- |
-| Source and build feedback | AUT-04, AUT-29, AUT-30, AUT-31, AUT-32, AUT-33, AUT-34                          | —                                                      | AUT-37                                                         | —       |
-| Media                     | —                                                                               | AUT-55, AUT-59, AUT-60, AUT-62                         | AUT-11, AUT-56, AUT-57, AUT-58, AUT-63, AUT-64, AUT-65, AUT-74 | —       |
-| Previews and stills       | AUT-01, AUT-02, AUT-03, AUT-05, AUT-06, AUT-113, AUT-16, AUT-17, AUT-18, AUT-21 | AUT-07, AUT-15, AUT-20, AUT-22                         | AUT-09, AUT-12, AUT-13, AUT-14, AUT-19, AUT-23                 | —       |
-| Live elements and data    | AUT-109, AUT-110, AUT-111, AUT-35                                               | AUT-24, AUT-26, AUT-36, AUT-39                         | AUT-25, AUT-27, AUT-28, AUT-40, AUT-41                         | —       |
-| Live on a display         | AUT-52                                                                          | AUT-42, AUT-43, AUT-44, AUT-45, AUT-48, AUT-50, AUT-53 | AUT-49, AUT-51                                                 | —       |
-| Projects and formats      | —                                                                               | AUT-83, AUT-88, AUT-89, AUT-90, AUT-91                 | AUT-82, AUT-84, AUT-85, AUT-92, AUT-94                         | —       |
-| Server code               | AUT-67, AUT-68                                                                  | AUT-133, AUT-66, AUT-70, AUT-73                        | AUT-69, AUT-71                                                 | —       |
-| Accessibility             | —                                                                               | AUT-75, AUT-78, AUT-116                                | AUT-76, AUT-77, AUT-79, AUT-80, AUT-81                         | —       |
-| Shared work               | —                                                                               | AUT-104, AUT-105, AUT-107, AUT-108                     | AUT-106                                                        | —       |
+| Area                      | Updated                                                                         | Partial at baseline                                    | Missing at baseline                            | Waiting |
+| ------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------ | ---------------------------------------------- | ------- |
+| Source and build feedback | AUT-04, AUT-29, AUT-30, AUT-31, AUT-32, AUT-33, AUT-34                          | —                                                      | AUT-37                                         | —       |
+| Media                     | AUT-56, AUT-57, AUT-58, AUT-60                                                  | AUT-55, AUT-59, AUT-62                                 | AUT-11, AUT-63, AUT-64, AUT-65, AUT-74         | —       |
+| Previews and stills       | AUT-01, AUT-02, AUT-03, AUT-05, AUT-06, AUT-113, AUT-16, AUT-17, AUT-18, AUT-21 | AUT-07, AUT-15, AUT-20, AUT-22                         | AUT-09, AUT-12, AUT-13, AUT-14, AUT-19, AUT-23 | —       |
+| Live elements and data    | AUT-109, AUT-110, AUT-111, AUT-35                                               | AUT-24, AUT-26, AUT-36, AUT-39                         | AUT-25, AUT-27, AUT-28, AUT-40, AUT-41         | —       |
+| Live on a display         | AUT-52                                                                          | AUT-42, AUT-43, AUT-44, AUT-45, AUT-48, AUT-50, AUT-53 | AUT-49, AUT-51                                 | —       |
+| Projects and formats      | —                                                                               | AUT-83, AUT-88, AUT-89, AUT-90, AUT-91                 | AUT-82, AUT-84, AUT-85, AUT-92, AUT-94         | —       |
+| Server code               | AUT-67, AUT-68                                                                  | AUT-133, AUT-66, AUT-70, AUT-73                        | AUT-69, AUT-71                                 | —       |
+| Accessibility             | —                                                                               | AUT-75, AUT-78, AUT-116                                | AUT-76, AUT-77, AUT-79, AUT-80, AUT-81         | —       |
+| Shared work               | —                                                                               | AUT-104, AUT-105, AUT-107, AUT-108                     | AUT-106                                        | —       |
 
 ### Gallery (65)
 
@@ -80,7 +88,7 @@ All listed items have an update in the [versioning register](VERSIONING_CHECKLIS
 | Service recovery                            | OPS-52, OPS-53, OPS-54, OPS-55 | OPS-57                                                 | OPS-56, OPS-58, OPS-60, OPS-61, OPS-62, OPS-71                                                 | —                                      |
 | Navigation, permissions, settings and audit | OPS-44, OPS-100                | OPS-40, OPS-41, OPS-42, OPS-72, OPS-73, OPS-76, OPS-82 | OPS-43, OPS-74                                                                                 | —                                      |
 | Incidents and notifications                 | —                              | OPS-36, OPS-49                                         | OPS-32, OPS-33, OPS-34, OPS-35, OPS-37, OPS-38, OPS-39, OPS-45, OPS-46, OPS-47, OPS-48, OPS-50 | —                                      |
-| Storage and processing                      | OPS-69                         | OPS-67, OPS-68                                         | OPS-63, OPS-64, OPS-65, OPS-70, OPS-91                                                         | —                                      |
+| Storage and processing                      | OPS-63, OPS-67, OPS-69         | OPS-68                                                 | OPS-64, OPS-65, OPS-70, OPS-91                                                                 | —                                      |
 | Telemetry, gateways and tests               | —                              | OPS-80, OPS-81                                         | OPS-01, OPS-06, OPS-07, OPS-08, OPS-10, OPS-11, OPS-12, OPS-16, OPS-78, OPS-79                 | —                                      |
 | Facility API v1                             | —                              | —                                                      | —                                                                                              | OPS-84, OPS-85, OPS-86, OPS-87, OPS-88 |
 

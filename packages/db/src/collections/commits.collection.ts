@@ -799,6 +799,31 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         if (!result.matchedCount) throw new SlideRevisionConflict();
     }
 
+    /** Caller fences the project and experiment with the other files in this transaction. */
+    async stageMediaReplacement(
+        session: ClientSession,
+        id: string,
+        expected: number,
+        slides: CommitDocument['content']['slides'],
+        canvasCheckpoints: CanvasCheckpoint[],
+        canvasIndex: string
+    ) {
+        const result = await this.writeSlides(
+            id,
+            expected,
+            {
+                'content.slides': projectSlides({ content: { slides } }).content.slides,
+                'content.slideSchema': 2,
+                canvasCheckpoints,
+                canvasIndex,
+                contentRevision: expected + 1,
+                updatedAt: Date.now()
+            },
+            session
+        );
+        if (!result.matchedCount) throw new SlideRevisionConflict();
+    }
+
     async updateSlides(
         id: string | ObjectId,
         slides: CommitDocument['content']['slides'],

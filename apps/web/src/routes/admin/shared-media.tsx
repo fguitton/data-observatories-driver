@@ -50,11 +50,13 @@ import {
     folderLabel
 } from '~/components/media/MediaFolders';
 import { mediaRow, useMediaSelection } from '~/components/media/mediaRows';
+import { MediaSwapDialog } from '~/components/media/MediaSwapDialog';
 import { useMediaFolders } from '~/components/media/useMediaFolders';
 import { bytes } from '~/components/operations/parts';
 import { FilterSelect, SearchBox } from '~/components/ResourceTable';
 import { UploadDialog } from '~/components/UploadDialog';
 import { PUBLIC_ASSET_PROJECT_ID } from '~/lib/constants';
+import { mediaKind } from '~/lib/mediaSwap';
 import {
     assetProcessingLabel,
     isFontAsset,
@@ -103,6 +105,7 @@ function SharedMedia() {
     const [search, setSearch] = useAdminState('assets:term', '');
     const [folder, setFolder] = useAdminState<string | null>('assets:folder', null);
     const [term] = useDebouncedValue(search.trim().toLowerCase(), { wait: 180 });
+    const [reviewing, setReviewing] = useState<Asset | null>(null);
     const [preview, setPreview] = useState<{
         src: string;
         name: string;
@@ -207,6 +210,11 @@ function SharedMedia() {
                     >
                         <FolderIcon /> Move to folder…
                     </DropdownMenuItem>
+                    {mediaKind(asset) && (
+                        <DropdownMenuItem onClick={() => setReviewing(asset)}>
+                            Usage and replacement…
+                        </DropdownMenuItem>
+                    )}
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                         variant="destructive"
@@ -590,6 +598,14 @@ function SharedMedia() {
                 </div>
             )}
             <AssetPreviewPortal preview={preview} onClose={() => setPreview(null)} />
+            {reviewing && (
+                <MediaSwapDialog
+                    asset={reviewing}
+                    assets={assets ?? []}
+                    close={() => setReviewing(null)}
+                    refresh={uploaded}
+                />
+            )}
             <MoveToFolderDialog
                 manager={folders}
                 ids={moving?.ids ?? null}
