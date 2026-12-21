@@ -52,19 +52,25 @@ async function reader() {
 async function checked(read) {
     const { name, version, type, bin, exports } = JSON.parse(await read('package.json'));
     const manifest = { name, version, type, bin, exports };
+    const controllerBuild =
+        source &&
+        hash(manifest) === 'eac31dd25574d508b40626be8b3f46089478ab1017e7bbfdd69e503ebdd4a6c3';
     const studioBuild =
         source &&
         hash(manifest) === 'b2d24c81fd8cf4b613a7ac945c77749f19bb8875a757eba067e16108580aac53';
     if (
+        !controllerBuild &&
         !studioBuild &&
         hash(manifest) !== '3a92a462108b601025e1ffd9aa00fb19425820ef800669adbfd5c5ad498c2ff9'
     )
         throw Error('Unexpected SDK package definition');
     const entries = await Promise.all(
-        (studioBuild ? [...files, 'cli.ts'] : files).map(async (path) => [
-            path,
-            (await read(path)).replaceAll('\r\n', '\n')
-        ])
+        (controllerBuild
+            ? [...files, 'cli.ts', 'controller.js', 'controller.d.ts']
+            : studioBuild
+              ? [...files, 'cli.ts']
+              : files
+        ).map(async (path) => [path, (await read(path)).replaceAll('\r\n', '\n')])
     );
     const digest = hash(entries);
     const published = '873d609ef1f2f94a4b5dfd408cd26ae25b14d053beca0d121a739b9c2b508e33';
@@ -72,9 +78,11 @@ async function checked(read) {
     // Default downloads and their cache must still match the published tag exactly.
     const studio = 'a0e6d9f555d5678dec841e8995fff1ee1a1f512493fa02dca4fea4418d74f535';
     if (
-        studioBuild
-            ? digest !== 'b91b9330f0a3aa717d7c310c75e708fad4fe124fc1c67b9bd9d3c101b8ccd18b'
-            : digest !== published && !(source && digest === studio)
+        controllerBuild
+            ? digest !== '6a8d175d61f5d3ba21e9a0186edd1827f75b1357243e221f166655a04de0f0ad'
+            : studioBuild
+              ? digest !== 'b91b9330f0a3aa717d7c310c75e708fad4fe124fc1c67b9bd9d3c101b8ccd18b'
+              : digest !== published && !(source && digest === studio)
     )
         throw Error('SDK content differs from the pinned build');
     return [...entries, ['package.json', JSON.stringify(manifest, null, 2)]];

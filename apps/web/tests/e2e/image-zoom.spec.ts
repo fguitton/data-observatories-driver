@@ -9,6 +9,20 @@ import {
 } from '../support/harness';
 import { expect, test } from '../support/test';
 
+type ImageLayer = {
+    numericId: number;
+    type: string;
+    url: string;
+    config: {
+        cx: number;
+        cy: number;
+        width: number;
+        height: number;
+        scaleX: number;
+        scaleY: number;
+    };
+};
+
 test('controller image zoom transforms the targeted bound image layer', async ({ browser }) => {
     test.setTimeout(60_000);
     const manifest = readHarnessManifest();
@@ -91,19 +105,6 @@ test('controller image zoom transforms the targeted bound image layer', async ({
         ).jsonValue()) as string;
 
         const before = await wallPage.evaluate(() => {
-            type ImageLayer = {
-                numericId: number;
-                type: string;
-                url: string;
-                config: {
-                    cx: number;
-                    cy: number;
-                    width: number;
-                    height: number;
-                    scaleX: number;
-                    scaleY: number;
-                };
-            };
             const engine = (
                 window as Window & {
                     __WALL_ENGINE__?: { layers: Map<number, ImageLayer> };
@@ -213,9 +214,6 @@ test('controller image zoom transforms the targeted bound image layer', async ({
         await expect
             .poll(() =>
                 wallPage.evaluate((numericId) => {
-                    type ImageLayer = {
-                        config: { scaleX: number; scaleY: number };
-                    };
                     const engine = (
                         window as Window & {
                             __WALL_ENGINE__?: { layers: Map<number, ImageLayer> };
@@ -240,7 +238,11 @@ test('controller image zoom transforms the targeted bound image layer', async ({
         await expect
             .poll(() =>
                 wallPage.evaluate((numericId) => {
-                    const layer = window.__WALL_ENGINE__?.layers.get(numericId);
+                    const layer = (
+                        window as Window & {
+                            __WALL_ENGINE__?: { layers: Map<number, ImageLayer> };
+                        }
+                    ).__WALL_ENGINE__?.layers.get(numericId);
                     return layer && 'url' in layer
                         ? {
                               url: layer.url,

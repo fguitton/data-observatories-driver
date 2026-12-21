@@ -36,6 +36,8 @@ RUN bun tooling/scripts/prepare-image-worker.mjs
 FROM source AS build
 RUN NITRO_PRESET=bun bun run faviconize --filter=@repo/web
 RUN NITRO_PRESET=bun bun run build --filter=@repo/web
+# The mounted Node executable needs its shared library in the Bun build stage too.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 && rm -rf /var/lib/apt/lists/*
 RUN --mount=from=image-worker-node,source=/usr/local/bin/node,target=/usr/local/bin/node node apps/web/tools/build-capture.mjs && bun apps/web/tools/build-capture-worker.mjs
 
 # The queue consumer and native slicer run together with their own resource limits.

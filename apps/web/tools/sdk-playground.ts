@@ -1,3 +1,4 @@
+/// <reference types="bun" />
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { copyFile, cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -20,6 +21,12 @@ try {
         env: { ...process.env, VIZZY_SDK_SOURCE: resolve(temp, 'sdk.tgz') }
     });
     assert.ok(await Bun.file(resolve(temp, '.vizzy-sdk/vite.js')).exists());
+    for (const file of ['controller.js', 'controller.d.ts']) {
+        assert.equal(
+            await Bun.file(resolve(temp, '.vizzy-sdk', file)).text(),
+            (await Bun.file(resolve(source, file)).text()).replaceAll('\r\n', '\n')
+        );
+    }
     await writeFile(
         resolve(temp, 'package.json'),
         JSON.stringify({ private: true, dependencies: { '@dsi-icl/vizzy-sdk': 'file:./sdk.tgz' } })
