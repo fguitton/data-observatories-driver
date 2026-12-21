@@ -27,13 +27,11 @@ export type Version = Commit & {
 };
 
 /**
- * Whether a working copy holds edits its last saved version does not. Saving writes the same
- * slides and time to both, and every later edit moves the working copy's time on.
+ * Whether a working copy holds edits its last saved version does not. Two gateways can write at the same timestamp.
  */
 function differs(head: Commit, byId: Map<string, Commit>) {
     const parent = head.parentId ? byId.get(head.parentId) : undefined;
     if (!parent || parent.isMutableHead || parent.isAutoSave) return true;
-    if (Number(head.updatedAt ?? head.createdAt) <= Number(parent.createdAt)) return false;
     return JSON.stringify(head.content.slides) !== JSON.stringify(parent.content.slides);
 }
 

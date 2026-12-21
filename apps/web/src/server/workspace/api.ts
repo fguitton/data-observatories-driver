@@ -375,15 +375,24 @@ async function handleRequest(
             return json(await libraryCall(repo, bundle.media, name, input));
         }
         if (method === 'GET' && path === 'branches') {
+            const sources = await dbCol.versions.latestSources(id);
             const rows = (await repo.refs()).map(({ key, name, commit, dirty, gitHidden }) => ({
                 key: key ?? '',
                 name,
                 commit,
                 dirty,
+                versioned: !!commit && !dirty && sources.get(key ?? '') === commit,
                 archived: !!gitHidden
             }));
             if (!rows.some((r) => !r.key))
-                rows.unshift({ key: '', name: 'main', commit: '', dirty: false, archived: false });
+                rows.unshift({
+                    key: '',
+                    name: 'main',
+                    commit: '',
+                    dirty: false,
+                    versioned: false,
+                    archived: false
+                });
             return json(
                 rows.sort(
                     (a, b) => Number(!!a.key) - Number(!!b.key) || a.name.localeCompare(b.name)
@@ -626,6 +635,11 @@ async function handleRequest(
             }
             if (path === 'sessions') return json(await (await import('./live')).sessions(repo));
             if (path === 'tree') {
+                const versioned =
+                    !!base.commit &&
+                    !base.dirty &&
+                    (await dbCol.versions.latest(id, branch?.[1] ?? ''))?.sourceCommit ===
+                        base.commit;
                 if (
                     new URL(request.url).searchParams.has('recovery') &&
                     !auth.user?.impersonatedBy
@@ -637,10 +651,11 @@ async function handleRequest(
                     if (account)
                         return json({
                             ...summary(base),
+                            versioned,
                             scope: digest(String(account._id) + '/' + base._id)
                         });
                 }
-                return json(summary(base));
+                return json({ ...summary(base), versioned });
             }
             if (path === 'activity') {
                 const before = Number(
@@ -837,7 +852,7 @@ async function handleRequest(
                     number: snapshot ? (numbers(commits).get(snapshot.commitId) ?? null) : null,
                     git: saved.git,
                     build: saved.build,
-                    tree: saved.code ? summary(saved.code) : null
+                    tree: saved.code ? { ...summary(saved.code), versioned: true } : null
                 });
             }
             const body = z

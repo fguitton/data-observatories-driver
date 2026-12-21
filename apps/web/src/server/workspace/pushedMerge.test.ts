@@ -244,12 +244,11 @@ test.skipIf(!uri)(
         withDb(async (db) => {
             const t = await setUp(db);
             const a = await t.experiment('lena/rework', await t.main.head());
-            // Main moves shape 1 in a version, then recolours the map without saving.
-            await t.edit(t.mainHead, moved({ cx: 50 }));
-            const mainVersion = await t.save(t.mainHead, 'Move shape');
+            // The receiving branch has saved both changes.
             const unsaved = moved({ cx: 50 });
             unsaved[1]!.layers = [{ ...shape(1), fill: '#00ff00' }];
             await t.edit(t.mainHead, unsaved);
+            const mainVersion = await t.save(t.mainHead, 'Move and recolour');
             // The experiment resizes shape 1 and changes code, saved as a version.
             await t.edit(a.head, moved({ width: 99 }));
             const aCode = await t.code(a.repo, 'b\n');
@@ -272,7 +271,7 @@ test.skipIf(!uri)(
             const head = (await t.commits.findById(t.mainHead))!;
             const intro = head.content.slides[0]!.layers.find((l) => l.numericId === 1)!;
             expect(intro.config).toMatchObject({ cx: 50, width: 99 });
-            // Main's unsaved recolour is kept, in the merge version.
+            // Main's saved recolour is kept, in the merge version.
             expect(head.content.slides[1]!.layers[0]).toMatchObject({ fill: '#00ff00' });
             const snapshot = (await t.commits.findById(head.parentId!))!;
             expect(snapshot).toMatchObject({
@@ -381,7 +380,7 @@ test.skipIf(!uri)(
 );
 
 test.skipIf(!uri)(
-    'of several experiments on the merged commit, the most recently saved one is merged',
+    'several experiments at one commit require review regardless of save order',
     async () =>
         withDb(async (db) => {
             const t = await setUp(db);
@@ -393,7 +392,7 @@ test.skipIf(!uri)(
             await t.save(a.head, 'Resize');
             await Bun.sleep(5);
             await t.edit(c.head, moved({ cy: 7 }));
-            const cVersion = await t.save(c.head, 'Lower');
+            await t.save(c.head, 'Lower');
 
             const mainCode = await t.main.head();
             await t.clone.fetch(t.main, mainCode);
@@ -402,13 +401,12 @@ test.skipIf(!uri)(
             expect(await t.push('main', mainCode.commit, merge)).toContain('ok refs/heads/main');
 
             expect((await t.main.head()).lastPush?.slides).toMatchObject({
-                from: 'tom/copy',
-                merged: true
+                merged: false,
+                archived: false,
+                reason: expect.stringContaining('Several branches')
             });
-            const head = (await t.commits.findById(t.mainHead))!;
-            expect(head.content.slides[0]!.layers[0]!.config).toMatchObject({ cy: 7, width: 10 });
-            expect((await t.commits.findById(head.parentId!))!.mergeParentId).toBe(cVersion);
-            expect((await c.repo.head()).gitHidden).toBe(true);
+            expect((await t.commits.findById(t.mainHead))!.parentId).toBe(t.v1);
+            expect((await c.repo.head()).gitHidden).toBeFalsy();
             expect((await a.repo.head()).gitHidden).toBeFalsy();
         })
 );
@@ -450,3 +448,52 @@ test.skipIf(!uri)(
             expect(t.audits).toEqual([]);
         })
 );
+
+for (const reason of [
+    'missing program',
+    'later source edits',
+    'later destination edits',
+    'new source code'
+] as const) {
+    test.skipIf(!uri)(
+        'a pushed merge keeps both drafts and requests review for ' + reason,
+        async () =>
+            withDb(async (db) => {
+                const t = await setUp(db);
+                const a = await t.experiment('lena/rework', await t.main.head());
+                const slide = moved({ width: 99 });
+                if (reason === 'missing program')
+                    slide[0]!.program = { kind: 'slide', name: 'dashboard' };
+                await t.edit(a.head, slide);
+                let code = await t.code(a.repo, 'b\n');
+                await t.save(a.head, 'Resize');
+                if (reason === 'later source edits') await t.edit(a.head, moved({ width: 123 }));
+                if (reason === 'later destination edits')
+                    await t.edit(t.mainHead, moved({ cx: 56 }));
+                if (reason === 'new source code') code = await t.code(a.repo, 'c\n');
+                const mainCode = await t.main.head();
+                await t.clone.fetch(t.main, mainCode);
+                await t.clone.fetch(a.repo, code);
+                const merge = t.clone.merge(mainCode.commit, code.commit);
+                const before = await Promise.all([
+                    t.commits.findById(t.mainHead),
+                    t.commits.findById(a.head)
+                ]);
+                expect(await t.push('main', mainCode.commit, merge)).toContain(
+                    'ok refs/heads/main'
+                );
+                expect(await t.main.head()).toMatchObject({
+                    commit: merge,
+                    lastPush: {
+                        slides: { merged: false, archived: false, reason: expect.any(String) }
+                    }
+                });
+                expect(
+                    await Promise.all([t.commits.findById(t.mainHead), t.commits.findById(a.head)])
+                ).toEqual(before);
+                expect(await t.branchVersions('')).toBe(1);
+                expect((await a.repo.head()).gitHidden).toBeFalsy();
+                expect(t.audits).toEqual([]);
+            })
+    );
+}

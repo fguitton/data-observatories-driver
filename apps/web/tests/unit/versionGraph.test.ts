@@ -50,3 +50,32 @@ test('a branch whose history reaches a working copy has no known base', () => {
         behind: 1
     });
 });
+
+test('a shortcut to an older common ancestor cannot revert a later shared edit', () => {
+    const nodes = [
+        saved('old', null),
+        saved('shared', 'old'),
+        saved('later', 'shared'),
+        saved('left', 'later', 'old'),
+        saved('right', 'shared')
+    ];
+    for (const order of [nodes, [...nodes].reverse()]) {
+        expect(divergence(order, 'left', 'right').base).toBe('shared');
+        expect(divergence(order, 'right', 'left').base).toBe('shared');
+    }
+});
+
+test('criss-cross, incomplete, cyclic and disconnected histories have no safe automatic base', () => {
+    const nodes = [
+        saved('root', null),
+        saved('a', 'root'),
+        saved('b', 'root'),
+        saved('left', 'a', 'b'),
+        saved('right', 'b', 'a'),
+        saved('lost', 'root', 'gone'),
+        saved('cycle', 'cycle'),
+        saved('other', null)
+    ];
+    for (const tip of ['right', 'lost', 'cycle', 'other'])
+        expect(divergence(nodes, 'left', tip)).toMatchObject({ known: false, base: null });
+});

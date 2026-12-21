@@ -84,6 +84,8 @@ If either side changes while you choose how to resolve conflicts, Studio clears 
 
 **Merge into main** checks the saved parents and slide revisions on both sides again after compilation. If someone saves, edits a slide or opens another format while the merge is being checked, reload and review the changes before retrying. The automatic saves made before the merge remain in history and the experiment stays open.
 
+Slide-only merges also save the unchanged active formats that have a working copy on main. Independent changes to parameters of the same screen program combine automatically. If two people changed several of the same layer fields, choose each field separately.
+
 Changing code affects every active format, even if the experiment was created in Git and has no slides. Studio checks the resulting slides against the compiled programs before applying the merge. If a slide needs a missing program, restore the program or change the slide and try again. A successful code change saves the active formats together with the merged code.
 
 **Save version** checks the Git head and the working copies together. If they changed while waiting for another editor, reload the latest state and retry. The first save can open an older format for editing without moving its publication. An immutable snapshot stays in the history as the parent.

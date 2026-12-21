@@ -376,7 +376,7 @@ async function joinedBranches(git: Git, old: string, tip: string, open: JoinedBr
         .map((line) => line.split(' '));
     const introduced = new Set(brought.map(([commit]) => commit));
     const joined = new Set(
-        brought.filter((parents) => parents.length > 2).flatMap(([, ...parents]) => parents)
+        brought.filter((parents) => parents.length > 2).flatMap(([, , ...parents]) => parents)
     );
     return open.filter((b) => joined.has(b.commit) && introduced.has(b.commit));
 }
@@ -389,6 +389,8 @@ export type JoinedBranch = { key: string; name: string; commit: string };
 export type Landing = {
     branch: string;
     joined: JoinedBranch[];
+    previous: string;
+    candidate: Head;
     write: (session: ClientSession, slides?: PushedSlides) => Promise<Head>;
 };
 export function gitHttp(
@@ -537,6 +539,8 @@ export function gitHttp(
                       ];
                 written = await push.land({
                     branch: existing?.key ?? repo.branch ?? '',
+                    previous: current.commit,
+                    candidate: { ...current, ...patch, version: current.version + 1 },
                     joined:
                         change.old === zero ? [] : await joinedBranches(git, change.old, tip, open),
                     write: (session, slides) =>

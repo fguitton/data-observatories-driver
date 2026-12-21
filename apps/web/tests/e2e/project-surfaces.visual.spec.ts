@@ -144,7 +144,9 @@ test.describe('Project management', () => {
         const editor = page.locator('.cm-content');
         await expect(editor).toContainText(title);
         await expect(editor).toContainText('Ocean Research Group');
-        await expect(page.getByText('Saved as a version', { exact: true })).toBeVisible();
+        await expect(
+            page.getByText('In Git · Not yet saved as a version', { exact: true })
+        ).toBeVisible();
         const tree = await (await page.request.get(base + 'tree')).json();
         expect(tree.commit).toMatch(/^[0-9a-f]{40}$/);
         expect(tree.dirty).toBe(false);
@@ -161,8 +163,10 @@ test.describe('Project management', () => {
         }
         expect((await (await page.request.get(base + 'tree')).json()).commit).toBe(tree.commit);
         await waitForFonts(page);
-        // Source no longer prints the commit; its status names the saved version instead.
-        await expect(page.getByText('Saved as a version', { exact: true })).toBeVisible();
+        // Initialization adds code to Git without saving the presentation.
+        await expect(
+            page.getByText('In Git · Not yet saved as a version', { exact: true })
+        ).toBeVisible();
         const preview = page.locator('#code-preview');
         const ready = preview.getByText('Preview ready', { exact: true });
         // The build error bar; the empty preview points to it rather than repeating it.

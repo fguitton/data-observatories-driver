@@ -1,11 +1,10 @@
-import type { PublicDoc } from '@repo/db/collections';
-import type { VersionDocument } from '@repo/db/documents';
+import { matchesSnapshot } from '@repo/db/collections';
 import type { ClientSession } from 'mongodb';
 
 import { mergeSlides } from '~/lib/slideMerge';
 import { divergence } from '~/lib/versionGraph';
 
-import type { JoinedBranch, Landing } from './git';
+import type { Landing } from './git';
 import {
     MergeRefused,
     prepareSlides,
@@ -14,7 +13,7 @@ import {
     type Plan,
     type Project
 } from './mergeIntoMain';
-import { buildVersion, holding } from './saveVersion';
+import { buildVersion, holding, same } from './saveVersion';
 import { repository, WorkspaceError, type Head, type PushedSlides } from './store';
 
 type Session<T> = (session: ClientSession) => Promise<T>;
@@ -26,21 +25,6 @@ function transaction<T>(deps: MergeDeps, work: Session<T>) {
             writeConcern: { w: 'majority' }
         })
     );
-}
-
-/**
- * The branch a push merged in Git whose slides come along (VER-60): of the open branches at a
- * merge commit's other parent, the one saved most recently. A branch with no version has no
- * slides to merge.
- */
-async function mergedBranch(deps: MergeDeps, project: string, joined: JoinedBranch[]) {
-    let found: (JoinedBranch & { version: PublicDoc<VersionDocument> }) | null = null;
-    for (const branch of joined) {
-        const version = await deps.versions.latest(project, branch.key);
-        if (version && (!found || version.createdAt > found.version.createdAt))
-            found = { ...branch, version };
-    }
-    return found;
 }
 
 export type Landed = {
@@ -73,64 +57,114 @@ export async function landPush(
         head: await transaction(deps, (session) => landing.write(session, slides)),
         archived: null
     });
-    const from = await mergedBranch(deps, project.id, landing.joined);
-    if (!from) return plain();
+    if (!landing.joined.length) return plain();
+    const from = landing.joined[0]!;
+    const unmerged = (reason?: string, conflicts = 0) =>
+        plain({
+            from: landing.joined.map((b) => b.name).join(', '),
+            merged: false,
+            conflicts,
+            archived: false,
+            ...(reason ? { reason } : {})
+        });
+    if (landing.joined.length !== 1)
+        return unmerged('Several branches match this merge. Choose the source in Studio.');
     const source = repository(deps.workspace, deps.storage, project.id, from.key || undefined);
-    const sourceHead = await source.head();
-    if (sourceHead.gitHidden || sourceHead.commit !== from.commit) return plain();
+    const target = repository(
+        deps.workspace,
+        deps.storage,
+        project.id,
+        landing.branch || undefined
+    );
+    const [sourceHead, version] = await Promise.all([
+        source.head(),
+        deps.versions.latest(project.id, from.key)
+    ]);
     const archive = !!from.key;
-    const unmerged = (conflicts: number) =>
-        plain({ from: from.name, merged: false, conflicts, archived: false });
-
-    // The receiving branch's working copies, with every open editor's edits stored first.
     const stages = project.stages.filter((s) => !s.archivedAt && s.headCommitId);
+    if (
+        sourceHead.gitHidden ||
+        sourceHead.dirty ||
+        sourceHead.commit !== from.commit ||
+        !version ||
+        version.sourceCommit !== from.commit ||
+        !stages.length ||
+        version.snapshots.length !== stages.length
+    )
+        return unmerged('The source code and formats do not match a saved version.');
+
     const owned = async (stage: (typeof stages)[number]) => {
         const commits = await deps.commits.findByProjectStage(project.id, stage.id);
         const { main, branches } = workingCopies(commits, stage.headCommitId!);
         const own = landing.branch ? branches.get(landing.branch) : main;
-        return { commits, own: own?.isMutableHead ? own : undefined };
+        const other = from.key ? branches.get(from.key) : main;
+        return { commits, own, other };
     };
+    const changed =
+        'The working copies changed or contain unsaved edits. Review both branches in Studio.';
     for (const stage of stages) {
-        const { own } = await owned(stage);
-        if (own && !(await deps.flush(own.id))) return unmerged(0);
+        const { own, other } = await owned(stage);
+        for (const copy of [own, other])
+            if (!copy?.isMutableHead || !(await deps.flush(copy.id))) return unmerged(changed);
     }
     const copies: { stageId: string; head: string; revision: number; parentId: string | null }[] =
         [];
+    const sources: typeof copies = [];
     const plans: Plan[] = [];
-    let conflicts = 0,
-        joinable = true;
+    let conflicts = 0;
+    let destinationId: string | undefined;
     for (const stage of stages) {
-        const { commits, own } = await owned(stage);
-        const theirs = from.version.snapshots.find((s) => s.stageId === stage.id)?.commitId;
-        if (own)
-            copies.push({
-                stageId: stage.id,
-                head: own.id,
-                revision: own.contentRevision ?? 0,
-                parentId: own.parentId ?? null
-            });
-        if (!theirs) {
-            if (own) plans.push(unchanged(stage, own));
-            continue;
-        }
-        if (!own?.parentId) {
-            joinable = false;
-            continue;
-        }
+        const { commits, own, other } = await owned(stage);
+        const theirs = version.snapshots.find((s) => s.stageId === stage.id)?.commitId;
+        const snapshot = commits.find((c) => c.id === theirs);
+        const parent = commits.find((c) => c.id === own?.parentId);
+        if (
+            !own?.isMutableHead ||
+            !other?.isMutableHead ||
+            !theirs ||
+            other.parentId !== theirs ||
+            !snapshot ||
+            !matchesSnapshot(version, snapshot) ||
+            !parent?.versionId ||
+            !own.parentId ||
+            !same(snapshot.content.slides, other.content.slides) ||
+            !same(parent.content.slides, own.content.slides)
+        )
+            return unmerged(changed);
+        const [destination] = await deps.versions.findByIds([parent.versionId]);
+        if (
+            !destination ||
+            !matchesSnapshot(destination, parent) ||
+            destination.sourceCommit !== landing.previous ||
+            destination.snapshots.length !== stages.length ||
+            (destinationId && destination.id !== destinationId)
+        )
+            return unmerged('The destination code and formats do not match a saved version.');
+        destinationId = destination.id;
+        copies.push({
+            stageId: stage.id,
+            head: own.id,
+            revision: own.contentRevision ?? 0,
+            parentId: own.parentId
+        });
+        sources.push({
+            stageId: stage.id,
+            head: other.id,
+            revision: other.contentRevision ?? 0,
+            parentId: theirs
+        });
         const split = divergence(commits, own.parentId, theirs);
+        if (!split.known) return unmerged('No unique shared slide version could be established.');
         if (!split.ahead) {
             plans.push(unchanged(stage, own));
             continue;
         }
-        if (!split.known) {
-            joinable = false;
-            continue;
-        }
+
         const base = split.base ? commits.find((c) => c.id === split.base)! : null;
         const result = mergeSlides(
             base?.content.slides ?? null,
             own.content.slides,
-            commits.find((c) => c.id === theirs)!.content.slides
+            snapshot.content.slides
         );
         conflicts += result.conflicts.length;
         plans.push({
@@ -142,7 +176,19 @@ export async function landPush(
             merged: result.slides
         });
     }
-    if (conflicts || !joinable) return unmerged(conflicts);
+    if (conflicts) return unmerged(undefined, conflicts);
+    const validation = await buildVersion(
+        deps,
+        target,
+        landing.candidate,
+        plans.map((p) => ({ slides: p.merged }))
+    );
+    if (validation.status !== 'passed')
+        return unmerged(
+            validation.status === 'failed'
+                ? 'The merged presentation failed validation.'
+                : 'The merged presentation could not be checked.'
+        );
 
     const slides: PushedSlides = { from: from.name, merged: true, conflicts: 0, archived: archive };
     // Nothing of the merged branch's slides is new here: the push lands as it is, archiving it.
@@ -153,7 +199,7 @@ export async function landPush(
     try {
         const landed = await holding(
             deps,
-            copies.map((c) => c.head),
+            [...copies, ...sources].map((c) => c.head),
             async () => {
                 const prepared: Awaited<ReturnType<typeof prepareSlides>>[] = [];
                 for (const plan of merging)
@@ -161,6 +207,15 @@ export async function landPush(
                 return transaction(deps, async (session) => {
                     const head = await landing.write(session, slides);
                     if (
+                        !(await source.fenceHead(sourceHead, session)) ||
+                        !(await deps.commits.workingSetMatches(
+                            session,
+                            project.id,
+                            project.stages,
+                            from.key,
+                            sources,
+                            true
+                        )) ||
                         !(await deps.commits.workingSetMatches(
                             session,
                             project.id,
@@ -208,7 +263,7 @@ export async function landPush(
                             authorEmail: landing.by,
                             snapshots,
                             sourceCommit: head.commit || null,
-                            build: { status: 'pending' }
+                            build: validation
                         });
                     const archived = archive
                         ? await source
@@ -244,25 +299,10 @@ export async function landPush(
             .catch((error) =>
                 console.error('[Push] Could not tell editors about the merged slides', error)
             );
-        if (prepared.length) {
-            const repo = repository(
-                deps.workspace,
-                deps.storage,
-                project.id,
-                landing.branch || undefined
-            );
-            const build = await buildVersion(
-                deps,
-                repo,
-                result.head,
-                prepared.map((p) => ({ slides: p.slides }))
-            );
-            await deps.versions.setBuild(versionId, build);
-        }
         return result;
     } catch (error) {
         // Someone changed the slides as the push landed: the push lands without them.
-        if (error instanceof MergeRefused) return unmerged(0);
+        if (error instanceof MergeRefused) return unmerged(changed);
         throw error;
     }
 }

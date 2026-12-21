@@ -98,7 +98,7 @@ export type MergeChange = {
  */
 export type MergeConflict = { key: string; what: string };
 
-/** A merge refused before anything changed; `conflicts` lists what both sides changed. */
+/** A merge refused before applying the result, possibly after saving drafts; `conflicts` lists what both sides changed. */
 export class MergeRefused extends WorkspaceError {
     constructor(
         message: string,
@@ -291,18 +291,22 @@ export async function mergeIntoMain(
         );
 
     // Both sides' unsaved edits are saved as versions first, so merging never loses them (Q9).
-    await saveVersion(deps, {
+    const mainCheckpoint = await saveVersion(deps, {
         project,
         branch: '',
         actor,
         message: 'Saved before merging ' + name
     });
-    await saveVersion(deps, {
+    const branchCheckpoint = await saveVersion(deps, {
         project,
         branch: input.branch,
         actor,
         message: 'Saved before merging into main'
     });
+    const saved = [mainCheckpoint && 'main', branchCheckpoint && name].filter(Boolean);
+    const outcome = saved.length
+        ? 'Saved a checkpoint on ' + saved.join(' and ') + '. The merge did not complete.'
+        : 'Nothing changed.';
     // Keep the exact inputs to the build, including formats with no slide changes.
     type Copy = { stageId: string; head: string; revision: number; parentId: string | null };
     const mainCopies: Copy[] = [],
@@ -335,6 +339,12 @@ export async function mergeIntoMain(
         if (experiment) branchCopies.push(experiment);
         const branchTip = experiment?.parentId ?? null;
         const split = branchTip ? divergence(commits, mainTip, branchTip) : null;
+        if (split && !split.known)
+            throw new MergeRefused(
+                'The slides in ' +
+                    stage.name +
+                    ' have no unique shared version. Review their history before merging.'
+            );
         if (!split?.ahead) {
             unchanged.push({
                 stage,
@@ -346,13 +356,6 @@ export async function mergeIntoMain(
             });
             continue;
         }
-        if (!split.known)
-            throw new MergeRefused(
-                name +
-                    ' started before Studio recorded where experiments start, so its slides in ' +
-                    stage.name +
-                    ' can’t be merged. Start a new experiment from main and copy its slides there.'
-            );
 
         const branchSlides = byId.get(branchTip!)!.content.slides;
         const prefix = 'slides:' + stage.id + ':';
@@ -419,8 +422,8 @@ export async function mergeIntoMain(
     if (conflicts.length)
         throw new MergeRefused(
             conflicts.length === 1
-                ? '1 conflict with main. Nothing changed.'
-                : conflicts.length + ' conflicts with main. Nothing changed.',
+                ? '1 conflict with main. ' + outcome
+                : conflicts.length + ' conflicts with main. ' + outcome,
             conflicts,
             review
         );
@@ -434,8 +437,7 @@ export async function mergeIntoMain(
             : mainCode;
     // Project code is shared by every format, including those never opened
     // on the experiment. A code change also needs a complete saved slide set.
-    const resulting = [...plans, ...unchanged];
-    if (code !== mainCode) plans.push(...unchanged);
+    plans.push(...unchanged);
     let programs: ProgramInfo[] = [];
     if (code.commit) {
         try {
@@ -443,16 +445,21 @@ export async function mergeIntoMain(
         } catch (error) {
             if (error instanceof CodeUnavailable)
                 throw new MergeRefused(
-                    'This Vizzy server can’t run code, so it can’t check that the merged code builds. Nothing changed.'
+                    'This Vizzy server can’t run code, so it can’t check that the merged code builds. ' +
+                        outcome
                 );
             if (error instanceof WorkspaceError && error.status === 503)
                 throw new MergeRefused(
                     'Couldn’t check that the merged code builds: ' +
                         error.message.replace(/\.?$/, '.') +
-                        ' Nothing changed. Try again.'
+                        ' ' +
+                        outcome +
+                        ' Try again.'
                 );
             throw new MergeRefused(
-                'The merged code doesn’t build, so nothing changed: ' +
+                (saved.length
+                    ? outcome + ' The merged code doesn’t build. '
+                    : 'The merged code doesn’t build, so nothing changed: ') +
                     (error as Error).message +
                     ' Fix it on ' +
                     name +
@@ -460,12 +467,12 @@ export async function mergeIntoMain(
             );
         }
     }
-    for (const plan of resulting)
+    for (const plan of plans)
         try {
             checkPrograms({ slides: plan.merged }, programs);
         } catch (error) {
             throw new MergeRefused(
-                plan.stage.name + ': ' + (error as Error).message + ' Nothing changed.'
+                plan.stage.name + ': ' + (error as Error).message + ' ' + outcome
             );
         }
 

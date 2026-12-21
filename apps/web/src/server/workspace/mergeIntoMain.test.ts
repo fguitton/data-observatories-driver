@@ -755,7 +755,6 @@ for (const side of ['main', 'branch'])
             await t.edit(t.mainHead, rows(5));
             await t.save(t.mainHead, 'Main');
             await t.edit(t.branchHead, rows(9));
-            await t.save(t.branchHead, 'Experiment');
             const request = {
                 project: t.info,
                 branch: t.key,
@@ -764,7 +763,10 @@ for (const side of ['main', 'branch'])
             };
             const declined = await mergeIntoMain(t.deps, request).then(
                 () => null,
-                (e: { review: string }) => e
+                (e: { review: string; message: string }) => e
+            );
+            expect(declined?.message).toContain(
+                'Saved a checkpoint on lena/rework. The merge did not complete.'
             );
             expect(declined?.review).toHaveLength(64);
             const target = side === 'main' ? t.mainHead : t.branchHead;
@@ -783,3 +785,67 @@ for (const side of ['main', 'branch'])
             expect((await t.main.at(t.key).head()).gitHidden).toBeFalsy();
         })
     );
+
+test.skipIf(!uri)(
+    'a slide-only merge includes every active format, even an untouched one',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            const slides = (await t.commits.findById(t.mainHead))!.content.slides;
+            const second = await t.commits.insert({
+                stageId: 'tall',
+                projectId: t.info.id,
+                parentId: null,
+                message: 'HEAD',
+                authorEmail: 't@example.test',
+                content: { slides },
+                isMutableHead: true,
+                isAutoSave: false
+            });
+            t.info.stages.push({ id: 'tall', name: 'Tall', headCommitId: second.id });
+            // oxlint-disable-next-line repo/no-direct-db-collection -- persist the second format in this disposable fixture
+            await db.collection('projects').updateOne(
+                { _id: new ObjectId(t.info.id) },
+                {
+                    $set: {
+                        stages: t.info.stages.map((s) => ({
+                            ...s,
+                            headCommitId: new ObjectId(s.headCommitId)
+                        }))
+                    }
+                }
+            );
+            slides[0]!.name = 'changed';
+            await t.edit(t.branchHead, slides);
+            const res = await mergeIntoMain(t.deps, {
+                project: t.info,
+                branch: t.key,
+                expected: await t.expected(),
+                actor: 'person@example.test'
+            });
+            const saved = await t.deps.versions.latest(t.info.id, '');
+            expect(res.versions.map((v) => v.stage).sort()).toEqual(['tall', 'wide']);
+            expect(saved?.snapshots.map((s) => s.stageId).sort()).toEqual(['tall', 'wide']);
+        })
+);
+
+test.skipIf(!uri)('an archived experiment refuses new drafts even with a fresh ref', async () =>
+    withDb(async (db) => {
+        const { editFile } = await import('./drafts');
+        const t = await setUp(db);
+        const repo = t.main.at(t.key);
+        const original = await repo.head();
+        await db.client.withSession((session) =>
+            session.withTransaction(() => repo.changeRef(original, { hidden: true }, session))
+        );
+        const current = await repo.head();
+        const failure = await editFile(repo, current, 'src/a.ts', 'export const a=1;').catch(
+            (e: unknown) => e
+        );
+        expect(failure).toMatchObject({
+            status: 409,
+            message: expect.stringContaining('archived')
+        });
+        expect(await repo.head()).toEqual(current);
+    })
+);

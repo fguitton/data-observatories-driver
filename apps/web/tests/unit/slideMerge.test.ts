@@ -153,3 +153,33 @@ test('each conflict can be settled by choosing main’s or the experiment’s si
         }).slides.map((s) => [s.id, s.name])
     ).toEqual([['intro', 'Welcome']]);
 });
+
+test('independent program parameters combine and a conflicting parameter gets its own choice', () => {
+    const screen = (a: number, b: number): Slide[] => [
+        { ...base[0]!, program: { kind: 'slide', name: 'dashboard', parameters: { a, b } } }
+    ];
+    const combined = mergeSlides(screen(1, 1), screen(2, 1), screen(1, 2));
+    expect(combined.conflicts).toEqual([]);
+    expect(combined.slides[0]!.program).toMatchObject({ parameters: { a: 2, b: 2 } });
+    const open = mergeSlides(screen(1, 1), screen(2, 1), screen(3, 2));
+    expect(open.conflicts.map((c) => c.key)).toEqual(['intro/background/parameter/a']);
+    const fixed = mergeSlides(screen(1, 1), screen(2, 1), screen(3, 2), {
+        'intro/background/parameter/a': 'main'
+    });
+    expect(fixed.slides[0]!.program).toMatchObject({ parameters: { a: 2, b: 2 } });
+});
+test('two overlapping fields on a layer can be settled separately', () => {
+    const variant = (cx: number, width: number) => [slide('intro', 0, [layer(1, { cx, width })])];
+    const args = [variant(0, 10), variant(4, 12), variant(9, 20)] as const;
+    const open = mergeSlides(...args);
+    expect(open.conflicts.map((c) => c.key).sort()).toEqual([
+        'intro/layer/1/config.cx',
+        'intro/layer/1/config.width'
+    ]);
+    const fixed = mergeSlides(...args, {
+        'intro/layer/1/config.cx': 'main',
+        'intro/layer/1/config.width': 'branch'
+    });
+    expect(fixed.conflicts).toEqual([]);
+    expect(fixed.slides[0]!.layers[0]!.config).toMatchObject({ cx: 4, width: 20 });
+});

@@ -32,12 +32,19 @@ export type Activity = {
  * or left them for Studio because both sides changed the same thing (`conflicts`) or the
  * branches' slide histories couldn't be joined. `archived` says whether that branch was archived.
  */
-export type PushedSlides = { from: string; merged: boolean; conflicts: number; archived: boolean };
+export type PushedSlides = {
+    from: string;
+    merged: boolean;
+    conflicts: number;
+    archived: boolean;
+    reason?: string;
+};
 export type Head = {
     moves?: { from: string; to: string }[];
     lastPush?: { by: string; commit: string; version: number; slides?: PushedSlides };
     refName?: string;
     gitHidden?: boolean;
+    mergeFence?: string;
     _id: string;
     version: number;
     commit: string;
@@ -113,6 +120,13 @@ export function repository(
 ) {
     if (branch && !/^[a-f0-9]{32}$/.test(branch)) throw new WorkspaceError('Invalid source branch');
     const headId = branch ? id + ':' + branch : id;
+    function requireOpen(head: Head) {
+        if (head.gitHidden)
+            throw new WorkspaceError(
+                'This experiment is archived. Restore it before editing.',
+                409
+            );
+    }
     if (!/^[a-f0-9]{24}$/.test(id)) throw new WorkspaceError('Invalid project');
     async function put(data: Uint8Array) {
         const hash = digest(data);
@@ -149,9 +163,10 @@ export function repository(
         };
     }
     async function head() {
+        // The transaction fence is internal. It must never appear as a change to Git.
         const found = await db.heads.findOne(
             { _id: headId },
-            { readConcern: { level: 'majority' } }
+            { projection: { mergeFence: 0 }, readConcern: { level: 'majority' } }
         );
         return (
             found ??
@@ -160,6 +175,10 @@ export function repository(
     }
     /** A clean source does not call stage(), but must still be part of the save snapshot. */
     async function assertHead(expected: Head, session: ClientSession) {
+        if (expected.version && !expected.dirty) {
+            if (!(await fenceHead(expected, session))) throw conflict();
+            return;
+        }
         const actual = await db.heads.findOne(
             { _id: headId },
             { session, projection: { version: 1, commit: 1, dirty: 1 } }
@@ -170,6 +189,21 @@ export function repository(
             !!actual?.dirty !== !!expected.dirty
         )
             throw conflict();
+    }
+    /** Include an otherwise read-only ref in the transaction's write set. */
+    async function fenceHead(expected: Head, session: ClientSession) {
+        const { matchedCount } = await db.heads.updateOne(
+            {
+                _id: headId,
+                version: expected.version,
+                commit: expected.commit,
+                gitHidden: { $ne: true },
+                dirty: { $ne: true }
+            },
+            { $set: { mergeFence: crypto.randomUUID() } },
+            { session }
+        );
+        return matchedCount === 1;
     }
     async function activity(before: number) {
         if (!db.activity) return [];
@@ -213,6 +247,7 @@ export function repository(
         session: ClientSession,
         event: { by: string; path?: string; merged?: string }
     ) {
+        requireOpen(base);
         const next = { ...base, ...patch, version: base.version + 1 };
         validateTree(next.files);
         const result = await db.heads.replaceOne({ _id: headId, version: base.version }, next, {
@@ -229,6 +264,7 @@ export function repository(
         initialize?: InitialCommit,
         resolution?: { by: string; path: string }
     ) {
+        requireOpen(base);
         const next = { ...base, ...patch, version: base.version + 1 };
         validateTree(next.files);
         try {
@@ -416,6 +452,7 @@ export function repository(
         branch,
         head,
         assertHead,
+        fenceHead,
         activity,
         save,
         stage,

@@ -19,15 +19,20 @@ export function aheadOf(d?: BranchDivergence) {
  * its change reaches main (VER-59). Unsaved slides or code are said first, as its history says them.
  */
 export function branchState(
-    branch: { key: string; dirty: boolean; commit: string },
+    branch: { key: string; dirty: boolean; commit: string; versioned?: boolean },
     divergence?: BranchDivergence,
     slidesUnsaved = false
 ) {
     if (branch.dirty && slidesUnsaved) return 'Unsaved slide and code changes · not a version yet';
     if (branch.dirty) return 'Unsaved code changes · not a version yet';
     if (slidesUnsaved) return 'Unsaved slide changes · not a version yet';
+    if (branch.commit && branch.versioned === false) return 'Code not yet saved as a version';
     if (!branch.key || !divergence)
-        return branch.commit ? 'All changes saved as versions' : 'No code yet';
+        return branch.commit
+            ? branch.versioned
+                ? 'Code saved as a version'
+                : 'Code in Git'
+            : 'No code yet';
     const ahead = aheadOf(divergence);
     const behind = (divergence.slides?.behind ?? 0) + (divergence.code?.behind ?? 0);
     if (divergence.base?.releaseNumber && ahead)
@@ -109,7 +114,13 @@ export function mergedMessage(manage: boolean) {
  * they wait in Studio, where that branch stays open.
  */
 export function pushedSlidesMessage(
-    slides: { from: string; merged: boolean; conflicts: number; archived: boolean },
+    slides: {
+        from: string;
+        merged: boolean;
+        conflicts: number;
+        archived: boolean;
+        reason?: string;
+    },
     into: string
 ) {
     const { from } = slides;
@@ -117,6 +128,7 @@ export function pushedSlidesMessage(
         return (
             'Merged ' + from + '’s slides.' + (slides.archived ? ' The branch is archived.' : '')
         );
+    if (slides.reason) return 'Slides need review. ' + slides.reason;
     const open = from === 'main' ? '' : ' ' + from + ' stays open.';
     if (!slides.conflicts) return 'Couldn’t merge ' + from + '’s slides into ' + into + '.' + open;
     return (

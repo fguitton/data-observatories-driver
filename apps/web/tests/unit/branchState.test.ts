@@ -42,8 +42,12 @@ test('an experiment started from a release says the release is not in main until
 });
 
 test('main says only what it knows', () => {
-    expect(branchState({ key: '', dirty: false, commit: 'c1' })).toBe(
-        'All changes saved as versions'
+    expect(branchState({ key: '', dirty: false, commit: 'c1' })).toBe('Code in Git');
+    expect(branchState({ key: '', dirty: false, commit: 'c1', versioned: false })).toBe(
+        'Code not yet saved as a version'
+    );
+    expect(branchState({ key: '', dirty: false, commit: 'c1', versioned: true })).toBe(
+        'Code saved as a version'
     );
     expect(branchState({ key: '', dirty: false, commit: '' })).toBe('No code yet');
 });

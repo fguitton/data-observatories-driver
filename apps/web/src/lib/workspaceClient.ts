@@ -7,13 +7,21 @@ export type SourceBranch = {
     commit: string;
     dirty: boolean;
     archived: boolean;
+    versioned?: boolean;
 };
 export type Tree = {
+    versioned?: boolean;
     lastPush?: {
         by: string;
         commit: string;
         version: number;
-        slides?: { from: string; merged: boolean; conflicts: number; archived: boolean };
+        slides?: {
+            from: string;
+            merged: boolean;
+            conflicts: number;
+            archived: boolean;
+            reason?: string;
+        };
     };
     refName?: string;
     namedRef?: boolean;

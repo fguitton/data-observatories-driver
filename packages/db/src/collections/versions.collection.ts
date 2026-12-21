@@ -104,6 +104,18 @@ export class VersionsCollection extends BaseCollection<VersionDocument> {
         return found ?? null;
     }
 
+    /** One query for the Versions list, including branches with the same Git tip. */
+    async latestSources(projectId: string) {
+        const rows = await this.raw
+            .aggregate<{ _id: string; commit: string | null }>([
+                { $match: { ...this.supportedSchema, projectId } },
+                { $sort: { branch: 1, createdAt: -1, _id: -1 } },
+                { $group: { _id: '$branch', commit: { $first: '$sourceCommit' } } }
+            ])
+            .toArray();
+        return new Map(rows.map((row) => [row._id, row.commit]));
+    }
+
     async findByIds(ids: string[]): Promise<PublicDoc<VersionDocument>[]> {
         const valid = ids.filter((id) => OID.isValid(id));
         return valid.length ? this.find({ _id: { $in: valid.map((id) => new OID(id)) } }) : [];

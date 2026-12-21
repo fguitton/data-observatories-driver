@@ -21,26 +21,31 @@ export function tipOf(head: GraphNode | undefined) {
 }
 
 function ancestry(byId: Map<string, GraphNode>, tip: string | null) {
-    const seen: string[] = [];
-    const visited = new Set<string>();
-    const queue = tip ? [tip] : [];
-    let known = true;
-    while (queue.length) {
-        const id = queue.shift()!;
-        if (visited.has(id)) continue;
-        visited.add(id);
-        const node = byId.get(id);
-        if (!node || node.isMutableHead || node.isAutoSave) {
-            known = false;
+    const seen = new Set<string>();
+    const active = new Set<string>();
+    const stack = tip ? [{ id: tip, exit: false }] : [];
+    while (stack.length) {
+        const { id, exit } = stack.pop()!;
+        if (exit) {
+            active.delete(id);
             continue;
         }
-        seen.push(id);
-        for (const parent of [node.parentId, node.mergeParentId]) if (parent) queue.push(parent);
+        const node = byId.get(id);
+        if (!node || node.isMutableHead || node.isAutoSave || active.has(id))
+            return { seen, known: false };
+        if (seen.has(id)) continue;
+        seen.add(id);
+        active.add(id);
+        stack.push({ id, exit: true });
+        for (const parent of [node.parentId, node.mergeParentId])
+            if (parent) stack.push({ id: parent, exit: false });
     }
-    return { order: seen, set: new Set(seen), known };
+    return { seen, known: true };
 }
 
-/** Compares a branch's latest version with main's on the version graph (`parentId` and merges). */
+/** In a complete graph every parent of a common node is also common. Removing
+ * those parents leaves just the best bases, independent of traversal order.
+ * Incomparable bases need a review, never an arbitrary first match. */
 export function divergence(
     nodes: GraphNode[],
     mainTip: string | null,
@@ -49,11 +54,18 @@ export function divergence(
     const byId = new Map(nodes.map((n) => [n.id, n]));
     const main = ancestry(byId, mainTip),
         branch = ancestry(byId, branchTip);
-    const base = main.order.find((id) => branch.set.has(id)) ?? null;
+    const common = [...main.seen].filter((id) => branch.seen.has(id));
+    const best = new Set(common);
+    for (const id of common) {
+        const node = byId.get(id)!;
+        if (node.parentId) best.delete(node.parentId);
+        if (node.mergeParentId) best.delete(node.mergeParentId);
+    }
+    const known = main.known && branch.known && (best.size === 1 || (!mainTip && !branchTip));
     return {
-        known: branch.known || base !== null,
-        base,
-        ahead: branch.order.filter((id) => !main.set.has(id)).length,
-        behind: main.order.filter((id) => !branch.set.has(id)).length
+        known,
+        base: known ? ([...best][0] ?? null) : null,
+        ahead: branch.seen.size - common.length,
+        behind: main.seen.size - common.length
     };
 }

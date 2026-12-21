@@ -88,30 +88,36 @@ function mergeLayer(
     base: Stored | undefined,
     main: Stored,
     branch: Stored,
-    conflict: (what: string) => void,
-    choice?: 'main' | 'branch'
+    conflict: (what: string, field?: string) => void,
+    choice: (field?: string) => 'main' | 'branch' | undefined
 ): Stored {
     const b = fields(base) ?? new Map<string, unknown>(),
         m = fields(main)!,
         x = fields(branch)!;
     const merged = new Map<string, unknown>();
-    const clashes = new Set<string>();
-    for (const key of new Set([...b.keys(), ...m.keys(), ...x.keys()])) {
-        const result = pick(b.get(key), m.get(key), x.get(key));
-        if ('conflict' in result && choice) {
-            const value = (choice === 'main' ? m : x).get(key);
-            if (value !== undefined) merged.set(key, value);
+    const keys = [...new Set([...b.keys(), ...m.keys(), ...x.keys()])];
+    const picked = keys.map((key) => ({ key, result: pick(b.get(key), m.get(key), x.get(key)) }));
+    const separate = picked.filter((entry) => 'conflict' in entry.result).length > 1;
+    for (const { key, result } of picked) {
+        if ('value' in result) {
+            if (result.value !== undefined) merged.set(key, result.value);
             continue;
         }
-        if ('conflict' in result) {
-            clashes.add(FIELD_NAMES[key] ?? key);
-            continue;
+        const field = separate ? key : undefined;
+        const side = choice(field);
+        if (!side) {
+            const label = FIELD_NAMES[key] ?? key;
+            conflict(
+                'the ' +
+                    layerName(main) +
+                    '’s ' +
+                    label +
+                    (separate ? ' (' + key.replace(/^config\./, '') + ')' : ''),
+                field
+            );
         }
-        if (result.value !== undefined) merged.set(key, result.value);
-    }
-    if (clashes.size) {
-        conflict(`the ${layerName(main)}’s ${[...clashes].join(' and ')}`);
-        return main;
+        const value = (side === 'branch' ? x : m).get(key);
+        if (value !== undefined) merged.set(key, value);
     }
     const text = merged.get('text') as Record<string, unknown> | undefined;
     merged.delete('text');
@@ -119,12 +125,15 @@ function mergeLayer(
     return layerFromFields(Number(main.numericId), merged, main as unknown as Layer) as never;
 }
 
+function layerPart(layer: number, field?: string) {
+    return 'layer/' + layer + (field ? '/' + encodeURIComponent(field) : '');
+}
 function mergeLayers(
     base: Stored[],
     main: Stored[],
     branch: Stored[],
-    conflict: (what: string, layer?: number) => void,
-    choice: (layer: number) => 'main' | 'branch' | undefined
+    conflict: (what: string, layer?: number, part?: string) => void,
+    choice: (layer: number, field?: string) => 'main' | 'branch' | undefined
 ) {
     const id = (layer: Stored) => Number(layer.numericId);
     const b = new Map(base.map((l) => [id(l), l])),
@@ -153,7 +162,15 @@ function mergeLayers(
             result.push(mine);
             continue;
         }
-        result.push(mergeLayer(original, mine, theirs, (what) => conflict(what, key), choice(key)));
+        result.push(
+            mergeLayer(
+                original,
+                mine,
+                theirs,
+                (what, field) => conflict(what, key, field ? layerPart(key, field) : undefined),
+                (field) => choice(key, field)
+            )
+        );
     }
     for (const [key, theirs] of x) {
         if (m.has(key)) {
@@ -244,7 +261,57 @@ export function mergeSlides(
             return 'conflict' in result ? (chosen(part, a, b) ?? result) : result;
         };
         const name = picked<string>('name', original?.name ?? mine.name, mine.name, theirs.name);
-        const program = picked('background', original?.program, mine.program, theirs.program);
+        let program = picked('background', original?.program, mine.program, theirs.program);
+        const before = original?.program,
+            left = mine.program,
+            right = theirs.program;
+        if (
+            'conflict' in program &&
+            before?.kind === 'slide' &&
+            left?.kind === 'slide' &&
+            right?.kind === 'slide' &&
+            before.name === left.name &&
+            left.name === right.name
+        ) {
+            const resolve = <T>(field: string, label: string, base: T, a: T, b: T) => {
+                const part = 'background/' + field;
+                const result = picked(part, base, a, b);
+                if ('value' in result) return result.value;
+                conflict(label, undefined, part);
+                return a;
+            };
+            const params = new Map<string, string | boolean | number>();
+            const keys = new Set(
+                [before, left, right].flatMap((p) => Object.keys(p.parameters ?? {}))
+            );
+            for (const key of keys) {
+                const value = resolve(
+                    'parameter/' + encodeURIComponent(key),
+                    'background parameter “' + key + '”',
+                    before.parameters?.[key],
+                    left.parameters?.[key],
+                    right.parameters?.[key]
+                );
+                if (value !== undefined) params.set(key, value);
+            }
+            const cue = resolve('cue', 'background cue', before.cue, left.cue, right.cue);
+            const restart = resolve(
+                'restart',
+                'background restart',
+                before.restart,
+                left.restart,
+                right.restart
+            );
+            program = {
+                value: {
+                    kind: 'slide',
+                    name: left.name,
+                    ...(params.size ? { parameters: Object.fromEntries(params) } : {}),
+                    ...(cue !== undefined ? { cue } : {}),
+                    ...(restart !== undefined ? { restart } : {})
+                }
+            };
+        }
         if ('conflict' in name) conflict('its name', undefined, 'name');
         if ('conflict' in program) conflict('its background', undefined, 'background');
         merged.set(id, {
@@ -260,7 +327,7 @@ export function mergeSlides(
                 mine.layers,
                 theirs.layers,
                 conflict,
-                (layer) => choices[keyOf('layer/' + layer)]
+                (layer, field) => choices[keyOf(layerPart(layer, field))]
             )
         });
     }

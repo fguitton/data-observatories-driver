@@ -40,6 +40,8 @@ export async function updateSettings(
     email: string,
     session?: ClientSession
 ) {
+    if (base.gitHidden)
+        throw new WorkspaceError('Restore this experiment before changing its settings.', 409);
     const services = new Set(
         discover(base.files.map((f) => f.path))
             .filter((e) => e.kind === 'service')

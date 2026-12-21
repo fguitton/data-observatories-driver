@@ -685,7 +685,11 @@ function CodeWorkspace({
                 throw Error('Wait until your code edits show “Saved”, then save a version.');
         },
         after: (outcome) => {
-            if (!('saved' in outcome) || !outcome.saved.tree) return;
+            if (!('saved' in outcome)) return;
+            if (!outcome.saved.tree) {
+                void load();
+                return;
+            }
             setTree(outcome.saved.tree);
             open(pathRef.current);
         }
@@ -737,7 +741,9 @@ function CodeWorkspace({
             setTree(initialized);
             setPanel(null);
             open('elements/Welcome.tsx');
-            toast.success('Code added. The Welcome example is saved as the first version on main.');
+            toast.success(
+                'Welcome code added to main. Save a version to include it with your slides.'
+            );
         });
     const close = () => {
         setPanel(null);
@@ -817,7 +823,11 @@ function CodeWorkspace({
                 ? 'Saved · ' + draftTime(draftAt)
                 : 'Saved'
             : tree.commit
-              ? 'Saved as a version'
+              ? tree.versioned
+                  ? 'Saved as a version'
+                  : tree.lastPush?.commit === tree.commit
+                    ? 'Pushed by ' + tree.lastPush.by + ' · Not yet saved as a version'
+                    : 'In Git · Not yet saved as a version'
               : '';
     const testServer = () =>
         action(async () => {

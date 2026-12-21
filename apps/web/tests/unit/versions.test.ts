@@ -26,7 +26,8 @@ test('the working copy is unsaved only when it differs from the version it was s
 
     const edited = {
         ...head,
-        updatedAt: 3000,
+        // Two edits can have the same timestamp on separate gateways.
+        updatedAt: 2000,
         content: { slides: [{ ...slides[0]!, name: 'Title' }] }
     };
     expect(versionsOf([saved, edited], stage).find((v) => v.id === 'h')!.unsaved).toBe(true);
