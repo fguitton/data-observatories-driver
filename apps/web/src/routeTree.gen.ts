@@ -34,6 +34,7 @@ import { Route as AdminTrashRouteImport } from './routes/admin/trash'
 import { Route as AdminUsersRouteImport } from './routes/admin/users'
 import { Route as ApiProxyRouteImport } from './routes/api/proxy'
 import { Route as ApiReportCspRouteImport } from './routes/api/report-csp'
+import { Route as ApiStillRouteImport } from './routes/api/still'
 import { Route as ApiVersionRouteImport } from './routes/api/version'
 import { Route as ApiWebScreenshotRouteImport } from './routes/api/web-screenshot'
 import { Route as ControllerIndexRouteImport } from './routes/controller/index'
@@ -210,6 +211,11 @@ const ApiProxyRoute = ApiProxyRouteImport.update({
 const ApiReportCspRoute = ApiReportCspRouteImport.update({
   id: '/api/report-csp',
   path: '/api/report-csp',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiStillRoute = ApiStillRouteImport.update({
+  id: '/api/still',
+  path: '/api/still',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiVersionRoute = ApiVersionRouteImport.update({
@@ -526,6 +532,7 @@ export interface FileRoutesByFullPath {
   '/admin/users': typeof AdminUsersRoute
   '/api/proxy': typeof ApiProxyRoute
   '/api/report-csp': typeof ApiReportCspRoute
+  '/api/still': typeof ApiStillRoute
   '/api/version': typeof ApiVersionRoute
   '/api/web-screenshot': typeof ApiWebScreenshotRoute
   '/legal/notices': typeof LegalNoticesRoute
@@ -604,6 +611,7 @@ export interface FileRoutesByTo {
   '/admin/users': typeof AdminUsersRoute
   '/api/proxy': typeof ApiProxyRoute
   '/api/report-csp': typeof ApiReportCspRoute
+  '/api/still': typeof ApiStillRoute
   '/api/version': typeof ApiVersionRoute
   '/api/web-screenshot': typeof ApiWebScreenshotRoute
   '/legal/notices': typeof LegalNoticesRoute
@@ -685,6 +693,7 @@ export interface FileRoutesById {
   '/admin/users': typeof AdminUsersRoute
   '/api/proxy': typeof ApiProxyRoute
   '/api/report-csp': typeof ApiReportCspRoute
+  '/api/still': typeof ApiStillRoute
   '/api/version': typeof ApiVersionRoute
   '/api/web-screenshot': typeof ApiWebScreenshotRoute
   '/legal/notices': typeof LegalNoticesRoute
@@ -766,6 +775,7 @@ export interface FileRouteTypes {
     | '/admin/users'
     | '/api/proxy'
     | '/api/report-csp'
+    | '/api/still'
     | '/api/version'
     | '/api/web-screenshot'
     | '/legal/notices'
@@ -844,6 +854,7 @@ export interface FileRouteTypes {
     | '/admin/users'
     | '/api/proxy'
     | '/api/report-csp'
+    | '/api/still'
     | '/api/version'
     | '/api/web-screenshot'
     | '/legal/notices'
@@ -924,6 +935,7 @@ export interface FileRouteTypes {
     | '/admin/users'
     | '/api/proxy'
     | '/api/report-csp'
+    | '/api/still'
     | '/api/version'
     | '/api/web-screenshot'
     | '/legal/notices'
@@ -992,6 +1004,7 @@ export interface RootRouteChildren {
   WebPlaceholderRoute: typeof WebPlaceholderRoute
   ApiProxyRoute: typeof ApiProxyRoute
   ApiReportCspRoute: typeof ApiReportCspRoute
+  ApiStillRoute: typeof ApiStillRoute
   ApiVersionRoute: typeof ApiVersionRoute
   ApiWebScreenshotRoute: typeof ApiWebScreenshotRoute
   LegalNoticesRoute: typeof LegalNoticesRoute
@@ -1195,6 +1208,13 @@ declare module '@tanstack/react-router' {
       path: '/api/report-csp'
       fullPath: '/api/report-csp'
       preLoaderRoute: typeof ApiReportCspRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/still': {
+      id: '/api/still'
+      path: '/api/still'
+      fullPath: '/api/still'
+      preLoaderRoute: typeof ApiStillRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/version': {
@@ -1767,6 +1787,7 @@ const rootRouteChildren: RootRouteChildren = {
   WebPlaceholderRoute: WebPlaceholderRoute,
   ApiProxyRoute: ApiProxyRoute,
   ApiReportCspRoute: ApiReportCspRoute,
+  ApiStillRoute: ApiStillRoute,
   ApiVersionRoute: ApiVersionRoute,
   ApiWebScreenshotRoute: ApiWebScreenshotRoute,
   LegalNoticesRoute: LegalNoticesRoute,

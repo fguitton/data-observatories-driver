@@ -33,7 +33,7 @@ type LayoutUpdateCallback = (data: GSMessage) => void;
 const synchronizedPlayback = new WeakSet<object>();
 const registered = new WeakMap<HTMLElement, LayerWithWallComponentState>();
 export class WallEngine {
-    private bus: BusClient;
+    private bus?: BusClient;
     private pingTimer: ReturnType<typeof setTimeout> | null = null;
     private reconnectClearTimer: ReturnType<typeof setTimeout> | null = null;
     private playbackStartRafs = new Map<number, number>();
@@ -97,10 +97,18 @@ export class WallEngine {
     public customRenderUrl: string | undefined;
     public boundSource: 'live' | 'gallery' | 'signage' | undefined;
 
-    private constructor(wallId: string, viewport: Viewport) {
+    static forCapture(viewport: Viewport, now: number) {
+        return new WallEngine('capture', viewport, now);
+    }
+    private constructor(
+        wallId: string,
+        viewport: Viewport,
+        private readonly captureTime?: number
+    ) {
         this.wallId = wallId;
         this.viewport = viewport;
 
+        if (captureTime !== undefined) return;
         this.bus = new BusClient({
             auth: {
                 kind: 'wall',
@@ -126,7 +134,7 @@ export class WallEngine {
             if (status === 'reconnecting') {
                 if (this.reconnectClearTimer) clearTimeout(this.reconnectClearTimer);
                 this.reconnectClearTimer = setTimeout(() => {
-                    if (this.bus.status === 'connected') return;
+                    if (this.bus?.status === 'connected') return;
                     this.clearLayers();
                     this.layoutCallbacks.forEach((cb) => cb({ type: 'hydrate', layers: [] }));
                 }, 8_000);
@@ -141,6 +149,7 @@ export class WallEngine {
 
     /** Access the underlying WebSocket (changes on each reconnect) */
     public get ws(): WebSocket {
+        if (!this.bus) throw Error('Offline surface');
         return this.bus.ws;
     }
 
@@ -153,7 +162,7 @@ export class WallEngine {
         for (const rafId of this.playbackDriftRafs.values()) cancelAnimationFrame(rafId);
         this.playbackDriftRafs.clear();
         this.clearLayers();
-        this.bus.destroy();
+        this.bus?.destroy();
         this.layoutCallbacks.clear();
     }
 
@@ -187,7 +196,7 @@ export class WallEngine {
     }
 
     public onReady(callback: () => void) {
-        return this.bus.onReady(callback);
+        return this.bus?.onReady(callback) ?? (() => {});
     }
 
     public registerLayer(layer: LayerWithWallComponentState, el: HTMLElement) {
@@ -229,6 +238,7 @@ export class WallEngine {
             }
         }
         layerPtr.el = el; // Update ref if React re-rendered
+        if (this.captureTime !== undefined) return;
         if (layerPtr.type !== 'video' || layer.type !== 'video') return;
         // VIDEO_SYNC can advance independently of the React layer snapshot.
         // An explicit newer start anchor still wins, including on the same DOM node.
@@ -246,11 +256,11 @@ export class WallEngine {
 
     // --- CLOCK SYNC ---
     public getServerTime(): number {
-        return this.clock.now();
+        return this.captureTime ?? this.clock.now();
     }
 
     public frameTime(frame: number) {
-        return presentationTime(this.getServerTime(), frame);
+        return this.captureTime ?? presentationTime(this.getServerTime(), frame);
     }
 
     private startClockSync() {
@@ -262,7 +272,7 @@ export class WallEngine {
             view.setUint8(0, 0x08);
             view.setUint8(9, WALL_MOVE);
             view.setFloat64(1, Date.now(), true);
-            this.bus.sendRaw(buffer);
+            this.bus?.sendRaw(buffer);
             this.pingTimer = setTimeout(sendPing, burst-- > 0 ? 250 : 2000);
         };
         sendPing();
@@ -585,7 +595,7 @@ export class WallEngine {
     }
 
     public sendJSON = (data: GSMessage) => {
-        this.bus.sendJSON(data);
+        this.bus?.sendJSON(data);
     };
 }
 

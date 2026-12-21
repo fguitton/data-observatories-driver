@@ -1,50 +1,20 @@
 import { versionSlides } from '@repo/db/collections';
 
-import { objectStore } from '~/lib/assetStorage';
-import { checkPrograms, type StageContent } from '~/lib/releaseChecks';
+import { checkPrograms } from '~/lib/releaseChecks';
 import { unversioned } from '~/lib/versions';
 import { collections, dbCol } from '~/server/collections';
 
+import { recordedSettings, validatePinned } from './artifact';
 import { buildRevision } from './build';
 import { compareRevision, describePrograms } from './comparison';
 import { codeAt } from './git';
 import { publicationImpact } from './impact';
 import type { MergeDeps } from './mergeIntoMain';
-import { readBundle, type Release } from './runs';
+import { readBundle } from './runs';
 import { ensureBuilt, unbuilt } from './saveVersion';
-import { CodeUnavailable, repository, WorkspaceError, type Repository, type Head } from './store';
+import { CodeUnavailable, WorkspaceError, type Repository, type Head } from './store';
+export { recordedSettings, validatePinned } from './artifact';
 
-/** A pinned release already has a validated bundle. Never silently rebuild history with today's branch settings. */
-export function recordedSettings(
-    config: import('@repo/db/documents').VersionDocument['configuration']
-) {
-    if (!config)
-        throw new WorkspaceError(
-            'This version predates saved program settings. Start an experiment from it, review the settings and save a new version.',
-            409
-        );
-    return config;
-}
-
-export async function validatePinned(id: string, content: StageContent, release: Release) {
-    const repo = repository(collections.workspace, objectStore(), id);
-    // Review the durable artifact even on a gateway with a warm runtime cache.
-    const bundle = JSON.parse((await repo.read(release.artifact)).toString()) as Awaited<
-        ReturnType<typeof readBundle>
-    >;
-    const metadata = bundle as typeof bundle & { commit?: string; configVersion?: number };
-    if (metadata.commit !== release.source || metadata.configVersion !== release.configVersion)
-        throw new WorkspaceError(
-            'The code in this release doesn’t match the saved code. Review it again.',
-            409
-        );
-    checkPrograms(content, bundle.programs);
-    if (bundle.media) {
-        const { validateLibrary } = await import('./library');
-        await validateLibrary(repo, bundle.media);
-    }
-    return bundle;
-}
 async function load(repo: Repository, id: string) {
     const commit = await dbCol.commits.findById(id);
     if (

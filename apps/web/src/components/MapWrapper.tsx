@@ -258,6 +258,7 @@ function WallMapCanvas({
             />
             <canvas
                 ref={retainedCanvasRef}
+                data-map-ready="false"
                 width={1}
                 height={1}
                 aria-hidden="true"
@@ -510,6 +511,7 @@ function createWallMapRenderer(
         context.clearRect(0, 0, retainedCanvas.width, retainedCanvas.height);
         context.drawImage(canvas, 0, 0);
         retainedFrame = requestedFrame;
+        retainedCanvas.dataset.mapReady = 'true';
         positionRetainedFrame();
     };
     map.on('projectiontransition', refresh);

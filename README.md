@@ -173,6 +173,8 @@ Gallery obtains a short-lived grant for the active wall launch. The host handles
 
 ### 4) Persistence and Versioning
 
+[Presentation previews](./docs/CAPTURE.md) explains the optional Playwright worker, saved wall images, programmable data and how to diagnose or retry failed renders.
+
 - Projects, commits, assets in MongoDB
 - Mutable HEAD commit used for active editing/autosave
 - Manual save creates immutable snapshot and advances chain pointer

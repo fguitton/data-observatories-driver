@@ -5,16 +5,16 @@ import { checkPrograms } from '~/lib/releaseChecks';
 import { collections, dbCol } from '~/server/collections';
 import { actorFromAuthContext, canEditProject, canPublishProject } from '~/server/projectAuthz';
 
+import { readProgramAsset } from './artifact';
 import { buildRevision } from './build';
 import { codeAt, limitedBody } from './git';
 import { invokeForProject } from './isolate';
-import { libraryCall } from './library';
 import type { MergeDeps } from './mergeIntoMain';
 import { persistRelease } from './pin';
 import { builtVersion, validatePinned, recordedSettings } from './review';
 import { routing } from './routing';
 import { publicSnapshot, readBundle, type Release } from './runs';
-import { editorLimit, digest, WorkspaceError, type Repository } from './store';
+import { digest, WorkspaceError, type Repository } from './store';
 import { observe } from './trace';
 
 const forbidden = () => new WorkspaceError('This code isn’t available', 403);
@@ -205,62 +205,8 @@ export async function program(
     audit.readOnly = ['#assetInfo', '#assetPart', '#assetTile', '#asset', '#public'].includes(name);
     if (!audit.readOnly)
         audit.action = name === '#dispatch' || name === '#dispatchOnce' ? 'dispatch' : 'function';
-    if (
-        (name === '#assetInfo' || name === '#assetPart' || name === '#assetTile') &&
-        typeof input?.path === 'string' &&
-        input.path.startsWith('library/')
-    )
-        return { result: await libraryCall(repo, bundle.media, name, input) };
-    if (name === '#assetInfo') {
-        const path = input?.path;
-        if (
-            typeof path !== 'string' ||
-            !path.startsWith('assets/') ||
-            bundle.assetSizes?.[path] === undefined
-        )
-            throw new WorkspaceError('Unknown release asset', 404);
-        return {
-            result: {
-                source: 'git',
-                partSize: editorLimit,
-                name: path.split('/').pop(),
-                size: bundle.assetSizes[path],
-                version: hash
-            }
-        };
-    }
-    if (name === '#assetPart') {
-        if (input?.version !== undefined && input.version !== hash)
-            throw new WorkspaceError('Asset changed', 409);
-        const path = input?.path,
-            index = input?.index;
-        if (
-            typeof path !== 'string' ||
-            !path.startsWith('assets/') ||
-            !Number.isSafeInteger(index) ||
-            index < 0
-        )
-            throw new WorkspaceError('Invalid asset request');
-        const chunks =
-            bundle.assetParts?.[path] ?? (bundle.assets?.[path] ? [bundle.assets[path]] : []);
-        if (!chunks[index]) throw new WorkspaceError('Unknown release asset part', 404);
-        return {
-            result: {
-                data: (await repo.read(chunks[index])).toString('base64'),
-                more: index + 1 < chunks.length
-            }
-        };
-    }
-    if (name === '#asset') {
-        if (
-            typeof input !== 'string' ||
-            !input.startsWith('assets/') ||
-            !bundle.assets ||
-            !Object.hasOwn(bundle.assets, input)
-        )
-            throw new WorkspaceError('Unknown release asset', 404);
-        return { result: (await repo.read(bundle.assets[input])).toString('utf8') };
-    }
+    if (audit.readOnly && name !== '#public')
+        return readProgramAsset(repo, bundle, hash, name, input);
     if (
         continuous &&
         preview &&

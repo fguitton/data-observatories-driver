@@ -71,6 +71,7 @@ export async function compile(files: Map<string, string>, settings?: Settings) {
 type Compiled = Awaited<ReturnType<typeof compile>>;
 export type Bundle = Omit<Compiled, 'assets'> &
     Partial<Pick<Compiled, 'assets'>> & {
+        commit?: string;
         assetParts?: Record<string, string[]>;
         configVersion?: number;
         assetSizes?: Record<string, number>;

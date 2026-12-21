@@ -175,8 +175,13 @@ else
   log "FFmpeg already present at $FFMPEG_BIN"
 fi
 
-log "Starting app server"
-start_as_app_background bun --dns-result-order="${DNS_RESULT_ORDER:-ipv4first}" .output/server/index.mjs
+if [ "${VIZZY_CAPTURE_WORKER:-}" = "only" ]; then
+    log "Starting presentation capture worker"
+    start_as_app_background bun .output/capture-worker/worker.mjs
+else
+    log "Starting app server"
+    start_as_app_background bun --dns-result-order="${DNS_RESULT_ORDER:-ipv4first}" .output/server/index.mjs
+fi
 APP_PID="$!"
 
 set +e

@@ -7,6 +7,8 @@ import {
 import { cn } from '@repo/ui/lib/utils';
 import { useEffect } from 'react';
 
+import { PublishedStill } from '../PublishedStill';
+
 /** Sends a side-bar action to the Gallery that embeds this controller. */
 export function postGalleryControllerAction(action: GalleryControllerAction) {
     window.parent.postMessage({ type: GALLERY_CONTROLLER_MESSAGE, action }, window.location.origin);
@@ -46,6 +48,7 @@ export function useGalleryEscape(active: boolean) {
  * for its own wall (decision 98).
  */
 export function ControllerSideBar({
+    release,
     slides,
     activeSlideId,
     requestedSlideId,
@@ -56,6 +59,7 @@ export function ControllerSideBar({
     standalone,
     orientation = 'vertical'
 }: {
+    release?: { project: string; commit: string; wall?: string };
     slides: Array<{ id: string; name: string }> | null;
     activeSlideId?: string | null;
     requestedSlideId?: string | null;
@@ -119,6 +123,13 @@ export function ControllerSideBar({
                                         <span className="w-5 shrink-0 text-right text-text-3 tabular-nums">
                                             {index + 1}
                                         </span>
+                                        {release && (
+                                            <PublishedStill
+                                                {...release}
+                                                slide={slide.id}
+                                                className="block h-8 w-14 shrink-0 overflow-hidden rounded"
+                                            />
+                                        )}
                                         <span className="min-w-0 flex-1 truncate font-medium">
                                             {slide.name}
                                         </span>

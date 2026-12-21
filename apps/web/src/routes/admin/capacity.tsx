@@ -1,7 +1,9 @@
 import { WarningCircleIcon } from '@phosphor-icons/react';
+import { hasPermission } from '@repo/db/permissions';
+import { Button } from '@repo/ui/components/button';
 import { PageHead, SectionHead } from '@repo/ui/components/page-head';
 import { Status } from '@repo/ui/components/status';
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 
@@ -9,6 +11,7 @@ import { Notice } from '~/components/library/AdminFeedback';
 import { programHealthQueryOptions } from '~/components/operations/attention';
 import { Metric } from '~/components/operations/parts';
 import { adminStatsQueryOptions } from '~/server/admin.queries';
+import { $retryCapture, $refreshPublishedStills, $captureProjects } from '~/server/operations.fns';
 
 export const Route = createFileRoute('/admin/capacity')({
     loader: ({ context }) => context.queryClient.ensureQueryData(adminStatsQueryOptions()),
@@ -121,12 +124,130 @@ function Capacity() {
         [history]
     );
     const h = health.data;
+    const { user } = Route.useRouteContext();
+    const captures = h?.captures;
+    const refresh = useMutation({
+        mutationFn: (id: string) => $refreshPublishedStills({ data: id })
+    });
+    const [target, setTarget] = useState('');
+    const [choosing, choose] = useState(false);
+    const projects = useQuery({
+        queryKey: ['capture-projects'],
+        queryFn: () => $captureProjects(),
+        enabled: choosing && hasPermission(user, 'processing.manage')
+    });
+    const retry = useMutation({
+        mutationFn: (id: string) => $retryCapture({ data: id }),
+        onSuccess: () => health.refetch()
+    });
     return (
         <>
             <PageHead
                 title="Capacity"
                 description="How busy Vizzy’s servers are: project code, connected screens and controllers, and how display images are delivered. Use it to investigate slow or failing displays."
             />
+            <section className="my-4 rounded-box border border-line bg-panel p-4 text-sm">
+                <h2 className="font-medium">Presentation previews</h2>
+                {captures ? (
+                    <>
+                        <p className="text-text-2">
+                            {captures.busy} of {captures.workers} workers busy · {captures.waiting}{' '}
+                            outstanding · {captures.total} failed
+                            {captures.ms !== undefined
+                                ? ' · Recent render ' + (captures.ms / 1000).toFixed(1) + ' s'
+                                : ''}
+                        </p>
+                        {!captures.workers && (
+                            <p>No preview workers online. Studio will show layout previews.</p>
+                        )}
+                        {captures.problem && <p>{captures.problem}</p>}
+                        {captures.failed.map((f) => (
+                            <div key={f.id} className="mt-2 flex items-center gap-3">
+                                <span className="min-w-0 flex-1 truncate">
+                                    {f.problem} · Project {f.project} · Slide {f.slide}
+                                </span>
+                                {hasPermission(user, 'processing.manage') && (
+                                    <Button
+                                        disabled={retry.isPending}
+                                        onClick={() => retry.mutate(f.id)}
+                                    >
+                                        Retry
+                                    </Button>
+                                )}
+                            </div>
+                        ))}
+                        {retry.isSuccess && (
+                            <output>
+                                {retry.data
+                                    ? 'Retry queued'
+                                    : 'This preview has already been retried.'}
+                            </output>
+                        )}
+                        {hasPermission(user, 'processing.manage') && (
+                            <details
+                                className="mt-3"
+                                onToggle={(e) => choose(e.currentTarget.open)}
+                            >
+                                <summary className="cursor-pointer">
+                                    Refresh published previews
+                                </summary>
+                                <p className="my-2 text-text-2">
+                                    Render the current releases again with the latest permitted
+                                    data. Saved history stays unchanged.
+                                </p>
+                                <form
+                                    className="flex flex-wrap items-center gap-2"
+                                    onSubmit={(e) => {
+                                        e.preventDefault();
+                                        refresh.mutate(target);
+                                    }}
+                                >
+                                    <label>
+                                        Project{' '}
+                                        <select
+                                            className="max-w-full rounded border border-line bg-panel p-2"
+                                            value={target}
+                                            required
+                                            onChange={(e) => {
+                                                setTarget(e.currentTarget.value);
+                                                refresh.reset();
+                                            }}
+                                        >
+                                            <option value="">
+                                                {projects.isError
+                                                    ? 'Could not load projects'
+                                                    : projects.isLoading
+                                                      ? 'Loading projects…'
+                                                      : 'Choose a published project'}
+                                            </option>
+                                            {projects.data?.map((p) => (
+                                                <option key={p.id} value={p.id}>
+                                                    {p.name}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </label>
+                                    <Button type="submit" disabled={!target || refresh.isPending}>
+                                        Refresh previews
+                                    </Button>
+                                </form>
+                                {refresh.isSuccess && (
+                                    <output>{refresh.data} previews queued</output>
+                                )}
+                                {refresh.isError && (
+                                    <p role="alert">
+                                        Could not refresh previews. Check that the project is still
+                                        published.
+                                    </p>
+                                )}
+                            </details>
+                        )}
+                        {retry.isError && <p role="alert">Could not retry the preview.</p>}
+                    </>
+                ) : (
+                    <p>Preview status unavailable</p>
+                )}
+            </section>
             {h?.storageIssue && <Notice state="degraded">{h.storageIssue}</Notice>}
             {h?.mail && (
                 <output className="block text-sm">

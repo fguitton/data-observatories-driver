@@ -4,6 +4,8 @@
     "type": "module",
     "scripts": {
         "dev": "bun --bun vite dev",
+        "capture:build": "node tools/build-capture.mjs",
+        "capture:worker": "bun tools/build-capture-worker.mjs && bun .output/capture-worker/worker.mjs",
         "build": "vite build",
         "faviconize": "node ./tools/faviconize.ts",
         "preview": "vite preview",

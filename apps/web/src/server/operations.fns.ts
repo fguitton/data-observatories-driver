@@ -125,6 +125,62 @@ export const $refreshIndex = createServerFn({ method: 'POST' })
         return true;
     });
 
+export const $captureProjects = createServerFn({ method: 'GET' })
+    .middleware([requirePermission('processing.manage')])
+    .handler(async () =>
+        (
+            await dbCol.projects.find(
+                {
+                    deletedAt: { $exists: false },
+                    'stages.publishedCommitId': { $type: ['objectId', 'string'] }
+                },
+                { sort: { name: 1 } }
+            )
+        )
+            .filter(
+                (p) =>
+                    !p.customRenderUrl && p.stages.some((s) => !s.archivedAt && s.publishedCommitId)
+            )
+            .map((p) => ({ id: p.id, name: p.name }))
+    );
+
+export const $refreshPublishedStills = createServerFn({ method: 'POST' })
+    .middleware([requirePermission('processing.manage')])
+    .validator(z.string().regex(/^[a-f0-9]{24}$/))
+    .handler(async ({ data, context }) => {
+        const project = await dbCol.projects.findById(data);
+        if (!project || project.deletedAt) throw Error('Project unavailable');
+        const commits = project.stages.flatMap((s) =>
+            !s.archivedAt && s.publishedCommitId ? [s.publishedCommitId] : []
+        );
+        const { queue } = await import('./capture/queue');
+        const changed = await queue(collections.captures).refreshPublished(data, commits);
+        await logAudit({
+            action: 'MEDIA_JOB_RETRY',
+            resourceId: data,
+            actorId: context.user.email,
+            authContext: context.authContext,
+            changes: { publishedStills: changed }
+        });
+        return changed;
+    });
+
+export const $retryCapture = createServerFn({ method: 'POST' })
+    .middleware([requirePermission('processing.manage')])
+    .validator(z.string().regex(/^[0-9a-f]{64}$/))
+    .handler(async ({ context, data }) => {
+        const { queue } = await import('./capture/queue');
+        const retried = await queue(collections.captures).retry(data);
+        if (retried)
+            await logAudit({
+                action: 'MEDIA_JOB_RETRY',
+                resourceId: data,
+                actorId: context.user.email,
+                authContext: context.authContext
+            });
+        return retried;
+    });
+
 export const $programHealth = createServerFn({ method: 'GET' })
     .middleware([operatorMiddleware])
     .handler(async () => (await import('./workspace/health')).programHealth());

@@ -54,6 +54,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { toast } from 'sonner';
 
 import { field } from '~/components/library/ProjectLibrary';
+import { PublishedStill } from '~/components/PublishedStill';
 import { ReadOnlySlide } from '~/components/ReadOnlySlide';
 import { entrySeconds, formatSeconds, loopStatus } from '~/components/signage/loop';
 import { SchedulePlanner } from '~/components/signage/SchedulePlanner';
@@ -157,6 +158,15 @@ function Poster({
                 <span className="absolute inset-0 grid place-items-center p-2 text-center text-ui text-on-stage-2">
                     {slide.title}
                 </span>
+            )}
+            {slide.commitId && (
+                <PublishedStill
+                    project={slide.projectId}
+                    commit={slide.commitId}
+                    slide={slide.slideId}
+                    full={width > 640}
+                    className="pointer-events-none absolute inset-0 block"
+                />
             )}
             {children}
         </div>

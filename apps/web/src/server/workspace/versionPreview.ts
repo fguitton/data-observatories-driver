@@ -175,6 +175,9 @@ function cachedLayout(
 const pending = new Set<string>();
 let running = false;
 export function scheduleFigures(id: string) {
+    void import('../capture/schedule')
+        .then((m) => m.scheduleVersion(id))
+        .catch(() => console.warn('[Capture] Could not queue saved slides'));
     if (pending.size >= 24) return;
     pending.add(id);
     if (!running) void drain();
@@ -216,7 +219,8 @@ export async function versionPreview(
     format: string,
     layout: StageLayout,
     offset: number,
-    includeSource: boolean
+    includeSource: boolean,
+    read?: typeof import('../capture/read').historyImage
 ) {
     const v = await db.versions.numbered(repo.id, number);
     const link = v?.snapshots.find((l) => l.stageId === format);
@@ -239,8 +243,18 @@ export async function versionPreview(
               : null;
     const previews = [];
     for (const s of slides.slice(offset, offset + 4)) {
-        const image = await cachedLayout(db, repo.id, s, layout, v.sourceCommit);
-        previews.push({ id: s.id, name: s.name, image });
+        const still = await read?.(repo, saved.id, s.id).catch(() => undefined);
+        if (still?.status === 'missing' && s === slides[offset]) scheduleFigures(v.id);
+        const image = still?.image ?? (await cachedLayout(db, repo.id, s, layout, v.sourceCommit));
+        previews.push({
+            id: s.id,
+            name: s.name,
+            image,
+            rendered: !!still?.image,
+            updated: still?.updated,
+            source: still?.source,
+            pending: !!still && ['queued', 'running', 'missing'].includes(still.status)
+        });
     }
     let source: string | null = null;
     if (

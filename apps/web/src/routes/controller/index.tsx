@@ -1104,6 +1104,15 @@ function Controller() {
             : undefined;
     const sideBar = (
         <ControllerSideBar
+            release={
+                binding.projectId && binding.commitId
+                    ? {
+                          project: binding.projectId,
+                          commit: binding.commitId,
+                          wall: portalToken ? undefined : wallId
+                      }
+                    : undefined
+            }
             slides={slideList}
             activeSlideId={activeSlideId}
             requestedSlideId={requestedSlideId}

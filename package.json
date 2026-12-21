@@ -150,7 +150,7 @@
         "test:dev": "bun --no-env-file tooling/development/test.ts",
         "test:dev:browser": "bun --no-env-file tooling/development/browser.ts",
         "dev:local": "bun run dev:setup && bun run dev:seed && bun run --parallel dev:studio image-worker:dev",
-        "dev:studio": "cd apps/web && bun run dev --host 127.0.0.1 --strictPort",
+        "dev:studio": "cd apps/web && bun run capture:build && bun run dev --host 127.0.0.1 --strictPort",
         "dev:web": "turbo run dev --filter=@repo/web",
         "image-worker:build": "bun tooling/scripts/prepare-image-worker.mjs",
         "image-worker:dev": "bun run image-worker:build && cd apps/web && node --env-file-if-exists=.env .output/image-worker/queue.mjs",

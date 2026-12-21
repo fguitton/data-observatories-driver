@@ -35,6 +35,10 @@ export type WorkspaceDocuments = {
     objects: Stored;
 };
 export const collections = {
+    captures: db.collection<import('./capture/queue').Job>('versionCaptures'),
+    captureWorkers: db.collection<{ _id: string; expires: Date; busy: boolean; problem?: string }>(
+        'captureWorkers'
+    ),
     editorVisits: db.collection<{ _id: string; scope: string; name: string; expires: Date }>(
         'workspaceEditorVisits'
     ),

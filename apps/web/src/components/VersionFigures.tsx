@@ -36,7 +36,11 @@ export function VersionFigures({
             ),
         enabled: open,
         retry: false,
-        staleTime: 600000
+        refetchInterval: (q) =>
+            q.state.data?.previews.some((p) => p.pending) && q.state.dataUpdateCount < 12
+                ? 5000
+                : false,
+        staleTime: 15000
     });
     const data = query.data;
     return (
@@ -81,10 +85,28 @@ export function VersionFigures({
                                     <img
                                         className="h-20 w-full rounded border border-line bg-black object-contain"
                                         src={item.image}
-                                        alt={'Layout of ' + item.name}
+                                        alt={
+                                            (item.rendered ? 'Wall view of ' : 'Layout of ') +
+                                            item.name
+                                        }
                                     />
                                     <span className="block truncate">
                                         {offset + i + 1}. {item.name}
+                                    </span>
+                                    <span className="block text-text-3">
+                                        {item.rendered
+                                            ? item.source === 'sample'
+                                                ? 'Sample data'
+                                                : item.source === 'simulation'
+                                                  ? 'Simulated'
+                                                  : 'Wall view'
+                                            : item.pending
+                                              ? 'Preparing wall view…'
+                                              : 'Layout only'}
+                                        {item.updated
+                                            ? ' · Data from ' +
+                                              new Date(item.updated).toLocaleString()
+                                            : null}
                                     </span>
                                 </span>
                             ))}
@@ -109,8 +131,8 @@ export function VersionFigures({
                                 </button>
                             </span>
                         )}
-                        {data.total > 0 &&
-                            'Layout preview · Media and programs are labelled. Open View for the presentation.'}
+                        {data.previews.some((item) => !item.rendered) &&
+                            'Layout previews use labels for media and programs.'}
                     </span>
                 ) : query.isError ? (
                     <span role="alert" className="block">

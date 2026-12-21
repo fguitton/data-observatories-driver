@@ -115,3 +115,7 @@ Studio presents one action with step-by-step progress and retry feedback. Offer 
 ## Keeping an entry stable across renames
 
 New Studio slide and element templates start with `// @vizzy-id OriginalName`. Keep this first line when moving the file or renaming its directory. Existing projects can add the marker with the current entry name before moving it. A paired slide controller follows the slide identity. Change the marker when copying a component to create a distinct entry. IDs are unique within each kind. The build rejects duplicates. Files without the marker keep their path-derived names. Previously pinned releases stay immutable. Local preview supports stable IDs starting in SDK 0.8.1. SDK 0.8.0 derives names from paths.
+
+## Saved versions and published slides
+
+The local background approximation is separate from [stored presentation stills](./CAPTURE.md). These use the real wall projection, including programmable backgrounds and visual overlays. Register readiness with the SDK when an application needs asynchronous setup.

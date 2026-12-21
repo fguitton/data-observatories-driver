@@ -199,13 +199,30 @@ export async function listPublishedProjects(viewerEmail?: string | null) {
         { sort: { updatedAt: -1 } }
     );
 
-    const visibleProjects = projectDocs.filter((project) => {
-        if (!project.stages.some((stage) => !stage.archivedAt && stage.publishedCommitId))
-            return false;
-        if (project.visibility === 'public') return true;
-        if (!viewerEmail) return false;
-        return project.collaborators.some((collaborator) => collaborator.email === viewerEmail);
-    });
+    const visibleProjects = projectDocs
+        .filter((project) => {
+            if (!project.stages.some((stage) => !stage.archivedAt && stage.publishedCommitId))
+                return false;
+            if (project.visibility === 'public') return true;
+            if (!viewerEmail) return false;
+            return project.collaborators.some((collaborator) => collaborator.email === viewerEmail);
+        })
+        .map((project) => ({
+            ...project,
+            stages: project.stages.map((stage) => ({
+                ...stage,
+                ...(!stage.archivedAt && stage.publishedCommitId
+                    ? {
+                          stillUrl:
+                              '/api/still?' +
+                              new URLSearchParams({
+                                  project: project.id,
+                                  commit: stage.publishedCommitId
+                              })
+                      }
+                    : {})
+            }))
+        }));
 
     const heroFilenames = Array.from(
         new Set(
@@ -732,6 +749,9 @@ export async function publishCommit(
     });
 
     if (commitId) {
+        void import('./capture/schedule')
+            .then((m) => m.schedulePublication(commitId))
+            .catch(() => console.warn('[Capture] Could not queue publication'));
         // The people who asked for this format to be published are told (row 26).
         const user = await collections.users.findOne(
             { email: userEmail },

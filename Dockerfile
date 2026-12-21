@@ -36,6 +36,7 @@ RUN bun tooling/scripts/prepare-image-worker.mjs
 FROM source AS build
 RUN NITRO_PRESET=bun bun run faviconize --filter=@repo/web
 RUN NITRO_PRESET=bun bun run build --filter=@repo/web
+RUN --mount=from=image-worker-node,source=/usr/local/bin/node,target=/usr/local/bin/node node apps/web/tools/build-capture.mjs && bun apps/web/tools/build-capture-worker.mjs
 
 # The queue consumer and native slicer run together with their own resource limits.
 FROM image-worker-node AS image-worker
@@ -139,6 +140,8 @@ RUN groupadd --system --gid 10001 app && \
 # Only copy Nitro runtime artifacts (not source tree/public dev files).
 COPY --from=build --chown=app:app /workspace/apps/web/.output/server ./.output/server
 COPY --from=build --chown=app:app /workspace/apps/web/.output/public ./.output/public
+COPY --from=build --chown=app:app /workspace/apps/web/.output/capture ./.output/capture
+COPY --from=build --chown=app:app /workspace/apps/web/.output/capture-worker ./.output/capture-worker
 COPY --from=build --chown=app:app /workspace/apps/web/.output/nitro.json ./.output/nitro.json
 
 RUN set -eux; \

@@ -27,6 +27,10 @@ Open the [development dashboard](http://localhost:3670/dev) after Vite starts. W
 
 The [setup script](../tooling/development/setup.ts) creates ignored local credentials under `.vizzy-dev/`, waits for a writable replica set, verifies a signed S3 write and read, and provisions the encrypted `storage.s3` record through the same resolver as the deployment agent. It writes matching resolved settings for web and worker to `apps/web/.env`. Keep both local files private. Preserve them alongside the volumes. The script refuses to replace an unrelated environment file. If you already have a configured checkout, keep it and use a second worktree or follow [Manual setup](#manual-setup).
 
+### Saved presentation previews
+
+The local Studio launcher builds the [capture renderer](./CAPTURE.md) before starting Web. Install the matching browser once from apps/web with `bunx playwright install chromium` or supply CHROMIUM_PATH to a compatible local executable. For a lighter session use VIZZY_CAPTURE_WORKER=0. Saving and publishing still work when the renderer is offline.
+
 ### Seeded development sandbox
 
 On a new Compose installation, `dev:local` configures local mail, creates the first administrator, and inserts missing examples before starting Studio and the worker. Visit [/dev](http://localhost:3670/dev), choose an email and request a code. Read it in [Mailpit](http://localhost:38025). There is no shared password. Existing installations keep their original administrator and SMTP configuration. Sign out before switching users.

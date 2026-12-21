@@ -98,6 +98,8 @@ function historySample(error: boolean) {
     };
 }
 export type Run = {
+    /** Written with the checkpoint. Old runs without provenance cannot supply a still. */
+    capture?: { artifact: string; slide?: string };
     history?: Minute[];
     _id: string;
     completedGeneration?: number;
@@ -642,6 +644,12 @@ export function scheduler(
                                     {
                                         $set: {
                                             completedGeneration: '$generation',
+                                            capture: {
+                                                $literal: {
+                                                    artifact: release.artifact,
+                                                    ...(slide ? { slide } : {})
+                                                }
+                                            },
                                             history: historySample(false),
                                             sequence: { $add: [{ $ifNull: ['$sequence', 0] }, 1] },
                                             state: { $literal: JSON.stringify(next ?? null) },

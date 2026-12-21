@@ -1,6 +1,8 @@
 import { WarningIcon } from '@phosphor-icons/react';
 import type { SignageSlideEntry } from '@repo/db/documents';
 
+import { PublishedStill } from './PublishedStill';
+
 type EntryStatus = {
     entry: SignageSlideEntry;
     valid: boolean;
@@ -8,6 +10,7 @@ type EntryStatus = {
     projectName?: string;
     stageName?: string;
     slideName?: string;
+    commitId?: string;
 };
 
 const seconds = (ms: number) => `${Number((ms / 1_000).toFixed(1))} s`;
@@ -42,6 +45,14 @@ export function SignageEntryList({
                     >
                         <span className="font-mono text-ui text-text-2">{index + 1}</span>
                         <div className="min-w-0">
+                            {status?.valid && status.commitId && (
+                                <PublishedStill
+                                    project={entry.projectId}
+                                    commit={status.commitId}
+                                    slide={entry.slideId}
+                                    className="float-left mr-3 block h-12 w-10 overflow-hidden rounded"
+                                />
+                            )}
                             <div className="truncate text-sm font-medium">
                                 {status?.slideName ?? entry.slideId}
                             </div>

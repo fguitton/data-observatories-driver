@@ -634,7 +634,8 @@ async function handleRequest(
                     format.id,
                     format.layout,
                     offset,
-                    params.get('source') === '1'
+                    params.get('source') === '1',
+                    (await import('../capture/read')).historyImage
                 )
             );
         }

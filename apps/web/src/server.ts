@@ -251,6 +251,11 @@ async function runStartupChecksOnce(): Promise<void> {
             const signage = startSignageRunner();
             if (signage) stops.push(signage);
             stops.push(startWorkspaceRuntime());
+            try {
+                stops.push((await import('~/server/capture/worker')).startCaptureWorker());
+            } catch {
+                console.warn('[Capture] Worker unavailable. Keeping layout previews.');
+            }
         })();
     }
     await startupChecksPromise;

@@ -219,3 +219,7 @@ SERVER_DATABASE_URL=... node apps/web/.output/number-releases.mjs --apply
 | Data format, media destination or persisted state changed | Stop all writers. Preserve the failed state. Agree how to reconcile subsequent writes and external effects. Restore matching snapshots into empty targets using the [full rollback procedure](STUDIO_RC.md#rollback). |
 
 **Image rollback leaves the database, media and installed agent unchanged.** Never run two copies of the same scheduled feed against independent restored databases.
+
+## Presentation previews
+
+Open **Capacity → Presentation previews** for worker availability, outstanding renders and failures. **Retry** requeues a failed slide. **Refresh published previews** updates a selected project's current releases with the latest permitted data and retains the previous picture until replacement. Neither action changes the wall or overwrites saved history. Both require processing.manage. See [worker deployment and recovery](./CAPTURE.md).

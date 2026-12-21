@@ -57,6 +57,7 @@ async function check() {
     const engine = {
         ...(await stoppedPrograms()),
         mail: signInHealth(),
+        captures: await (await import('../capture/status')).captureStatus().catch(() => null),
         storageIssue: await storageIssue()
     };
     if (!free) return { mode, free, ...engine, state: 'busy' };
