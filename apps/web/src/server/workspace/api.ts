@@ -675,6 +675,26 @@ async function handleRequest(
                 )
             );
 
+        if (path === 'confirm-formats' && !branch && method === 'POST') {
+            if (
+                !auth.user ||
+                auth.user.impersonatedBy ||
+                auth.device ||
+                auth.portal ||
+                projectRoleOf(project, actor) !== 'owner'
+            )
+                return json({ error: 'Only a project owner can confirm these formats.' }, 403);
+            const formats = z
+                .array(z.string())
+                .min(2)
+                .parse(JSON.parse((await limitedBody(request, 32768)).toString()));
+            await mutate({ action: 'confirm-formats' }, async (session) => {
+                if (!(await dbCol.projects.confirmFormats(id, formats, actor.email, session)))
+                    throw conflict();
+            });
+            (await import('./studioBus')).projectUpdate(id, { kind: 'branch_changed', branch: '' });
+            return json({ confirmed: true });
+        }
         if (path === 'merge-review' && branch && (method === 'GET' || method === 'PUT')) {
             const { getReview, reviewState, shareReview } = await import('./mergeReviews');
             const hash = z

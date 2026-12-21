@@ -7,6 +7,7 @@ import { type Db, type Document, ObjectId } from 'mongodb';
 import { StageLayout, stageLayoutsEqual } from '../schema';
 import { ALLOWED_DOMAINS_KEY, parseAllowedDomains } from '../signIn';
 import { schemaRange } from './_base';
+import { historyPlan, pairHistoricalSnapshots } from './historicalVersions';
 import { createCollections, numberExistingReleases, moveStoredBackgrounds } from './index';
 import { inspectCoordinator } from './installationState';
 import { adoptLegacyJob, inspectLegacyJobs } from './legacyJobs';
@@ -62,6 +63,7 @@ export async function checkVersions(
                 isMutableHead: 1,
                 isAutoSave: 1,
                 versionId: 1,
+                sourceNotRecorded: 1,
                 releaseArtifact: 1
             }
         }
@@ -128,6 +130,14 @@ export async function checkVersions(
                 failures.push('Invalid snapshot ' + commitId + ' in version ' + id);
                 continue;
             }
+            if (
+                row.kind === 'migrated' &&
+                (row.sourceNotRecorded !== (row.sourceCommit === null) ||
+                    snapshot.sourceNotRecorded !== row.sourceNotRecorded ||
+                    row.configuration !== null ||
+                    (row.sourceCommit && !pins.has(commitId)))
+            )
+                failures.push('Invalid historical provenance on ' + commitId);
             paired.add(commitId);
             const pin = pins.get(commitId);
             if (
@@ -553,6 +563,13 @@ export async function installationIntegrity(db: Db, runtime?: UpgradeRuntime, cu
         );
     if (inconsistent)
         failures.push('Unknown or inconsistent slide schema on ' + String(inconsistent._id));
+    const review = await db
+        .collection('projects')
+        .findOne(
+            { formatReview: { $exists: true }, 'formatReview.schema': { $ne: 1 } },
+            { projection: { _id: 1 } }
+        );
+    if (review) failures.push('Unsupported format review on ' + String(review._id));
     const versions = await numberVersions(db);
     failures.push(...versions.failures, ...(await checkPublications(db)));
     if (current && versions.pending)
@@ -678,6 +695,7 @@ export async function planUpgrade(
             runtime?.settings.VITE_BASE_URL
         ),
         schemas,
+        history: await historyPlan(db, installation.version < 4),
         unnumberedVersions,
         retireAuditExpiry: auditExpiry.retire,
         retireSignageIndex: signage.retire,
@@ -776,12 +794,13 @@ export async function applyUpgrade(
             await recoverDraft(db, draft);
         }
         await ownership?.();
+        const releases = await numberExistingReleases(db, true);
+        if (releases.refused.length) throw Error('Release numbering refused');
+        await pairHistoricalSnapshots(db, ownership, initial.installation.version < 4);
         const numbered = await numberVersions(db, true);
         if (numbered.failures.length) throw Error(numbered.failures.join('\n'));
         await repos.versions.ensureIndexes();
         await ownership?.();
-        const releases = await numberExistingReleases(db, true);
-        if (releases.refused.length) throw Error('Release numbering refused');
         await capturePublications(db);
         await new RolesCollection(db).migrate();
         await repos.walls.upgradeLegacyBindings();
@@ -806,6 +825,8 @@ export async function applyUpgrade(
             after.freezePublications.length ||
             after.recoverDrafts.length ||
             after.unnumberedVersions ||
+            after.history.unpaired.length ||
+            after.history.review.length ||
             after.releases ||
             after.accounts ||
             after.bindings ||

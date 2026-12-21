@@ -248,7 +248,7 @@ export class VersionsCollection extends BaseCollection<VersionDocument> {
     /** A branch's most recently saved version ('' is main), or null when it has none. */
     async latest(projectId: string, branch: string): Promise<PublicDoc<VersionDocument> | null> {
         const [found] = await this.find(
-            { projectId, branch },
+            { projectId, branch, kind: { $ne: 'migrated' } },
             { sort: { number: -1, createdAt: -1, _id: -1 }, limit: 1 }
         );
         return found ?? null;
@@ -262,7 +262,7 @@ export class VersionsCollection extends BaseCollection<VersionDocument> {
                 commit: string | null;
                 settings?: import('../workspaceSettings').Settings;
             }>([
-                { $match: { ...this.supportedSchema, projectId } },
+                { $match: { ...this.supportedSchema, projectId, kind: { $ne: 'migrated' } } },
                 { $sort: { branch: 1, number: -1, createdAt: -1, _id: -1 } },
                 {
                     $group: {

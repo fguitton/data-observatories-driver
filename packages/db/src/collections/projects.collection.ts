@@ -32,6 +32,21 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
         });
         return result.matchedCount === 1;
     }
+    async confirmFormats(id: string, formats: string[], owner: string, session: ClientSession) {
+        const result = await this.raw.updateOne(
+            {
+                _id: new OID(id),
+                ...this.supportedSchema,
+                collaborators: { $elemMatch: { role: 'owner', email: owner } },
+                'formatReview.schema': 1,
+                'formatReview.formats': formats,
+                'formatReview.by': { $exists: false }
+            },
+            { $set: { 'formatReview.by': owner, 'formatReview.at': Date.now() } },
+            { session }
+        );
+        return result.matchedCount === 1;
+    }
     readonly collectionName = 'projects';
     readonly currentVersion = 3;
     protected get supportedSchema() {

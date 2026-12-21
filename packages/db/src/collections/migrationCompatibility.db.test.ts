@@ -413,7 +413,7 @@ rehearsal('simultaneous startup and a stale lease resume only the owned migratio
     expect((await inspect()).status).toBe('resume');
     expect(await holds.countDocuments({ reason: 'installation-upgrade-dead' })).toBe(1);
     await Promise.all([1, 2, 3].map(() => coordinateUpgrade(db, fixtureRuntime)));
-    expect(await state.countDocuments({ phase: 'ready', version: 3 })).toBe(1);
+    expect(await state.countDocuments({ phase: 'ready', version: 4 })).toBe(1);
     expect(await holds.countDocuments()).toBe(0);
     expect(
         await db.collection('config').countDocuments({ key: 'auth.allowedDomains', value: [] })
@@ -424,7 +424,7 @@ rehearsal('simultaneous startup and a stale lease resume only the owned migratio
     await db.collection('commits').updateOne({ _id: head }, { $set: { _version: 4 } });
     await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Unsupported schema/);
     await db.collection('commits').updateOne({ _id: head }, { $set: { _version: 3 } });
-    await state.updateOne({}, { $set: { version: 4 } });
+    await state.updateOne({}, { $set: { version: 5 } });
     expect((await inspect()).status).toBe('invalid');
     await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Unsupported installation/);
 });
@@ -675,17 +675,7 @@ rehearsal(
     async (db) => {
         const config = db.collection('config');
         const now = new Date().toISOString();
-        await config.insertMany(
-            Object.entries({
-                'auth.allowedDomains': [],
-                'bootstrap.completedAt': now,
-                'smtp.host': 'mail',
-                'smtp.port': 1025,
-                'smtp.user': 'local',
-                'smtp.pass': 'local',
-                'smtp.from': 'test@example.test'
-            }).map(([key, value]) => ({ key, value, version: 1 }))
-        );
+        await setupMail(db, now);
         const start = () => coordinateUpgrade(db, fixtureRuntime);
         const before = await bytes(db, 'config');
         await assert.rejects(start(), /first-admin claim/);
@@ -878,7 +868,7 @@ rehearsal(
             deepZoom: { status: 'queued' },
             mediaFailure: { code: 'unknown' }
         });
-        expect(await state.findOne({})).toMatchObject({ phase: 'ready', version: 3, target: 3 });
+        expect(await state.findOne({})).toMatchObject({ phase: 'ready', version: 4, target: 4 });
         await assets.updateOne({ _id: id }, { $set: { 'deepZoom.schemaVersion': 2 } });
         await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Unsupported Deep Zoom/);
     }
@@ -923,7 +913,7 @@ rehearsal(
 );
 
 rehearsal(
-    'a ready installation 2 automatically upgrades paired history to installation 3 once',
+    'a ready installation 2 automatically upgrades paired history to installation 4 once',
     async (db) => {
         await coordinateUpgrade(db, fixtureRuntime);
         const state = installation(db);
@@ -943,7 +933,7 @@ rehearsal(
             build: { status: 'passed' }
         });
         await coordinateUpgrade(db, fixtureRuntime);
-        expect(await state.findOne({})).toMatchObject({ version: 3, target: 3, phase: 'ready' });
+        expect(await state.findOne({})).toMatchObject({ version: 4, target: 4, phase: 'ready' });
         const snapshot = await bytes(db, 'versions');
         await coordinateUpgrade(db, fixtureRuntime);
         expect(await bytes(db, 'versions')).toEqual(snapshot);
@@ -954,3 +944,144 @@ rehearsal(
         });
     }
 );
+
+rehearsal(
+    'older snapshots gain permanent history without inventing source, ancestry or format siblings',
+    async (db) => {
+        const { projects, commits, projectId, stage, published, head } = await fixture(db);
+        const other = new ObjectId(),
+            earlier = new ObjectId();
+        await projects.updateOne(
+            { _id: projectId },
+            {
+                $set: {
+                    stages: [
+                        stage,
+                        { ...stage, id: 'second', headCommitId: other, publishedCommitId: null }
+                    ]
+                }
+            }
+        );
+        const original = await commits.findOne({ _id: published });
+        await commits.insertMany([
+            { ...original, _id: other, stageId: 'second', isMutableHead: true },
+            { ...original, _id: earlier, createdAt: 99 }
+        ]);
+        await commits.updateOne({ _id: published }, { $set: { parentId: earlier } });
+        expect((await planUpgrade(db, undefined, fixtureRuntime)).history.unpaired).toEqual([
+            { project: String(projectId), count: 2 }
+        ]);
+        await apply(db);
+        const versions = db.collection('versions');
+        const rows = await versions.find().sort({ number: 1 }).toArray();
+        expect(rows).toHaveLength(2);
+        expect(rows[0]).toMatchObject({
+            kind: 'migrated',
+            number: 1,
+            sourceNotRecorded: true,
+            sourceCommit: null,
+            configuration: null,
+            build: { status: 'historical' },
+            snapshots: [{ stageId: 'main', commitId: String(earlier) }]
+        });
+        expect(rows[1]).toMatchObject({
+            number: 2,
+            build: { status: 'passed' },
+            parents: [String(rows[0]!._id)]
+        });
+        expect(await projects.findOne({ _id: projectId })).toMatchObject({
+            formatReview: { schema: 1, formats: ['main', 'second'] }
+        });
+        await projects.updateOne(
+            { _id: projectId },
+            { $set: { collaborators: [{ role: 'owner', email: 'owner@example.test' }] } }
+        );
+        const acknowledge = (by: string, formats = ['main', 'second']) =>
+            db.client.withSession((session) =>
+                session.withTransaction(() =>
+                    createCollections(db).projects.confirmFormats(
+                        String(projectId),
+                        formats,
+                        by,
+                        session
+                    )
+                )
+            );
+        expect(await acknowledge('someone@example.test')).toBe(false);
+        expect(await acknowledge('owner@example.test', ['main', 'other'])).toBe(false);
+        expect(await acknowledge('owner@example.test')).toBe(true);
+        expect(await acknowledge('owner@example.test')).toBe(false);
+        expect((await commits.findOne({ _id: head }))?.versionId).toBeUndefined();
+        expect((await commits.findOne({ _id: published }))?.content.slides).toEqual(
+            original?.content.slides
+        );
+        await apply(db);
+        expect(await versions.find().sort({ number: 1 }).toArray()).toEqual(rows);
+        await commits.updateOne({ _id: earlier }, { $unset: { sourceNotRecorded: '' } });
+        await assert.rejects(apply(db), /historical provenance/);
+    }
+);
+
+rehearsal(
+    'a recorded release pin is the only source evidence for a migrated snapshot',
+    async (db) => {
+        const { projectId, published } = await fixture(db);
+        const source = 'a'.repeat(40);
+        await db
+            .collection<{
+                _id: string;
+                project: string;
+                stage: string;
+                source: string;
+                artifact: string;
+            }>('workspaceReleases')
+            .insertOne({
+                _id: String(published),
+                project: String(projectId),
+                stage: 'main',
+                source,
+                artifact: 'bundle'
+            });
+        const now = new Date().toISOString();
+        await setupMail(db, now);
+        await db.collection('config').insertMany([
+            { key: 'bootstrap.firstAdminEmail', value: 'owner@outside.test' },
+            { key: 'bootstrap.smtpVerifiedAt', value: now }
+        ]);
+        const migrate = () =>
+            applyUpgrade(db, true, 'invite-only', {
+                ...fixtureRuntime,
+                verifyWorkspace: async (_db, id, sources, pins) => {
+                    expect(id).toBe(String(projectId));
+                    expect(sources).toEqual([source]);
+                    expect(pins).toHaveLength(1);
+                    expect(pins[0]).toMatchObject({ source, artifact: 'bundle' });
+                }
+            });
+        await migrate();
+        expect(
+            await db.collection('versions').findOne({ projectId: String(projectId) })
+        ).toMatchObject({
+            sourceCommit: source,
+            sourceNotRecorded: false,
+            build: { status: 'passed' }
+        });
+        await migrate();
+        expect(await db.collection('versions').countDocuments()).toBe(1);
+    }
+);
+
+async function setupMail(db: Db, now: string) {
+    const config = db.collection('config');
+    await config.insertMany(
+        Object.entries({
+            'auth.allowedDomains': [],
+            'bootstrap.completedAt': now,
+            'smtp.host': 'mail',
+            'smtp.port': 1025,
+            'smtp.user': 'local',
+            'smtp.pass': 'local',
+            'smtp.from': 'test@example.test'
+        }).map(([key, value]) => ({ key, value, version: 1 }))
+    );
+}

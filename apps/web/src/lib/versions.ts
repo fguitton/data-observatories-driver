@@ -104,7 +104,7 @@ export const unversioned = (name: string) =>
 export function buildRefusal(
     v: Pick<Version, 'build' | 'code' | 'number' | 'working' | 'branchName'>
 ) {
-    if (v.code === undefined)
+    if (v.code === undefined || v.build?.status === 'historical')
         return {
             title: versionName(v) + ' can’t be published',
             body: unversioned(versionName(v))

@@ -14,11 +14,11 @@ Starting point [dc8b65bc](https://github.com/dsi-icl/vizzy-studio/pull/201). Eac
 ## Register
 
 - [ ] **VER-01** Partial at baseline. A version pairs snapshots, a source SHA or null, note, author and build. Add durable project ordinals, version parents, settings identity, format coverage and provenance.
-- [ ] **VER-02** Different at baseline. Release counters are stored per format. Version labels are reconstructed from time-sorted snapshots per format. A project-wide identity cannot be inferred from those labels.
+- [x] **VER-02** Transactional project counters and per-format release counters preserve original labels. Replay, counter loss and rollback are exercised by database tests.
 - [ ] **VER-03** Partial at baseline. Branch keys and named refs exist. Working copies and ownership are separate. Record the precise branch point, creator, lifecycle and active format set.
 - [ ] **VER-04** Partial at baseline. The Studio bar distinguishes project, presentation and experiment. The old stage identity and terminology still surface in places.
 - [ ] **VER-05** Partial at baseline. Extra unassigned mutable heads are preserved as legacy experiments with empty source heads. Report per-project disposition, shared or missing links and unsupported cases. Do not invent a historic code pairing.
-- [ ] **VER-06** Partial at baseline. Old publications are frozen and numbered. Historical snapshots are not all converted into paired versions. Reconstruct only proven publication events and preserve unknown source and settings explicitly.
+- [x] **VER-06** The installation 4 migration pairs unversioned history exactly once. Historical sources remain unknown unless verified through the release pin. The migration and publication guards have regression tests.
 - [ ] **VER-07** Existing behaviour to verify. One save flushes slide state and stages code, snapshots and version together. Slide-only saves leave Git alone. The scope is available working copies. Settings and missing formats are separate gaps.
 - [ ] **VER-08** Partial at baseline. Existing attributed pushes use transactional head staging. New refs follow a separate path. Objects can be written before the transaction. Reconcile orphans against all live, archived and pinned references.
 - [x] **VER-09** Studio author identity, stable no-reply address and version trailer are covered by the Git tests. Existing commits remain unchanged.
@@ -75,7 +75,7 @@ Starting point [dc8b65bc](https://github.com/dsi-icl/vizzy-studio/pull/201). Eac
 - [ ] **VER-60** Defect at baseline. Clean pushed merges exist. The source is selected by latest saved version. Newer work may be hidden. Slide movement and archival occur before build validation. Conflicts leave no durable resolution on the receiving branch.
 - [ ] **VER-61** Partial at baseline. Promote and destructive restore are removed. Some legacy names and routes still implement live features. Replace their callers before removal.
 - [x] **VER-62** Archived push requires an authorised user, fast-forward history, a unique saved base and no unaccounted draft. Reopen tests include a shared code commit and newer slide edits.
-- [ ] **VER-63** Partial at baseline. A pointer and release counter per format exist. Re-publishing a numbered snapshot retains its number. Add complete event history and per-format restore.
+- [x] **VER-63** Publication, rollback and restoration preserve per-format release numbers. Release history and Gallery feed tests cover independent format pointers and visibility.
 - [ ] **VER-64** Existing behaviour to verify. Withdrawal review and release information exist. Decision 121 ends matching Gallery presentations. Verify failure between pointer change and cleanup, unaffected formats and signage resumption.
 
 ## Merge safety milestone
@@ -121,7 +121,7 @@ Focused tests exercise a pair of writers racing to share and complete the same r
 ### Format completion and historical source decisions
 
 - VER-01, VER-07, VER-13 and VER-51. Saves materialise unopened active formats, fence format membership and preserve the original set in earlier versions. New formats on experiments keep an explicit initial blank slide. Changes to independent slides require a decision in Studio. Git automation requires every format to have a head.
-- VER-05, VER-06 and VER-36. Historical slides without a linked version require a source decision on first save. Confirmed decisions are scoped to the code revision, settings and original snapshots. A historical fork with a known release pin retains that proven source. Separate owner review for grouping legacy formats is outstanding.
+- VER-05, VER-06 and VER-36. Historical slides without a linked version require a source decision on first save. Confirmed decisions are scoped to the code revision, settings and original snapshots. A historical fork with a known release pin retains that proven source. The Versions screen now asks owners to confirm imported format groupings. Confirmation is conditional on ownership, the exact imported list and its review state.
 - VER-14 and VER-56. First-push source lookup projects the schema version alongside the Git SHA and project number. The regression covers a unique result and a second version with the same code.
 - VER-38. Linux acceptance at 2ce61137 exercised the published experiment through Release history and verified rollback and the release log. A later Git test in that run caught the schema projection error above.
 
@@ -136,3 +136,8 @@ Focused tests exercise a pair of writers racing to share and complete the same r
 - VER-16 and VER-58. The daily sweep checks the original automatic ref, 30 days of inactivity, no saved or unsaved work, no review, no active preview, no bound display and unchanged settings. The two-sweeper race test covers automatic versus manual, all protection cases and a single durable activity record. Restored and renamed refs are exempt.
 - VER-49. Project updates use the existing cluster relay. Studio pages refresh their own lists and review state. A connected editor receives an archive warning without replacing a draft. The browser acceptance case opens Versions on the second gateway before pushing through the first.
 - VER-38. Both browser rehearsals select the intended release by its identity. A merge checkpoint may be newer than the previously published version.
+
+## Installation 4 and preserved history
+
+- VER-04 to VER-06. The upgrade report counts missing versions by project and lists imported format groups. Historical pairing writes the link and the new version together. Interrupted numbering can resume. The source flag is checked against both records on restore. Old unpublished slides require a new intentional save. Known releases keep their original pointers.
+- VER-53. Linux deployment contracts, migration replay and the Gallery visibility fixture cover the new installation boundary, owner review and project notifications. No production data is used.

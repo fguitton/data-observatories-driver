@@ -40,6 +40,7 @@ const STUBBED_MODULES: Record<string, string[]> = {
     ],
     '~/lib/uploadTokens': ['revokeUploadToken', 'uploadOwnerForRevocation'],
     './workspace/branch': ['branchWorkspace'],
+    './workspace/studioBus': ['projectUpdate'],
     './publishRequests': ['tellRequesters'],
     './galleryPresentations': ['endGalleryPresentations'],
     './workspace/review': ['validatePinned'],

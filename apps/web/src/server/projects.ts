@@ -628,7 +628,7 @@ export async function publishCommit(
         // build is never published, nor one with code that hasn't built yet (VER-12).
         const name = (await publishVersionName(projectId, stageId, commitId)) ?? 'This version';
         const version = commit.versionId ? await dbCol.versions.findById(commit.versionId) : null;
-        if (!version) throw Error(unversioned(name));
+        if (!version || version.build.status === 'historical') throw Error(unversioned(name));
         const slides = await versionSlides(dbCol.commits, version, commit);
         if (!slides) throw Error('The saved version does not match these slides.');
         if (version.sourceCommit === null && version.build.status === 'pending') {

@@ -39,7 +39,8 @@ export interface BaseDoc {
     _id: ObjectId;
     /** String representation of `_id`. Synthesised by `fromDB` — never stored in MongoDB. */
     id: string;
-    createdAt: number;
+    /** Null is permitted only in document types preserving undated history. */
+    createdAt: number | null;
     /** Internal schema version. Managed by the collection layer — do not set manually. */
     _version?: number;
 }

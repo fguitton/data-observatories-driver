@@ -71,7 +71,7 @@ import {
 } from '~/lib/branchState';
 import { suggestExperimentName } from '~/lib/experimentName';
 import type { ReviewState, ConflictItem, ReviewChoice } from '~/lib/mergeReview';
-import { canEditIn, formatLabel } from '~/lib/projectRole';
+import { canEditIn, formatLabel, projectRoleOf } from '~/lib/projectRole';
 import { editLink } from '~/lib/studioLinks';
 import {
     publishedVersion,
@@ -160,6 +160,14 @@ function History({ projectId }: { projectId: string }) {
     const commits = useQuery(commitsQueryOptions(projectId, stageId));
     const versions = commits.data ? versionsOf(commits.data, stage) : [];
     const [creating, setCreating] = useState(false);
+    const review = project.formatReview;
+    const cache = useQueryClient();
+    const confirm = useMutation({
+        mutationFn: () => workspace(projectId, 'confirm-formats', 'POST', review?.formats),
+        onSuccess: () =>
+            cache.invalidateQueries({ queryKey: projectQueryOptions(projectId).queryKey }),
+        onError: (err) => toast.error(err.message)
+    });
     const divergence = useQuery({
         queryKey: ['workspace-divergence', projectId, stageId],
         queryFn: () =>
@@ -185,6 +193,45 @@ function History({ projectId }: { projectId: string }) {
 
     return (
         <>
+            {review && !review.by && projectRoleOf(project, user) === 'owner' && (
+                <section
+                    className="flex flex-col gap-3 rounded-lg border p-4"
+                    aria-label="Review imported formats"
+                >
+                    <h2 className="font-semibold">Do these formats belong to one presentation?</h2>
+                    <p>
+                        The upgrade kept each stage and its release history. New versions save all
+                        active formats together. You can still publish each format separately.
+                    </p>
+                    <ul className="list-disc ps-5">
+                        {review.formats.map((id) => {
+                            const s = project.stages.find((f) => f.id === id);
+                            return (
+                                <li key={id}>
+                                    {s
+                                        ? (s.name || id) +
+                                          ' · ' +
+                                          formatLabel(s.layout) +
+                                          (s.archivedAt ? ' (archived)' : '')
+                                        : id}
+                                </li>
+                            );
+                        })}
+                    </ul>
+                    <p>
+                        If they are separate presentations, leave this reminder open while you
+                        review them. Confirming only dismisses the reminder.
+                    </p>
+                    <button
+                        type="button"
+                        className="self-start rounded-full border px-4 py-2"
+                        disabled={confirm.isPending}
+                        onClick={() => confirm.mutate()}
+                    >
+                        Confirm these formats belong together
+                    </button>
+                </section>
+            )}
             <Releases projectId={projectId} />
             {editor && (
                 <div className="flex justify-end">
@@ -835,7 +882,7 @@ function BranchHistory({
                                     {v.pinnedBuild && <>{' · includes code'}</>}
                                     {!v.working &&
                                         !v.pinnedBuild &&
-                                        !v.versionId &&
+                                        (!v.versionId || v.sourceNotRecorded) &&
                                         ' · Source not recorded'}
                                     {!v.working &&
                                         v.code &&

@@ -66,6 +66,7 @@ test('a snapshot saved before versions held the slides and the code can’t be p
         body: 'Version 1 was saved before Studio kept the slides and the code together, so it can’t be published. Save version saves the current slides and code as a version you can publish.'
     });
     // A version waiting to build is built by Publish; one without code needs no build.
+    expect(buildRefusal({ ...plain, build: { status: 'historical' } })).not.toBeNull();
     expect(buildRefusal(code)).toBeNull();
     expect(buildRefusal(plain)).toBeNull();
 });

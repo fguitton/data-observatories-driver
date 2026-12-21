@@ -59,6 +59,7 @@ export interface SessionDocument {
 
 export interface ProjectDocument {
     workspaceVersion?: 1;
+    formatReview?: { schema: 1; formats: string[]; by?: string; at?: number };
     _id: ObjectId;
     id: string;
     name: string;
@@ -84,6 +85,7 @@ export interface ProjectDocument {
 }
 
 export interface CommitDocument {
+    sourceNotRecorded?: boolean;
     /** First slide of a format created after this experiment forked. */
     emptyFormatSlide?: string;
     workspaceBranch?: string;
@@ -141,6 +143,7 @@ export interface CommitDocument {
 
 /** How a version's code and slides built (VER-12). Only a version that built can be published. */
 export type VersionBuild =
+    | { status: 'historical' }
     | { status: 'pending' }
     | { status: 'passed' }
     | { status: 'failed'; error: string };
@@ -166,14 +169,15 @@ export interface VersionDocument {
     projectId: string;
     /** The workspace branch key; '' is main. */
     branch: string;
-    kind: 'save' | 'merge';
+    kind: 'save' | 'merge' | 'migrated';
+    sourceNotRecorded?: boolean;
     git: boolean;
     message: string;
-    authorEmail: string;
+    authorEmail: string | null;
     snapshots: Array<{ stageId: string; commitId: string }>;
     sourceCommit: string | null;
     build: VersionBuild;
-    createdAt: number;
+    createdAt: number | null;
 }
 
 export interface AssetDocument {

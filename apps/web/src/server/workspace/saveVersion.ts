@@ -302,7 +302,7 @@ export async function saveVersion(
                     );
                 if (
                     parent &&
-                    !parent.versionId &&
+                    (!parent.versionId || parent.sourceNotRecorded) &&
                     !(code.origin?.snapshot === parent.id && code.origin.pinnedSource)
                 )
                     unmatched.push(parent.id);
@@ -312,6 +312,7 @@ export async function saveVersion(
                     !parent ||
                     !saved(parent) ||
                     !parent.versionId ||
+                    parent.sourceNotRecorded ||
                     !same(parent.content.slides, head.content.slides);
                 if (parent?.versionId) parents.push(parent);
                 heads.push({ ...copy, row: head, changed });
