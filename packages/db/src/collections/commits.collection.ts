@@ -579,22 +579,19 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
             );
         if (!project) return false;
         const active = (items: typeof stages) =>
-            items
-                .filter((s) => !s.archivedAt && s.headCommitId)
-                .map((s) => [s.id, String(s.headCommitId)]);
+            items.filter((s) => !s.archivedAt).map((s) => [s.id, String(s.headCommitId ?? '')]);
         if (JSON.stringify(active(project.stages)) !== JSON.stringify(active(stages))) return false;
         // Snapshot reads alone allow a concurrent writer to advance a parent on
         // the other side of a merge. Fence the project and both sets of heads
         // without changing their content revisions, timestamps or history.
         if (fence) {
-            if (!branch)
-                await this.database
-                    .collection('projects')
-                    .updateOne(
-                        { _id: new OID(projectId) },
-                        { $set: { workspaceTaskFence: new OID() } },
-                        { session }
-                    );
+            await this.database
+                .collection('projects')
+                .updateOne(
+                    { _id: new OID(projectId) },
+                    { $set: { workspaceTaskFence: new OID() } },
+                    { session }
+                );
             if (copies.length)
                 await this.raw.updateMany(
                     {

@@ -7,7 +7,7 @@ import type { GraphNode } from '~/lib/versionGraph';
 
 import { codeAt, prepareCommit } from './git';
 import type { MergeDeps, Project } from './mergeIntoMain';
-import { CodeUnavailable, repository, WorkspaceError, type Head } from './store';
+import { digest, CodeUnavailable, repository, WorkspaceError, type Head } from './store';
 
 type Commit = PublicDoc<CommitDocument>;
 
@@ -32,6 +32,15 @@ export function holding<T>(deps: MergeDeps, ids: string[], task: () => Promise<T
     return first ? deps.serialize(first, () => holding(deps, rest, task)) : task();
 }
 
+export class SourceDecisionRequired extends WorkspaceError {
+    constructor(readonly decision: { token: string; commit: string | null; dirty: boolean }) {
+        super(
+            'Source not recorded for these historical slides. Review the source in Save version before continuing.',
+            409
+        );
+    }
+}
+
 /** *Save version* found nothing new on the branch since its last version. */
 export class NoChanges extends WorkspaceError {
     constructor(message: string) {
@@ -39,27 +48,73 @@ export class NoChanges extends WorkspaceError {
     }
 }
 
-/** The branch's working copy in each format that has one, newest first per format. */
-async function workingCopies(deps: MergeDeps, project: Project, branch: string, actor?: string) {
+export function firstSlideContent(id: string = crypto.randomUUID()): CommitDocument['content'] {
+    return { slides: [{ id, order: 0, name: 'Slide 1', layers: [] }] };
+}
+
+/** A format added after the fork has no shared slides yet. Record that fact explicitly. */
+export function experimentStart(start?: Pick<Commit, 'id' | 'content'> | null) {
+    if (start) return { parentId: start.id, content: start.content };
+    const emptyFormatSlide = crypto.randomUUID();
+    return { parentId: null, emptyFormatSlide, content: firstSlideContent(emptyFormatSlide) };
+}
+
+async function workingCopies(
+    deps: MergeDeps,
+    project: Project,
+    branch: string,
+    actor?: string,
+    code?: Head
+) {
     const found: { stageId: string; head: string }[] = [];
+    const basis = code?.origin?.baseVersion;
+    const base = basis ? (await deps.versions.findByIds([basis]))[0] : undefined;
+    if (basis && base?.projectId !== project.id)
+        throw new WorkspaceError('The starting version is missing.', 409);
     for (const stage of project.stages) {
-        if (stage.archivedAt || !stage.headCommitId) continue;
+        if (stage.archivedAt) continue;
         if (!branch) {
             if (actor)
                 stage.headCommitId = (
                     await deps.commits.ensureMainHead(
                         project.id,
                         stage.id,
-                        stage.headCommitId,
-                        actor
+                        stage.headCommitId ?? null,
+                        actor,
+                        stage.headCommitId ? undefined : firstSlideContent()
                     )
                 ).id;
-            found.push({ stageId: stage.id, head: stage.headCommitId });
+            if (stage.headCommitId) found.push({ stageId: stage.id, head: stage.headCommitId });
             continue;
         }
-        const own = (await deps.commits.findByProjectStage(project.id, stage.id)).find(
-            (c) => c.isMutableHead && c.workspaceBranch === branch
-        );
+        const commits = await deps.commits.findByProjectStage(project.id, stage.id);
+        let own = commits.find((c) => c.isMutableHead && c.workspaceBranch === branch);
+        if (!own && actor) {
+            const link = base?.snapshots.find((l) => l.stageId === stage.id);
+            const start =
+                link &&
+                commits.find((c) => c.id === link.commitId && saved(c) && c.versionId === basis);
+            if (link && !start)
+                throw new WorkspaceError(
+                    'The starting format is missing. Check the version history.',
+                    409
+                );
+            own = (
+                await deps.commits.insertBranchWorkingCopy(
+                    {
+                        projectId: project.id,
+                        workspaceBranch: branch,
+                        stageId: stage.id,
+                        authorEmail: actor,
+                        message: 'HEAD',
+                        isAutoSave: false,
+                        isMutableHead: true,
+                        ...experimentStart(start)
+                    },
+                    true
+                )
+            ).commit;
+        }
         if (own) found.push({ stageId: stage.id, head: own.id });
     }
     return found;
@@ -178,6 +233,7 @@ export async function saveVersion(
         author?: import('./git').StudioAuthor;
         message: string;
         expectedHead?: string;
+        sourceDecision?: string;
         expectedCode?: number;
         /** Records the save in the audit log, in the save's transaction. */
         record?: (session: ClientSession) => Promise<void>;
@@ -188,7 +244,17 @@ export async function saveVersion(
     if (message.length > 500) throw new WorkspaceError('Keep the note under 500 characters.');
     await deps.versions.ensureIndexes();
     const repo = repository(deps.workspace, deps.storage, project.id, branch || undefined);
-    const copies = await workingCopies(deps, project, branch, actor);
+    const code = await repo.head();
+    if (input.expectedCode !== undefined && (code.version !== input.expectedCode || code.dirty))
+        throw new WorkspaceError('Code changed before branching. Reload and try again.', 409);
+    if (code.origin?.pending)
+        throw new WorkspaceError(
+            'Choose the starting slide version in Versions before saving this experiment.',
+            409
+        );
+    if (branch && (!code.version || code.gitHidden))
+        throw new WorkspaceError('This experiment is archived or no longer exists. Reload.', 409);
+    const copies = await workingCopies(deps, project, branch, actor, code);
     if (input.expectedHead && !copies.some((c) => c.head === input.expectedHead))
         throw new WorkspaceError(
             'This draft no longer belongs to the selected branch. Reload before saving.',
@@ -200,16 +266,6 @@ export async function saveVersion(
                 'Couldn’t confirm everyone’s latest slide edits. Try again.',
                 409
             );
-    const code = await repo.head();
-    if (input.expectedCode !== undefined && (code.version !== input.expectedCode || code.dirty))
-        throw new WorkspaceError('Code changed before branching. Reload and try again.', 409);
-    if (code.origin?.pending)
-        throw new WorkspaceError(
-            'Choose the starting slide version in Versions before saving this experiment.',
-            409
-        );
-    if (branch && (!code.version || code.gitHidden))
-        throw new WorkspaceError('This experiment is archived or no longer exists. Reload.', 409);
     // The Git objects are written before the transaction; only the head moves inside it.
     const configuration = await deps.versions.configuration(project.id, branch);
     const id = deps.versions.newId();
@@ -231,6 +287,7 @@ export async function saveVersion(
                 changed: boolean;
             }[] = [];
             const parents: Commit[] = [];
+            const unmatched: string[] = [];
             for (const copy of copies) {
                 const head = await deps.commits.readCanvasHead(copy.head);
                 if (!head?.isMutableHead)
@@ -238,6 +295,17 @@ export async function saveVersion(
                 const parent = (
                     await deps.commits.findByProjectStage(project.id, copy.stageId)
                 ).find((c) => c.id === head.parentId);
+                if (head.parentId && !parent)
+                    throw new WorkspaceError(
+                        'The previous snapshot is missing. Check the version history.',
+                        409
+                    );
+                if (
+                    parent &&
+                    !parent.versionId &&
+                    !(code.origin?.snapshot === parent.id && code.origin.pinnedSource)
+                )
+                    unmatched.push(parent.id);
                 // A working copy whose saved snapshot predates version records is saved as a
                 // version, so it can be published.
                 const changed =
@@ -247,6 +315,25 @@ export async function saveVersion(
                     !same(parent.content.slides, head.content.slides);
                 if (parent?.versionId) parents.push(parent);
                 heads.push({ ...copy, row: head, changed });
+            }
+            if (unmatched.length) {
+                const token = digest(
+                    JSON.stringify([
+                        project.id,
+                        branch,
+                        unmatched.sort(),
+                        code.version,
+                        code.commit,
+                        code.files,
+                        configuration.version
+                    ])
+                );
+                if (input.sourceDecision !== token)
+                    throw new SourceDecisionRequired({
+                        token,
+                        commit: code.commit || null,
+                        dirty: !!code.dirty
+                    });
             }
             const sourceCommit = commit?.commit ?? (code.commit || null);
             // A push is not a version by itself (VER-31), but Save version saves the code as it is
@@ -289,7 +376,8 @@ export async function saveVersion(
                                     head: h.head,
                                     revision: h.row.contentRevision ?? 0,
                                     parentId: h.row.parentId ?? null
-                                }))
+                                })),
+                                true
                             ))
                         )
                             throw new WorkspaceError(

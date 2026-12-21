@@ -45,6 +45,7 @@ export type ExperimentOrigin = {
     via: 'studio' | 'git';
     automatic?: boolean;
     snapshot?: string;
+    pinnedSource?: string;
     baseVersion?: string | null;
     /** A Git commit can back multiple versions of the slides. */
     pending?: boolean;

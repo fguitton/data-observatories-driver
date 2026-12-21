@@ -484,3 +484,9 @@ The isolated Linux browser suite also checks that a project owner on a second ga
 In Versions, expand **Release history** under the format you want to change. Select the rollback or restore action and confirm the preselected release in Preview. This publishes the same saved snapshot again, retaining its release number. Choosing a different format or withdrawing from the Gallery is a separate decision. The log includes only known transitions. An installation upgraded from an earlier release may have just one entry with no date or publisher.
 
 Check the affected displays, signage and services before confirming. Current Gallery sessions keep their version. Signage takes the current release when it next loads that presentation. The primary format selects the project's shared services. Returning to older code does not rewind data written by those services or restore an incompatible checkpoint. To edit an earlier version, start an experiment instead.
+
+### Saving a project across formats
+
+Save version includes every active format, even when nobody opened it. A new format starts with one empty slide. An experiment uses the slides from its recorded starting version. A format added later starts empty there, without copying a collaborator's drafts from main. On merge, an untouched new format keeps main’s slides. If the experiment has edited those independent slides, review the choice for the format. A format created concurrently with a save requires a refresh so the author can see the new scope.
+
+For a historical snapshot marked **Source not recorded**, review the Source tab before saving a new version. Confirm the current commit, include the shared code draft or explicitly save without code when the branch is empty. A change to the code or settings invalidates that choice. This decision never changes the historical snapshot. Known releases keep their recorded source.

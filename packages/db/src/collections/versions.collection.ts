@@ -179,6 +179,20 @@ export class VersionsCollection extends BaseCollection<VersionDocument> {
         );
     }
 
+    /** Read the schema marker with every projected row. A missing marker means legacy schema zero. */
+    async matchingSources(
+        projectId: string,
+        history: string[]
+    ): Promise<Pick<PublicDoc<VersionDocument>, 'id' | 'sourceCommit' | 'number'>[]> {
+        return this.find(
+            { projectId, sourceCommit: { $in: history } },
+            {
+                projection: { _id: 1, _version: 1, sourceCommit: 1, number: 1 },
+                sort: { number: -1 }
+            }
+        );
+    }
+
     /** A branch's most recently saved version ('' is main), or null when it has none. */
     async latest(projectId: string, branch: string): Promise<PublicDoc<VersionDocument> | null> {
         const [found] = await this.find(

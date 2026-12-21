@@ -253,6 +253,12 @@ function SaveVersionDialog({
 }) {
     const queryClient = useQueryClient();
     const [note, setNote] = useState('');
+    const [decision, setDecision] = useState<{
+        token: string;
+        commit: string | null;
+        dirty: boolean;
+    }>();
+    const [accepted, setAccepted] = useState(false);
     const save = useMutation({
         mutationFn: async () => {
             for (const step of steps) await step.current.before?.();
@@ -260,7 +266,12 @@ function SaveVersionDialog({
                 branch ? projectId + ':' + branch : projectId,
                 'versions',
                 'POST',
-                { message: note.trim(), format, head }
+                {
+                    message: note.trim(),
+                    format,
+                    head,
+                    sourceDecision: accepted ? decision?.token : undefined
+                }
             );
         },
         onSuccess: (saved) => {
@@ -280,6 +291,9 @@ function SaveVersionDialog({
             onClose();
         },
         onError: (e) => {
+            const next = (e as Error & { sourceDecision?: typeof decision }).sourceDecision;
+            setDecision(next);
+            setAccepted(false);
             for (const step of steps) step.current.after?.({ failed: e.message });
         }
     });
@@ -298,14 +312,36 @@ function SaveVersionDialog({
                     </DialogHeader>
                     <DialogBody>
                         <DialogDescription>
-                            Saves the slides and the code as they are now, together as one version
-                            of this experiment. It includes everyone’s edits.
+                            Saves everyone’s slides across all active formats, code and program
+                            settings together. Published releases stay as they are.
                         </DialogDescription>
+                        {decision && (
+                            <div className="grid gap-2 text-sm" role="alert">
+                                <strong>Source not recorded</strong>
+                                <p>
+                                    These slides predate linked code. Review Source first if you
+                                    need different code. The original snapshot will stay unchanged.
+                                </p>
+                                <label className="flex items-start gap-2">
+                                    <input
+                                        type="checkbox"
+                                        checked={accepted}
+                                        disabled={saving}
+                                        onChange={(e) => setAccepted(e.target.checked)}
+                                    />
+                                    {decision.dirty
+                                        ? 'Include the current code draft'
+                                        : decision.commit
+                                          ? 'Use commit ' + decision.commit.slice(0, 12)
+                                          : 'Save these slides without code'}
+                                </label>
+                            </div>
+                        )}
                         <Field
                             id="version-note"
                             label="What changed"
                             optional
-                            error={save.error?.message}
+                            error={decision ? undefined : save.error?.message}
                         >
                             <Input
                                 id="version-note"
@@ -322,8 +358,14 @@ function SaveVersionDialog({
                         <Button type="button" variant="outline" disabled={saving} onClick={onClose}>
                             Cancel
                         </Button>
-                        <Button type="submit" disabled={saving}>
-                            {saving ? 'Saving…' : save.isError ? 'Try again' : 'Save version'}
+                        <Button type="submit" disabled={saving || (!!decision && !accepted)}>
+                            {saving
+                                ? 'Saving…'
+                                : decision
+                                  ? 'Save version'
+                                  : save.isError
+                                    ? 'Try again'
+                                    : 'Save version'}
                         </Button>
                     </DialogFooter>
                 </form>

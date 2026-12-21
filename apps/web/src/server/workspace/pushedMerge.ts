@@ -84,7 +84,7 @@ export async function landPush(
         deps.versions.latest(project.id, from.key)
     ]);
     const archive = !!from.key;
-    const stages = project.stages.filter((s) => !s.archivedAt && s.headCommitId);
+    const stages = project.stages.filter((s) => !s.archivedAt);
     if (
         sourceHead.gitHidden ||
         sourceHead.origin?.pending ||
@@ -93,6 +93,7 @@ export async function landPush(
         !version ||
         version.sourceCommit !== from.commit ||
         !stages.length ||
+        stages.some((s) => !s.headCommitId) ||
         version.snapshots.length !== stages.length
     )
         return unmerged('The source code and formats do not match a saved version.');

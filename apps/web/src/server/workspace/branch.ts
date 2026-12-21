@@ -7,6 +7,7 @@ import { collections, dbCol } from '~/server/collections';
 
 import { forkSource } from './git';
 import { readBundle } from './runs';
+import { experimentStart } from './saveVersion';
 import { repository, WorkspaceError } from './store';
 
 /** Create the ref, settings and all saved format bases together. No working tree is a fallback. */
@@ -90,6 +91,7 @@ export async function branchWorkspace(
             at: Date.now(),
             baseVersion: versionId ?? null,
             automatic,
+            ...(pinned && !version ? { pinnedSource: pinned.source } : {}),
             snapshot: commit
         }
     );
@@ -123,14 +125,18 @@ export async function experimentSeed(project: Project, version: Version | null, 
         )
             throw new WorkspaceError('Experiment settings changed. Reload and try again.', 409);
         for (const stage of project.stages) {
-            if (stage.archivedAt || !stage.headCommitId) continue;
+            if (stage.archivedAt) continue;
             const index = version?.snapshots.findIndex((s) => s.stageId === stage.id) ?? -1;
             await dbCol.commits.insert(
                 {
                     projectId: project.id,
                     workspaceBranch: key,
                     stageId: stage.id,
-                    parentId: version?.snapshots[index]?.commitId ?? null,
+                    ...experimentStart(
+                        version && index >= 0
+                            ? { id: version.snapshots[index]!.commitId, content: slides![index]! }
+                            : null
+                    ),
                     authorEmail: by,
                     message: 'HEAD',
                     isAutoSave: false,
@@ -149,10 +155,7 @@ export async function experimentSeed(project: Project, version: Version | null, 
 export async function planGitExperiment(project: Project, by: string, history: string[]) {
     const origin = { via: 'git' as const, by, at: Date.now() };
     const projectId = project.id;
-    const matches = await dbCol.versions.find(
-        { projectId, sourceCommit: { $in: history } },
-        { projection: { _id: 1, sourceCommit: 1, number: 1 }, sort: { number: -1 } }
-    );
+    const matches = await dbCol.versions.matchingSources(projectId, history);
     const saved = new Set(matches.map((v) => v.sourceCommit));
     const nearest = history.find((commit) => saved.has(commit));
     const likely = matches.filter((v) => v.sourceCommit === nearest);

@@ -14,8 +14,8 @@ import {
     type ProjectVisibility,
     type SnapGrid
 } from '@repo/db/schema';
-import '@tanstack/react-start/server-only';
 import type { ClientSession } from 'mongodb';
+import '@tanstack/react-start/server-only';
 
 import { requireDisplayLayout } from '~/lib/displayLayout';
 import { formatNameFor } from '~/lib/projectRole';
@@ -24,6 +24,7 @@ import type { AuditExecutionContextInput } from '~/server/audit';
 
 import { getCluster } from './cluster/access';
 import { endGalleryPresentations } from './galleryPresentations';
+import { firstSlideContent, experimentStart } from './workspace/saveVersion';
 import { retrySlideCopy } from './yjs/retrySlideCopy';
 import { recordSlides } from './yjs/slideHistory';
 
@@ -761,11 +762,6 @@ export async function publishVersionName(projectId: string, stageId: string, com
     return 'Version ' + number;
 }
 
-/** What a working copy or commit made from nothing holds: one empty slide, "Slide 1". */
-function firstSlideContent(): CommitDocument['content'] {
-    return { slides: [{ id: crypto.randomUUID(), order: 0, name: 'Slide 1', layers: [] }] };
-}
-
 /**
  * Publish a custom-render project by creating a sentinel commit (one empty slide, no layers)
  * and marking it as the published commit. If already published, this is a no-op.
@@ -990,10 +986,10 @@ export async function openBranchHead(
             workspaceBranch,
             projectId,
             stageId,
-            parentId: start?.id ?? null,
+            ...experimentStart(start),
             authorEmail: userEmail,
             message: 'HEAD',
-            content: start?.content ?? firstSlideContent(),
+
             isAutoSave: false,
             isMutableHead: true
         },

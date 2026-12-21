@@ -8,6 +8,7 @@ import type { WorkspaceDocuments } from '../collections';
 import { commitFiles, history } from './git';
 import type { MergeDeps } from './mergeIntoMain';
 import { ensureBuilt, noChanges, saveVersion, unbuilt } from './saveVersion';
+import { SourceDecisionRequired } from './saveVersion';
 import { CodeUnavailable, repository, WorkspaceError } from './store';
 
 const uri = process.env.LIBRARY_TEST_MONGO;
@@ -392,7 +393,17 @@ test.skipIf(!uri)(
                 .updateMany({ isMutableHead: false }, { $unset: { versionId: '' } });
             const code = await t.repo.head();
 
-            const saved = (await t.save('Saved in Studio'))!;
+            const err = await t.save('Save historical').catch((e: unknown) => e);
+            if (!(err instanceof SourceDecisionRequired))
+                throw Error('Source decision was skipped');
+            expect(err.decision.commit).toBe(code.commit);
+            const saved = (await saveVersion(t.deps, {
+                project: t.info,
+                branch: '',
+                actor: 'editor@example.test',
+                message: 'Saved in Studio',
+                sourceDecision: err.decision.token
+            }))!;
 
             expect(saved).not.toBeNull();
             expect(saved.git).toBe(false);
@@ -629,5 +640,85 @@ test.skipIf(!uri)(
             expect((await t.commits.findById(t.heads.wide))!.content.slides[0]!.name).toBe(
                 'Preserve this too'
             );
+        })
+);
+
+test.skipIf(!uri)(
+    'a new unopened format belongs to the next save, never to earlier versions (VER-01)',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            const initial = await t.versions.findById(t.versionId);
+            const extra = { id: 'new', name: 'New', headCommitId: null };
+            // oxlint-disable-next-line repo/no-direct-db-collection -- simulate a concurrent format addition in this isolated project
+            await db
+                .collection('projects')
+                .updateOne({ _id: new ObjectId(t.info.id) }, { $set: { 'stages.2': extra } });
+            await expect(t.save('stale')).rejects.toThrow('working copies changed');
+            const project = { ...t.info, stages: [...t.info.stages, extra] };
+            const result = await saveVersion(t.deps, {
+                project,
+                branch: '',
+                actor: 'editor@example.test',
+                message: 'All three'
+            });
+            expect(result?.snapshots.map((s) => s.stageId)).toEqual(['wide', 'tall', 'new']);
+            const added = await t.commits.findById(
+                result!.snapshots.find((s) => s.stageId === 'new')!.commitId
+            );
+            expect(added?.content.slides).toMatchObject([{ name: 'Slide 1', layers: [] }]);
+            expect(await t.versions.findById(t.versionId)).toEqual(initial);
+            expect(
+                await saveVersion(t.deps, {
+                    project,
+                    branch: '',
+                    actor: 'editor@example.test',
+                    message: 'Retry'
+                })
+            ).toBeNull();
+        })
+);
+
+test.skipIf(!uri)(
+    'a historical no-code choice expires when a collaborator edits the source',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db, false);
+            // oxlint-disable-next-line repo/no-direct-db-collection -- reproduce historical snapshots without source records.
+            await db
+                .collection('commits')
+                .updateMany({ isMutableHead: false }, { $unset: { versionId: '' } });
+            const err = await t.save('Without code').catch((e: unknown) => e);
+            if (!(err instanceof SourceDecisionRequired))
+                throw Error('Source decision was skipped');
+            expect(err.decision.commit).toBeNull();
+            await t.editCode('export const slide=1');
+            await expect(
+                saveVersion(t.deps, {
+                    project: t.info,
+                    branch: '',
+                    actor: 'editor@example.test',
+                    message: 'Stale decision',
+                    sourceDecision: err.decision.token
+                })
+            ).rejects.toThrow('Source not recorded');
+            expect((await t.repo.head()).dirty).toBe(true);
+        })
+);
+
+test.skipIf(!uri)(
+    'Git first push finds the saved source with its schema and all matching slide versions',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            const history = [(await t.repo.head()).commit];
+            expect(await t.versions.matchingSources(t.info.id, history)).toEqual([
+                { id: t.versionId, number: 1, sourceCommit: history[0] }
+            ]);
+            await t.edit('wide', [slide('intro', 'Other title')]);
+            await t.save('Second version');
+            expect(
+                (await t.versions.matchingSources(t.info.id, history)).map((v) => v.number)
+            ).toEqual([2, 1]);
         })
 );

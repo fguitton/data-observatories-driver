@@ -5,7 +5,12 @@ import type { CommitDocument } from '@repo/db/documents';
 import type { ClientSession } from 'mongodb';
 
 import type { ObjectStore } from '~/lib/assetStorage';
-import type { ConflictItem, ReviewChoice, ReviewState } from '~/lib/mergeReview';
+import {
+    conflictValues,
+    type ConflictItem,
+    type ReviewChoice,
+    type ReviewState
+} from '~/lib/mergeReview';
 import { checkPrograms, type ProgramInfo } from '~/lib/releaseChecks';
 import { mergeSlides, type MergeChoices } from '~/lib/slideMerge';
 import { makeScopeLabel, type Layer } from '~/lib/types';
@@ -16,7 +21,14 @@ import { fingerprint } from '../yjs/canvasFingerprint';
 import { editIndex } from '../yjs/slideIndex';
 import { divergence as codeDivergence, mergeSource } from './git';
 import { openReview, getReview, checkReview, shareReview, reviewState } from './mergeReviews';
-import { holding, numbers, same, saveVersion, type SavedVersion } from './saveVersion';
+import {
+    firstSlideContent,
+    holding,
+    numbers,
+    same,
+    saveVersion,
+    type SavedVersion
+} from './saveVersion';
 import { CodeUnavailable, repository, WorkspaceError, type Head, type WorkspaceDB } from './store';
 import { settingsPlan } from './versionSettings';
 
@@ -42,6 +54,7 @@ export type MergeDeps = {
     workspace: WorkspaceDB;
     storage: ObjectStore | null;
     commits: {
+        insertBranchWorkingCopy: import('@repo/db/collections').CommitsCollection['insertBranchWorkingCopy'];
         ensureMainHead: import('@repo/db/collections').CommitsCollection['ensureMainHead'];
         workingSetMatches: import('@repo/db/collections').CommitsCollection['workingSetMatches'];
         findByProjectStage(project: string, stage: string): Promise<Commit[]>;
@@ -364,6 +377,37 @@ export async function mergeIntoMain(
         if (experiment) branchCopies.push(experiment);
         const branchTip = experiment?.parentId ?? null;
         const split = branchTip ? divergence(commits, mainTip, branchTip) : null;
+        const empty = own?.emptyFormatSlide;
+        if (
+            split &&
+            !split.known &&
+            empty &&
+            branchTip &&
+            divergence(commits, branchTip, branchTip).known &&
+            divergence(commits, mainTip, mainTip).known
+        ) {
+            const right = byId.get(branchTip)!.content.slides;
+            const key = 'slides:' + stage.id + ':new-format';
+            const untouched = same(right, firstSlideContent(empty).slides);
+            if (!untouched && !choices[key])
+                conflicts.push({
+                    key,
+                    what:
+                        stage.name +
+                        ' was added after the experiment started. Choose which slides to keep.',
+                    values: conflictValues(undefined, mainSlides, right)
+                });
+            const merged = !untouched && choices[key] === 'branch' ? right : mainSlides;
+            (untouched ? unchanged : plans).push({
+                stage,
+                head,
+                mainTip,
+                branchTip: untouched ? null : branchTip,
+                main: mainSlides,
+                merged
+            });
+            continue;
+        }
         if (split && !split.known)
             throw new MergeRefused(
                 'The slides in ' +

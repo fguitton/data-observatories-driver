@@ -44,7 +44,7 @@ import { landPush } from './pushedMerge';
 import { review } from './review';
 import { runsProjectCode, startsTestRuns } from './runAccess';
 import { controlTask } from './runs';
-import { noChanges, saveVersion } from './saveVersion';
+import { noChanges, saveVersion, SourceDecisionRequired } from './saveVersion';
 import { openWorkspace, settings, updateSettings } from './settings';
 import { repository, WorkspaceError, conflict, digest, editorLimit, type Head } from './store';
 import { workspaceWriteRefusal } from './writeAccess';
@@ -60,6 +60,7 @@ async function mergeDeps(): Promise<MergeDeps> {
         workspace: collections.workspace,
         storage: objectStore(),
         commits: {
+            insertBranchWorkingCopy: (...args) => dbCol.commits.insertBranchWorkingCopy(...args),
             ensureMainHead: (...args) => dbCol.commits.ensureMainHead(...args),
             workingSetMatches: (...args) => dbCol.commits.workingSetMatches(...args),
             findByProjectStage: (project, stage) =>
@@ -1017,6 +1018,10 @@ async function handleRequest(
                 const input = z
                     .object({
                         message: z.string().max(500),
+                        sourceDecision: z
+                            .string()
+                            .regex(/^[a-f0-9]{64}$/)
+                            .optional(),
                         /** The format on screen, which names the version's number. */
                         format: z.string().max(100).optional(),
                         head: z
@@ -1030,6 +1035,7 @@ async function handleRequest(
                 const key = branch?.[1] ?? '';
                 const saved = await saveVersion(deps, {
                     expectedHead: input.head,
+                    sourceDecision: input.sourceDecision,
                     project,
                     branch: key,
                     actor: actor.email,
@@ -1263,6 +1269,8 @@ async function handleRequest(
         }
         return json({ error: 'Unknown operation' }, 404);
     } catch (e) {
+        if (e instanceof SourceDecisionRequired)
+            return json({ error: e.message, sourceDecision: e.decision }, 409);
         if (e instanceof WorkspaceError) return json({ error: e.message }, e.status);
         if (e instanceof SyntaxError || e instanceof z.ZodError)
             return json({ error: 'Invalid workspace data' }, 400);

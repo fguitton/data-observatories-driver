@@ -84,6 +84,8 @@ export interface ProjectDocument {
 }
 
 export interface CommitDocument {
+    /** First slide of a format created after this experiment forked. */
+    emptyFormatSlide?: string;
     workspaceBranch?: string;
     contentRevision?: number;
     _id: ObjectId;

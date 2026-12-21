@@ -827,6 +827,14 @@ test.skipIf(!uri)(
             const saved = await t.deps.versions.latest(t.info.id, '');
             expect(res.versions.map((v) => v.stage).sort()).toEqual(['tall', 'wide']);
             expect(saved?.snapshots.map((s) => s.stageId).sort()).toEqual(['tall', 'wide']);
+            const experiment = await t.deps.versions.latest(t.info.id, t.key);
+            expect(experiment?.snapshots.map((s) => s.stageId).sort()).toEqual(['tall', 'wide']);
+            const added = await t.deps.commits.findByProjectStage(t.info.id, 'tall');
+            const branchSnapshot = added.find(
+                (c) => c.id === experiment?.snapshots.find((s) => s.stageId === 'tall')?.commitId
+            );
+            expect(branchSnapshot?.content.slides).toMatchObject([{ name: 'Slide 1', layers: [] }]);
+            expect(branchSnapshot?.parentId).toBeNull();
         })
 );
 

@@ -117,3 +117,10 @@ Focused tests exercise a pair of writers racing to share and complete the same r
 - VER-38 and VER-63. The release pointer, any first publication number and the ordered event commit together. Release history selects a saved snapshot by ID. Restore and rollback reuse the preview and never change working copies. Each format has independent history.
 - VER-39 and VER-64. Impact filters active walls by format, lists signage and other formats sharing services and distinguishes withdrawal. Review and activation read the durable code bundle and verify the referenced library records and pinned indexes. This is a dependency check, not a byte-by-byte audit of the media store. Check visual-only media and custom-render paths separately.
 - VER-05. Migration rejects circular ancestry and damaged version numbers. An interrupted schema transition can resume with its explicit pending-number marker. The publication log has its own schema 1 with a baseline for legacy pointers and validation during upgrade and restore.
+
+### Format completion and historical source decisions
+
+- VER-01, VER-07, VER-13 and VER-51. Saves materialise unopened active formats, fence format membership and preserve the original set in earlier versions. New formats on experiments keep an explicit initial blank slide. Changes to independent slides require a decision in Studio. Git automation requires every format to have a head.
+- VER-05, VER-06 and VER-36. Historical slides without a linked version require a source decision on first save. Confirmed decisions are scoped to the code revision, settings and original snapshots. A historical fork with a known release pin retains that proven source. Separate owner review for grouping legacy formats is outstanding.
+- VER-14 and VER-56. First-push source lookup projects the schema version alongside the Git SHA and project number. The regression covers a unique result and a second version with the same code.
+- VER-38. Linux acceptance at 2ce61137 exercised the published experiment through Release history and verified rollback and the release log. A later Git test in that run caught the schema projection error above.
