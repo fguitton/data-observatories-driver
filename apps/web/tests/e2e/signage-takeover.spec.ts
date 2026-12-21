@@ -308,7 +308,9 @@ test('an operator declines, then approves, the Gallery on a signage wall, which 
         presenting = false;
         const admin = await galleryContext.newPage();
         await admin.goto('/admin/audit?resource=wall');
-        await admin.getByLabel('Outcome').selectOption('success');
+        await admin
+            .getByRole('combobox', { name: 'Outcome', exact: true, disabled: false })
+            .selectOption('success');
         await expect(
             admin
                 .getByRole('listitem')

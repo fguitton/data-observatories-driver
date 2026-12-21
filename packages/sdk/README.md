@@ -373,3 +373,13 @@ Use `timelineProgress(at, duration, serverNow(), coastMs)` with `interpolate(fro
 ## Keeping an entry stable across renames
 
 New Studio slide and element templates start with `// @vizzy-id OriginalName`. Keep this first line when moving the file or renaming its directory. Existing projects can add the marker with the current entry name before moving it. A paired slide controller follows the slide identity. Change the marker when copying a component to create a distinct entry. IDs are unique within each kind. The build rejects duplicates. Files without the marker keep their path-derived names. Previously pinned releases stay immutable. Local preview supports stable IDs starting in SDK 0.8.1. SDK 0.8.0 derives names from paths.
+
+### Try a Studio draft on your computer
+
+With the SDK supplied by this Studio build, install dependencies in the clone and run `bun run vizzy dev`. To select a specific screen, run `bun run vizzy dev slides/Overview/screen.tsx`. A Vite project can also use its regular `bun run dev` command. Use the URL the server prints.
+
+In **Studio → Code → Media → Local preview**, choose whether to include draft slide names, cues, parameters and layout. Prepare the preview, paste the URL and select **Open local preview**. A window opens on this computer. Keep the Studio panel open for linked media. Close the preview window or select **Disconnect** to stop sharing. Refresh the connection to pick up later slide edits.
+
+Only connect projects you trust. The local simulator receives a copy of the selected slide metadata and can read linked media. Already shared data can remain in that window. Credentials stay in Studio. Navigation affects the simulated wall only. Local programs can test real cues and controller events. The simulator does not recreate the visual editor’s drawing layers or connect to the production backend.
+
+The published 0.8.1 package predates the connected slide option. Use the SDK archive from your development gateway for these features.

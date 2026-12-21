@@ -1,5 +1,5 @@
 import { Button } from '@repo/ui/components/button';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -7,7 +7,9 @@ import { librarySuggestions } from '~/lib/librarySuggestions';
 import { isAssetProcessing } from '~/lib/mediaUtils';
 import type { Settings } from '~/lib/workspace';
 import { workspace, type Tree } from '~/lib/workspaceClient';
-import { projectAssetsQueryOptions } from '~/server/projects.queries';
+import { projectAssetsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
+
+import { useStudioFormat } from './StudioShell';
 
 type Config = { version: number; value: Settings };
 function CopyPath({ path }: { path: string }) {
@@ -33,12 +35,19 @@ function CopyPath({ path }: { path: string }) {
 }
 
 function LocalPreview({ id }: { id: string }) {
+    const { data: project } = useSuspenseQuery(projectQueryOptions(id.split(':')[0]));
+    const format = useStudioFormat(project);
+    const [share, setShare] = useState(false);
     const [url, setUrl] = useState('http://localhost:5173/');
     const [hash, setHash] = useState('');
     const [connected, setConnected] = useState(false);
     const [busy, setBusy] = useState(false);
     const disconnect = useRef<() => void>(() => {});
-    useEffect(() => () => disconnect.current(), []);
+    useEffect(() => {
+        setConnected(false);
+        setHash('');
+        return () => disconnect.current();
+    }, [id, format]);
     function open() {
         const target = URL.parse(url);
         if (
@@ -54,6 +63,11 @@ function LocalPreview({ id }: { id: string }) {
         disconnect.current();
         setConnected(false);
         target.searchParams.set('vizzyStudio', location.origin);
+        target.searchParams.delete('vizzySlides');
+        if (share) {
+            target.searchParams.set('vizzySlides', '1');
+            target.searchParams.set('w', 'studio-' + crypto.randomUUID());
+        }
         const child = window.open(target.href, '_blank');
         if (!child) {
             toast.error('Allow the local preview window to open');
@@ -89,22 +103,81 @@ function LocalPreview({ id }: { id: string }) {
                 }
             };
             child?.postMessage('vizzy-library', target.origin, [channel.port2]);
+            if (share)
+                void workspace<{
+                    layout: {
+                        columns: number;
+                        rows: number;
+                        screenWidth: number;
+                        screenHeight: number;
+                    };
+                    slides: {
+                        id: string;
+                        name: string;
+                        program?: {
+                            kind: string;
+                            cue?: string;
+                            parameters?: Record<string, unknown>;
+                        };
+                    }[];
+                }>(id, 'presentation?format=' + encodeURIComponent(format))
+                    .then((data) => {
+                        if (port !== reply) return;
+                        reply.postMessage({
+                            type: 'vizzy-slides',
+                            layout: data.layout,
+                            slides: data.slides.map(({ id: slideId, name, program }) => ({
+                                id: slideId,
+                                name,
+                                ...(program?.kind === 'slide'
+                                    ? { cue: program.cue, parameters: program.parameters }
+                                    : {})
+                            }))
+                        });
+                    })
+                    .catch((error: Error) => {
+                        if (port !== reply) return;
+                        reply.postMessage({ type: 'vizzy-slides', error: error.message });
+                        toast.error(error.message);
+                        disconnect.current();
+                        setConnected(false);
+                    });
             setConnected(true);
         }
         window.addEventListener('message', ready);
+        const watch = window.setInterval(() => {
+            if (child.closed) {
+                disconnect.current();
+                setHash('');
+                setConnected(false);
+            }
+        }, 1000);
         disconnect.current = () => {
+            window.clearInterval(watch);
             window.removeEventListener('message', ready);
             port?.close();
+            port = undefined;
         };
     }
     return (
         <div className="space-y-2 border-t pt-3">
             <h4 className="font-semibold">Local preview</h4>
+            {connected && <p role="status">Connected · Only on this computer</p>}
             <p>
-                Start the preview on your computer first. Only connect code you trust: it can read
-                every linked file. Keep this panel open while you test.
+                Run <code>bun run vizzy dev</code> in your clone. Only connect a trusted project. It
+                can read every linked file while this panel is open.
             </p>
             <div className="flex flex-wrap items-center gap-2">
+                {!hash && (
+                    <label className="flex items-start gap-2">
+                        <input
+                            type="checkbox"
+                            checked={share}
+                            onChange={(e) => setShare(e.target.checked)}
+                        />
+                        Include draft slide names, cues, parameters and wall layout
+                    </label>
+                )}
                 {!hash ? (
                     <Button
                         disabled={busy}
@@ -143,6 +216,7 @@ function LocalPreview({ id }: { id: string }) {
                                 variant="outline"
                                 onClick={() => {
                                     disconnect.current();
+                                    setHash('');
                                     setConnected(false);
                                 }}
                             >
@@ -330,7 +404,7 @@ export function WorkspaceAssets({
                     </p>
                 )}
             </div>
-            {!!Object.keys(library).length && <LocalPreview key={config?.version} id={id} />}
+            {config && <LocalPreview key={config.version} id={id} />}
         </section>
     );
 }

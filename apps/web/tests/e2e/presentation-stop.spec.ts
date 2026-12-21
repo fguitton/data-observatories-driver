@@ -37,7 +37,9 @@ async function pickWall(studio: Page, wallName: string) {
 /** The newest recorded stop of a wall, as Activity lists it to an administrator. */
 async function latestStop(admin: Page) {
     await admin.goto('/admin/audit?resource=wall');
-    await admin.getByLabel('Outcome').selectOption('success');
+    await admin
+        .getByRole('combobox', { name: 'Outcome', exact: true, disabled: false })
+        .selectOption('success');
     const entry = admin
         .getByRole('listitem')
         .filter({ hasText: 'Presentation stopped on a display' })

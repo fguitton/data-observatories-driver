@@ -183,17 +183,20 @@ test.describe('media asset persistence', () => {
                 return <main>Linked {file.width} <Asset src="library/${path}" alt="Resolved" /></main>;
             }`
         );
-        const child = spawn('bun', ['packages/sdk/playground.ts', file], { windowsHide: true });
+        const child = spawn('bun', ['packages/sdk/cli.ts', 'dev', file], { windowsHide: true });
         try {
             const [chunk] = await once(child.stdout, 'data');
             const url = String(chunk).match(/http:\/\/127\.0\.0\.1:\d+\//)?.[0];
             expect(url).toBeTruthy();
+            await page.getByRole('checkbox', { name: /Include draft slide names/ }).check();
             await prepare.click();
             await page.getByLabel('Local preview URL').fill(url!);
             const pending = page.waitForEvent('popup');
             await page.getByRole('button', { name: 'Open local preview' }).click();
             const local = await pending;
             try {
+                await expect(page.getByText(/Connected · Only on this computer/)).toBeVisible();
+                await expect(local.locator('#log')).toContainText('Studio slides connected');
                 const frame = local.locator('#wall iframe').first().contentFrame();
                 await expect(frame.getByText('Linked 96')).toBeVisible();
                 await expect

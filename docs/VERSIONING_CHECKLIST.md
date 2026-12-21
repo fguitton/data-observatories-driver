@@ -13,22 +13,22 @@ Starting point [dc8b65bc](https://github.com/dsi-icl/vizzy-studio/pull/201). Eac
 
 ## Register
 
-- [ ] **VER-01** Partial at baseline. A version pairs snapshots, a source SHA or null, note, author and build. Add durable project ordinals, version parents, settings identity, format coverage and provenance.
+- [x] **VER-01** Immutable saved format snapshots, source SHA or explicit no code, branch identity, build result and captured settings. Old unknown provenance is explicit. Covered by saveVersion and migration rehearsals.
 - [x] **VER-02** Transactional project counters and per-format release counters preserve original labels. Replay, counter loss and rollback are exercised by database tests.
 - [ ] **VER-03** Partial at baseline. Branch keys and named refs exist. Working copies and ownership are separate. Record the precise branch point, creator, lifecycle and active format set.
 - [ ] **VER-04** Partial at baseline. The Studio bar distinguishes project, presentation and experiment. The old stage identity and terminology still surface in places.
 - [ ] **VER-05** Partial at baseline. Extra unassigned mutable heads are preserved as legacy experiments with empty source heads. Report per-project disposition, shared or missing links and unsupported cases. Do not invent a historic code pairing.
 - [x] **VER-06** The installation 4 migration pairs unversioned history exactly once. Historical sources remain unknown unless verified through the release pin. The migration and publication guards have regression tests.
-- [ ] **VER-07** Existing behaviour to verify. One save flushes slide state and stages code, snapshots and version together. Slide-only saves leave Git alone. The scope is available working copies. Settings and missing formats are separate gaps.
+- [x] **VER-07** Save version holds the working copies in stable order and checks source and settings revisions inside the snapshot transaction. Save and merge tests cover races and failure rollback.
 - [ ] **VER-08** Partial at baseline. Existing attributed pushes use transactional head staging. New refs follow a separate path. Objects can be written before the transaction. Reconcile orphans against all live, archived and pinned references.
 - [x] **VER-09** Studio author identity, stable no-reply address and version trailer are covered by the Git tests. Existing commits remain unchanged.
-- [ ] **VER-10** Defect at baseline. A clean Git tree can be ahead of the last version. The UI can report all changes saved. Equal timestamps can hide changed slides. Derive one server-side comparison for code, slides and settings.
+- [x] **VER-10** A Git push leaves the source ahead until it is paired by a save. Settings-only changes are also represented independently of Git. See branchState and latestSources.
 - [ ] **VER-11** Existing behaviour to verify. Slides, split view and Source share Save version. Keep the distinction between syncing a draft, saving a version and publishing.
 - [ ] **VER-12** Existing behaviour to verify. Pending, passed and failed results exist. Pending builds can be retried on review. A successful build is not proof that dependencies are unchanged. See 24 and 60.
 - [ ] **VER-13** Partial at baseline. Ordered local queues, snapshot transactions and revision comparisons guard writes. Demonstrate two-gateway races, report who saved and retain post-save edits. Require tested outcomes before adding a new lock.
 - [ ] **VER-14** Partial at baseline. Forking a specific snapshot creates the ref and linked working copies together. Experiments created from the main bar take another path. The slides can be based on a later version when opened. Pin the fork point immediately.
 - [ ] **VER-15** Partial at baseline. Validation, rename and name suggestions exist. Add durable creator, lifecycle and ownership checks. Preserve history under rename.
-- [ ] **VER-16** Defect at baseline. The archive flag hides refs and blocks saving versions. A current archived head still accepted a file mutation. Fence every edit path including open sessions. Add safe lifecycle rules for idle experiments.
+- [x] **VER-16** Read-only archive guards cover slide edits, source, settings, merges, and unsafe direct push. Tests cover concurrent archiving and two cleanup workers.
 - [ ] **VER-17** Partial at baseline. A branch key follows several Studio views. Verify deep links, reload, project navigation, tab switches and branch changes consistently preserve the selected format and experiment.
 - [x] **VER-18** Version graph tests cover shortcut edges, cyclic and incomplete histories and multiple best bases. A real merge no longer reverses a revert.
 - [x] **VER-19** The server protects main, supports explicit import into an empty project and gives Studio merge instructions. Tested in the Linux application rehearsal and focused Git tests.
@@ -37,19 +37,19 @@ Starting point [dc8b65bc](https://github.com/dsi-icl/vizzy-studio/pull/201). Eac
 - [ ] **VER-22** Partial at baseline. Conflict descriptions and side selection exist. Present actual values and a resulting preview. Distinguish deleted content and support independent choices. Stored stills are optional for the first pass.
 - [x] **VER-23** Manual conflict resolution and independent Git hunks are validated before committing. Covered by merge and shared review tests.
 - [ ] **VER-24** Missing at baseline. Settings have a mutable counter. A version has no immutable settings snapshot, a settings-only edit is absent from the save comparison, and Studio merge does not reconcile settings.
-- [ ] **VER-25** Partial at baseline. Review fingerprints invalidate stale conflict choices. There is no shared durable case for a Git merge awaiting visual resolution. Give collaborators a shared outcome and require a fresh review after either side changes.
+- [x] **VER-25** Shared review choices use an input fingerprint and compare-and-swap. The transaction records completion. Competing decisions and completion are exercised by mergeIntoMain.test.ts.
 - — **VER-26** Withdrawn at baseline. Restoring a version over the draft was withdrawn. Keep branching from historical versions.
 - — **VER-27** Deferred at baseline. The handoff defers a unified timeline. Keep Git and visual history linked by exact IDs even if presented separately.
-- [ ] **VER-28** Missing at baseline. Divergence summaries exist. A version-to-version or branch-to-main content comparison is missing.
+- [x] **VER-28** The Versions comparison shows slide, file and settings differences with a merge preview. It uses the selected immutable numbers and preserves project and format scope.
 - [ ] **VER-29** Missing at baseline. Per-version stored slide images for history are missing. Defer capture technology until decision 13b. Text and structured comparisons can ship independently.
 - [ ] **VER-30** Missing at baseline. The Versions path reads stage history and computes lists on the client. Add paged, projected summaries and measure large histories.
 - — **VER-31** Deferred at baseline. An ordinary push changes the committed code. Save version pairs it later. Some pushed merges create a merge version. Keep automatic versions per push deferred as recorded in the handoff.
 - [ ] **VER-32** Partial at baseline. Basic refusal messages exist. Give users an actionable next step for stale, protected, dirty and archived refs. Attribute and record refusals, including the affected branch.
 - [ ] **VER-33** Existing behaviour to verify. Scoped tokens check the current account and project edit eligibility. Read and push scopes are distinguished. Renewal notices and richer refusal feedback remain adjacent work.
-- [ ] **VER-34** Missing at baseline. The standalone development workflow exists. A connected local-server session in Studio is a distinct missing capability. Mark it local to the developer.
+- [x] **VER-34** The local SDK command and Vite simulator use the Studio browser channel with explicit slide sharing. A two-screen browser test checks real cue navigation. No application token is passed to the local server.
 - [ ] **VER-35** Missing at baseline. No agreed local slide-data interface. Offer an explicit read-only snapshot API keyed by branch, version and format before considering any write-back.
 - [ ] **VER-36** Partial at baseline. Code-backed releases pin source, pack, compiled artifact and configuration. Publication targets a snapshot. There is no uniform first-class release record with branch and version links for every case.
-- [ ] **VER-37** Existing behaviour to verify. Eligible versions from experiments can be published. Preserve branch attribution and warn before replacing a release whose changes are absent from main. Verify archived and legacy paths.
+- [x] **VER-37** Authorised publishers can select a saved experiment directly, with branch provenance and the unmerged fix warning. The Linux release rehearsal covers rollback and restore.
 - [x] **VER-38** `publications.ts` and Studio Release history record and review changes by format. Verified with the targeted release number and transition tests, including races and legacy baseline capture.
 - [ ] **VER-39** Partial at baseline. Service and display impact checks exist. Add signage transition timing, dependency availability, state compatibility and an explicit distinction between publishing and withdrawing.
 - [ ] **VER-40** Missing at baseline. There are storage and asset protections. A complete version, publication and Git reachability policy with recovery and cleanup checks is missing.
@@ -62,17 +62,17 @@ Starting point [dc8b65bc](https://github.com/dsi-icl/vizzy-studio/pull/201). Eac
 - [ ] **VER-47** Partial at baseline. Save and Studio merge have transactional audit hooks. Complete attribution for automatic saves, ignored or refused pushes, archival, reopening and release pointer changes.
 - [ ] **VER-48** Missing at baseline. No durable recipient-specific notification workflow for these events. Start with in-context updates for affected editors, independently of a future notification inbox.
 - [ ] **VER-49** Partial at baseline. Source and merged slides have announcements. Include complete branch, archive, version and conflict state on all gateways. Reconcile from durable state after a missed event.
-- [ ] **VER-50** Missing at baseline. Full-history packs are stored and repositories reconstructed for requests. Benchmark pack growth, clone, merge and concurrent access before adopting another service.
+- [x] **VER-50** The storage index reuses Git segments and the gateway caches immutable pack indexes. See measured costs below. Mutable repository directories stay request-local.
 - [ ] **VER-51** Defect at baseline. The UI treats formats as variants of one project. A merge can save only changed formats. Persist an explicit full set of format references, reusing unchanged content.
 - [ ] **VER-52** Partial at baseline. Much legacy copy has gone. Finish terminology, route and documentation alignment. Keep Git vocabulary in developer-facing explanations.
 - [ ] **VER-53** Partial at baseline. The existing suite is substantive. Promote the counterexamples in this report into permanent tests, then exercise stale tabs, multiple gateways, publication and restored history.
 - [ ] **VER-54** Missing at baseline. Legacy flags, mutable heads and stage references still participate in compatibility. Remove them only after a recorded migration proves every retained history is readable.
 - — **VER-55** Withdrawn at baseline. Presentation content in the Git tree was withdrawn. Keep authoritative slides in MongoDB and large media outside Git.
-- [ ] **VER-56** Partial at baseline. A Git-created ref is real. Opening it takes main's saved slides at open time instead of a recorded common version. Deletes are refused. Capture an explicit base or present a choice.
+- [x] **VER-56** Git-created experiments infer a starting version only when unambiguous. Studio requires a choice otherwise. Push and workspace HTTP tests cover overlapping commits and competing choices.
 - [ ] **VER-57** Missing at baseline. First Git read can seed a starter and a first experiment may create an empty commit. There is no universal root on project creation. Resolve this alongside the existing first-read and push-first promises.
 - [ ] **VER-58** Partial at baseline. Starting from an older snapshot suggests an experiment name. Automatic ownership, reuse, idle archival and a consistent origin banner remain.
 - [x] **VER-59** A release can start a named fix experiment. Version warnings follow actual ancestry including second parents. Branch state labels the common release as a starting point.
-- [ ] **VER-60** Defect at baseline. Clean pushed merges exist. The source is selected by latest saved version. Newer work may be hidden. Slide movement and archival occur before build validation. Conflicts leave no durable resolution on the receiving branch.
+- [x] **VER-60** The push path preserves both drafts, validates the combined result and only archives the exact merged source. Tests cover stale destination and source, missing programs and conflicts.
 - [ ] **VER-61** Partial at baseline. Promote and destructive restore are removed. Some legacy names and routes still implement live features. Replace their callers before removal.
 - [x] **VER-62** Archived push requires an authorised user, fast-forward history, a unique saved base and no unaccounted draft. Reopen tests include a shared code commit and newer slide edits.
 - [x] **VER-63** Publication, rollback and restoration preserve per-format release numbers. Release history and Gallery feed tests cover independent format pointers and visibility.
@@ -147,3 +147,8 @@ Focused tests exercise a pair of writers racing to share and complete the same r
 - VER-50. Reproduce the synthetic workload with `bun --no-env-file --conditions=production apps/web/tools/version-scale.ts`. It creates 100 revisions and 30 branches in memory and measures actual Git upload-pack, merge and history. It excludes HTTP latency and remote storage. With Git on Linux under WSL and Bun 1.4.5 the original 47d13bfa took 1480, 1698, 173 and 27 ms for clone, fetch, merge and history. The indexed implementation took 234, 102, 52 and 15 ms. Total stored bytes after the merge fell from 82,167,897 to 9,981,974. This is one run. Object reads rose from 31 to 70 for a clone, so test representative storage latency. The gateway batches reads and caches native indexes, and discards private refs when each request ends.
 - VER-40. Restore follows all index entries, including archived heads and release pins. A missing earlier part fails even with warm local indexes. Do not remove packs based on age. Safe deletion of unreferenced objects remains separate.
 - VER-05, VER-06 and VER-56. The HTTP fixture now inserts old records before gateway startup, resolves the starting version of the pushed branch and confirms unrecorded source before saving. The replacement rehearsal checks installation 5.
+
+## Connected local preview
+
+- VER-33 to VER-35. The GET-only presentation endpoint resolves branch or numbered slides, program settings and authenticated library requests. The HTTP rehearsal checks missing credentials, historical data, pending and resolved branches, invalid formats and revocation. The browser connection shares only selected slide metadata and linked media. The SDK playground test covers actual cues, wrapping, controller navigation and two tiles. Rendering arbitrary Konva layers inside the SDK simulator remains outside this implementation.
+- VER-11 and VER-53. Save dialog checks reflect the full-project scope. The Git panel test verifies both live URLs and normalises only the generated URL in the example before comparing to the reviewed Linux image. Audit checks target the interactive outcome filter.

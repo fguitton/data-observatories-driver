@@ -186,7 +186,7 @@ export async function workspaceRequest(
             await logAudit(
                 {
                     action: 'workspace.' + action.replace('/', '.'),
-                    authContext: operation === 'git' ? null : auth,
+                    authContext: operation === 'git' || audit.tokenId ? null : auth,
                     actorId: audit.actorId,
                     projectId: id,
                     resourceId: id,
@@ -259,6 +259,30 @@ async function handleRequest(
         const project = await dbCol.projects.findById(id);
         if (!project || project.deletedAt) return json({ error: 'Project unavailable' }, 404);
         const method = request.method;
+        if (surface === 'workspace' && path === 'presentation' && method === 'GET') {
+            if (request.headers.has('authorization')) {
+                const user = await gitAccount(request, id, 'presentation');
+                if (user instanceof Response) return user;
+                audit.actorId = 'user:' + user.email.toLowerCase();
+                audit.tokenId = user.tokenId;
+            } else {
+                const person = actorFromAuthContext(auth);
+                if (
+                    !auth.user ||
+                    auth.device ||
+                    auth.portal ||
+                    auth.user.impersonatedBy ||
+                    !person ||
+                    !(await canEditProject(person, id))
+                )
+                    return json(
+                        { error: 'You need edit access to preview this presentation.' },
+                        403
+                    );
+            }
+            const { localPresentation } = await import('./presentation');
+            return json(await localPresentation(repo, project, new URL(request.url)));
+        }
         if (surface === 'git') {
             const user = await gitAccount(request, id, path);
             if (user instanceof Response) return user;

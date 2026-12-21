@@ -504,3 +504,15 @@ The Gallery can be ahead of main when a publisher releases a fix directly from a
 Use **Show archived** in Versions to find earlier experiments. Opening the same old version again reuses your open automatic experiment if it has no saved version of its own. An unused automatic experiment may be archived after 30 days. Renamed, restored and manually created experiments are excluded. Active visits, draft changes, saved versions, releases, open reviews, previews and bound displays protect the work. A daily check records the automatic archive in Activity. No files or slides are deleted.
 
 Studio refreshes project history across gateways. If another editor merges or archives your branch, keep any pending local edits before switching to main. Reopening an archived experiment in Studio preserves its draft. A Git push can only reopen it when the base and work are unambiguous.
+
+## Read a presentation from local tools
+
+Open the local simulator using the [SDK instructions](../packages/sdk/README.md#try-a-studio-draft-on-your-computer). Use a trusted checkout. Studio only connects to a loopback URL opened by this browser. Sharing slide metadata is optional. The browser checks the popup and origin and uses a private message channel. It does not put a token in the simulator or put slides in the Git tree.
+
+For read-only tools, use an authenticated GET with the same email and personal access token as Git over HTTPS. Keep the token in your tool’s credential store, outside the project. Each request checks expiry, revocation, current edit access and project scope. A read token suffices. Tokens cannot publish.
+
+- `/api/projects/{project}/workspace/presentation?format={format}` returns the stored main draft.
+- `/api/projects/{project}/workspace/branches/{key}/presentation?format={format}` selects a resolved, open experiment by its Studio key. Resolve ambiguous starting slides in Versions first.
+- `/api/projects/{project}/workspace/presentation?version={number}&format={format}` selects the immutable saved slides and recorded program settings. The layout describes the project's current format. Missing historical settings stay unknown. Omit the format to request the default.
+
+The schema 1 response includes ordered slides, layout, settings, source and library references. A draft is a point-in-time read of persisted work. Unsaved browser edits may still be in transit. Use a numbered version for repeatable comparisons. A release uses its pinned media index. Otherwise a library binding resolves the current upload. Fetch each relative library URL with the same credentials for metadata, then add `part=0` for the first part or `x`, `y` and `z` for a tile. Keep the revision when requesting parts. URLs contain no credentials. The gateway rechecks media access and can refuse a missing or changed upload.

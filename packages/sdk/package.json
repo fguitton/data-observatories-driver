@@ -9,12 +9,14 @@
         "directory": "packages/sdk"
     },
     "bin": {
+        "vizzy": "./cli.ts",
         "vizzy-playground": "./playground.ts",
         "vizzy-vendor": "./vendor.ts"
     },
     "files": [
         "index.js",
         "index.d.ts",
+        "cli.ts",
         "playground.ts",
         "vendor.ts",
         "playground.html",

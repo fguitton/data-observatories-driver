@@ -327,7 +327,8 @@ test('⌘S in Split opens the one Save version, for the slides and the code, whe
     await openInteractionEditor(page, '?mode=split&entry=element%2FProbeTwo');
     await expectSourceOpen(page, 'ProbeTwo', marker);
     const dialog = page.getByRole('dialog', { name: 'Save version' });
-    const both = 'Saves the slides and the code as they are now, together as one version';
+    const both =
+        'Saves everyone’s slides across all active formats, code and program settings together';
 
     await page.locator('.cm-content').click();
     await page.keyboard.press('ControlOrMeta+s');

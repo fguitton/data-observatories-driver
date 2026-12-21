@@ -51,7 +51,8 @@ try {
         const child = Bun.spawn(
             [
                 process.execPath,
-                'playground.ts',
+                'cli.ts',
+                'dev',
                 simulate
                     ? resolve(import.meta.dir, '../tests/fixtures/pulse/project/screen.tsx')
                     : resolve(example, 'project/screen.tsx'),
@@ -88,6 +89,74 @@ try {
                 await page.locator('#log').filter({ hasText: 'Summary {"votes":1}' }).waitFor();
                 await page.locator('#reload').click();
                 await screen.getByText('0', { exact: true }).waitFor();
+                const studio = await browser.newPage();
+                await studio.route('http://studio.test/', (route) =>
+                    route.fulfill({ contentType: 'text/html', body: '<title>Studio</title>' })
+                );
+                await studio.goto('http://studio.test/');
+                const popup = studio.waitForEvent('popup');
+                await studio.evaluate((origin) => {
+                    const preview = window.open(
+                        origin + '/?vizzyStudio=http://studio.test&vizzySlides=1&w=studio-sample'
+                    );
+                    window.addEventListener('message', (event) => {
+                        if (
+                            event.origin !== origin ||
+                            event.source !== preview ||
+                            event.data !== 'vizzy-library-ready'
+                        )
+                            return;
+                        const channel = new MessageChannel();
+                        preview!.postMessage('vizzy-library', origin, [channel.port2]);
+                        channel.port1.postMessage({
+                            type: 'vizzy-slides',
+                            layout: { columns: 2, rows: 1, screenWidth: 1920, screenHeight: 1080 },
+                            slides: [
+                                {
+                                    id: 'opening',
+                                    name: 'Intro',
+                                    cue: 'Atlantic',
+                                    parameters: { depth: 10 }
+                                },
+                                { id: 'end', name: 'Credits', cue: 'Pacific' }
+                            ]
+                        });
+                    });
+                }, url);
+                const local = await popup;
+                local.setDefaultTimeout(12000);
+                const tile = local.locator('#wall iframe').nth(1).contentFrame();
+                await tile
+                    .getByText('Atlantic', { exact: true })
+                    .waitFor()
+                    .catch(async (err) => {
+                        console.log(
+                            'Connected preview',
+                            local.url(),
+                            await local.locator('body').innerText(),
+                            await Promise.all(
+                                local.frames().map(async (f) =>
+                                    f
+                                        .locator('body')
+                                        .innerText()
+                                        .catch(() => '')
+                                )
+                            )
+                        );
+                        throw err;
+                    });
+                await local
+                    .frameLocator('#controller iframe')
+                    .getByRole('button', { name: 'Next stop' })
+                    .click();
+                await tile.getByText('Pacific', { exact: true }).waitFor();
+                await local.locator('#next').click();
+                await tile.getByText('Atlantic', { exact: true }).waitFor();
+                await local.close();
+                await studio.close();
+                console.log(
+                    'PASS Studio slide cues and controller navigation on a connected dual display'
+                );
             }
             if (!simulate) {
                 await writeFile(

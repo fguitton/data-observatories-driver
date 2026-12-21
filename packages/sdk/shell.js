@@ -12,6 +12,8 @@ const query = new URLSearchParams(location.search);
 // Studio opens the shell on explicit request and shares only its selected
 // media. No Vizzy session, Git password or file-system path enters the frame.
 const studio = query.get('vizzyStudio');
+let connectedSlides;
+let studioLayout;
 const libraryPort = new Promise((resolve) => {
     if (!studio || !window.opener || !/^https?:$/.test(new URL(studio).protocol)) return;
     const openedBy = window.opener;
@@ -25,7 +27,9 @@ const libraryPort = new Promise((resolve) => {
             return;
         window.removeEventListener('message', connect);
         const port = event.ports[0];
-        port.start();
+        // Queue the first message until the slide listener is ready, even when
+        // Studio replies while the local compiler is still loading.
+        if (query.get('vizzySlides') !== '1') port.start();
         resolve(port);
         log('Studio library connected');
     }
@@ -113,9 +117,14 @@ const unchanged = Symbol();
 function nextSlide(prior) {
     const sequence = (prior?.sequence ?? 0) + 1;
     const number = Number(prior?.current?.id?.split('-')[1] ?? 0) + 1;
+    const slides = connectedSlides;
+    const target =
+        slides?.[(slides.findIndex((s) => s.id === prior?.current?.id) + 1) % slides.length];
     return {
         previous: prior?.current ?? null,
-        current: { id: 'slide-' + number, cue: 'Slide ' + number, parameters: {} },
+        current: target
+            ? { id: target.id, cue: target.cue, parameters: target.parameters ?? {} }
+            : { id: 'slide-' + number, cue: 'Slide ' + number, parameters: {} },
         sequence,
         launchId: prior?.launchId ?? previewId(),
         effectiveAt: Date.now(),
@@ -437,10 +446,12 @@ async function rebuild() {
                     if (data.name === '#presentation' || data.name === '#navigate') {
                         if (!isControl) throw Error('Controller required');
                         const current = (await state()).slide;
-                        const slides = Array.from(
-                            { length: Math.max(4, current.sequence + 1) },
-                            (_, i) => ({ id: 'slide-' + (i + 1), name: 'Slide ' + (i + 1) })
-                        );
+                        const slides =
+                            connectedSlides?.map(({ id, name }) => ({ id, name })) ??
+                            Array.from({ length: Math.max(4, current.sequence + 1) }, (_, i) => ({
+                                id: 'slide-' + (i + 1),
+                                name: 'Slide ' + (i + 1)
+                            }));
                         if (data.name === '#presentation')
                             result = {
                                 slides,
@@ -463,7 +474,15 @@ async function rebuild() {
                                     throw Error('Slide changed');
                                 draft.slide = {
                                     ...nextSlide(draft.slide),
-                                    current: { id, cue: destination.name, parameters: {} }
+                                    current: connectedSlides
+                                        ? {
+                                              id,
+                                              cue: connectedSlides.find((s) => s.id === id)?.cue,
+                                              parameters:
+                                                  connectedSlides.find((s) => s.id === id)
+                                                      ?.parameters ?? {}
+                                          }
+                                        : { id, cue: destination.name, parameters: {} }
                                 };
                                 if (simulate) await advance(draft, [], true);
                             });
@@ -522,8 +541,8 @@ async function rebuild() {
                               layout: {
                                   columns,
                                   rows,
-                                  screenWidth: 1920,
-                                  screenHeight: 1080
+                                  screenWidth: studioLayout?.screenWidth ?? 1920,
+                                  screenHeight: studioLayout?.screenHeight ?? 1080
                               }
                           }
                 },
@@ -560,7 +579,51 @@ el('reload').onclick = () => {
     reset = true;
     reload();
 };
-reload();
+async function useStudioSlides() {
+    const data = await Promise.race([
+        libraryPort.then(
+            (port) =>
+                new Promise((resolve) => {
+                    const receive = (event) => {
+                        if (event.data?.type !== 'vizzy-slides') return;
+                        port.removeEventListener('message', receive);
+                        resolve(event.data);
+                    };
+                    port.addEventListener('message', receive);
+                    port.start();
+                })
+        ),
+        new Promise((_, reject) =>
+            setTimeout(
+                () => reject(Error('Connect again from Studio to preview draft slides.')),
+                12000
+            )
+        )
+    ]);
+    if (data.error) throw Error(data.error);
+    if (data.slides?.length) connectedSlides = data.slides;
+    studioLayout = data.layout;
+    const { rows, columns } = studioLayout;
+    const label = columns + 'x' + rows;
+    el('layout').add(new Option('Studio · ' + columns + ' × ' + rows, label));
+    el('layout').value = label;
+    el('tile').replaceChildren(
+        ...Array.from(
+            { length: Math.min(4096, columns * rows) },
+            (_, i) =>
+                new Option(
+                    'Column ' + ((i % columns) + 1) + ' · Row ' + (Math.floor(i / columns) + 1),
+                    String(i)
+                )
+        )
+    );
+    log('Studio slides connected · ' + data.slides.length);
+    reset = true;
+    reload();
+}
+if (studio && query.get('vizzySlides') === '1')
+    void useStudioSlides().catch((e) => showError(e.message));
+else reload();
 async function sync() {
     try {
         if (loaded) {

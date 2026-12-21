@@ -442,10 +442,27 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
         (item: { kind: string }) => item.kind === 'migrated'
     );
     assert.ok(originalVersion);
+    const snapshotURL = base + 'presentation?version=' + originalVersion.number;
+    const readAsToken = (url: string) => fetch(url, { headers: { authorization } });
+    assert.equal((await fetch(snapshotURL)).status, 403);
+    const oldSnapshot = await readAsToken(snapshotURL);
+    assert.equal(oldSnapshot.status, 200);
+    const historyCopy = await oldSnapshot.json();
+    assert.equal(historyCopy.slides[0].name, 'Clock');
+    assert.equal(historyCopy.sourceNotRecorded, true);
+    assert.equal((await readAsToken(snapshotURL + '&format=not-here')).status, 404);
+    assert.equal((await readAsToken(base + prefix + 'presentation')).status, 409);
+    assert.equal(
+        (await fetch(snapshotURL, { headers: { authorization }, method: 'POST' })).ok,
+        false
+    );
     await request(prefix + 'branch-base', 'PUT', {
         version: (await request(prefix + 'tree')).version,
         number: originalVersion.number
     });
+    const localView = await readAsToken(base + prefix + 'presentation');
+    assert.equal(localView.status, 200);
+    assert.equal((await localView.json()).slides[0].name, 'Clock');
     const v = await request(prefix + 'tree');
     assert.equal(v.commit, await command('rev-parse', 'HEAD'));
     assert.deepEqual((await request(prefix + 'settings')).value.schedules, {});
@@ -498,6 +515,7 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
     console.log('Presentation branch clone, independent commit and slide discovery passed');
     assert.ok((await tokens.findOne({ _id: access.row.id }))?.lastUsed);
     await revokeAccessToken(tokens, { id: access.row.id, owner: user.id, by: email });
+    assert.equal((await readAsToken(snapshotURL)).status, 401);
     const revoked = Bun.spawn(['git', 'ls-remote', projectGit], {
         env: gitEnv,
         stdout: 'ignore',

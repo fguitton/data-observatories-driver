@@ -82,7 +82,9 @@ test('one Save version saves the slides and the code together, as one version (V
     // The bar has one Save version; it says it saves both.
     await page.getByRole('button', { name: 'Save version', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Save version' });
-    await expect(dialog).toContainText('Saves the slides and the code as they are now');
+    await expect(dialog).toContainText(
+        'Saves everyone’s slides across all active formats, code and program settings together'
+    );
     await dialog.getByLabel('What changed').fill('Tides title and code');
     await dialog.getByRole('button', { name: 'Save version' }).click();
     await expect(dialog).toBeHidden({ timeout: 20_000 });
