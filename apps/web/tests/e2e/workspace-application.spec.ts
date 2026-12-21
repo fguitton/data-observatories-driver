@@ -365,17 +365,18 @@ if (app)
                     try {
                         const previews = client.db().collection<{
                             _id: string;
+                            generation: string;
                             outputs?: { wall: string; value: string }[];
                             checkpoint?: string;
                         }>('workspacePreviewSessions');
+                        // Starting a sandbox creates the generation before a worker has saved
+                        // the service checkpoint and Studio output. Poll both in the same read.
+                        expect(generation).toBeTruthy();
                         const counterValue = async () => {
-                            const p = await previews.findOne({ _id: project });
+                            const p = await previews.findOne({ _id: project, generation });
                             const value = p?.outputs?.find((o) => o.wall === '@studio')?.value;
-                            expect(
-                                Object.keys(JSON.parse(p?.checkpoint ?? '{}').states ?? {}).some(
-                                    (k) => k.startsWith('service:')
-                                )
-                            ).toBe(true);
+                            const states = JSON.parse(p?.checkpoint ?? '{}').states ?? {};
+                            if (!Object.hasOwn(states, 'service:' + service)) return 0;
                             return JSON.parse(value ?? '{}')[previewCounter] ?? 0;
                         };
                         await expect.poll(counterValue, { timeout: 20000 }).toBeGreaterThan(0);
