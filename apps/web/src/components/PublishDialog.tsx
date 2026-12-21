@@ -27,6 +27,7 @@ import { useActingAs } from '~/lib/signOut';
 import {
     buildRefusal,
     publishChoices,
+    includesRelease,
     releaseName,
     versionName,
     versionsOf,
@@ -139,6 +140,23 @@ export function PublishDialog({
                                 </span>
                             )}
                         </DialogTitle>
+                        {previewing?.workspaceBranch && (
+                            <p className="text-sm">
+                                From{' '}
+                                {previewing.sourceArchived ? 'archived experiment' : 'experiment'}{' '}
+                                <b>{previewing.branchName}</b>. Publishing keeps main unchanged.
+                            </p>
+                        )}
+                        {previewing &&
+                            published &&
+                            published.workspaceBranch &&
+                            includesRelease(versions, previewing.id, published.id) !== true && (
+                                <p role="alert" className="text-sm">
+                                    The current release came from {published.branchName}. This
+                                    version may leave out those changes. Compare the saved versions
+                                    before publishing.
+                                </p>
+                            )}
                     </DialogHeader>
                     {previewing && reviewed ? (
                         <ReleaseReview

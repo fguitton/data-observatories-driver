@@ -994,3 +994,104 @@ export async function verifySourceHistory(
         if (sources.some((s) => !reachable.has(s))) throw Error('Unreachable source');
     });
 }
+
+type SavedCode = { branch: string; sourceCommit: string | null };
+const emptyTree = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+/** Compare only recorded commits from this project. Reconstruct in a private temporary Git directory.
+ * No importTree or workspace writes. Load file contents only on an explicit selection. */
+export async function compareSavedCode(
+    repo: Repository,
+    from: SavedCode,
+    to: SavedCode,
+    path?: string
+) {
+    if (path !== undefined) checkPath(path);
+    const left = from.sourceCommit,
+        right = to.sourceCommit;
+    if (left === right && path === undefined) return { files: [], conflicts: [] };
+    const main = await repo.head();
+    return withRepo(repo, main, async (git) => {
+        const loaded = new Set(main.commit ? [main.pack] : []);
+        for (const v of [from, to]) {
+            if (!v.sourceCommit) continue;
+            if (!/^[0-9a-f]{40}$/.test(v.sourceCommit))
+                throw new WorkspaceError('Invalid saved code revision', 409);
+            if (v.branch)
+                await loadBranch(
+                    repo,
+                    git,
+                    await repo.at(v.branch).head(),
+                    'refs/heads/compare-' + v.branch,
+                    loaded
+                );
+        }
+        if (path !== undefined) {
+            const read = async (commit: string | null) => {
+                if (!commit) return '';
+                const line = (
+                    await git(['--literal-pathspecs', 'ls-tree', '-z', commit, '--', path])
+                ).toString();
+                if (!line) return '';
+                const blob = /^100(?:644|755) blob ([a-f0-9]{40})\t/.exec(line)?.[1];
+                if (!blob || Number((await git(['cat-file', '-s', blob])).toString()) > editorLimit)
+                    return null;
+                const bytes = await git(['cat-file', 'blob', blob]);
+                if (bytes.includes(0)) return null;
+                try {
+                    return new TextDecoder('utf8', { fatal: true }).decode(bytes);
+                } catch {
+                    return null;
+                }
+            };
+            return { before: await read(left), after: await read(right) };
+        }
+        const entries = (
+            await git([
+                'diff',
+                '--numstat',
+                '--no-renames',
+                '--no-ext-diff',
+                '--no-textconv',
+                '-z',
+                left ?? emptyTree,
+                right ?? emptyTree,
+                '--'
+            ])
+        )
+            .toString()
+            .split('\0')
+            .filter(Boolean);
+        const files = entries.map((row) => {
+            const [added, removed, path] = row.split('\t');
+            return {
+                path: checkPath(path!),
+                added: added === '-' ? null : Number(added),
+                removed: removed === '-' ? null : Number(removed)
+            };
+        });
+        const conflicts =
+            left && right
+                ? (
+                      await git(
+                          [
+                              'merge-tree',
+                              '--write-tree',
+                              '--name-only',
+                              '-z',
+                              '--no-messages',
+                              '--allow-unrelated-histories',
+                              left,
+                              right
+                          ],
+                          '',
+                          [0, 1]
+                      )
+                  )
+                      .toString()
+                      .split('\0')
+                      .filter(Boolean)
+                      .slice(1)
+                : [];
+        return { files, conflicts };
+    });
+}

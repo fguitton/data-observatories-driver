@@ -124,3 +124,9 @@ Focused tests exercise a pair of writers racing to share and complete the same r
 - VER-05, VER-06 and VER-36. Historical slides without a linked version require a source decision on first save. Confirmed decisions are scoped to the code revision, settings and original snapshots. A historical fork with a known release pin retains that proven source. Separate owner review for grouping legacy formats is outstanding.
 - VER-14 and VER-56. First-push source lookup projects the schema version alongside the Git SHA and project number. The regression covers a unique result and a second version with the same code.
 - VER-38. Linux acceptance at 2ce61137 exercised the published experiment through Release history and verified rollback and the release log. A later Git test in that run caught the schema projection error above.
+
+### Comparison milestone
+
+- VER-28 and VER-30. Versions includes a paged project comparison using the indexed project and branch ordinals. Saved tips, format changes, slide changes, settings keys and Git line counts are compared without writing objects. CodeDiff opens individual text differences on demand. The verdict checks saved inputs and reports uncertainty on incomplete history. The older format history and release chooser still load snapshot content.
+- VER-37 and VER-59. Publish and the release list check actual reachability including second parents. An experiment's common release is labelled as a starting point. Tests cover outstanding fixes, merged fixes and missing ancestry.
+- VER-06. The Linux upgrade rehearsal now checks the HTTP 409 source decision and confirms the exact current code revision before saving a historical snapshot.

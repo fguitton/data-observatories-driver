@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { versionsOf, type Commit } from '../../src/lib/versions';
+import { includesRelease, versionsOf, type Commit } from '../../src/lib/versions';
 
 const slides = [{ id: 's1', order: 0, name: 'Slide 1', layers: [] }];
 const commit = (over: Partial<Commit>) =>
@@ -34,4 +34,16 @@ test('the working copy is unsaved only when it differs from the version it was s
 
     const fresh = commit({ id: 'h', isMutableHead: true });
     expect(versionsOf([fresh], stage)[0]!.unsaved).toBe(true);
+});
+
+test('release warnings follow saved ancestry, including merged and archived fixes (VER-59)', () => {
+    const root = commit({ id: 'base' }),
+        fix = commit({ id: 'fix', parentId: 'base', sourceArchived: true });
+    const main = commit({ id: 'main', parentId: 'base' }),
+        merged = commit({ id: 'merged', parentId: 'main', mergeParentId: 'fix' });
+    const head = commit({ id: 'h', isMutableHead: true, parentId: 'merged' });
+    const graph = [root, main, fix, merged, head];
+    expect(includesRelease(graph, 'main', 'fix')).toBe(false);
+    expect(includesRelease(graph, 'h', 'fix')).toBe(true);
+    expect(includesRelease(graph, 'main', 'missing')).toBeNull();
 });

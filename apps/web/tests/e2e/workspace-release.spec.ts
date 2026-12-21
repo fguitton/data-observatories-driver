@@ -598,6 +598,18 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         const before = await count(live.published, wallNames[1]);
         // Open the exact old snapshot from the format's immutable publication log.
         await page.goto(stages);
+        await page.getByRole('button', { name: 'Compare versions…' }).click();
+        const comparing = page.getByRole('dialog', { name: 'Compare saved versions' });
+        const earlier = comparing.getByRole('combobox').first();
+        const option = earlier
+            .locator('option')
+            .filter({ hasText: 'Intermediate release candidate' });
+        await expect(option).toHaveCount(1);
+        await earlier.selectOption((await option.getAttribute('value'))!);
+        await comparing.getByRole('button', { name: /elements\/Chart\.tsx/ }).click();
+        await expect(comparing.locator('[data-code-diff]')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(comparing).toBeHidden();
         await page.getByText('Release history', { exact: true }).first().click();
         await page.getByRole('button', { name: /Review rollback to Release 1/ }).click();
         const chooser = page.getByRole('dialog', { name: /^Publish / });

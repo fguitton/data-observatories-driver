@@ -471,6 +471,37 @@ async function handleRequest(
                 );
             return json(await libraryCall(repo, bundle.media, name, input));
         }
+        if (
+            method === 'GET' &&
+            !branch &&
+            (path === 'version-history' || path === 'version-comparison')
+        ) {
+            audit.readOnly = true;
+            const params = new URL(request.url).searchParams;
+            const number = z.coerce.number().int().positive();
+            if (path === 'version-history') {
+                const before = params.has('before')
+                    ? number.parse(params.get('before'))
+                    : undefined;
+                const selected = params.has('branch')
+                    ? z
+                          .string()
+                          .regex(/^([a-f0-9]{32})?$/)
+                          .parse(params.get('branch'))
+                    : undefined;
+                return json(await dbCol.versions.page(id, before, selected));
+            }
+            const { compareVersions } = await import('./compareVersions');
+            return json(
+                await compareVersions(
+                    dbCol,
+                    repo,
+                    number.parse(params.get('from')),
+                    number.parse(params.get('to')),
+                    params.get('path') ?? undefined
+                )
+            );
+        }
         if (method === 'GET' && path === 'publications' && !branch) {
             const params = new URL(request.url).searchParams;
             const format = params.get('format');

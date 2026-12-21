@@ -490,3 +490,11 @@ Check the affected displays, signage and services before confirming. Current Gal
 Save version includes every active format, even when nobody opened it. A new format starts with one empty slide. An experiment uses the slides from its recorded starting version. A format added later starts empty there, without copying a collaborator's drafts from main. On merge, an untouched new format keeps main’s slides. If the experiment has edited those independent slides, review the choice for the format. A format created concurrently with a save requires a refresh so the author can see the new scope.
 
 For a historical snapshot marked **Source not recorded**, review the Source tab before saving a new version. Confirm the current commit, include the shared code draft or explicitly save without code when the branch is empty. A change to the code or settings invalidates that choice. This decision never changes the historical snapshot. Known releases keep their recorded source.
+
+### Comparing changes before publishing
+
+Choose **Compare versions…** under Releases in Versions. An experiment starts with the latest saved main and experiment versions selected. On main the newest two project saves are selected. Choose any two version numbers, including archived work, and load earlier pages as needed. A Git push on its own is excluded until someone saves a version in Studio.
+
+The comparison shows changed formats, slides, layer fields, program settings and file line counts. Select a file to inspect its changes. Studio skips binary files and files over the editor limit. It checks the saved inputs for merge conflicts without changing the working copies. Merge checks the current drafts and build separately. Unknown ancestry or missing settings prevent a clean verdict.
+
+The Gallery can be ahead of main when a publisher releases a fix directly from an experiment. Check the ancestry warning before replacing that release. Compare the fix with the proposed version, then merge the experiment if the changes should carry forward.

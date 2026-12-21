@@ -1,6 +1,8 @@
 import type { PublicDoc } from '@repo/db/collections';
 import type { CommitDocument, ProjectStage, VersionBuild } from '@repo/db/documents';
 
+import { divergence } from './versionGraph';
+
 export type Commit = PublicDoc<CommitDocument> & {
     versionNumber?: number;
     legacyNumber?: number;
@@ -152,4 +154,17 @@ export function recentActivity(versions: Version[], limit = 5) {
                 : 'saved ' + versionName(v).toLowerCase(),
             at: v.updatedAt ?? v.createdAt
         }));
+}
+
+/** Only a snapshot reachable through proven parents counts, including a merge's second parent. */
+export function includesRelease(
+    commits: Commit[],
+    head: string | null | undefined,
+    release: string
+) {
+    const row = commits.find((c) => c.id === head);
+    const tip = row?.isMutableHead ? row.parentId : row?.id;
+    if (!tip) return null;
+    const split = divergence(commits, tip, release);
+    return split.known ? split.ahead === 0 : null;
 }

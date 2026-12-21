@@ -193,6 +193,53 @@ export class VersionsCollection extends BaseCollection<VersionDocument> {
         );
     }
 
+    /** Stable cursor even if a newer save lands between pages. Never load settings or slides for a list. */
+    async page(projectId: string, before?: number, branch?: string) {
+        const rows = await this.find(
+            {
+                projectId,
+                ...(branch !== undefined ? { branch } : {}),
+                number: before ? { $lt: before } : { $gt: 0 }
+            },
+            {
+                projection: {
+                    _id: 1,
+                    _version: 1,
+                    branch: 1,
+                    number: 1,
+                    parents: 1,
+                    message: 1,
+                    kind: 1,
+                    git: 1,
+                    createdAt: 1,
+                    sourceCommit: 1,
+                    'build.status': 1,
+                    'snapshots.stageId': 1
+                },
+                sort: { number: -1 },
+                limit: 31
+            }
+        );
+        const items = rows.slice(0, 30).map((v) => ({
+            number: v.number!,
+            branch: v.branch,
+            parents: v.parents?.length ?? null,
+            message: v.message,
+            kind: v.kind,
+            git: v.git,
+            createdAt: v.createdAt,
+            source: v.sourceCommit,
+            status: v.build.status,
+            formats: v.snapshots.map((s) => s.stageId)
+        }));
+        return { items, before: rows.length > 30 ? items.at(-1)!.number : null };
+    }
+
+    async numbered(projectId: string, number: number) {
+        if (!validNumber(number)) throw Error('Invalid version number');
+        return this.findOne({ projectId, number });
+    }
+
     /** A branch's most recently saved version ('' is main), or null when it has none. */
     async latest(projectId: string, branch: string): Promise<PublicDoc<VersionDocument> | null> {
         const [found] = await this.find(

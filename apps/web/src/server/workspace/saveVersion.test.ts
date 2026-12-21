@@ -5,6 +5,7 @@ import { workspaceCollections } from '@repo/db/project-library';
 import { MongoClient, ObjectId } from 'mongodb';
 
 import type { WorkspaceDocuments } from '../collections';
+import { compareVersions } from './compareVersions';
 import { commitFiles, history } from './git';
 import type { MergeDeps } from './mergeIntoMain';
 import { ensureBuilt, noChanges, saveVersion, unbuilt } from './saveVersion';
@@ -721,4 +722,58 @@ test.skipIf(!uri)(
                 (await t.versions.matchingSources(t.info.id, history)).map((v) => v.number)
             ).toEqual([2, 1]);
         })
+);
+
+test.skipIf(!uri)(
+    'compare saved versions across formats and load the exact file on demand without changing a draft',
+    async () =>
+        withDb(async (db) => {
+            const t = await setUp(db);
+            await t.edit('wide', [slide('intro', 'New title'), slide('second', 'New slide')]);
+            await t.editCode('two\n');
+            await t.save('Next');
+            await t.editCode('still editing\n');
+            const head = await t.repo.head();
+            const page = await t.versions.page(t.info.id);
+            expect(page.items.map((i) => i.number)).toEqual([2, 1]);
+            expect((await t.versions.page(t.info.id, 2, '')).items.map((i) => i.number)).toEqual([
+                1
+            ]);
+            expect(page.items[0]).not.toHaveProperty('configuration');
+            const diff = await compareVersions(t, t.repo, 1, 2);
+            expect(diff).toMatchObject({
+                files: [{ path: 'src/a.ts', added: 1, removed: 1 }],
+                settings: [],
+                conflicts: 0,
+                uncertain: false
+            });
+            if (!('changes' in diff)) throw Error('Missing slide changes');
+            expect(diff.changes).toEqual([
+                { format: 'wide', items: ['Intro · name', 'Added New slide'] }
+            ]);
+            expect(await compareVersions(t, t.repo, 1, 2, 'src/a.ts')).toEqual({
+                before: 'one\n',
+                after: 'two\n'
+            });
+            await expect(compareVersions(t, t.repo, 1, 2, '../outside')).rejects.toThrow();
+            await expect(compareVersions(t, t.repo, 1, 3)).rejects.toThrow(
+                'Choose two saved versions'
+            );
+            expect(await t.repo.head()).toEqual(head);
+        })
+);
+
+test.skipIf(!uri)('compare the first code commit to a slides-only version', async () =>
+    withDb(async (db) => {
+        const t = await setUp(db, false);
+        await t.editCode('first\n');
+        await t.save('Introduce code');
+        expect(await compareVersions(t, t.repo, 1, 2)).toMatchObject({
+            files: [{ path: 'src/a.ts', added: 1, removed: 0 }]
+        });
+        expect(await compareVersions(t, t.repo, 1, 2, 'src/a.ts')).toEqual({
+            before: '',
+            after: 'first\n'
+        });
+    })
 );

@@ -36,8 +36,8 @@ test('an experiment says how far ahead of and behind main it is, slides and code
     );
 });
 
-test('an experiment started from a release says the release is not in main until merged (VER-59)', () => {
-    expect(branchState(branch, d([1, 0], null, 7))).toBe('Release 7 is not in main');
+test('a common release base is distinct from unmerged edits (VER-59)', () => {
+    expect(branchState(branch, d([1, 0], null, 7))).toBe('From Release 7 · 1 ahead');
     expect(branchState(branch, d([0, 0], null, 7))).toBe('Level with main');
 });
 

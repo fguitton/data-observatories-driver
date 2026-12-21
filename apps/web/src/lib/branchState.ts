@@ -43,7 +43,7 @@ export function branchState(
     const ahead = aheadOf(divergence);
     const behind = (divergence.slides?.behind ?? 0) + (divergence.code?.behind ?? 0);
     if (divergence.base?.releaseNumber && ahead)
-        return 'Release ' + divergence.base.releaseNumber + ' is not in main';
+        return 'From Release ' + divergence.base.releaseNumber + ' · ' + ahead + ' ahead';
     if (!ahead && !behind) return 'Level with main';
     if (!ahead) return 'In main · ' + behind + ' behind';
     return ahead + ' ahead, ' + behind + ' behind';

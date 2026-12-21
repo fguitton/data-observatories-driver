@@ -55,6 +55,7 @@ import {
     useCreateBranch,
     useStudioFormat
 } from '~/components/StudioShell';
+import { VersionComparison } from '~/components/VersionComparison';
 import { WorkspaceActivity } from '~/components/WorkspaceActivity';
 import { WorkspaceGit } from '~/components/WorkspaceGit';
 import {
@@ -74,6 +75,7 @@ import { canEditIn, formatLabel } from '~/lib/projectRole';
 import { editLink } from '~/lib/studioLinks';
 import {
     publishedVersion,
+    includesRelease,
     releaseName,
     versionName,
     versionsOf,
@@ -184,6 +186,16 @@ function History({ projectId }: { projectId: string }) {
     return (
         <>
             <Releases projectId={projectId} />
+            {editor && (
+                <div className="flex justify-end">
+                    <VersionComparison
+                        project={projectId}
+                        branch={branch ?? ''}
+                        branches={all}
+                        formats={project.stages}
+                    />
+                </div>
+            )}
             <section
                 aria-labelledby="branches"
                 className="grid gap-8 lg:grid-cols-[18rem_minmax(0,1fr)]"
@@ -357,6 +369,13 @@ function Releases({ projectId }: { projectId: string }) {
                 {stages.map((stage, index) => {
                     const published = stage.publishedCommitId;
                     const version = publishedVersion(stage, commits[index]?.data);
+                    const missing =
+                        version?.workspaceBranch &&
+                        includesRelease(
+                            commits[index]?.data ?? [],
+                            stage.headCommitId,
+                            version.id
+                        ) !== true;
                     const naming =
                         !!published && !project.customRenderUrl && !!commits[index]?.isPending;
                     const walls =
@@ -399,6 +418,12 @@ function Releases({ projectId }: { projectId: string }) {
                                         : walls
                                           ? `Showing on ${walls} ${walls === 1 ? 'display' : 'displays'} now`
                                           : 'Not showing on any display right now'}
+                                    {missing && (
+                                        <span className="block">
+                                            A new release from main may leave out these changes.
+                                            Check Compare versions first.
+                                        </span>
+                                    )}
                                     {version && version.branchName !== 'main' && (
                                         <>
                                             {' · made on experiment '}

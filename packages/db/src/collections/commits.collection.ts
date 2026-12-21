@@ -280,6 +280,30 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         return this.find({ projectId: new OID(projectId), ...stageFilter }, options);
     }
 
+    /** A comparison traverses identifiers, never an entire presentation per generation. */
+    async snapshotGraph(project: string, stage: string) {
+        const rows = await this.raw
+            .find(
+                {
+                    ...this.supportedSchema,
+                    projectId: new OID(project),
+                    stageId: stage,
+                    isMutableHead: { $ne: true },
+                    isAutoSave: { $ne: true }
+                },
+                { projection: { parentId: 1, mergeParentId: 1, versionId: 1 } }
+            )
+            .toArray();
+        return rows.map((row) => ({
+            id: String(row._id),
+            parentId: row.parentId ? String(row.parentId) : null,
+            mergeParentId: row.mergeParentId ? String(row.mergeParentId) : null,
+            versionId: row.versionId as string | undefined,
+            isMutableHead: false,
+            isAutoSave: false
+        }));
+    }
+
     private workingCopyIndex?: Promise<string>;
     /**
      * Archives duplicate branch working copies so the unique index can be built: per project,

@@ -527,9 +527,19 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
             { _id: project },
             { $set: { 'stages.0.headCommitId': legacyCommit } }
         );
+        const saveHistorical = { message: 'Ready for the gallery', format: stage };
+        const needsDecision = await fetch(base + 'versions', {
+            headers,
+            method: 'POST',
+            body: JSON.stringify(saveHistorical)
+        });
+        assert.equal(needsDecision.status, 409);
+        const { sourceDecision } = await needsDecision.json();
+        assert.equal(sourceDecision.commit, tree.commit);
+        assert.match(sourceDecision.token, /^[a-f0-9]{64}$/);
         const version = await request('versions', 'POST', {
-            message: 'Ready for the gallery',
-            format: stage
+            ...saveHistorical,
+            sourceDecision: sourceDecision.token
         });
         assert.equal(version.build.status, 'passed');
         const snapshot = await collections.commits.findOne({
