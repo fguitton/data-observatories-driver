@@ -14,6 +14,7 @@ import { createCollections, numberExistingReleases, moveStoredBackgrounds } from
 import { inspectCoordinator } from './installationState';
 import { adoptLegacyJob, inspectLegacyJobs } from './legacyJobs';
 import { freezePublication } from './legacyPublication';
+import { supportedFormatReview } from './projects.collection';
 import { capturePublications, checkPublications } from './publications';
 import { RolesCollection } from './roles.collection';
 import { supportedRoom } from './roomTransition';
@@ -695,6 +696,10 @@ export async function installationIntegrity(db: Db, runtime?: UpgradeRuntime, cu
     const references = await checkReferences(db, runtime);
     const { failures, freezePublications } = references;
     if (current) {
+        const expiry = await createCollections(db).audits.expiryPlan();
+        failures.push(...expiry.failures);
+        if (expiry.retire)
+            failures.push('Legacy audit expiry index requires coordinated installation upgrade.');
         if (await db.collection('commits').findOne({ stageId: null }, { projection: { _id: 1 } }))
             failures.push('Missing format on restored commit. Run installation upgrade.');
         if ((await legacyRefs(db, failures, false)).length)
@@ -781,7 +786,7 @@ export async function installationIntegrity(db: Db, runtime?: UpgradeRuntime, cu
     const review = await db
         .collection('projects')
         .findOne(
-            { formatReview: { $exists: true }, 'formatReview.schema': { $ne: 1 } },
+            { formatReview: { $exists: true }, $nor: [supportedFormatReview] },
             { projection: { _id: 1 } }
         );
     if (review) failures.push('Unsupported format review on ' + String(review._id));
@@ -979,6 +984,8 @@ export async function applyUpgrade(
         await runtime?.checkLocalTiles?.(db);
         await runtime?.checkStorage?.(before.configuration.importMedia);
         await ownership?.('applying');
+        const repos = createCollections(db);
+        await repos.audits.retireExpiry();
         await runtime?.checkLocalLibrary?.(db, false, true);
         if (before.configuration.importMedia) {
             await runtime?.importMedia?.(db, true, async () => {
@@ -1003,8 +1010,6 @@ export async function applyUpgrade(
                 { upsert: true, writeConcern: { w: 'majority' } }
             );
         }
-        const repos = createCollections(db);
-        await repos.audits.retireExpiry();
         await repos.signageSlideshows.ensureIndexes();
         await recordMediaFailures(db);
         for (const repo of Object.values(repos)) {

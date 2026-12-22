@@ -7,6 +7,7 @@ import { validMailSetting } from '../mailSettings';
 import { validateRing } from '../recoveryKeys';
 import { FIRST_ADMIN_EMAIL_KEY } from '../signIn';
 import { destinationId, destinationKey } from '../storageDestination';
+import { validInputSetting, validConfigVersion } from '../workspaceInputs';
 import { workspaceSettings } from '../workspaceSettings';
 
 export interface UpgradeRuntime {
@@ -71,6 +72,10 @@ export async function inspectConfiguration(db: Db, failures: string[], runtime?:
             )
                 failures.push('Invalid workspace settings ' + key);
         }
+        if (!validConfigVersion(row.version))
+            failures.push('Invalid configuration version for ' + key);
+        if (row.encrypted !== undefined && typeof row.encrypted !== 'boolean')
+            failures.push('Invalid encryption flag for ' + key);
         if (seen.has(key)) failures.push('Duplicate configuration key ' + key);
         seen.add(key);
         if (key === destinationKey && row._id.toString() !== destinationKey)
@@ -177,6 +182,7 @@ export async function inspectConfiguration(db: Db, failures: string[], runtime?:
             );
     }
     for (const [key, value] of values) {
+        if (!validInputSetting(key, value)) failures.push('Invalid ' + key);
         if (!validMailSetting(key, value)) failures.push('Missing or invalid ' + key);
         const max =
             key === 'auth.tokenMaxDays'

@@ -1,9 +1,8 @@
 import '@tanstack/react-start/server-only';
-import { isDeepStrictEqual } from 'node:util';
-
 import type { ClientSession, Db, Document, FindOptions, ObjectId } from 'mongodb';
 import { ObjectId as OID } from 'mongodb';
 
+import { auditExpiryPlan, EXPIRY_INDEX } from '../auditExpiry';
 import type { AuditLogDocument, AuditResourceType } from '../documents';
 import { type MigrationMap, type PublicDoc, toEpoch, BaseCollection } from './_base';
 
@@ -49,9 +48,6 @@ export interface AuditGlobalQueryInput {
     toCreatedAt?: number;
 }
 
-/** The 90-day expiry index audits once had; the index setup removes it (decision 62). */
-const EXPIRY_INDEX = 'audits_expireAt_ttl';
-
 export class AuditsCollection extends BaseCollection<AuditLogDocument> {
     readonly collectionName = 'audits';
     readonly currentVersion = 2;
@@ -74,24 +70,7 @@ export class AuditsCollection extends BaseCollection<AuditLogDocument> {
                 if ((e as { code?: number }).code === 26) return [];
                 throw e;
             });
-        const failures: string[] = [];
-        let retire = false;
-        for (const index of indexes) {
-            if (index.name === EXPIRY_INDEX) {
-                if (
-                    !isDeepStrictEqual(index.key, { expireAt: 1 }) ||
-                    index.expireAfterSeconds !== 0 ||
-                    index.partialFilterExpression ||
-                    index.sparse ||
-                    index.unique ||
-                    index.collation
-                )
-                    failures.push('Unexpected audit expiry index ' + index.name);
-                else retire = true;
-            } else if (index.expireAfterSeconds !== undefined)
-                failures.push('Review custom audit expiry index ' + index.name);
-        }
-        return { retire, failures };
+        return auditExpiryPlan(indexes);
     }
 
     async retireExpiry() {

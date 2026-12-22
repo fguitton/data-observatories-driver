@@ -8,6 +8,7 @@ import { type SecretEnvelope, encryptValue, decryptValue } from './configEnvelop
 import { db } from './index';
 import { validMailSetting } from './mailSettings';
 import { deriveRecovery, nextRing } from './recoveryKeys';
+import { validInputSetting, validConfigVersion } from './workspaceInputs';
 import type { Settings as WorkspaceSettings } from './workspaceSettings';
 
 type ConfigDoc = {
@@ -220,9 +221,12 @@ export async function setConfigValue(
     session?: ClientSession
 ): Promise<void> {
     const now = new Date().toISOString();
-    if (!validMailSetting(input.key, input.value)) throw Error('Invalid ' + input.key);
+    if (!validInputSetting(input.key, input.value) || !validMailSetting(input.key, input.value))
+        throw Error('Invalid ' + input.key);
     if (input.key === 'studio.recovery') throw Error('Reserved config key');
     const prev = await configCollection().findOne({ key: input.key }, { session });
+    if (!validConfigVersion(prev?.version) || !validConfigVersion((prev?.version ?? 0) + 1))
+        throw Error('Invalid configuration version for ' + input.key);
     const version = (prev?.version ?? 0) + 1;
 
     if (input.encrypted) {

@@ -11,7 +11,7 @@ import { installation, storageMarkerKey } from '@repo/db/installation';
 import { coordinateUpgrade } from '@repo/db/installation-upgrade';
 import { operationsCollections, projectLibraryCollections } from '@repo/db/project-library';
 import { planUpgrade } from '@repo/db/upgrade';
-import { MongoClient, ObjectId } from 'mongodb';
+import { BSON, MongoClient, ObjectId } from 'mongodb';
 import sharp from 'sharp';
 
 import { backup, restore } from '../../tools/storage-archive';
@@ -498,6 +498,15 @@ test.skipIf(!uri)(
             await start();
             const target = client.db('restored_' + new ObjectId());
             try {
+                // oxlint-disable-next-line repo/no-direct-db-collection -- Exercise physical audit index metadata.
+                const audits = db.collection('audits');
+                const ttl = 'audits_expireAt_ttl';
+                await audits.createIndex({ expireAt: 1 }, { name: ttl, expireAfterSeconds: 0 });
+                await assert.rejects(
+                    backup(db, runtime.settings, join(root, 'expiry')),
+                    /legacy audit expiry/
+                );
+                await audits.dropIndex(ttl);
                 const archivePath = join(root, 'archive');
                 const digest = await backup(db, runtime.settings, archivePath);
                 // Re-sign an internally damaged snapshot to exercise coverage independently of checksum verification.
@@ -531,7 +540,29 @@ test.skipIf(!uri)(
                 expect([...objects.keys()].some((key) => key.startsWith('/restored/'))).toBeFalse();
                 other.settings.IMAGE_DEEP_ZOOM_NODE_ID = 'new';
                 other.settings.IMAGE_DEEP_ZOOM_POOL_IDS = 'retained';
-                await restore(target, other.settings, archivePath, digest);
+                const old = JSON.parse(raw);
+                const audit = old.entries.find((e: { name: string }) => e.name === 'audits');
+                const meta = BSON.deserialize(Buffer.from(audit.metadata, 'base64'));
+                const inject = async (name: string) => {
+                    audit.metadata = Buffer.from(
+                        BSON.serialize({
+                            ...meta,
+                            indexes: [
+                                ...meta.indexes,
+                                { name, key: { expireAt: 1 }, expireAfterSeconds: 0 }
+                            ]
+                        })
+                    ).toString('base64');
+                    const json = JSON.stringify(old);
+                    await writeFile(manifestPath, json);
+                    await restore(target, other.settings, archivePath, hash(json));
+                };
+                await assert.rejects(inject('custom'), /custom audit expiry/);
+                expect(await target.listCollections().toArray()).toHaveLength(0);
+                expect([...objects.keys()].some((key) => key.startsWith('/restored/'))).toBeFalse();
+                await inject(ttl);
+                // oxlint-disable-next-line repo/no-direct-db-collection -- Inspect restored physical indexes.
+                expect(await target.collection('audits').indexExists(ttl)).toBe(false);
                 await coordinateUpgrade(target, other);
                 expect((await installation(target).findOne({}))?.storageScan).toBeUndefined();
                 expect(objects.get('/restored/' + storageMarkerKey)).toEqual(savedIdentity);

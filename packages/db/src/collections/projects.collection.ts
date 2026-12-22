@@ -20,6 +20,47 @@ function stageToRaw(stage: ProjectStage): Record<string, unknown> {
     };
 }
 
+// Shared by preflight and write filters. Archived formats stay in stages and
+// remain valid evidence of the original migration.
+export const supportedFormatReview = {
+    $and: [
+        {
+            $jsonSchema: {
+                properties: {
+                    formatReview: {
+                        bsonType: 'object',
+                        required: ['schema', 'formats'],
+                        dependencies: { by: ['at'], at: ['by'] },
+                        properties: {
+                            schema: { enum: [1] },
+                            formats: {
+                                bsonType: 'array',
+                                minItems: 1,
+                                uniqueItems: true,
+                                items: { bsonType: 'string', pattern: '\\S' }
+                            },
+                            by: { bsonType: 'string', pattern: '\\S' },
+                            at: {
+                                bsonType: ['int', 'long', 'double'],
+                                minimum: 1,
+                                maximum: Number.MAX_SAFE_INTEGER,
+                                multipleOf: 1
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        {
+            $expr: {
+                $setIsSubset: [
+                    { $cond: [{ $isArray: '$formatReview.formats' }, '$formatReview.formats', []] },
+                    { $cond: [{ $isArray: '$stages.id' }, '$stages.id', []] }
+                ]
+            }
+        }
+    ]
+};
 export class ProjectsCollection extends BaseCollection<ProjectDocument> {
     async patchMetadata(id: string, changes: Document, expected: Document) {
         const filter: Document = await this.currentId(id);
@@ -33,6 +74,7 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
         return result.matchedCount === 1;
     }
     async confirmFormats(id: string, formats: string[], owner: string, session: ClientSession) {
+        if (!owner.trim()) return false;
         const result = await this.raw.updateOne(
             {
                 _id: new OID(id),
@@ -50,7 +92,13 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
     readonly collectionName = 'projects';
     readonly currentVersion = 3;
     protected get supportedSchema() {
-        return { $and: [...super.supportedSchema.$and, schemaRange('workspaceVersion', 1, 1)] };
+        return {
+            $and: [
+                ...super.supportedSchema.$and,
+                schemaRange('workspaceVersion', 1, 1),
+                supportedFormatReview
+            ]
+        };
     }
 
     protected readonly migrations: MigrationMap = {
@@ -284,6 +332,8 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
         const raw = await this.raw.findOne({ ...filter, deletedAt: null });
         if (!raw) return null;
         const current = this.fromDB({ ...raw });
+        if (current.formatReview?.formats.some((id) => !stages.some((stage) => stage.id === id)))
+            throw Error('Archive reviewed formats instead of removing them.');
         if (
             current.defaultStageId !== expected.defaultStageId ||
             JSON.stringify(current.stages) !== JSON.stringify(expected.stages)

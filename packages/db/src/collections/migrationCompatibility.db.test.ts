@@ -58,6 +58,19 @@ rehearsal(
         await audits.createIndex({ expireAt: 1 }, { name, expireAfterSeconds: 0 });
         expect((await planUpgrade(db)).retireAuditExpiry).toBe(true);
         expect(await audits.indexExists(name)).toBe(true);
+        await assert.rejects(
+            applyUpgrade(db, undefined, 'invite-only', {
+                ...fixtureRuntime,
+                checkLocalLibrary: async (_db, _pin, applying) => {
+                    if (applying) {
+                        expect(await audits.indexExists(name)).toBe(false);
+                        throw Error('interrupted media import');
+                    }
+                }
+            }),
+            /interrupted media import/
+        );
+        expect(await bytes(db, 'audits')).toEqual(original);
         expect((await apply(db)).retireAuditExpiry).toBe(false);
         expect(await audits.indexExists(name)).toBe(false);
         for (const doc of await audits.find().toArray())
@@ -65,6 +78,14 @@ rehearsal(
         const restored = await bytes(db, 'audits');
         await apply(db);
         expect(await bytes(db, 'audits')).toEqual(restored);
+        await coordinateUpgrade(db, fixtureRuntime);
+        await audits.createIndex({ expireAt: 1 }, { name, expireAfterSeconds: 0 });
+        await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Legacy audit expiry/);
+        await coordinateUpgrade(db, fixtureRuntime, { force: true });
+        expect(await audits.indexExists(name)).toBe(false);
+        await audits.createIndex({ createdAt: 1 }, { name: 'custom', expireAfterSeconds: 10 });
+        await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /custom audit expiry/);
+        expect(await audits.indexExists('custom')).toBe(true);
     }
 );
 
@@ -1080,6 +1101,27 @@ rehearsal(
                     )
                 )
             );
+        const review = { schema: 1, formats: ['main', 'second'] };
+        for (const formatReview of [
+            { schema: 1 },
+            { ...review, schema: [1, 2] },
+            { ...review, schema: 2 },
+            { ...review, formats: [] },
+            { ...review, formats: ['main', 'main'] },
+            { ...review, formats: ['missing'] },
+            { ...review, formats: [[]] },
+            { ...review, by: 'owner@example.test' },
+            { ...review, at: 42 },
+            { ...review, by: ' ', at: 42 },
+            { ...review, by: 'owner@example.test', at: 1.2 }
+        ]) {
+            await projects.updateOne({ _id: projectId }, { $set: { formatReview } });
+            expect((await planUpgrade(db, undefined, fixtureRuntime)).failures).toContain(
+                'Unsupported format review on ' + projectId
+            );
+            expect(await acknowledge('owner@example.test')).toBe(false);
+        }
+        await projects.updateOne({ _id: projectId }, { $set: { formatReview: review } });
         expect(await acknowledge('someone@example.test')).toBe(false);
         expect(await acknowledge('owner@example.test', ['main', 'other'])).toBe(false);
         expect(await acknowledge('owner@example.test')).toBe(true);
@@ -1365,5 +1407,47 @@ rehearsal(
         await walls.updateOne({ wallId }, { $set: { layoutTemplate: null } });
         await start();
         expect(await repo.changeBinding(wallId, 0, null, undefined, room)).toBeTrue();
+    }
+);
+
+rehearsal(
+    'configuration validation accepts legacy counters and rejects damaged rows on restart',
+    async (db) => {
+        const config = db.collection('config');
+        await config.insertOne({ key: 'legacy-setting', value: false });
+        await coordinateUpgrade(db, fixtureRuntime);
+        const key = 'workspace-inputs.catalog';
+        const item = { name: 'ticker', url: 'wss://example.test' };
+        await config.insertOne({ key, value: [item], version: 1 });
+        await coordinateUpgrade(db, fixtureRuntime);
+        for (const value of [
+            null,
+            {},
+            [item, item],
+            [{ ...item, url: 'https://example.test' }],
+            [{ ...item, subscribe: 42 }]
+        ]) {
+            await config.updateOne({ key }, { $set: { value } });
+            await assert.rejects(
+                coordinateUpgrade(db, fixtureRuntime),
+                /Invalid workspace-inputs.catalog/
+            );
+        }
+        await config.updateOne({ key }, { $set: { value: [] } });
+        for (const version of [0, -1, 1.5, null, '1', [1], Number.MAX_SAFE_INTEGER]) {
+            await config.updateOne({ key }, { $set: { version } });
+            await assert.rejects(
+                coordinateUpgrade(db, fixtureRuntime),
+                /Invalid configuration version/
+            );
+        }
+        await config.updateOne({ key }, { $set: { version: 2, encrypted: 'false' } });
+        await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Invalid encryption flag/);
+        await config.deleteOne({ key });
+        const grant = 'workspace-input.' + new ObjectId() + '.ticker';
+        await config.insertOne({ key: grant, value: 'broken' });
+        await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Invalid workspace-input/);
+        await config.updateOne({ key: grant }, { $set: { value: false } });
+        await coordinateUpgrade(db, fixtureRuntime);
     }
 );

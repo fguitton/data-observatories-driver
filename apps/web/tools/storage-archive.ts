@@ -11,6 +11,7 @@ import { AwsClient } from 'aws4fetch';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { BSON, MongoClient, type Db, type Document } from 'mongodb';
 
+import { auditExpiryPlan, EXPIRY_INDEX } from '../../../packages/db/src/auditExpiry';
 import { decryptValue, encryptValue } from '../../../packages/db/src/configEnvelope';
 import {
     installationVersion,
@@ -187,9 +188,34 @@ async function* documents(path: string, promoteValues = false) {
     }
 }
 
+// Old archives may contain the retired main index. Never recreate a TTL
+// on audit records, even briefly. Reject custom policies before target writes.
+function collectionMetadata(entry: Entry, restoring: boolean) {
+    const data = BSON.deserialize(Buffer.from(entry.metadata!, 'base64'));
+    if (entry.name === 'audits') {
+        const plan = auditExpiryPlan(data.indexes);
+        if (plan.failures.length) throw Error(plan.failures.join(' '));
+        if (data.options?.expireAfterSeconds !== undefined)
+            throw Error('Unexpected audit collection expiry');
+        if (plan.retire) {
+            if (!restoring) throw Error('Retire the legacy audit expiry index before backup');
+            data.indexes = data.indexes.filter(
+                (index: { name: string }) => index.name !== EXPIRY_INDEX
+            );
+        }
+    }
+    return data;
+}
+
 // Inspect the BSON snapshot itself. A stable listing and a matching checksum do not
 // establish that the bucket belongs to this database or contains all referenced files.
-async function coverage(dir: string, entries: Entry[], expected?: string, version?: number) {
+async function coverage(
+    dir: string,
+    entries: Entry[],
+    expected?: string,
+    version?: number,
+    restoring = false
+) {
     const objects = new Map<string, number>();
     for (const [i, e] of entries.entries()) if (e.kind === 'object') objects.set(e.name, i);
     function requireKey(key: string) {
@@ -260,6 +286,8 @@ async function coverage(dir: string, entries: Entry[], expected?: string, versio
     let destination: string | undefined,
         installation = 0;
     for (const [i, entry] of entries.entries()) {
+        if (entry.kind === 'collection' && entry.name === 'audits')
+            collectionMetadata(entry, restoring);
         if (
             entry.kind !== 'collection' ||
             ![
@@ -397,7 +425,7 @@ export async function verifyArchive(dir: string, expected: string) {
         (typeof archive.destination !== 'string' || !Number.isSafeInteger(archive.installation))
     )
         throw Error('Incomplete archive identity');
-    await coverage(dir, entries, archive.destination, archive.installation);
+    await coverage(dir, entries, archive.destination, archive.installation, true);
     return entries;
 }
 // Shared workers claim by storage namespace, including completed jobs used for re-encoding.
@@ -473,7 +501,7 @@ export async function restore(db: Db, env: Env, dir: string, expected: string) {
     }
     for (const [i, e] of entries.entries()) {
         if (e.kind !== 'collection') continue;
-        const { options, indexes } = BSON.deserialize(Buffer.from(e.metadata!, 'base64'));
+        const { options, indexes } = collectionMetadata(e, true);
         const collection = await db.createCollection(e.name, options);
         const batch: Document[] = [];
         for await (const doc of documents(file(dir, i))) {

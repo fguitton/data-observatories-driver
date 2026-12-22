@@ -207,7 +207,17 @@ try {
             updatedBy: email,
             value: [{ name: 'ticker', url }]
         });
-    await configure('https://example.invalid/bad');
+    await assert.rejects(
+        configure('https://example.invalid/bad'),
+        /Invalid workspace-inputs.catalog/
+    );
+    // Older installations could store an invalid catalogue. Fail closed on read too.
+    // oxlint-disable-next-line repo/no-direct-db-collection -- Disposable compatibility fixture.
+    await db.collection('config').insertOne({
+        key: 'workspace-inputs.catalog',
+        value: [{ name: 'ticker', url: 'https://example.invalid/bad' }],
+        version: 1
+    });
     assert.equal((await fetch(base + 'inputs', { headers })).status, 503);
     assert.equal((await request('settings')).value.schedules.refresh, 60);
     await configure('wss://example.invalid/stream');
