@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react';
 
 import { frameStats } from '~/lib/timingProbe';
 import type { WallEngine } from '~/lib/wallEngine';
+import { activeVideo } from '~/lib/wallVideoLoop';
 
 export function TimingOverlay({
     previewing,
@@ -14,30 +15,37 @@ export function TimingOverlay({
     col: number;
     row: number;
 }) {
-    const [visible, set] = useState(false);
+    const [session, set] = useState(0);
+    const visible = !!session && engine.timingVisible;
     const output = useRef<HTMLOutputElement>(null);
     useEffect(() => {
-        const timer = setInterval(() => set(engine.showDiagnostics()), 250);
+        const timer = setInterval(() => set(engine.timingSession), 250);
         return () => clearInterval(timer);
     }, [engine]);
     useEffect(() => {
-        if (!visible) return;
+        if (!session) return;
         let id = 0,
             previous = 0,
-            last = 0,
+            last = performance.now(),
             summary = '';
         const gaps: number[] = [];
         const frame = (time: number) => {
-            if (!engine.showDiagnostics()) {
-                set(false);
+            if (engine.timingSession !== session) {
+                set(engine.timingSession);
                 return;
             }
             if (previous) gaps.push(time - previous);
             previous = time;
-            if (time - last >= 1000) {
+            if (time - last >= 2000) {
                 const { p95, max } = frameStats(gaps);
-                const videos = Array.from(
-                    document.querySelectorAll<HTMLVideoElement>('video:not([hidden])'),
+                const players: HTMLVideoElement[] = [];
+                for (const layer of engine.layers.values()) {
+                    if (layer.type !== 'video' || !layer.visible) continue;
+                    const player = activeVideo(layer.el);
+                    if (player) players.push(player);
+                }
+                engine.reportTiming(gaps.length, p95, max, players);
+                const videos = players.map(
                     (v) => v.currentTime.toFixed(3) + (v.readyState < 3 ? ' buffering' : '')
                 );
                 summary =
@@ -68,7 +76,7 @@ export function TimingOverlay({
         };
         id = requestAnimationFrame(frame);
         return () => cancelAnimationFrame(id);
-    }, [engine, col, row, visible, previewing]);
+    }, [engine, col, row, session, previewing]);
     return visible ? (
         <output
             aria-live="off"

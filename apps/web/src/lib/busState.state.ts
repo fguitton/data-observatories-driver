@@ -31,6 +31,7 @@ export type PeerMeta =
     | { specimen: 'gallery'; wallId?: string; authContext?: AuthContext };
 
 export interface PeerEntry {
+    timing?: import('./timingProbe').ScreenTiming;
     anchoredMotion?: boolean;
     peer: Peer;
     meta: PeerMeta;

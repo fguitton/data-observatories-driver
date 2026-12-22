@@ -13,8 +13,8 @@ export function activeVideo(el?: HTMLElement) {
 // of making each screen seek independently as it reaches the end of the file.
 export class WallVideoLoop {
     private boundary?: number;
-    private swaps = 0;
-    private missed = 0;
+    swaps = 0;
+    missed = 0;
     summary() {
         return '  loop swaps ' + this.swaps + ' · missed ' + this.missed;
     }

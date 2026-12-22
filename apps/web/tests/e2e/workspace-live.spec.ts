@@ -161,9 +161,19 @@ test('live code survives a bad edit and follows two gateways without publishing'
         const admin = await page.context().newPage();
         await expect(tile.getByText(/shadow moves/)).toHaveCount(0);
         await admin.goto('/admin/walls/' + wall);
-        // The button is enabled once hydrated; the saved probe turns it into Stop.
-        await admin.getByRole('button', { name: 'Show timing for 5 minutes' }).click();
-        await expect(admin.getByRole('button', { name: 'Stop timing overlay' })).toBeVisible();
+        const startTiming = admin.getByRole('button', { name: 'Collect timing for 5 minutes' });
+        const stopTiming = admin.getByRole('button', { name: 'Stop timing' });
+        await startTiming.click();
+        await expect(admin.getByText(/^2 of \d+ screens reporting$/)).toBeVisible({
+            timeout: 18000
+        });
+        for (const screen of displays)
+            await expect(screen.getByText(/shadow moves/)).toHaveCount(0);
+        await stopTiming.click();
+        await expect(admin.getByRole('table', { name: 'Screen timing' })).toHaveCount(0);
+        await admin.getByLabel('Also show timing on the wall').check();
+        await startTiming.click();
+        await expect(stopTiming).toBeVisible();
         for (const screen of displays)
             await expect(screen.getByText(/shadow moves/)).toBeVisible({ timeout: 12000 });
         const width = await tile.evaluate(
@@ -262,7 +272,7 @@ test('live code survives a bad edit and follows two gateways without publishing'
                 for (const notify of e.layoutCallbacks)
                     notify({ type: 'delete_layer', numericId: 58471 });
             });
-        await admin.getByRole('button', { name: 'Stop timing overlay' }).click();
+        await stopTiming.click();
         await expect(tile.getByText(/shadow moves/)).toHaveCount(0, { timeout: 10000 });
         await admin.close();
         // Use the real authenticated editor and the seeded rectangle spanning the seam.

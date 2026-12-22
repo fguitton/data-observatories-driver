@@ -53,7 +53,7 @@ Keep any diagnostics off the audience output. Use a maintenance session with an 
 
 ## Movement delivery experiment
 
-Keep the full movement stream enabled. Shadow diagnostics run **only** during an administrator's existing five-minute playback probe. Open **Admin → Walls**, select a wall with a running presentation and choose **Show timing for 5 minutes**. Allow a few seconds for the launch-scoped permission to reach each screen. Stop the overlay to end the experiment early. There is no new service, telemetry upload or default overlay.
+Keep the full movement stream enabled. In **Operations → Walls**, select the running wall and choose **Collect timing for 5 minutes**. Leave **Also show timing on the wall** unchecked for a quiet measurement. **Stop timing** ends collection early. Allow a few seconds for the grant to reach the wall. The [timing guide](PLAYBACK_TIMING.md#running-a-timing-check) explains the screen map, comparison table and sample lifetime.
 
 The wall visits newly registered, edited and moving layers in its frame loop. Settled layers retain their DOM transforms until invalidated. A viewport change revisits all layers. Maps and motion tracks stay live, as do pending diagnostics, forecast expiry and the suspension period before media eviction. Playback and SDK frame callbacks have independent clocks.
 

@@ -21,6 +21,7 @@ import {
     type LayerWithWallComponentState
 } from '~/lib/types';
 import type { WallEngine, Viewport } from '~/lib/wallEngine';
+import { WallKeyframes } from '~/lib/wallKeyframes';
 
 /** Same projection, culling, z order and media for a live display and an offline still. */
 export function WallSurface({
@@ -78,13 +79,17 @@ export function WallSurface({
     const [mapRenderers] = useState(() => new Map<number, WallMapRenderer>());
     useEffect(() => {
         engine?.invalidateViewport();
+        const tracks = !capture && imageEpoch !== null ? new WallKeyframes(myViewport) : null;
         let frameId: number;
         const loop = (frame = performance.now()) => {
             const now = engine?.frameTime(frame) ?? Date.now();
+            const elapsed = now - (imageEpoch ?? 0);
+            tracks?.sync(frame, elapsed);
             const shadow = engine?.spatialShadow;
             engine?.renderLayers(now, (layer) => {
                 if (!layer.el) return;
                 if (!layer.config.visible) {
+                    tracks?.stop(layer.el);
                     layer.el.style.opacity = '0';
                     layer.visible = false;
                     return;
@@ -168,6 +173,16 @@ export function WallSurface({
                     const height = `${effectivePos.height}px`;
                     if (style.width !== width) style.width = width;
                     if (style.height !== height) style.height = height;
+                    // Live moves have unpredictable destinations. Keep sampling until the
+                    // final transform settles, then resume on the original slide timeline.
+                    if (
+                        pose &&
+                        track &&
+                        (!layer.animStartTime || now >= layer.animStartTime + layer.animDuration) &&
+                        tracks?.play(layer.el, track, layer.targetPos, frame, elapsed)
+                    )
+                        return resample;
+                    tracks?.stop(layer.el);
                     layer.el.style.transform = `translate3d(${localX}px, ${localY}px, 0) rotate(${effectivePos.rotation}deg) scale(${effectivePos.scaleX}, ${effectivePos.scaleY})`;
                     const opacity = String(pose?.opacity ?? 1);
                     if (style.opacity !== opacity) style.opacity = opacity;
@@ -178,6 +193,7 @@ export function WallSurface({
                         });
                     }
                 } else {
+                    tracks?.stop(layer.el);
                     layer.visible = false;
                     if (layer.el.style.opacity !== '0') layer.el.style.opacity = '0';
                 }
@@ -189,8 +205,9 @@ export function WallSurface({
         frameId = requestAnimationFrame(loop);
         return () => {
             cancelAnimationFrame(frameId);
+            tracks?.dispose();
         };
-    }, [engine, myViewport, mapRenderers, spatial, imageEpoch]);
+    }, [engine, myViewport, mapRenderers, spatial, imageEpoch, capture]);
     const stage = layers
         .filter((layer) => layer.config.visible)
         .map((layer) => {

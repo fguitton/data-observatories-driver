@@ -6,7 +6,6 @@ import {
     activeVideos,
     allEditors,
     broadcastAssetToEditorsByProject,
-    broadcastToEditors,
     broadcastToScope,
     broadcastToWallsBinary,
     broadcastVideoSyncBatchToWalls,
@@ -35,8 +34,8 @@ import { reconcileCanvases } from '~/lib/busState.persistence';
 import { persistDirtyProjectContexts } from '~/lib/busState.projectContext';
 import { markScopeDirty } from '~/lib/scopePersistence';
 import { STUDIO_READY, STUDIO_EDIT, readReady } from '~/lib/studioWire';
-import { probeActive, timingPong } from '~/lib/timingProbe';
-import { GSMessageSchema, makeScopeLabel, type GSMessage } from '~/lib/types';
+import { probeActive, timingPong, TIMING_SAMPLE, readTiming } from '~/lib/timingProbe';
+import { GSMessageSchema, type GSMessage } from '~/lib/types';
 import { WALL_MOVE, anchorMotion } from '~/lib/wallMotion';
 import { logAuditDenied } from '~/server/audit';
 import {
@@ -87,7 +86,7 @@ const OP = {
 
 const probes = new Map<
     string,
-    { readAt: number; until: number; verifiedAt: number; launch: string }
+    { readAt: number; until: number; verifiedAt: number; launch: string; overlay: boolean }
 >();
 function probing(wallId: string) {
     const now = Date.now();
@@ -95,6 +94,7 @@ function probing(wallId: string) {
     if (!state || now - state.readAt >= 2000) {
         const next = {
             readAt: now,
+            overlay: state?.overlay ?? false,
             launch: state?.launch ?? '',
             until: state?.until ?? 0,
             verifiedAt: state?.verifiedAt ?? 0
@@ -105,6 +105,7 @@ function probing(wallId: string) {
             .findOne({ wallId })
             .then((wall) => {
                 next.verifiedAt = Date.now();
+                next.overlay = wall?.timingProbe?.overlay === true;
                 next.launch = wall?.launchId ?? '';
                 next.until = probeActive(wall, Date.now()) ? wall!.timingProbe!.until : 0;
             })
@@ -220,6 +221,14 @@ function handleBinary(peer: import('crossws').Peer, rawData: ArrayBuffer) {
             .catch(() => {});
         return;
     }
+    if (opcode === TIMING_SAMPLE) {
+        if (senderEntry.meta.specimen !== 'wall' || !isWallDevice(senderEntry)) return;
+        const probe = probing(senderEntry.meta.wallId);
+        if (!probe) return;
+        const sample = readTiming(view, probe.until, Date.now(), senderEntry.timing);
+        if (sample) senderEntry.timing = sample;
+        return;
+    }
     if (opcode === OP.CLOCK_PING) {
         if (!hasAnyAuthenticatedActor(senderEntry)) return;
         if (view.byteLength < 9) return;
@@ -236,7 +245,9 @@ function handleBinary(peer: import('crossws').Peer, rawData: ArrayBuffer) {
             senderEntry.meta.specimen === 'wall' && isWallDevice(senderEntry)
                 ? probing(senderEntry.meta.wallId)
                 : null;
-        peer.send(probe ? timingPong(pongBuf, probe.launch, probe.until) : pongBuf);
+        if (senderEntry.timing && senderEntry.timing.until !== probe?.until)
+            delete senderEntry.timing;
+        peer.send(probe ? timingPong(pongBuf, probe.launch, probe.until, probe.overlay) : pongBuf);
         return;
     }
 

@@ -11,7 +11,7 @@ import {
 } from './playbackTiming';
 import { SpatialShadow } from './spatialShadow';
 import { getCullingPadding } from './stageGeometry';
-import { probeLease } from './timingProbe';
+import { probeLease, timingPacket } from './timingProbe';
 import {
     GSMessageSchema,
     type GSMessage,
@@ -53,6 +53,42 @@ export class WallEngine {
     }
     private diagnosticLaunch?: string;
     private diagnosticUntil = 0;
+    private grantUntil = 0;
+    private showOnWall = false;
+    private peakGap = 0;
+    private mediaError = 0;
+    private mediaSamples = 0;
+    get timingSession() {
+        return this.showDiagnostics() ? this.grantUntil : 0;
+    }
+    get timingVisible() {
+        return this.showDiagnostics() && this.showOnWall;
+    }
+    reportTiming(frames: number, p95: number, max: number, videos: HTMLVideoElement[]) {
+        const shadow = this.spatialShadow;
+        if (!shadow || !frames || !this.grantUntil) return;
+        this.peakGap = Math.max(this.peakGap, Math.ceil(max));
+        this.bus?.sendRaw(
+            timingPacket(this.grantUntil, {
+                ...shadow.stats,
+                frames,
+                p95,
+                max,
+                peak: this.peakGap,
+                mediaError: this.mediaError,
+                mediaSamples: this.mediaSamples,
+                playhead: videos.length === 1 ? videos[0].currentTime * 1000 : 0,
+                swaps: this.loop?.swaps ?? 0,
+                missed: this.loop?.missed ?? 0,
+                videos: videos.length,
+                buffering: videos.filter((v) => !v.paused && v.readyState < 3).length,
+                dropped: videos.reduce(
+                    (sum, v) => sum + (v.getVideoPlaybackQuality?.().droppedVideoFrames ?? 0),
+                    0
+                )
+            })
+        );
+    }
     public showDiagnostics() {
         return performance.now() < this.diagnosticUntil;
     }
@@ -385,7 +421,17 @@ export class WallEngine {
                 this.handlePong({ t0, t1, t2 });
                 const duration = probeLease(view, this.diagnosticLaunch, this.getServerTime());
                 if (!duration) this.experiment = undefined;
-                else if (!this.spatialShadow) this.experiment = new SpatialShadow(this.viewport);
+                else {
+                    const until = view.getFloat64(25, true);
+                    if (!this.spatialShadow || this.grantUntil !== until) {
+                        this.experiment = new SpatialShadow(this.viewport);
+                        this.peakGap = 0;
+                        this.mediaError = 0;
+                        this.mediaSamples = 0;
+                    }
+                    this.grantUntil = until;
+                    this.showOnWall = view.getUint8(33) !== 0;
+                }
                 this.diagnosticUntil = performance.now() + duration;
                 return;
             }
@@ -555,6 +601,44 @@ export class WallEngine {
                         const guard = new DecodedFrameGuard();
                         const checkFrame: VideoFrameRequestCallback = (_, frame) => {
                             if (!current() || layer.playback.status !== 'playing') return;
+                            if (
+                                layer.visible &&
+                                this.showDiagnostics() &&
+                                !video.seeking &&
+                                !video.paused
+                            ) {
+                                const pb = layer.playback;
+                                const display =
+                                    this.getServerTime() +
+                                    frame.expectedDisplayTime -
+                                    performance.now();
+                                const period = layer.duration > 0 ? layer.duration : video.duration;
+                                if (
+                                    display >= pb.anchorServerTime &&
+                                    Number.isFinite(period) &&
+                                    period > 0
+                                ) {
+                                    const elapsed =
+                                        pb.anchorMediaTime + (display - pb.anchorServerTime) / 1000;
+                                    const delta = Math.abs(
+                                        frame.mediaTime -
+                                            (layer.loop === false
+                                                ? Math.min(period, elapsed)
+                                                : elapsed % period)
+                                    );
+                                    const gap =
+                                        layer.loop === false
+                                            ? delta
+                                            : Math.min(delta, Math.abs(period - delta));
+                                    if (Number.isFinite(gap)) {
+                                        this.mediaSamples++;
+                                        this.mediaError = Math.max(
+                                            this.mediaError,
+                                            Math.round(gap * 1000)
+                                        );
+                                    }
+                                }
+                            }
                             if (
                                 !guard.observe(
                                     video,

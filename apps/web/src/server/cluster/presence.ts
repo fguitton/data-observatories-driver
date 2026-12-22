@@ -3,6 +3,7 @@
 // and every peer's report, so the Run page's counts and a wall page's screen map see screens and
 // controllers wherever they are connected.
 import { controllersByWallId, wallsByWallId, type PeerEntry } from '~/lib/busState.state';
+import { sampleKeys, type TimingSample } from '~/lib/timingProbe';
 import { z } from '~/lib/zod';
 
 import { getCluster } from './access';
@@ -26,6 +27,15 @@ export function pingWalls(walls: Map<string, WallPresence>) {
     return { walls: reported, truncated: reported.length < walls.size };
 }
 
+const sampleNumber = z.number().nonnegative().max(0xffffffff);
+const timing = z.object({
+    ...(Object.fromEntries(sampleKeys.map((k) => [k, sampleNumber])) as Record<
+        keyof TimingSample,
+        typeof sampleNumber
+    >),
+    received: z.number().int().positive(),
+    until: z.number().int().positive()
+});
 export const wallPresence = z.object({
     screens: z
         .array(
@@ -33,6 +43,7 @@ export const wallPresence = z.object({
                 col: z.number().int().nonnegative(),
                 row: z.number().int().nonnegative(),
                 deviceId: z.string().max(256).nullable(),
+                timing: timing.optional(),
                 /** When the page connected, on its gateway's clock. */
                 since: z.number().int().nonnegative()
             })
@@ -58,6 +69,9 @@ export function localWallPresence(
                           col: entry.meta.col,
                           row: entry.meta.row,
                           deviceId: entry.meta.authContext?.device?.id ?? null,
+                          ...(entry.timing && entry.timing.until > Date.now()
+                              ? { timing: entry.timing }
+                              : {}),
                           since: entry.meta.since
                       }
                   ]

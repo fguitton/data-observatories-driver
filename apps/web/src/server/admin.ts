@@ -402,7 +402,12 @@ export async function adminGetWall(wallId: string) {
     if (!wall) throw new Error('This display no longer exists. Refresh the list.');
     // Every screen of the wall, whichever gateway it is connected to (decision 95).
     const presence = clusterWallPresence(String(wall.wallId));
-    const connectedPeers = presence.screens;
+    const connectedPeers = presence.screens.map(({ col, row, deviceId, since }) => ({
+        col,
+        row,
+        deviceId,
+        since
+    }));
     const [enrolled, assignments, reports] = await Promise.all([
         dbCol.devices.aggregateCountByWall(),
         dbCol.devices.findWallAssignmentsByIds([
@@ -429,6 +434,7 @@ export async function adminGetWall(wallId: string) {
         layoutTemplate: wall.layoutTemplate ?? null,
         allowLivePreview: wall.allowLivePreview === true,
         timingUntil: probeActive(wall, Date.now()) ? wall.timingProbe!.until : 0,
+        timingOverlay: wall.timingProbe?.overlay === true,
         timingAvailable: !!wall.launchId,
         boundProjectId: wall.boundProjectId ?? null,
         boundCommitId: wall.boundCommitId ?? null,
@@ -1320,12 +1326,38 @@ export async function markScreenReported(
     return report;
 }
 
-export async function setTimingProbe(wallId: string, enabled: boolean, actor: string) {
+// Poll only the current device samples. The full wall detail also reads assignments and reports.
+export async function adminWallTiming(wallId: string) {
+    const wall = await findWallById(wallId);
+    const now = Date.now();
+    if (!wall || !probeActive(wall, now)) return null;
+    const until = wall.timingProbe!.until;
+    const { screens, complete } = clusterWallPresence(String(wall.wallId));
+    return {
+        until,
+        now,
+        complete,
+        screens: screens.map(({ col, row, timing }) => ({
+            col,
+            row,
+            sample: timing?.until === until ? timing : null
+        }))
+    };
+}
+
+export async function setTimingProbe(
+    wallId: string,
+    enabled: boolean,
+    actor: string,
+    overlay = false
+) {
     const wall = await findWallById(wallId);
     if (!wall) throw Error('This display no longer exists. Refresh the list.');
     if (enabled && !wall.launchId)
         throw Error('Show something on this display first, then turn on timing.');
-    const timingProbe = enabled ? { launch: wall.launchId!, until: Date.now() + 300000 } : null;
+    const timingProbe = enabled
+        ? { launch: wall.launchId!, until: Date.now() + 300000, overlay }
+        : null;
     if (!(await dbCol.walls.update(wall.id, { timingProbe })))
         throw Error('Couldn’t change the timing display. Try again.');
     await logAuditSuccess({
@@ -1333,7 +1365,7 @@ export async function setTimingProbe(wallId: string, enabled: boolean, actor: st
         actorId: actor,
         resourceType: 'wall',
         resourceId: String(wall.wallId),
-        changes: { enabled, until: timingProbe?.until ?? 0 }
+        changes: { enabled, overlay: timingProbe?.overlay ?? false, until: timingProbe?.until ?? 0 }
     });
     return timingProbe?.until ?? 0;
 }

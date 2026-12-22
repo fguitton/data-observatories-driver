@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { Peer } from 'crossws';
 
 import type { PeerEntry } from '~/lib/busState.state';
+import { readTiming, timingPacket, type TimingSample } from '~/lib/timingProbe';
 
 import { openMesh } from './mesh';
 import {
@@ -47,6 +48,28 @@ test('the wall page and Run counts see screens and controllers on every gateway'
         new Map()
     );
     const ids = [randomUUID(), randomUUID()].sort();
+    const until = Date.now() + 300000;
+    for (const [gateway, parity] of [
+        [gatewayA, 0],
+        [gatewayB, 1]
+    ] as const) {
+        const clients = new Set<PeerEntry>();
+        for (let i = parity; i < 64; i += 2) {
+            const entry = screen('surround', i % 16, Math.floor(i / 16), 'panel-' + i);
+            entry.timing = readTiming(
+                new DataView(
+                    timingPacket(until, { frames: 120, p95: 16.7, max: 20 + i } as TimingSample)
+                ),
+                until,
+                Date.now()
+            );
+            clients.add(entry);
+        }
+        gateway.set(
+            'surround',
+            localWallPresence(new Map([['surround', clients]]), new Map()).get('surround')!
+        );
+    }
     const secret = randomUUID();
     const nodes = await Promise.all(
         ids.map((boot) =>
@@ -74,6 +97,10 @@ test('the wall page and Run counts see screens and controllers on every gateway'
         for (const [i, local] of [gatewayA, gatewayB].entries()) {
             const { reports: remote, complete } = peersOf(i);
             const lobby = mergeWallPresence('lobby', local, remote, complete);
+            const full = mergeWallPresence('surround', local, remote, complete);
+            expect(full.screens).toHaveLength(64);
+            for (const { col, row, timing } of full.screens)
+                expect(timing?.max).toBe(20 + row * 16 + col);
             expect(lobby.screens.map((s) => s.deviceId).sort()).toEqual(['a0', 'a1', 'b2', 'b3']);
             expect(lobby.screens.find((s) => s.deviceId === 'b3')).toEqual({
                 col: 3,

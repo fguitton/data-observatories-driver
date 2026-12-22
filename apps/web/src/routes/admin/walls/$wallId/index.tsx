@@ -44,6 +44,7 @@ import {
     wallMode,
     wallName
 } from '~/components/operations/walls';
+import { WallTiming } from '~/components/operations/WallTiming';
 import {
     $adminReloadScreens,
     $adminTimingProbe,
@@ -611,19 +612,24 @@ function WallFacts({ wall }: { wall: WallDetail }) {
     );
 }
 
-/** A03/timing: the playback timing overlay on every screen for five minutes. */
+/** Collect quietly unless the operator explicitly requests the room overlay. */
 function Diagnostics({ wall }: { wall: WallDetail }) {
+    const [overlay, setOverlay] = useState(false);
+    const geometry = wallGeometry(wall);
     const queryClient = useQueryClient();
     // A click on the server-rendered button before hydration would be lost.
     const hydrated = useHydrated();
     const timing = useMutation({
         mutationFn: (enabled: boolean) =>
-            $adminTimingProbe({ data: { wallId: wall.wallId, enabled } }),
+            $adminTimingProbe({
+                data: { wallId: wall.wallId, enabled, overlay: enabled && overlay }
+            }),
         onSuccess: (_, enabled) => {
             void queryClient.invalidateQueries({
                 queryKey: adminWallQueryOptions(wall.wallId).queryKey
             });
-            toast.success(enabled ? 'Timing shows on the display' : 'Timing overlay stopped');
+            setOverlay(false);
+            toast.success(enabled ? 'Collecting screen timing' : 'Timing stopped');
         },
         onError: (e: Error) => toast.error(e.message)
     });
@@ -631,9 +637,20 @@ function Diagnostics({ wall }: { wall: WallDetail }) {
         <section aria-labelledby="h-timing" className="flex flex-col gap-3">
             <SectionHead id="h-timing" title="Playback timing" />
             <p className="max-w-160 text-text-2">
-                Shows on each screen how smoothly it plays and how much movement data it receives,
-                for up to 5 minutes. Nothing the room sees changes. Changes take a few seconds.
+                Compare playback and live edits across screens here. Readings take a few seconds to
+                arrive.
             </p>
+            {!wall.timingUntil && wall.timingAvailable ? (
+                <label className="flex items-center gap-2">
+                    <input
+                        type="checkbox"
+                        checked={overlay}
+                        disabled={timing.isPending}
+                        onChange={(e) => setOverlay(e.target.checked)}
+                    />
+                    Also show timing on the wall
+                </label>
+            ) : null}
             <div className="flex flex-wrap items-center gap-3">
                 <Button
                     variant="outline"
@@ -641,16 +658,25 @@ function Diagnostics({ wall }: { wall: WallDetail }) {
                     onClick={() => timing.mutate(!wall.timingUntil)}
                 >
                     <TimerIcon />
-                    {wall.timingUntil ? 'Stop timing overlay' : 'Show timing for 5 minutes'}
+                    {wall.timingUntil ? 'Stop timing' : 'Collect timing for 5 minutes'}
                 </Button>
                 {wall.timingUntil ? (
                     <Status tone="accent">
-                        On until <DateDisplay value={wall.timingUntil} />
+                        {wall.timingOverlay ? 'On the wall and here' : 'Only here'} until{' '}
+                        <DateDisplay value={wall.timingUntil} />
                     </Status>
                 ) : !wall.timingAvailable ? (
                     <span className="text-text-2">Show something on the display to use this.</span>
                 ) : null}
             </div>
+            {wall.timingUntil ? (
+                <WallTiming
+                    key={wall.timingUntil}
+                    wallId={wall.wallId}
+                    until={wall.timingUntil}
+                    geometry={geometry}
+                />
+            ) : null}
         </section>
     );
 }

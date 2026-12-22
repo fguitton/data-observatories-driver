@@ -17,6 +17,7 @@ import { z } from '~/lib/zod';
 import {
     adminCreateWall,
     setTimingProbe,
+    adminWallTiming,
     identifyScreens,
     markScreenReported,
     reloadWallScreens,
@@ -471,10 +472,19 @@ export const $actingAdministrator = createServerFn({ method: 'GET' })
     .middleware([authMiddleware])
     .handler(({ context }) => actingAdministrator(context.authContext.user.impersonatedBy));
 
+export const $adminWallTiming = createServerFn({ method: 'GET' })
+    .middleware([requirePermission('walls.manage')])
+    .validator(z.object({ wallId: z.string() }))
+    .handler(({ data }) => adminWallTiming(data.wallId));
+
 export const $adminTimingProbe = createServerFn({ method: 'POST' })
     .middleware([requirePermission('walls.manage')])
-    .validator(z.object({ wallId: z.string(), enabled: z.boolean() }))
-    .handler(({ data, context }) => setTimingProbe(data.wallId, data.enabled, context.user.email));
+    .validator(
+        z.object({ wallId: z.string(), enabled: z.boolean(), overlay: z.boolean().optional() })
+    )
+    .handler(({ data, context }) =>
+        setTimingProbe(data.wallId, data.enabled, context.user.email, data.overlay)
+    );
 
 export const $adminIdentifyScreens = createServerFn({ method: 'POST' })
     .middleware([requirePermission('walls.manage')])
