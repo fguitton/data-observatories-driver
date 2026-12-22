@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 import { MongoClient } from 'mongodb';
 
@@ -30,6 +30,7 @@ if (existsSync(file) && !readFileSync(file, 'utf8').startsWith(marker + '\n'))
         'Existing apps/web/.env left untouched. Use a separate checkout for managed local setup.'
     );
 mkdirSync(directory, { recursive: true, mode: 0o700 });
+chmodSync(directory, 0o700);
 const seed = directory + '/bootstrap.env';
 const config = directory + '/s3.json';
 if (!existsSync(seed)) {
@@ -82,6 +83,9 @@ const identity = JSON.stringify({
 if (!existsSync(config)) writeFileSync(config, identity, privateFile);
 if (readFileSync(config, 'utf8') !== identity)
     throw Error('Local storage identity differs from bootstrap.env');
+// SeaweedFS reads it as its own unprivileged user, which owns nothing on the host. The private
+// directory above keeps it from other host accounts.
+chmodSync(config, 0o644);
 if (mode === '--prepare') {
     console.log('Development credentials prepared.');
     process.exit(0);
