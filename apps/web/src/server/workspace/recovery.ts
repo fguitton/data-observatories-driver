@@ -1,6 +1,5 @@
-import { auth } from '@repo/auth/auth';
+import { auth, trustedOriginsFor } from '@repo/auth/auth';
 import { recoveryKeys } from '@repo/db/config';
-import { env } from '@repo/env';
 
 import { digest, WorkspaceError } from './store';
 
@@ -13,7 +12,7 @@ export async function issueRecovery(request: Request, email: string, source: str
     if (
         !origin ||
         origin === 'null' ||
-        (origin !== url.origin && origin !== new URL(env.VITE_BASE_URL).origin) ||
+        !(await trustedOriginsFor(request)).includes(origin) ||
         request.headers.get('sec-fetch-site') !== 'same-origin' ||
         request.headers.get('sec-fetch-dest') !== 'empty' ||
         request.headers.has('authorization') ||
