@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { db } from '@repo/db';
 import { projectLibraryCollections } from '@repo/db/project-library';
 
+import { verifyGatewayStorage } from '~/lib/gatewayStorage';
 import { computeBlurhash, generateVariants } from '~/lib/serverAssetUtils';
 import { ASSET_DIR, TMP_DIR } from '~/lib/serverVariables';
 import { collections } from '~/server/collections';
@@ -365,6 +366,8 @@ async function drainQueue() {
     draining = true;
     try {
         while (!shutdown.signal.aborted) {
+            await verifyGatewayStorage();
+            if (shutdown.signal.aborted) break;
             const job = await claimNextJob(randomUUID(), [workerNodeId, hostname()]);
             if (!job) break;
             await processJob(job);
@@ -433,8 +436,8 @@ async function runMediaWorker() {
     if (bucket) {
         const uploads = new SharedUploads(db, bucket);
         const collect = () =>
-            uploads
-                .deleteExpired()
+            verifyGatewayStorage()
+                .then(() => uploads.deleteExpired())
                 .catch(() => console.warn('[MediaWorker] Temporary upload cleanup deferred'));
         track(collect());
         timers.push(setInterval(() => track(collect()), 60000));
@@ -444,6 +447,7 @@ async function runMediaWorker() {
         if (sweeping) return;
         sweeping = true;
         try {
+            await verifyGatewayStorage();
             await reconcileMedia(db, [workerNodeId, hostname()], ASSET_DIR);
             wakeMediaIndexer();
             await adoptJobs(workerNodeId);

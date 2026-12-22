@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { db } from '@repo/db';
 
+import { verifyGatewayStorage } from '~/lib/gatewayStorage';
 import { ASSET_DIR } from '~/lib/serverVariables';
 import { indexUploadedImage } from '~/server/libraryOcr';
 import { libraryReader } from '~/server/libraryStorage';
@@ -21,6 +22,8 @@ export async function drainImageTextQueue(nodeId: string, signal?: AbortSignal) 
     running = true;
     try {
         while (!signal?.aborted) {
+            await verifyGatewayStorage();
+            if (signal?.aborted) break;
             const owner = randomUUID();
             const job = await claimNextJob(owner, nodeId, ['recognize_image_text']);
             if (!job) break;

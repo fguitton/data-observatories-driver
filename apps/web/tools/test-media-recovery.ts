@@ -26,6 +26,7 @@ const pool = await mediaPool();
 if (child) {
     if (child === 'run') {
         const { startMediaWorker } = await import('../src/lib/jobs/mediaWorker');
+        await (await import('./worker-installation')).installWorkerFixture(db);
         await startMediaWorker();
         for (let i = 0; i < 200; i++) {
             if (await collections.jobs.findOne({ assetStateReconciled: true, status: 'completed' }))

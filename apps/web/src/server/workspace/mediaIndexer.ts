@@ -1,4 +1,5 @@
 import { assetReader, objectStore } from '~/lib/assetStorage';
+import { verifyGatewayStorage } from '~/lib/gatewayStorage';
 import { ASSET_DIR } from '~/lib/serverVariables';
 import { collections, dbCol } from '~/server/collections';
 
@@ -7,6 +8,7 @@ import { repository } from './store';
 
 // At most one scan per worker. A new owner fences a scan that outlives its lease.
 export async function indexNextUpload(id?: string) {
+    await verifyGatewayStorage();
     const token = crypto.randomUUID();
     const row = await dbCol.assets.claimMediaIndex(token, id);
     if (!row) return false;
@@ -21,6 +23,7 @@ export async function indexNextUpload(id?: string) {
     }, 30000);
     try {
         const snapshot = await indexUpload(row, assetReader(ASSET_DIR), controller.signal);
+        await verifyGatewayStorage(true);
         controller.signal.throwIfAborted();
         const repo = repository(collections.workspace, objectStore(), row.projectId);
         const index = await repo.put(Buffer.from(JSON.stringify(snapshot)));

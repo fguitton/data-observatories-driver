@@ -17,6 +17,26 @@ export async function identity(store: ObjectStore, token: string | undefined) {
     return true;
 }
 
+// Coalesce gateway polling and readiness probes, including failures. Publishers
+// always request a fresh check, even inside the two second polling window.
+export function storageGuard(check: () => Promise<void>, now = Date.now) {
+    let pending: Promise<void> | undefined,
+        cached: Promise<void> | undefined,
+        until = 0;
+    return (fresh = false) => {
+        if (pending) return pending;
+        if (!fresh && cached && now() < until) return cached;
+        until = now() + 2000;
+        pending = Promise.resolve()
+            .then(check)
+            .finally(() => {
+                pending = undefined;
+            });
+        cached = pending;
+        return pending;
+    };
+}
+
 export async function verifyWorkerStorage(db: Db, store: ObjectStore | null, assets: string) {
     const row = await readInstallation(db);
     if (!row || !compatible(row))

@@ -361,6 +361,7 @@ async function processImageTileJob(
             settings,
             signal,
             onPreview: async (preview) => {
+                await verifyWorkerStorage(db, store, ASSET_DIR);
                 if (!store) await publishPreview(preview, previewFilename);
                 await publishAsset(previewFilename, preview, signal);
                 const blurhash = await computeBlurhash(preview);
@@ -373,6 +374,7 @@ async function processImageTileJob(
             }
         });
         if (store) {
+            await verifyWorkerStorage(db, store, ASSET_DIR);
             await publishTiles(store, manifest.output, payload.sourceId, signal);
             const root = await store.read(
                 tileKey({ sourceId: payload.sourceId, z: 0, x: 0, y: 0 }),

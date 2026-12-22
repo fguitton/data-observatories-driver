@@ -59,12 +59,13 @@ export const $storageReport = createServerFn({ method: 'GET' })
 
 export const $verifyStorage = createServerFn({ method: 'POST' })
     .middleware([requirePermission('processing.manage')])
-    .handler(async ({ context }) => {
+    .validator(z.object({ thorough: z.boolean() }))
+    .handler(async ({ context, data }) => {
         const { beginStorageScan } = await import('./storageIntegrity');
         const { objectStore } = await import('../lib/assetStorage');
         const store = objectStore();
         if (!store) throw Error('Shared storage is not configured.');
-        const scan = await beginStorageScan(db, store);
+        const scan = await beginStorageScan(db, store, data.thorough);
         if (!scan) return false;
         await logAudit({
             action: 'MEDIA_STORAGE_VERIFY',

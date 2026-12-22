@@ -1,6 +1,8 @@
 import { link, readdir, stat, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { verifyGatewayStorage } from '~/lib/gatewayStorage';
+
 import { objectStore, assetKey, videoKey } from '../assetStorage';
 import { ASSET_DIR } from '../serverVariables';
 import { heartbeatJob } from './repo';
@@ -23,6 +25,7 @@ export async function stageSource(name: string, local: string, dir: string, vide
 // A worker writes into its own scratch directory. Publishing an immutable
 // completed file is atomic and safe to repeat after losing a lease.
 export async function publishMedia(job: JobDocument, dir: string) {
+    await verifyGatewayStorage(true);
     if (!(await heartbeatJob(job._id, job.leaseOwner!))) throw Error('Media job lease lost');
     for (const name of await readdir(dir)) {
         if (name === 'input') continue;

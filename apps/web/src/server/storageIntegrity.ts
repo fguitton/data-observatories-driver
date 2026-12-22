@@ -8,12 +8,18 @@ import {
     storageMarkerKey,
     type StorageScan
 } from '@repo/db/installation';
-import { projectLibraryCollections, operationsCollections } from '@repo/db/project-library';
+import {
+    projectLibraryCollections,
+    operationsCollections,
+    workspaceCollections
+} from '@repo/db/project-library';
 import { ImageDeepZoomAsset } from '@repo/db/schema';
 import type { Db, ObjectId } from 'mongodb';
 
 import { assetKey, videoKey, tileKey, type ObjectStore } from '../lib/assetStorage';
 import { identity, mismatch } from '../lib/libraryIdentity';
+import type { WorkspaceDocuments } from './collections';
+import { mediaIndexKey, verifyIndexedMedia } from './mediaManifest';
 import { pyramidCoverage } from './tileRetention';
 
 // The coordinator commits the random token before writes. Only a first adoption may create
@@ -193,7 +199,8 @@ type Progress = Pick<StorageScan, 'checked' | 'issues' | 'examples'>;
 export async function scanMedia(
     db: Db,
     store: InventorySource,
-    progress: (value: Progress) => Promise<void>
+    progress: (value: Progress) => Promise<void>,
+    thorough = false
 ) {
     const result: Progress = { checked: 0, issues: 0, examples: [] };
     let lastUpdate = Date.now();
@@ -258,6 +265,31 @@ export async function scanMedia(
         last = asset._id;
         if (store.local) await store.prepare?.(asset);
         await inventoryAsset(asset, store, check, pending, referenced);
+        if (asset.mediaIndex) {
+            result.checked++;
+            try {
+                const key = mediaIndexKey(asset);
+                if (store.local) {
+                    const row = await workspaceCollections<WorkspaceDocuments>(db).objects.findOne(
+                        { _id: key },
+                        { projection: { _id: 1 } }
+                    );
+                    if (!row) issue(key);
+                } else if (!thorough) {
+                    if (!(await store.size(key))) issue(key);
+                } else {
+                    const bytes = Buffer.from(await (await store.read(key)).arrayBuffer());
+                    await verifyIndexedMedia(
+                        asset,
+                        bytes,
+                        async (name) => (await store.read(name)).body!,
+                        flush
+                    );
+                }
+            } catch {
+                issue('Media index or content: ' + asset.url);
+            }
+        }
         await flush();
     }
     await flush();
@@ -284,6 +316,7 @@ export async function storageReport(db: Db, store: ObjectStore | null) {
         verified,
         scan: current
             ? {
+                  thorough: !!current.thorough,
                   status: interrupted ? ('interrupted' as const) : current.status,
                   at: current.updatedAt.getTime(),
                   checked: current.checked,
@@ -294,7 +327,7 @@ export async function storageReport(db: Db, store: ObjectStore | null) {
     };
 }
 
-export async function beginStorageScan(db: Db, store: ObjectStore) {
+export async function beginStorageScan(db: Db, store: ObjectStore, thorough = false) {
     await checkStorageIdentity(db, store, 'verify');
     const state = installation(db);
     const id = crypto.randomUUID();
@@ -308,6 +341,7 @@ export async function beginStorageScan(db: Db, store: ObjectStore) {
             {
                 $set: {
                     storageScan: {
+                        thorough,
                         id,
                         status: 'running',
                         checked: 0,
@@ -347,7 +381,7 @@ export async function beginStorageScan(db: Db, store: ObjectStore) {
     };
     // A gateway exit leaves a short, fenced claim. An operator can restart the check on any peer.
     return {
-        done: scanMedia(db, store, (v) => save('running', v))
+        done: scanMedia(db, store, (v) => save('running', v), thorough)
             .then(async (result) => {
                 await checkStorageIdentity(db, store, 'verify');
                 await save('complete', result);

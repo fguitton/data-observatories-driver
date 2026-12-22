@@ -9,6 +9,7 @@ import handler, { createServerEntry } from '@tanstack/react-start/server-entry';
 import { MongoClient } from 'mongodb';
 
 import { objectStore } from '~/lib/assetStorage';
+import { verifyGatewayStorage } from '~/lib/gatewayStorage';
 import { startMediaWorker } from '~/lib/jobs/mediaWorker';
 import { UPLOAD_DIR, TMP_DIR, ASSET_DIR } from '~/lib/serverVariables';
 import { getBootstrapStatus } from '~/server/bootstrap';
@@ -268,9 +269,17 @@ export default createServerEntry({
         try {
             await runStartupChecksOnce();
             if (new URL(request.url).pathname === '/api/ready') {
-                const status = bootIssues.length
+                let status: string = bootIssues.length
                     ? 'startup'
                     : (getCluster()?.readiness() ?? 'discovery');
+                if (
+                    status === 'ready' &&
+                    !(await verifyGatewayStorage().then(
+                        () => true,
+                        () => false
+                    ))
+                )
+                    status = 'storage';
                 return Response.json(
                     { status },
                     {

@@ -16,7 +16,7 @@ import sharp from 'sharp';
 
 import { backup, restore } from '../../tools/storage-archive';
 import { createObjectStore } from '../lib/assetStorage';
-import { verifyWorkerStorage } from '../lib/libraryIdentity';
+import { storageGuard, verifyWorkerStorage } from '../lib/libraryIdentity';
 import { beginStorageScan, storageReport } from './storageIntegrity';
 import { upgradeRuntime } from './workspace/upgradeRuntime';
 
@@ -308,6 +308,71 @@ test.skipIf(!uri)(
             });
             await assert.rejects(start(), /another storage pool/);
             await jobs.deleteOne({ _id: foreign.insertedId });
+            {
+                const { indexUpload } = await import('./workspace/library');
+                const { assetReader } = await import('../lib/assetStorage');
+                const _id = new ObjectId(),
+                    projectId = new ObjectId();
+                const row = {
+                    _id,
+                    projectId,
+                    id: String(_id),
+                    name: 'Picture',
+                    createdBy: 'fixture',
+                    createdAt: Date.now(),
+                    url: 'indexed.png',
+                    size: original.length,
+                    mimeType: 'image/png',
+                    _version: 2
+                };
+                await writeFile(join(dir, row.url), original);
+                const snap = await indexUpload(
+                    { ...row, projectId: String(projectId) },
+                    assetReader(dir, null)
+                );
+                const bytes = Buffer.from(JSON.stringify(snap));
+                const hash = (data: Buffer | string) =>
+                    createHash('sha256').update(data).digest('hex');
+                const index = hash(bytes);
+                const address = '/test/workspaces/' + projectId + '/objects/' + index;
+                await assets.insertOne({ ...row, mediaIndex: { version: snap.version, index } });
+                const image = '/test/assets/indexed.png';
+                objects.set(image, original);
+                expect((await scanMedia(db, shared, async () => {})).issues).toBe(1);
+                objects.set(address, bytes);
+                expect((await scanMedia(db, shared, async () => {}, true)).examples).toEqual([]);
+                const damaged = Buffer.from(original);
+                damaged[50] = damaged[50]! ^ 1;
+                objects.set(image, damaged);
+                expect((await scanMedia(db, shared, async () => {})).issues).toBe(0);
+                expect((await scanMedia(db, shared, async () => {}, true)).issues).toBe(1);
+                await assert.rejects(
+                    backup(db, runtime.settings, join(root, 'same-length')),
+                    /Indexed media content mismatch/
+                );
+                objects.set(image, original);
+                const path = join(root, 'indexed');
+                await backup(db, runtime.settings, path);
+                const manifestPath = join(path, 'manifest.json');
+                const manifest = JSON.parse(await Bun.file(manifestPath).text());
+                const pos = manifest.entries.findIndex(
+                    (e: { name: string }) => e.name === 'assets/indexed.png'
+                );
+                await writeFile(join(path, pos + '.bin'), damaged);
+                manifest.entries[pos].hash = hash(damaged);
+                const raw = JSON.stringify(manifest);
+                await writeFile(manifestPath, raw);
+                const empty = client.db('damaged_' + new ObjectId());
+                await assert.rejects(
+                    restore(empty, other.settings, path, hash(raw)),
+                    /Indexed media content mismatch/
+                );
+                expect(await empty.listCollections().toArray()).toHaveLength(0);
+                expect([...objects.keys()].some((key) => key.startsWith('/restored/'))).toBeFalse();
+                await assets.deleteOne({ _id });
+                objects.delete(address);
+                objects.delete(image);
+            }
             const panel = () => storageReport(db, shared);
             const scan = async () => {
                 const result = await beginStorageScan(db, shared);
@@ -336,10 +401,23 @@ test.skipIf(!uri)(
             );
             expect((await panel())?.scan?.status).toBe('interrupted');
             expect((await scan())?.scan?.issues).toBe(0);
-            await verifyWorkerStorage(db, shared, dir);
+            let calls = 0,
+                now = 0;
+            const check = storageGuard(
+                () => {
+                    calls++;
+                    return verifyWorkerStorage(db, shared, dir);
+                },
+                () => now
+            );
+            await Promise.all([check(), check(), check()]);
+            expect(calls).toBe(1);
             objects.set(marker, Buffer.from(crypto.randomUUID()));
             await assert.rejects(planUpgrade(db, undefined, runtime), /library identity/);
-            await assert.rejects(verifyWorkerStorage(db, shared, dir), /library identity/);
+            await check();
+            await assert.rejects(check(true), /library identity/);
+            await assert.rejects(check(), /library identity/);
+            expect(calls).toBe(2);
             await assert.rejects(start(), /library identity/);
             expect((await panel())?.verified).toBe(false);
             await assert.rejects(
@@ -347,6 +425,9 @@ test.skipIf(!uri)(
                 /identity mismatch/
             );
             objects.set(marker, savedIdentity);
+            now = 2001;
+            await check();
+            expect(calls).toBe(3);
             expect(await Bun.file(join(dir, 'photo.png')).arrayBuffer()).toEqual(
                 Uint8Array.from(original).buffer
             );

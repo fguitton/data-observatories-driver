@@ -6,6 +6,7 @@ export const installationVersion = 7;
 export type Phase = 'checking' | 'applying' | 'verifying' | 'ready' | 'blocked';
 export const storageMarkerKey = 'vizzy/library-identity';
 export interface StorageScan {
+    thorough?: boolean;
     id: string;
     status: 'running' | 'complete' | 'interrupted';
     updatedAt: Date;

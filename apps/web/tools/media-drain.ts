@@ -27,6 +27,7 @@ const job = await enqueueJob({
         pooled: true
     }
 });
+await (await import('./worker-installation')).installWorkerFixture(db);
 const stop = await startMediaWorker();
 assert(stop);
 try {

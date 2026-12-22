@@ -44,7 +44,7 @@ function StorageHealth({ manage, account }: { manage: boolean; account?: string 
         refetchInterval: (query) => (query.state.data?.scan?.status === 'running' ? 5000 : 30000)
     });
     const verify = useMutation({
-        mutationFn: () => $verifyStorage(),
+        mutationFn: (thorough: boolean) => $verifyStorage({ data: { thorough } }),
         onSuccess: () => void report.refetch()
     });
     const info = report.data;
@@ -56,13 +56,22 @@ function StorageHealth({ manage, account }: { manage: boolean; account?: string 
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-body font-semibold">Shared media storage</h2>
                 {manage && (
-                    <Button
-                        variant="outline"
-                        disabled={running || verify.isPending || !info?.verified}
-                        onClick={() => verify.mutate()}
-                    >
-                        {running ? 'Checking files…' : 'Check library files'}
-                    </Button>
+                    <div className="flex flex-wrap gap-2">
+                        <Button
+                            variant="outline"
+                            disabled={running || verify.isPending || !info?.verified}
+                            onClick={() => verify.mutate(false)}
+                        >
+                            Check library files
+                        </Button>
+                        <Button
+                            variant="outline"
+                            disabled={running || verify.isPending || !info?.verified}
+                            onClick={() => verify.mutate(true)}
+                        >
+                            Verify indexed content
+                        </Button>
+                    </div>
                 )}
             </div>
             <div aria-live="polite">
@@ -86,7 +95,8 @@ function StorageHealth({ manage, account }: { manage: boolean; account?: string 
                 {scan && (
                     <p className={scan.issues ? 'text-err' : 'text-text-3'}>
                         {scan.checked.toLocaleString()} files checked ·{' '}
-                        {scan.issues.toLocaleString()} missing or with an unexpected size
+                        {scan.issues.toLocaleString()} missing or inconsistent
+                        {scan.thorough && ' · Includes content verification'}
                     </p>
                 )}
                 {verify.isError && (
@@ -105,7 +115,9 @@ function StorageHealth({ manage, account }: { manage: boolean; account?: string 
             ) : null}
             <p className="text-text-3">
                 Checks media, previews and image tiles in the background. This can take time on
-                large libraries. Files stay unchanged.
+                large libraries. Verifying indexed content also reads every indexed original, poster
+                and variant to compare it with the version used by presentations. Files stay
+                unchanged.
             </p>
         </section>
     );

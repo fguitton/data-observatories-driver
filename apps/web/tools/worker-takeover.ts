@@ -35,6 +35,7 @@ const { projectLibraryCollections } = await import('@repo/db/project-library');
 const { assets, imageText } = projectLibraryCollections(db);
 const { ASSET_DIR } = await import('../src/lib/serverVariables');
 const { startMediaWorker } = await import('../src/lib/jobs/mediaWorker');
+await (await import('./worker-installation')).installWorkerFixture(db);
 const pool = await mediaPool();
 const tile = new ObjectId(),
     image = new ObjectId(),

@@ -23,6 +23,7 @@ import {
     verifyDestination
 } from '../../../packages/db/src/storageDestination';
 import { videoKey, assetKey, tileKey, createObjectStore } from '../src/lib/assetStorage';
+import { verifyIndexedMedia } from '../src/server/mediaManifest';
 import { inventoryAsset, validMediaLength, webpHeaderWidth } from '../src/server/storageIntegrity';
 import { decodePackIndex } from '../src/server/workspace/packIndex';
 import { releaseObjects } from '../src/server/workspace/releaseObjects';
@@ -320,7 +321,12 @@ async function coverage(dir: string, entries: Entry[], expected?: string, versio
                         pending,
                         referenced
                     );
-                    if (doc.mediaIndex?.index) object(String(doc.projectId), doc.mediaIndex.index);
+                    if (doc.mediaIndex)
+                        await verifyIndexedMedia(
+                            doc as AssetDocument,
+                            await readFile(object(String(doc.projectId), doc.mediaIndex.index)),
+                            async (key) => Bun.file(requireKey(key)).stream()
+                        );
                     break;
                 }
                 case 'workspaceHeads': {

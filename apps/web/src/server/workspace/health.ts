@@ -1,10 +1,9 @@
 import { signInHealth } from '@repo/auth/dispatch';
-import { db } from '@repo/db';
 
 import { dbCol } from '~/server/collections';
 
-import { verifyDestination } from '../../../../../packages/db/src/storageDestination';
 import { objectStore } from '../../lib/assetStorage';
+import { verifyGatewayStorage } from '../../lib/gatewayStorage';
 import { compile } from './build';
 import { engineStatus, executionMode, runtimeSlots } from './isolate';
 
@@ -39,9 +38,9 @@ async function stoppedPrograms() {
 async function storageIssue(): Promise<string | undefined> {
     const store = objectStore();
     try {
-        await verifyDestination(db, store?.namespace, false);
+        await verifyGatewayStorage();
     } catch {
-        return 'Cannot confirm the storage destination. Check the installation record and gateway configuration.';
+        return 'Cannot confirm the library identity or storage destination. Check the installation record and gateway configuration.';
     }
     try {
         await store?.checkAccess(false);
