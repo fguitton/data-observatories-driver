@@ -15,7 +15,6 @@ import {
 } from 'react';
 import {
     Stage,
-    FastLayer,
     Image as KonvaImage,
     Layer as KonvaLayer,
     Transformer,
@@ -2519,14 +2518,14 @@ export function EditorSlate() {
                                 listening={false}
                                 style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
                             >
-                                <FastLayer listening={false}>
+                                <KonvaLayer listening={false}>
                                     <BuiltInStill
                                         clock={engine}
                                         background={builtIn}
                                         previewScale={stageScaleFactor}
                                         layout={stageLayout}
                                     />
-                                </FastLayer>
+                                </KonvaLayer>
                             </Stage>
                         )}
                         {/* Large invisible map previews must not expand the slate's scroll area. */}
@@ -2575,7 +2574,7 @@ export function EditorSlate() {
                                 ...(placing ? { cursor: 'crosshair' } : {})
                             }}
                         >
-                            <FastLayer listening={false}>
+                            <KonvaLayer listening={false}>
                                 {getStageSurface(stageLayout, { screens: !builtIn })}
                                 {backgroundImage ? (
                                     <KonvaImage
@@ -2585,7 +2584,7 @@ export function EditorSlate() {
                                         listening={false}
                                     />
                                 ) : null}
-                            </FastLayer>
+                            </KonvaLayer>
                             {/* A project viewer's slide takes no selection, drag or text editing. */}
                             <KonvaLayer listening={!readOnly}>
                                 {/* oxlint-disable-next-line react-hooks-js/refs */}
