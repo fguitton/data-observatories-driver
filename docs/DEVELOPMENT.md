@@ -33,7 +33,7 @@ The local Studio launcher builds the [capture renderer](./CAPTURE.md) before sta
 
 ### Other devices on your network
 
-Run `bun run dev:lan` instead of `dev:local` to reach Studio from phones, tablets and other computers. Studio then listens on every interface and prints its network addresses. Walls and controllers create device keys, which browsers allow only over HTTPS, so pair them with `bun run dev:lan:https`. It needs `openssl` and makes a self-signed certificate under `.vizzy-dev/lan`; accept it once on each device. Use a trusted network only: anyone who can reach the address can reach Studio. The /dev dashboard stays loopback-only.
+Run `bun run dev:lan` instead of `dev:local` to reach Studio from phones, tablets and other computers. Studio then serves HTTPS on every interface and prints its network addresses. Browsers create device keys only over HTTPS, and sign-in must not cross the network in clear, so Studio refuses any address beyond this machine without HTTPS. The script needs `openssl` and makes a self-signed certificate under `.vizzy-dev/lan`; accept it once on each device. Use a trusted network only: anyone who can reach the address can reach Studio. The /dev dashboard stays loopback-only.
 
 ### Seeded development sandbox
 
@@ -128,7 +128,7 @@ Change `elements/Welcome.tsx`, commit and push. In Studio place the element on a
 
 ## Local programmable previews
 
-The managed loopback development server runs Studio and the media worker on your host. Docker or Podman runs the data services and isolated Linux guests for compilation, functions and backends. Use Docker Desktop in Linux container mode on Windows or macOS, Docker Engine on Linux, or Podman. Run `bun run dev:setup` to fetch the guest image after upgrading an existing checkout. This preserves projects and settings. Start with `bun run dev:local`. The host account needs access to the engine's CLI. Expose the development server only with `dev:lan` or `dev:lan:https` on a trusted network. Do not mount the engine socket into a guest.
+The managed loopback development server runs Studio and the media worker on your host. Docker or Podman runs the data services and isolated Linux guests for compilation, functions and backends. Use Docker Desktop in Linux container mode on Windows or macOS, Docker Engine on Linux, or Podman. Run `bun run dev:setup` to fetch the guest image after upgrading an existing checkout. This preserves projects and settings. Start with `bun run dev:local`. The host account needs access to the engine's CLI. Expose the development server only with `dev:lan` on a trusted network. Do not mount the engine socket into a guest.
 
 **Admin → Overview** checks the compiler on the responding gateway. A failed check affects new programmable builds. Check Docker, the guest image and available capacity before retrying. A configured supervisor takes precedence. Production does not use the development Docker launcher.
 
