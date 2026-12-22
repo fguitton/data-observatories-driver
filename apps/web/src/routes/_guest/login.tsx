@@ -15,7 +15,7 @@ import { useCallback, useState, useRef, useEffect } from 'react';
 import { CodeInput, GuestHead, GuestStep } from '~/components/GuestHead';
 import { KeyboardToggle } from '~/components/KioskTools';
 import { authFailureMessage, type AuthFailure } from '~/lib/authMessages';
-import { returnTo } from '~/lib/returnTo';
+import { returnTo, signInLanding } from '~/lib/returnTo';
 import { z } from '~/lib/zod';
 import { $bootstrapStatus } from '~/server/bootstrap.fns';
 
@@ -252,9 +252,10 @@ function OtpView({ email, onBack }: { email: string; onBack: () => void }) {
         onSuccess: async () => {
             setSignedIn(true);
             await queryClient.invalidateQueries(authQueryOptions());
+            const landing = signInLanding(await queryClient.query(authQueryOptions()));
             // A full load, so the page's socket handshakes with the new session.
-            if (back) window.location.assign(returnTo(back));
-            else await navigate({ to: '/quarry' });
+            if (back) window.location.assign(returnTo(back, landing));
+            else await navigate({ to: landing });
         }
     });
 
