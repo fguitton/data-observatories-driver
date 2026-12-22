@@ -7,19 +7,14 @@ services:
             - '127.0.0.1:37018:27017'
         volumes:
             - mongodb:/data/db
+            - type: bind
+              source: ./tooling/development/mongo-ready.js
+              target: /etc/vizzy/mongo-ready.js
+              read_only: true
+              bind:
+                  create_host_path: false
         healthcheck:
-            test:
-                - CMD
-                - mongosh
-                - --quiet
-                - --eval
-                - |
-                    const hello = db.hello()
-                    if (!hello.setName && !hello.isWritablePrimary) {
-                      try { rs.initiate({_id: "rs0", members: [{_id: 0, host: "localhost:27017"}]}) }
-                      catch (e) { if (e.codeName !== "AlreadyInitialized") throw e }
-                    }
-                    quit(db.hello().isWritablePrimary ? 0 : 1)
+            test: ['CMD', 'mongosh', '--quiet', '/etc/vizzy/mongo-ready.js']
             interval: 4s
             timeout: 8s
             retries: 30
