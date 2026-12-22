@@ -917,6 +917,7 @@ function CodeWorkspace({
                             people={people}
                             blocked={blocked}
                             create={create}
+                            dragProject={embedded ? projectId : undefined}
                         />
                         <div className="flex shrink-0 flex-col items-start gap-1 border-t border-line p-2">
                             <Button variant="ghost" size="sm" onClick={() => setPanel('assets')}>
