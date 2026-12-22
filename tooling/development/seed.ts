@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 import { MongoClient, ObjectId, type Db, type ClientSession } from 'mongodb';
 
@@ -9,11 +10,15 @@ import { assetKey, createObjectStore, type ObjectStore } from '../../apps/web/sr
 import { inputCatalog, bindingDigest, inputKey } from '../../apps/web/src/lib/workspaceInputs';
 import { commitFiles, gitHttp } from '../../apps/web/src/server/workspace/git';
 import { repository, type WorkspaceDB } from '../../apps/web/src/server/workspace/store';
+import { upgradeRuntime } from '../../apps/web/src/server/workspace/upgradeRuntime';
+import { releaseSequenceKey } from '../../packages/db/src/collections/commits.collection';
 import {
     developmentCollections,
     developmentWorkspace
 } from '../../packages/db/src/collections/development.collection';
+import { coordinateUpgrade } from '../../packages/db/src/collections/installationUpgrade';
 import { encryptValue } from '../../packages/db/src/configEnvelope';
+import { requireInstallation } from '../../packages/db/src/installation';
 import { ALLOWED_DOMAINS_KEY, emailDomain } from '../../packages/db/src/signIn';
 import {
     createMainStage,
@@ -283,24 +288,27 @@ export async function seed(
 ) {
     if (!/^vizzy_dev(?:_test_[a-f0-9]+)?$/.test(db.databaseName))
         throw Error('Local development database only');
+    // Studio's first start pins the storage destination. Records seeded before it would look
+    // like media to import from an older installation.
+    await requireInstallation(db);
     const records = developmentCollections(db);
     const counters = { users: 0, walls: 0, projects: 0, workspaces: 0 };
     await client.withSession((session) =>
         session.withTransaction(async () => {
             const fresh = await firstRun(db, secret, session);
-            // The demo accounts' domain signs in by itself (decision 111); an administrator's
-            // later change to the list is kept.
+            // The demo accounts' domain signs in by itself (decision 111). The first seed replaces
+            // the installation's empty list; an administrator's later change to it is kept.
+            const domains = {
+                value: [emailDomain(admin)],
+                encrypted: false,
+                updatedAt: iso,
+                updatedBy: 'dev:seed'
+            };
             await records.config.updateOne(
                 { key: ALLOWED_DOMAINS_KEY },
-                {
-                    $setOnInsert: {
-                        value: [emailDomain(admin)],
-                        encrypted: false,
-                        version: 1,
-                        updatedAt: iso,
-                        updatedBy: 'dev:seed'
-                    }
-                },
+                fresh
+                    ? { $set: domains, $inc: { version: 1 } }
+                    : { $setOnInsert: { ...domains, version: 1 } },
                 { upsert: true, session }
             );
             counters.users = 0;
@@ -447,8 +455,14 @@ export async function seed(
                             parentId: null,
                             message: 'Published example',
                             isMutableHead: false,
-                            versionId: versionId.toHexString()
+                            versionId: versionId.toHexString(),
+                            // Release 1 of its main format, as Publish numbers it.
+                            releaseNumber: 1
                         },
+                        { session }
+                    );
+                    await records.releaseSequences.insertOne(
+                        { _id: releaseSequenceKey(String(projectId), 'main'), last: 1, ...marker },
                         { session }
                     );
                     await records.versionSequences.insertOne(
@@ -617,6 +631,10 @@ if (import.meta.main) {
             : null;
     const { client, store, secret } = local();
     try {
+        // The same installation step as Studio's start, with its resolved settings.
+        const gateway = parse(readFileSync('apps/web/.env', 'utf8'));
+        gateway.APP_DATA_DIR = resolve('apps/web', gateway.APP_DATA_DIR);
+        await coordinateUpgrade(client.db(), upgradeRuntime(gateway));
         console.log('Added', await seed(client, client.db(), store, secret, key));
         if (inputs) {
             const project = id('project/' + key);

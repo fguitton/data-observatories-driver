@@ -13,6 +13,9 @@ export function developmentCollections(db: Db) {
         versionSequences: db.collection<{ _id: string; last: number; devSeed?: number }>(
             'versionSequences'
         ),
+        releaseSequences: db.collection<{ _id: string; last: number; devSeed?: number }>(
+            'releaseSequences'
+        ),
         walls: db.collection('walls'),
         devices: db.collection('devices'),
         assets: db.collection('assets'),
