@@ -43,6 +43,23 @@ export interface TakeoverRequest {
 export class WallsCollection extends BaseCollection<WallDocument> {
     readonly collectionName = 'walls';
     readonly currentVersion = 2;
+    /** Avoid replacing another operator's check or applying a stale stop to a new run. */
+    async changeTimingProbe(
+        id: string,
+        launchId: string | null,
+        previousUntil: number | null,
+        timingProbe: WallDocument['timingProbe']
+    ) {
+        const result = await this.raw.updateOne(
+            {
+                ...(await this.currentId(id)),
+                launchId,
+                'timingProbe.until': previousUntil
+            },
+            { $set: { timingProbe, updatedAt: Date.now() } }
+        );
+        return result.matchedCount === 1;
+    }
     protected override get supportedSchema() {
         return { $and: [...super.supportedSchema.$and, supportedRoom] };
     }

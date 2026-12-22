@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+
 import {
     actorStorageState,
     readHarnessManifest,
@@ -163,6 +165,9 @@ test('live code survives a bad edit and follows two gateways without publishing'
         await admin.goto('/admin/walls/' + wall);
         const startTiming = admin.getByRole('button', { name: 'Collect timing for 5 minutes' });
         const stopTiming = admin.getByRole('button', { name: 'Stop timing' });
+        const saveTiming = admin.getByRole('checkbox', { name: /Save session for export/ });
+        await expect(saveTiming).not.toBeChecked();
+        await saveTiming.check();
         await startTiming.click();
         await expect(admin.getByText(/^2 of \d+ screens reporting$/)).toBeVisible({
             timeout: 18000
@@ -171,6 +176,16 @@ test('live code survives a bad edit and follows two gateways without publishing'
             await expect(screen.getByText(/shadow moves/)).toHaveCount(0);
         await stopTiming.click();
         await expect(admin.getByRole('table', { name: 'Screen timing' })).toHaveCount(0);
+        await admin.reload();
+        await expect(saveTiming).not.toBeChecked();
+        const downloadTiming = admin.getByRole('button', { name: 'Download timing JSON' });
+        await expect(downloadTiming).toBeEnabled({ timeout: 15000 });
+        const [file] = await Promise.all([admin.waitForEvent('download'), downloadTiming.click()]);
+        const recording = JSON.parse(await readFile(await file.path(), 'utf8'));
+        expect(recording.format).toBe('vizzy-wall-timing');
+        expect(recording.reportingPositions).toBe(2);
+        expect(recording.overlay).toBe(false);
+        await file.delete();
         await admin.getByLabel('Also show timing on the wall').check();
         await startTiming.click();
         await expect(stopTiming).toBeVisible();

@@ -285,7 +285,7 @@ export interface WallDocument {
     presenceUnknownSince?: number | null;
     layoutTemplate?: (StageLayout & { configuredAt: number; configuredBy: string }) | null;
     allowLivePreview?: boolean;
-    timingProbe?: { launch: string; until: number; overlay?: boolean } | null;
+    timingProbe?: { launch: string; until: number; overlay?: boolean; recordingId?: string } | null;
     site?: string | null;
     notes?: string | null;
     createdAt: number;

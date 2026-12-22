@@ -65,7 +65,7 @@ import { handleEditorScopeVacated, recomputePeerAuthContexts } from '~/server/bu
 import { relayScope } from '~/server/bus/bus.relay';
 import { decideTakeover, withdrawRequesterBindOverrides } from '~/server/bus/bus.takeover';
 import { getCluster } from '~/server/cluster/access';
-import { dbCol } from '~/server/collections';
+import { dbCol, timingArchive } from '~/server/collections';
 import { markDeviceDisconnectedById } from '~/server/devices';
 import { canvasFor, storeLayer } from '~/server/yjs/canvasBridge';
 
@@ -86,7 +86,14 @@ const OP = {
 
 const probes = new Map<
     string,
-    { readAt: number; until: number; verifiedAt: number; launch: string; overlay: boolean }
+    {
+        readAt: number;
+        until: number;
+        verifiedAt: number;
+        launch: string;
+        overlay: boolean;
+        recordingId?: string;
+    }
 >();
 function probing(wallId: string) {
     const now = Date.now();
@@ -95,6 +102,7 @@ function probing(wallId: string) {
         const next = {
             readAt: now,
             overlay: state?.overlay ?? false,
+            recordingId: state?.recordingId,
             launch: state?.launch ?? '',
             until: state?.until ?? 0,
             verifiedAt: state?.verifiedAt ?? 0
@@ -108,6 +116,7 @@ function probing(wallId: string) {
                 next.overlay = wall?.timingProbe?.overlay === true;
                 next.launch = wall?.launchId ?? '';
                 next.until = probeActive(wall, Date.now()) ? wall!.timingProbe!.until : 0;
+                next.recordingId = next.until ? wall?.timingProbe?.recordingId : undefined;
             })
             .catch(() => {
                 next.until = 0;
@@ -226,7 +235,17 @@ function handleBinary(peer: import('crossws').Peer, rawData: ArrayBuffer) {
         const probe = probing(senderEntry.meta.wallId);
         if (!probe) return;
         const sample = readTiming(view, probe.until, Date.now(), senderEntry.timing);
-        if (sample) senderEntry.timing = sample;
+        if (sample) {
+            senderEntry.timing = sample;
+            if (probe.recordingId)
+                timingArchive.capture(
+                    probe.recordingId,
+                    senderEntry,
+                    senderEntry.meta.col,
+                    senderEntry.meta.row,
+                    sample
+                );
+        }
         return;
     }
     if (opcode === OP.CLOCK_PING) {

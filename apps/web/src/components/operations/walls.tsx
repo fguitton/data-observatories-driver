@@ -30,7 +30,9 @@ import { Field } from '@repo/ui/components/field';
 import { Input } from '@repo/ui/components/input';
 import { Status } from '@repo/ui/components/status';
 import { Switch } from '@repo/ui/components/switch';
-import type { WallGeometry } from '@repo/ui/components/wall-glyph';
+
+import { DEFAULT_SCREEN } from '~/lib/wallGeometry';
+export { wallGeometry } from '~/lib/wallGeometry';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useHydrated, useNavigate } from '@tanstack/react-router';
 import { useId, useState } from 'react';
@@ -56,15 +58,6 @@ export type WallSummary = {
     layoutTemplate?: Layout | null;
     observedLayout?: { columns: number; rows: number; connectedNodes: number } | null;
 };
-
-const DEFAULT_SCREEN = { screenWidth: 1920, screenHeight: 1080 };
-
-/** The wall's drawn shape: its layout template, else the grid its screens report. */
-export function wallGeometry(wall: WallSummary): WallGeometry | null {
-    if (wall.layoutTemplate) return wall.layoutTemplate;
-    if (wall.observedLayout) return { ...wall.observedLayout, ...DEFAULT_SCREEN };
-    return null;
-}
 
 export function wallName(wall: { name?: string | null; wallId: string }) {
     return wall.name || wall.wallId;

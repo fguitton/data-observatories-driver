@@ -228,6 +228,10 @@ SERVER_DATABASE_URL=... node apps/web/.output/number-releases.mjs --apply
 
 **Image rollback leaves the database, media and installed agent unchanged.** Never run two copies of the same scheduled feed against independent restored databases.
 
+## Record playback timing
+
+Timing is off by default. To collect a file for analysis, open a running display under **Operations → Walls** as an administrator. Check **Save session for export** and choose **Collect timing for 5 minutes**. The audience sees no overlay unless you request one separately. Return to **Saved timing sessions** after the run and choose **Download timing JSON** within 24 hours. See the [timing and export guide](PLAYBACK_TIMING.md#export-a-recording) for coverage and retention.
+
 ## Presentation previews
 
 Open **Capacity → Presentation previews** for worker availability, outstanding renders and failures. **Retry** requeues a failed slide. **Refresh published previews** updates a selected project's current releases with the latest permitted data and retains the previous picture until replacement. Neither action changes the wall or overwrites saved history. Both require processing.manage. See [worker deployment and recovery](./CAPTURE.md).

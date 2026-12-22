@@ -17,6 +17,8 @@ import { z } from '~/lib/zod';
 import {
     adminCreateWall,
     setTimingProbe,
+    savedTiming,
+    timingDownload,
     adminWallTiming,
     identifyScreens,
     markScreenReported,
@@ -480,11 +482,44 @@ export const $adminWallTiming = createServerFn({ method: 'GET' })
 export const $adminTimingProbe = createServerFn({ method: 'POST' })
     .middleware([requirePermission('walls.manage')])
     .validator(
-        z.object({ wallId: z.string(), enabled: z.boolean(), overlay: z.boolean().optional() })
+        z.object({
+            wallId: z.string(),
+            enabled: z.boolean(),
+            overlay: z.boolean().optional(),
+            save: z.boolean().optional(),
+            expectedUntil: z.number().int().optional()
+        })
     )
-    .handler(({ data, context }) =>
-        setTimingProbe(data.wallId, data.enabled, context.user.email, data.overlay)
-    );
+    .handler(({ data, context }) => {
+        if (data.save && context.user.role !== 'admin')
+            throw Error('Only administrators can record timing sessions.');
+        return setTimingProbe(
+            data.wallId,
+            data.enabled,
+            context.user.email,
+            data.overlay,
+            data.save,
+            data.expectedUntil
+        );
+    });
+
+export const $savedTiming = createServerFn({ method: 'GET' })
+    .middleware([adminMiddleware])
+    .validator(z.object({ wallId: z.string() }))
+    .handler(({ data }) => savedTiming(data.wallId));
+export const $timingDownload = createServerFn({ method: 'POST' })
+    .middleware([adminMiddleware])
+    .validator(
+        z.object({
+            wallId: z.string(),
+            id: z.uuid(),
+            after: z
+                .string()
+                .regex(/^[0-9a-f]{24}$/)
+                .optional()
+        })
+    )
+    .handler(({ data }) => timingDownload(data.wallId, data.id, data.after));
 
 export const $adminIdentifyScreens = createServerFn({ method: 'POST' })
     .middleware([requirePermission('walls.manage')])

@@ -36,6 +36,7 @@ import {
     type Position,
     type Reload
 } from '~/components/operations/screens';
+import { TimingDownloads } from '~/components/operations/TimingDownloads';
 import {
     ShowingError,
     WallMenu,
@@ -45,6 +46,7 @@ import {
     wallName
 } from '~/components/operations/walls';
 import { WallTiming } from '~/components/operations/WallTiming';
+import { isAdmin } from '~/lib/authz';
 import {
     $adminReloadScreens,
     $adminTimingProbe,
@@ -213,7 +215,7 @@ function WallPage() {
                         busy={reloading.isPending}
                     />
                     <WallFacts wall={wall} />
-                    <Diagnostics wall={wall} />
+                    <Diagnostics key={wall.wallId} wall={wall} admin={isAdmin(user?.role)} />
                 </div>
                 <div className="flex min-w-0 flex-col gap-8">
                     {selected && geometry ? (
@@ -613,7 +615,8 @@ function WallFacts({ wall }: { wall: WallDetail }) {
 }
 
 /** Collect quietly unless the operator explicitly requests the room overlay. */
-function Diagnostics({ wall }: { wall: WallDetail }) {
+function Diagnostics({ wall, admin }: { wall: WallDetail; admin: boolean }) {
+    const [save, setSave] = useState(false);
     const [overlay, setOverlay] = useState(false);
     const geometry = wallGeometry(wall);
     const queryClient = useQueryClient();
@@ -622,13 +625,20 @@ function Diagnostics({ wall }: { wall: WallDetail }) {
     const timing = useMutation({
         mutationFn: (enabled: boolean) =>
             $adminTimingProbe({
-                data: { wallId: wall.wallId, enabled, overlay: enabled && overlay }
+                data: {
+                    wallId: wall.wallId,
+                    enabled,
+                    overlay: enabled && overlay,
+                    save: enabled && admin && save,
+                    expectedUntil: wall.timingUntil || undefined
+                }
             }),
         onSuccess: (_, enabled) => {
             void queryClient.invalidateQueries({
                 queryKey: adminWallQueryOptions(wall.wallId).queryKey
             });
             setOverlay(false);
+            setSave(false);
             toast.success(enabled ? 'Collecting screen timing' : 'Timing stopped');
         },
         onError: (e: Error) => toast.error(e.message)
@@ -640,12 +650,29 @@ function Diagnostics({ wall }: { wall: WallDetail }) {
                 Compare playback and live edits across screens here. Readings take a few seconds to
                 arrive.
             </p>
+            {admin && !wall.timingUntil && wall.timingAvailable ? (
+                <label className="flex items-start gap-2">
+                    <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={save}
+                        disabled={!hydrated || timing.isPending}
+                        onChange={(e) => setSave(e.target.checked)}
+                    />
+                    <span>
+                        Save session for export
+                        <span className="block text-sm text-text-2">
+                            Keep this run for 24 hours. You can close this page while it records.
+                        </span>
+                    </span>
+                </label>
+            ) : null}
             {!wall.timingUntil && wall.timingAvailable ? (
                 <label className="flex items-center gap-2">
                     <input
                         type="checkbox"
                         checked={overlay}
-                        disabled={timing.isPending}
+                        disabled={!hydrated || timing.isPending}
                         onChange={(e) => setOverlay(e.target.checked)}
                     />
                     Also show timing on the wall
@@ -669,6 +696,8 @@ function Diagnostics({ wall }: { wall: WallDetail }) {
                     <span className="text-text-2">Show something on the display to use this.</span>
                 ) : null}
             </div>
+            {wall.timingRecording ? <p>Saving this session for export.</p> : null}
+            {admin ? <TimingDownloads wallId={wall.wallId} until={wall.timingUntil} /> : null}
             {wall.timingUntil ? (
                 <WallTiming
                     key={wall.timingUntil}

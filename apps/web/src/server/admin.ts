@@ -20,6 +20,7 @@ import {
     unbindWall
 } from '~/lib/busState';
 import { probeActive } from '~/lib/timingProbe';
+import { observedGrid } from '~/lib/wallGeometry';
 import {
     TOKEN_MAX_DAYS_DEFAULT,
     TOKEN_MAX_DAYS_KEY,
@@ -36,7 +37,7 @@ import {
 } from '~/server/bus/bus.control';
 import { getCluster } from '~/server/cluster';
 import { clusterWallPresence, distinctScreens, wallScreenCounts } from '~/server/cluster/presence';
-import { dbCol, collections } from '~/server/collections';
+import { dbCol, collections, timingArchive } from '~/server/collections';
 import { adminEnrollDeviceBySignature, adminListDevices } from '~/server/devices';
 import { getStageLayoutLimits } from '~/server/projects';
 import { reportScreen, screenReports } from '~/server/screenReports';
@@ -418,14 +419,7 @@ export async function adminGetWall(wallId: string) {
     const assignedWallOf = new Map(
         assignments.flatMap((d) => (d.id && d.assignedWallId ? [[d.id, d.assignedWallId]] : []))
     ) as Map<string, string>;
-    const observedColumns =
-        connectedPeers.length > 0
-            ? Math.max(...connectedPeers.map((entry) => entry.col)) + 1
-            : null;
-    const observedRows =
-        connectedPeers.length > 0
-            ? Math.max(...connectedPeers.map((entry) => entry.row)) + 1
-            : null;
+    const observed = observedGrid(connectedPeers);
     return {
         wallId: String(wall.wallId ?? targetWallId),
         name: wall.name ? String(wall.name) : null,
@@ -435,6 +429,7 @@ export async function adminGetWall(wallId: string) {
         allowLivePreview: wall.allowLivePreview === true,
         timingUntil: probeActive(wall, Date.now()) ? wall.timingProbe!.until : 0,
         timingOverlay: wall.timingProbe?.overlay === true,
+        timingRecording: probeActive(wall, Date.now()) && !!wall.timingProbe?.recordingId,
         timingAvailable: !!wall.launchId,
         boundProjectId: wall.boundProjectId ?? null,
         boundCommitId: wall.boundCommitId ?? null,
@@ -452,14 +447,7 @@ export async function adminGetWall(wallId: string) {
             enrolled.find((e) => e.wallId === String(wall.wallId))?.total ?? 0,
             assignedWallOf
         ),
-        observedLayout:
-            observedColumns && observedRows
-                ? {
-                      columns: observedColumns,
-                      rows: observedRows,
-                      connectedNodes: connectedPeers.length
-                  }
-                : null
+        observedLayout: observed ? { ...observed, connectedNodes: connectedPeers.length } : null
     };
 }
 
@@ -1345,27 +1333,76 @@ export async function adminWallTiming(wallId: string) {
     };
 }
 
+export async function savedTiming(wallId: string) {
+    const wall = await findWallById(wallId);
+    if (!wall) throw Error('Display not found.');
+    return timingArchive.list(wall.id);
+}
+export async function timingDownload(wallId: string, id: string, after?: string) {
+    const wall = await findWallById(wallId);
+    if (!wall) throw Error('Display not found.');
+    setResponseHeader('Cache-Control', 'no-store');
+    return timingArchive.page(wall.id, id, after);
+}
 export async function setTimingProbe(
     wallId: string,
     enabled: boolean,
     actor: string,
-    overlay = false
+    overlay = false,
+    save = false,
+    expectedUntil?: number
 ) {
     const wall = await findWallById(wallId);
     if (!wall) throw Error('This display no longer exists. Refresh the list.');
     if (enabled && !wall.launchId)
         throw Error('Show something on this display first, then turn on timing.');
+    const previous = wall.timingProbe;
+    if (enabled && probeActive(wall, Date.now()))
+        throw Error('Timing is already running. Refresh the display page.');
+    if (!enabled && previous?.until !== expectedUntil)
+        throw Error('The timing session changed. Refresh the display page.');
+    const run =
+        enabled && save
+            ? await timingArchive.start(
+                  wall.id,
+                  wall.layoutTemplate ?? null,
+                  clusterWallPresence(String(wall.wallId)).screens,
+                  overlay
+              )
+            : null;
+    const now = Date.now();
     const timingProbe = enabled
-        ? { launch: wall.launchId!, until: Date.now() + 300000, overlay }
+        ? {
+              launch: wall.launchId!,
+              until: run?.until ?? now + 300000,
+              overlay,
+              ...(run ? { recordingId: run._id } : {})
+          }
         : null;
-    if (!(await dbCol.walls.update(wall.id, { timingProbe })))
-        throw Error('Couldn’t change the timing display. Try again.');
+    if (
+        !(await dbCol.walls.changeTimingProbe(
+            wall.id,
+            wall.launchId ?? null,
+            previous?.until ?? null,
+            timingProbe
+        ))
+    ) {
+        if (run) await timingArchive.discard(run._id);
+        throw Error('The presentation or timing session changed. Refresh the display page.');
+    }
+    if (previous?.recordingId && previous.until > now)
+        await timingArchive.stop(previous.recordingId, now);
     await logAuditSuccess({
         action: 'WALL_TIMING_PROBE_UPDATED',
         actorId: actor,
         resourceType: 'wall',
         resourceId: String(wall.wallId),
-        changes: { enabled, overlay: timingProbe?.overlay ?? false, until: timingProbe?.until ?? 0 }
+        changes: {
+            enabled,
+            overlay: timingProbe?.overlay ?? false,
+            until: timingProbe?.until ?? 0,
+            recording: !!run
+        }
     });
     return timingProbe?.until ?? 0;
 }

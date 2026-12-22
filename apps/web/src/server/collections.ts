@@ -12,12 +12,14 @@ import { CLUSTER_MEMBERS, type Member, type WallMonitor } from '~/server/cluster
 import type { StoredAccessToken } from './accessTokens';
 import type { StoredPreferences } from './accountPreferences';
 import { AUDIT_FAILURES, type AuditFailures } from './auditFailures';
+import { TimingArchive } from './timingArchive';
 import type { Partition } from './workspace/persistence';
 import type { Release, Run } from './workspace/runs';
 import type { Activity, Head, Stored } from './workspace/store';
 import type { Journal } from './workspace/trace';
 // ── Typed collection layer ────────────────────────────────────────────────────
 
+export const timingArchive = new TimingArchive(db);
 export const dbCol = createCollections(db);
 
 // ── Raw MongoDB collections ───────────────────────────────────────────────────

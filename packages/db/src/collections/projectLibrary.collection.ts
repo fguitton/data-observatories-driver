@@ -42,6 +42,14 @@ export function projectLibraryCollections(db: Db) {
     };
 }
 
+/** Short-lived Operations telemetry, kept outside wall documents. */
+export function wallTimingCollections<Session extends Document, Batch extends Document>(db: Db) {
+    return {
+        sessions: db.collection<Session>('wallTimingSessions'),
+        batches: db.collection<Batch>('wallTimingBatches')
+    };
+}
+
 export function operationsCollections<Job extends Document = Document>(db: Db) {
     return {
         jobs: db.collection<Job>('jobs'),
