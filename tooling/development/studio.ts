@@ -1,8 +1,9 @@
 // Start Studio for local development at the port bun run dev:port chose. --lan listens on every
 // interface so that phones, tablets and other computers on a trusted network can reach it.
-// --https serves a self-signed certificate: browsers create device keys only in a secure context,
-// so walls and controllers on other devices pair over HTTPS only. VIZZY_DEV_ORIGINS lists, comma
-// separated, other addresses that reach Studio, such as https://studio.example.org through a proxy.
+// --https serves a self-signed certificate: browsers allow the cryptography Studio needs only over
+// HTTPS or at localhost, so other devices need an https:// address, here or through a proxy.
+// VIZZY_DEV_ORIGINS lists, comma separated, other addresses that reach Studio, such as
+// https://studio.example.org through a proxy.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
@@ -105,7 +106,7 @@ if (lan)
             ) +
             (https
                 ? '\nEach device accepts the self-signed certificate once.'
-                : '\nWalls and controllers on other devices pair only over HTTPS: add :https.') +
+                : '\nOther devices open Studio only at an https:// address: add :https, or use an HTTPS proxy.') +
             ' Use a trusted network only.'
     );
 const host = lan ? '0.0.0.0' : '127.0.0.1';
