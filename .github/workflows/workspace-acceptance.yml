@@ -27,6 +27,14 @@ jobs:
                   docker compose -f docker-compose.test.yml up -d --wait mongo
                   docker compose -f docker-compose.test.yml run --rm mongo-init
             - run: bun test --conditions=production apps/agent/tests/storage.test.ts packages/db/src/collections/walls.binding.test.ts
+            - name: Verify backup and restore against replicated SeaweedFS
+              run: |
+                  tmp=$(mktemp -d)
+                  trap 'rm -rf "$tmp"' EXIT
+                  curl --fail --silent --show-error --location --retry 3 https://github.com/seaweedfs/seaweedfs/releases/download/4.58/linux_amd64.tar.gz -o "$tmp/weed.tar.gz"
+                  echo "3cb3b788cd8fee3405599af32ac06a47f19d9087b4beed57239befe765f2b7d7  $tmp/weed.tar.gz" | sha256sum --check
+                  tar -xzf "$tmp/weed.tar.gz" -C "$tmp" weed
+                  bun --no-env-file --conditions=production apps/web/tools/seaweed-smoke.ts "$tmp/weed" --archive-only
             - run: bash tooling/testing/workspace-acceptance.sh
             # The external-application contract, against the committed fixture application with a
             # persistent service and a loopback feed. It adds about five minutes, inside the timeout.

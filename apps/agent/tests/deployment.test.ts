@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, statSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 
+import { installationVersion } from '../../../packages/db/src/installation';
 import {
     checkTransition,
     activate,
@@ -127,12 +128,12 @@ test('setup validates the tile backend before saving either environment', () => 
 });
 
 test('activation and rollback refuse unknown images and partial database upgrades', () => {
-    const labels = ['7', '7'];
+    const labels = [String(installationVersion), String(installationVersion)];
     const ready = {
         _id: 'studio' as const,
         phase: 'ready' as const,
-        target: 7,
-        version: 7,
+        target: installationVersion,
+        version: installationVersion,
         updatedAt: new Date()
     };
     checkTransition(ready, labels, true);
@@ -154,7 +155,9 @@ test('activation and rollback refuse unknown images and partial database upgrade
     for (const phase of ['checking', 'applying', 'verifying', 'blocked'] as const)
         expect(() => checkTransition({ ...ready, phase }, labels, true)).toThrow();
     expect(() => checkTransition(null, labels, true)).toThrow();
-    expect(() => checkTransition({ ...ready, version: 8 }, labels, false)).toThrow();
+    expect(() =>
+        checkTransition({ ...ready, version: installationVersion + 1 }, labels, false)
+    ).toThrow();
     expect(() => checkTransition(ready, ['1', ''], false)).toThrow();
 });
 
@@ -229,4 +232,28 @@ test('worker asset directory follows Studio on configuration and reactivation', 
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
+});
+
+test('deployment images, upgrade rehearsal and current operator guidance agree with the coordinator', () => {
+    const source = (file: string) => read(import.meta.dir + '/../../../' + file);
+    const version = String(installationVersion);
+    expect(
+        [...source('Dockerfile').matchAll(/LABEL io\.vizzy\.installation-version="(\d+)"/g)].map(
+            (m) => m[1]
+        )
+    ).toEqual([version, version]);
+    const probes = [
+        ...source('tooling/testing/container-upgrade.sh').matchAll(
+            /phase:"ready",version:(\d+)(?:,target:(\d+))?/g
+        )
+    ];
+    expect(probes.length).toBeGreaterThanOrEqual(2);
+    for (const [, current, target] of probes) {
+        expect(current).toBe(version);
+        if (target) expect(target).toBe(version);
+    }
+    expect(source('docs/OPERATIONS.md')).toContain('then `ready` at version ' + version + '.');
+    expect(source('docs/WORK_REGISTER.md')).toContain(
+        '[installation version ' + version + '](../packages/db/src/installation.ts)'
+    );
 });

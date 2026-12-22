@@ -16,6 +16,7 @@ import { adoptLegacyJob, inspectLegacyJobs } from './legacyJobs';
 import { freezePublication } from './legacyPublication';
 import { capturePublications, checkPublications } from './publications';
 import { RolesCollection } from './roles.collection';
+import { supportedRoom } from './roomTransition';
 import { commitStage, migrateProjectV1ToV2 } from './stageMigrations';
 import { inspectConfiguration, type UpgradeRuntime } from './upgradeConfig';
 import { inspectHistory, inspectSignage, inspectSlides } from './upgradeReferences';
@@ -598,7 +599,12 @@ async function checkReferences(db: Db, runtime?: UpgradeRuntime) {
     }
     let bindings = 0,
         clearLive = 0;
-    for await (const wall of db.collection('walls').find({})) {
+    const walls = db.collection('walls');
+    for await (const wall of walls.find({ $nor: [supportedRoom] }, { projection: { wallId: 1 } }))
+        failures.push('Unsupported or malformed room or roomHistory on wall ' + wall.wallId);
+    for await (const wall of walls.find({})) {
+        if (wall.layoutTemplate != null && !StageLayout.safeParse(wall.layoutTemplate).success)
+            failures.push('Invalid wall layout on ' + wall.wallId);
         if (!wall.boundProjectId && !wall.boundCommitId && !wall.boundSlideId) continue;
         if (
             !wall.boundProjectId ||

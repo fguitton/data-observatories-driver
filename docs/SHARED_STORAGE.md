@@ -124,7 +124,7 @@ Set `VIZZY_TEST_MONGO` to a disposable replica set, then run from the checkout r
 bun --no-env-file --conditions=production apps/web/tools/seaweed-smoke.ts /path/to/weed --archive-only
 ```
 
-This starts a local master, filer and three volumes, creates separate source and destination databases and buckets, and checks a named branch and its Git history, a release pointer, stored media manifest, original bytes, one tile and a wall partition. It checks an invalid digest, a mismatched configuration key and attempts to restore over existing data. The release record and media sample are fixture data. Rehearse actual Gallery playback and pending schedules on an isolated restored installation before relying on the procedure in production.
+The Linux workspace CI job runs this check with the checksum-pinned SeaweedFS 4.58 binary. This starts a local master, filer and three volumes, creates separate source and destination databases and buckets, and checks a named branch and its Git history, a release pointer, stored media manifest, original bytes, one tile and a wall partition. It checks an invalid digest, a mismatched configuration key and attempts to restore over existing data. The release record and media sample are fixture data. Rehearse actual Gallery playback and pending schedules on an isolated restored installation before relying on the procedure in production.
 
 ## Worker checks and pending tiles
 

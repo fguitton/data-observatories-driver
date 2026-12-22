@@ -59,3 +59,62 @@ export function roomTransition(
             : { ...next, startedAt: at, startedBy: actor });
     return { v: 1, at, actor, cause, current, previous };
 }
+
+// Use the same predicate in upgrade checks and conditional writes. Missing fields
+// are valid for pre-session walls. A present transition must be readable in full.
+const id = { bsonType: 'string', minLength: 1 };
+const time = { bsonType: 'number', minimum: 0, maximum: Number.MAX_SAFE_INTEGER, multipleOf: 1 };
+const actor = {
+    bsonType: 'object',
+    required: ['kind', 'displayName'],
+    properties: {
+        kind: { enum: ['person', 'device', 'system'] },
+        displayName: { bsonType: 'string' }
+    }
+};
+const session = {
+    bsonType: ['null', 'object'],
+    required: ['launchId', 'projectId', 'commitId', 'slideId', 'source', 'startedAt', 'startedBy'],
+    properties: {
+        launchId: id,
+        projectId: id,
+        commitId: id,
+        slideId: id,
+        source: { enum: ['live', 'gallery', 'signage'] },
+        startedAt: { anyOf: [{ bsonType: 'null' }, time] },
+        startedBy: actor
+    }
+};
+const transition = {
+    bsonType: 'object',
+    required: ['v', 'actor', 'cause', 'at', 'previous', 'current'],
+    properties: {
+        v: { enum: [1] },
+        actor,
+        cause: {
+            enum: [
+                'gallery',
+                'studio-live',
+                'signage',
+                'operator',
+                'expired',
+                'preview',
+                'relaunch',
+                'restore',
+                'withdrawal',
+                'controller'
+            ]
+        },
+        at: time,
+        previous: session,
+        current: session
+    }
+};
+export const supportedRoom = {
+    $jsonSchema: {
+        properties: {
+            room: { anyOf: [{ bsonType: 'null' }, transition] },
+            roomHistory: { bsonType: 'array', items: transition }
+        }
+    }
+};

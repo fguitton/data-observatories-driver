@@ -7,6 +7,7 @@ import { encryptValue } from '../configEnvelope';
 import { installation } from '../installation';
 import { createCollections, numberExistingReleases } from './index';
 import { coordinateUpgrade } from './installationUpgrade';
+import { roomTransition } from './roomTransition';
 import { planUpgrade, applyUpgrade } from './upgrade';
 import { fixtureRuntime } from './upgradeFixture';
 
@@ -1319,5 +1320,50 @@ rehearsal(
         expect(await latest()).toBeNull();
         await db.collection('audits').insertOne(event);
         expect(await latest()).toEqual({ createdAt, advice, branch });
+    }
+);
+
+rehearsal(
+    'unbound walls and nested room versions are checked on upgrade, restart and binding writes',
+    async (db) => {
+        const walls = db.collection('walls');
+        const wallId = 'test-room';
+        await walls.insertOne({ wallId, name: 'Test', layoutTemplate: { ...layout, columns: 0 } });
+        const start = () => coordinateUpgrade(db, fixtureRuntime, { registration: 'invite-only' });
+        expect((await planUpgrade(db, 'invite-only', fixtureRuntime)).failures.join(' ')).toContain(
+            'Invalid wall layout'
+        );
+        await assert.rejects(start(), /Invalid wall layout/);
+        await walls.updateOne({ wallId }, { $set: { layoutTemplate: layout } });
+        await start();
+        const repo = createCollections(db).walls;
+        const room = roomTransition({}, null, 'operator');
+        const future = { ...room, v: 2 };
+        for (const bad of [
+            { room: future },
+            { room: { ...room, v: [1] } },
+            { room: { v: 1 } },
+            { roomHistory: [room, future] },
+            { roomHistory: [null] },
+            { roomHistory: {} },
+            { room: { ...room, current: {} } }
+        ]) {
+            await walls.updateOne({ wallId }, { $set: { room: null, roomHistory: [], ...bad } });
+            const before = await bytes(db, 'walls');
+            await assert.rejects(start(), /roomHistory/);
+            expect((await planUpgrade(db, undefined, fixtureRuntime)).failures.join(' ')).toContain(
+                'roomHistory'
+            );
+            expect(await repo.changeBinding(wallId, 0, null)).toBeFalse();
+            expect(await bytes(db, 'walls')).toEqual(before);
+        }
+        await walls.updateOne(
+            { wallId },
+            { $set: { room, roomHistory: [room], layoutTemplate: { ...layout, rows: 0 } } }
+        );
+        await assert.rejects(start(), /Invalid wall layout/);
+        await walls.updateOne({ wallId }, { $set: { layoutTemplate: null } });
+        await start();
+        expect(await repo.changeBinding(wallId, 0, null, undefined, room)).toBeTrue();
     }
 );

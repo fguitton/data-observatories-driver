@@ -3,7 +3,7 @@ import '@tanstack/react-start/server-only';
 
 import type { WallDocument } from '../documents';
 import { type MigrationMap, type PublicDoc, toEpoch, BaseCollection } from './_base';
-import { roomTransition } from './roomTransition';
+import { roomTransition, supportedRoom } from './roomTransition';
 
 /** How a takeover request ended. */
 export interface TakeoverOutcome {
@@ -43,6 +43,9 @@ export interface TakeoverRequest {
 export class WallsCollection extends BaseCollection<WallDocument> {
     readonly collectionName = 'walls';
     readonly currentVersion = 2;
+    protected override get supportedSchema() {
+        return { $and: [...super.supportedSchema.$and, supportedRoom] };
+    }
 
     protected readonly migrations: MigrationMap = {
         0: (doc) => ({
