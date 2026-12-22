@@ -1,4 +1,11 @@
 export const guestImage = 'oven/bun:1.4.5';
+// Studio's port before dev:port moves it. Its current value lives in its origin (port.ts).
+export const defaultPort = 3670;
+export function portOf(origin: string) {
+    const port = Number(new URL(origin).port);
+    if (!port) throw Error('Expected an explicit local port in ' + origin);
+    return port;
+}
 export const uri = 'mongodb://127.0.0.1:37018/vizzy_dev?replicaSet=rs0&directConnection=true';
 export const layouts = [
     ['desktop', 'Desktop', 1, 1],

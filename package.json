@@ -145,6 +145,7 @@
         "dev:import": "bun --no-env-file tooling/development/seed.ts",
         "dev:status": "bun --no-env-file tooling/development/stack.ts status && bun --no-env-file tooling/development/setup.ts --check",
         "dev:restore": "bun --no-env-file tooling/development/stack.ts switch",
+        "dev:port": "bun --no-env-file tooling/development/port.ts",
         "dev:reset": "bun run dev:setup && bun run dev:restore && bun run dev:local",
         "dev:clean": "bun run dev:setup && bun run dev:restore && bun run dev:setup && bun run --parallel dev:studio image-worker:dev",
         "test:dev": "bun --no-env-file tooling/development/test.ts",

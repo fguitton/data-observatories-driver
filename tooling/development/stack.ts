@@ -7,6 +7,7 @@ import { MongoClient } from 'mongodb';
 import { developmentCollections } from '../../packages/db/src/collections/development.collection';
 import { uri } from './catalog';
 import { containerEngine } from './engine';
+import { localPort } from './port';
 const choice = '.vizzy-dev/stack';
 export function project() {
     const name = existsSync(choice) ? readFileSync(choice, 'utf8').trim() : 'vizzy-dev';
@@ -43,7 +44,9 @@ if (import.meta.main) {
     } else if (mode === 'switch') {
         if (name && !/^vizzy-dev(?:-[a-f0-9]{12})?$/.test(name)) throw Error('Invalid local stack');
         if (
-            await fetch('http://localhost:3670/', { signal: AbortSignal.timeout(2000) })
+            await fetch('http://127.0.0.1:' + localPort() + '/', {
+                signal: AbortSignal.timeout(2000)
+            })
                 .then(() => true)
                 .catch((e) => e.name === 'TimeoutError')
         )
