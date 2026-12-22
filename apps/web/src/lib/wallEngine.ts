@@ -24,6 +24,7 @@ import {
     MotionQueue,
     readPose
 } from './wallMotion';
+import { activeVideo, WallVideoLoop } from './wallVideoLoop';
 
 const activePlayback = new WeakMap<object, symbol>();
 
@@ -61,13 +62,30 @@ export class WallEngine {
     public layers = new Map<number, LayerWithWallEngineState>();
 
     private active = new Set<number>();
+    private loop?: WallVideoLoop;
+    get loopSummary() {
+        return this.loop?.summary() ?? '';
+    }
+    private releaseLoop() {
+        const previous = this.loop;
+        if (!previous) return;
+        previous.release();
+        this.loop = undefined;
+        // Settled videos have no geometry work. Wake them once to reassign the spare.
+        for (const [id, layer] of this.layers) {
+            if (layer.type === 'video' && WallVideoLoop.eligible(layer)) this.active.add(id);
+        }
+    }
     public clearLayers() {
+        this.loop?.release();
+        this.loop = undefined;
         this.layers.clear();
         this.active.clear();
         this.pendingMoves.clear();
         this.experiment?.reset();
     }
     public removeLayer(id: number) {
+        if (this.loop?.layer.numericId === id) this.releaseLoop();
         this.layers.delete(id);
         this.active.delete(id);
         this.experiment?.reset(id);
@@ -88,6 +106,8 @@ export class WallEngine {
                 continue;
             }
             const resample = render(layer);
+            if (!this.loop && layer.type === 'video' && layer.el && WallVideoLoop.eligible(layer))
+                this.loop = new WallVideoLoop(layer, layer.el);
             if (
                 !resample &&
                 layer.type !== 'map' &&
@@ -95,6 +115,12 @@ export class WallEngine {
                 (!layer.animStartTime || now >= layer.animStartTime + layer.animDuration)
             )
                 this.active.delete(id);
+        }
+        if (this.loop) {
+            if (!this.loop.valid()) {
+                this.releaseLoop();
+            } else if (this.loop.advance(now))
+                this.handlePlaybackStateChange(this.loop.layer, true);
         }
     }
     waitingForEnrolment = false;
@@ -388,7 +414,10 @@ export class WallEngine {
                 return;
             }
 
-            if (opcode === WALL_MOVE) this.pendingMoves.enqueue(view, this.layers);
+            if (opcode === WALL_MOVE) {
+                const at = this.pendingMoves.enqueue(view, this.layers);
+                if (at !== undefined) this.spatialShadow?.arrival(at, this.getServerTime());
+            }
             if (opcode === 5) this.applyMoves(view, this.getServerTime());
             return;
         }
@@ -439,16 +468,21 @@ export class WallEngine {
     }
 
     // --- PLAYBACK & SYNC LOGIC ---
-    private handlePlaybackStateChange(layer: Extract<LayerWithWallEngineState, { type: 'video' }>) {
-        const video = layer.el as HTMLVideoElement;
+    private handlePlaybackStateChange(
+        layer: Extract<LayerWithWallEngineState, { type: 'video' }>,
+        handoff = false
+    ) {
+        const video = activeVideo(layer.el);
         if (!video || typeof video.play !== 'function') return;
         const layerId = layer.numericId;
         if (this.layers.get(layerId) !== layer) return;
+        this.active.add(layerId);
+        const host = layer.el;
         const token = Symbol();
         activePlayback.set(layer, token);
         const current = () =>
             activePlayback.get(layer) === token &&
-            layer.el === video &&
+            layer.el === host &&
             this.layers.get(layerId) === layer;
         layer.rvfcActive = false;
         const pendingStartRaf = this.playbackStartRafs.get(layerId);
@@ -477,7 +511,7 @@ export class WallEngine {
         if (video.readyState < 2) {
             // 2 = HAVE_CURRENT_DATA
             video.addEventListener(
-                'loadeddata',
+                'canplay',
                 () => {
                     if (current()) this.handlePlaybackStateChange(layer);
                 },
@@ -530,7 +564,7 @@ export class WallEngine {
                                     frame
                                 )
                             )
-                                this.driftController(layer);
+                                this.driftController(layer, video);
                             if (layer.playback.status === 'playing' && current())
                                 video.requestVideoFrameCallback(checkFrame);
                         };
@@ -543,7 +577,7 @@ export class WallEngine {
                                 this.playbackDriftRafs.delete(layerId);
                                 return;
                             }
-                            this.driftController(layer);
+                            this.driftController(layer, video);
                             const rafId = requestAnimationFrame(driftLoop);
                             this.playbackDriftRafs.set(layerId, rafId);
                         };
@@ -557,12 +591,16 @@ export class WallEngine {
                 }
             };
 
+            if (handoff) return checkTime();
             const rafId = requestAnimationFrame(checkTime);
             this.playbackStartRafs.set(layerId, rafId);
         }
     }
 
-    private driftController(layer: Extract<LayerWithWallEngineState, { type: 'video' }>) {
+    private driftController(
+        layer: Extract<LayerWithWallEngineState, { type: 'video' }>,
+        video: HTMLVideoElement
+    ) {
         if (layer.playback.status !== 'playing' || !layer.el) {
             layer.rvfcActive = false;
             const pendingDriftRaf = this.playbackDriftRafs.get(layer.numericId);
@@ -573,7 +611,6 @@ export class WallEngine {
             return;
         }
 
-        const video = layer.el as HTMLVideoElement;
         const currentServerTime = this.getServerTime();
 
         syncVideo(video, layer.playback, currentServerTime, layer.duration, layer.loop ?? true);

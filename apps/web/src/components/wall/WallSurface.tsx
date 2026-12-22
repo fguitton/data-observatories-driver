@@ -163,10 +163,14 @@ export function WallSurface({
                     const localY = effectivePos.cy - effectivePos.height / 2 - myViewport.y;
 
                     layer.visible = true;
-                    layer.el.style.width = `${effectivePos.width}px`;
-                    layer.el.style.height = `${effectivePos.height}px`;
+                    const style = layer.el.style;
+                    const width = `${effectivePos.width}px`;
+                    const height = `${effectivePos.height}px`;
+                    if (style.width !== width) style.width = width;
+                    if (style.height !== height) style.height = height;
                     layer.el.style.transform = `translate3d(${localX}px, ${localY}px, 0) rotate(${effectivePos.rotation}deg) scale(${effectivePos.scaleX}, ${effectivePos.scaleY})`;
-                    layer.el.style.opacity = String(pose?.opacity ?? 1);
+                    const opacity = String(pose?.opacity ?? 1);
+                    if (style.opacity !== opacity) style.opacity = opacity;
                     if (layer.type === 'map') {
                         mapRenderers.get(layer.numericId)?.({
                             ...layer.config,
@@ -175,7 +179,7 @@ export function WallSurface({
                     }
                 } else {
                     layer.visible = false;
-                    layer.el.style.opacity = '0';
+                    if (layer.el.style.opacity !== '0') layer.el.style.opacity = '0';
                 }
                 return resample;
             });
@@ -411,6 +415,27 @@ export function WallSurface({
                     />
                 );
             }
+
+            if (layer.type === 'video' && !capture && layer.loop !== false)
+                return (
+                    <div key={layer.numericId + ':' + layer.url} {...commonProps} data-wall-loop="">
+                        <video
+                            src={layer.url}
+                            muted
+                            playsInline
+                            preload="auto"
+                            loop
+                            className="h-full w-full object-fill"
+                        />
+                        <video
+                            hidden
+                            muted
+                            playsInline
+                            preload="none"
+                            className="h-full w-full object-fill"
+                        />
+                    </div>
+                );
 
             if (layer.type === 'video')
                 return (

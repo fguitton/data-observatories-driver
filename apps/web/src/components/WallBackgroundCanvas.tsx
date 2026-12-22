@@ -102,7 +102,9 @@ export function WallBackgroundCanvas({
             const now = getNowRef.current(frame);
             if (pending !== undefined && frame > deadline) stop();
             if (worker) {
-                const tick = fast ? 1000 / 30 : fallbackTick;
+                const tick = fast
+                    ? 1000 / 30
+                    : Math.max(1000 / 30, Math.min(250, 1000 / (12 * speed)));
                 const slot = Math.floor(now / tick);
                 if (ready && ready.slot > slot + 1) {
                     ready.image.close();
@@ -116,7 +118,7 @@ export function WallBackgroundCanvas({
                     ready = undefined;
                 }
                 if (!ready && pending === undefined) {
-                    pending = displayed === slot ? slot + 1 : slot;
+                    pending = displayed === -Infinity ? slot : slot + 1;
                     deadline = frame + 5000;
                     try {
                         worker.postMessage({

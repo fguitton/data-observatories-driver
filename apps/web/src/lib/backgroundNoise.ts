@@ -4,8 +4,9 @@ import { createNoise3D } from 'simplex-noise';
 /** Advance per second in noise time — controls how slowly the pattern drifts. */
 export const BACKGROUND_T_SPEED = 0.0015;
 
-/** How often the canvas redraws (ms). Small enough to look smooth, large enough to be cheap. */
+/** Conservative interval for the full-resolution, main-thread fallback. */
 export const BACKGROUND_TICK_MS = 2_000;
+const washes = new WeakMap<OffscreenCanvas, OffscreenCanvas>();
 
 type NoiseFrequency = {
     x: number;
@@ -90,12 +91,6 @@ function smoothRampAfterThreshold(x: number, threshold = 0.3): number {
     return smoothstep(rampAfterThreshold(x, threshold));
 }
 
-/** Power-shaped ramp after threshold. exponent>1 delays growth, exponent<1 accelerates it. */
-function powerRampAfterThreshold(x: number, threshold = 0.3, exponent = 2.2): number {
-    const t = rampAfterThreshold(x, threshold);
-    return Math.pow(t, exponent);
-}
-
 function lerp(a: number, b: number, t: number): number {
     return a + (b - a) * t;
 }
@@ -153,14 +148,21 @@ export function renderBackgroundNoise(
 
     const w = canvas.width;
     const h = canvas.height;
-    const imageData = ctx.createImageData(w, h);
+    // The wash varies over a whole screen. Sample it on a small grid in the
+    // worker, including the adjacent screen's sample on either side of a seam.
+    // Keep the sharp glyphs below at the panel's native resolution.
+    const worker = typeof OffscreenCanvas !== 'undefined' && canvas instanceof OffscreenCanvas;
+    const sw = worker ? Math.min(w, 160 * colSpan) : w;
+    const sh = worker ? Math.min(h, 90 * rowSpan) : h;
+    const pad = worker ? 1 : 0;
+    const imageData = ctx.createImageData(sw + 2 * pad, sh + 2 * pad);
     const data = imageData.data;
 
-    for (let y = 0; y < h; y++) {
+    for (let y = -pad; y < sh + pad; y++) {
         // Map to wall noise space: col=0,x=0 → nx=0; col=1,x=0 → nx=1; seamless at boundary.
-        const ny = row + (y / h) * rowSpan;
-        for (let x = 0; x < w; x++) {
-            const nx = col + (x / w) * colSpan;
+        const ny = row + ((y + pad * 0.5) / sh) * rowSpan;
+        for (let x = -pad; x < sw + pad; x++) {
+            const nx = col + ((x + pad * 0.5) / sw) * colSpan;
 
             // Layer 1: large-blob base wash (low spatial frequency = big smooth areas).
             // Atmosphere alpha scales how strongly it can wash over the background.
@@ -177,7 +179,7 @@ export function renderBackgroundNoise(
             const g0 = bg[1] + (atm[1] - bg[1]) * wash;
             const b0 = bg[2] + (atm[2] - bg[2]) * wash;
 
-            const i = (y * w + x) * 4;
+            const i = ((y + pad) * imageData.width + x + pad) * 4;
             data[i] = Math.round(r0);
             data[i + 1] = Math.round(g0);
             data[i + 2] = Math.round(b0);
@@ -186,7 +188,21 @@ export function renderBackgroundNoise(
         }
     }
 
-    ctx.putImageData(imageData, 0, 0);
+    if (worker) {
+        let wash = washes.get(canvas);
+        if (!wash || wash.width !== imageData.width || wash.height !== imageData.height) {
+            wash = new OffscreenCanvas(imageData.width, imageData.height);
+            washes.set(canvas, wash);
+        }
+        const raster = wash.getContext('2d');
+        if (!raster) throw Error('Background canvas unavailable');
+        raster.putImageData(imageData, 0, 0);
+        ctx.save();
+        ctx.imageSmoothingEnabled = true;
+        ctx.globalCompositeOperation = 'copy';
+        ctx.drawImage(wash, -w / sw, -h / sh, w + (2 * w) / sw, h + (2 * h) / sh);
+        ctx.restore();
+    } else ctx.putImageData(imageData, 0, 0);
 
     // Single motif layer: draw "I" glyphs on a grid.
     // - Glyph stroke thickness is driven by simplex-noise at the same frequency as atmosphere.

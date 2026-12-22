@@ -1,7 +1,9 @@
 import type { Pose } from './layerWindow';
 
 export const WALL_MOVE = 0x28;
-export const MOVE_DURATION = 100;
+// Each new sample starts from the in-flight position. At 60 Hz a 100 ms
+// segment left the pointer about six frames behind even before network lead.
+export const MOVE_DURATION = 50;
 export const MOVE_LEAD = 40;
 const keys = ['cx', 'cy', 'width', 'height', 'scaleX', 'scaleY', 'rotation'] as const;
 
@@ -89,6 +91,7 @@ export class MotionQueue {
         while (index && this.pending[index - 1].at > at) index--;
         this.pending.splice(index, 0, { at, view, owners });
         if (this.pending.length > 64) this.pending.shift();
+        return at;
     }
     drain(now: number, apply: (view: DataView, at: number, owners: (Pose | undefined)[]) => void) {
         while (this.pending.length && this.pending[0].at <= now) {

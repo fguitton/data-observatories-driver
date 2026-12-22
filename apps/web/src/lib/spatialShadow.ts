@@ -1,5 +1,6 @@
 import type { Pose } from './layerWindow';
 import type { Viewport } from './wallEngine';
+import { MOVE_DURATION } from './wallMotion';
 
 const axes = ['cx', 'cy', 'width', 'height', 'rotation', 'scaleX', 'scaleY'] as const;
 type Track = {
@@ -11,7 +12,7 @@ type Track = {
     holdUntil: number;
 };
 function poseAt(t: Track, now: number) {
-    const f = Math.max(0, Math.min(1, (now - t.at) / 100));
+    const f = Math.max(0, Math.min(1, (now - t.at) / MOVE_DURATION));
     if (f === 1) return t.target;
     const pose = { ...t.start };
     for (const k of axes) pose[k] = t.start[k] + (t.target[k] - t.start[k]) * f;
@@ -70,6 +71,9 @@ export class SpatialShadow {
     private tracks = new Map<number, Track>();
     private retained = 0;
     readonly stats = {
+        timedBatches: 0,
+        lateBatches: 0,
+        maxLateMs: 0,
         packets: 0,
         records: 0,
         fullBytes: 0,
@@ -134,7 +138,7 @@ export class SpatialShadow {
             prev.omitted = true;
             return;
         }
-        // A returning subscriber needs a baseline before its next 100ms interpolation.
+        // A returning subscriber needs a baseline before its next interpolation.
         // Model a separate single-record correction packet, including its header.
         if (!this.anchored && prev?.omitted) {
             this.stats.repairs++;
@@ -173,10 +177,22 @@ export class SpatialShadow {
         this.stats.maxLoadMs = Math.max(this.stats.maxLoadMs, Math.round(ms));
         if (late) this.stats.lateLoads++;
     }
+    arrival(at: number, now: number) {
+        this.stats.timedBatches++;
+        if (now <= at) return;
+        this.stats.lateBatches++;
+        this.stats.maxLateMs = Math.max(this.stats.maxLateMs, Math.ceil(now - at));
+    }
     summary() {
         const s = this.stats;
         return (
-            'shadow moves ' +
+            'late moves ' +
+            s.lateBatches +
+            '/' +
+            s.timedBatches +
+            ' (' +
+            s.maxLateMs +
+            ' ms max)\nshadow moves ' +
             s.candidateBytes +
             '/' +
             s.fullBytes +

@@ -12,6 +12,12 @@ Studio and wall video use one target position. Add nonnegative elapsed server ti
 
 A play command schedules a future anchor using the gateway's local fanout and congestion estimate. Other gateways may have different loads. A scheduled start has no guarantee that every decoder is ready. Today there is no all-screen barrier. Decoding, buffering, compositor delays, different refresh rates, and host clock jumps can still cause discontinuities.
 
+On each live wall client, one visible looping video of at least one second can use a second muted player. Up to one second before the shared loop boundary (half a loop for short clips), it prepares the opening frame. The first animation frame at the boundary switches players if the standby is ready, then resumes normal drift correction. The previous player is reused on the next pass. A seek invalidates an outdated boundary. After a stall of 100 ms or more the client skips a stale swap and can restart an ended player at the current phase.
+
+This costs extra decoder memory and may trigger an additional media request per screen. The browser controls buffering. Other clips and screens without a ready standby keep native looping. Pausing, moving out of view or removing the layer releases the spare. Studio and static captures keep their existing player. Initial startup, a saturated decoder and screen refresh differences can still produce seams. Check the [wall timing probe](WALL_LOAD.md#movement-delivery-experiment) before drawing conclusions from the playhead alone.
+
+The patterned wall background worker samples the colour wash on a grid of up to 160 × 90 points per panel with a one-sample overlap at each edge. It draws the glyphs at panel resolution. At normal speed it prepares 12 frames per second, scaling between 4 and 30 with the speed setting. Waves and particles target 30. A zero speed freezes the image. Clients without a working canvas worker use a slower full-resolution fallback.
+
 ## Choosing an animation model
 
 | Content                  | Time authority                                    | What each screen does                                                                | Coverage                                                               |

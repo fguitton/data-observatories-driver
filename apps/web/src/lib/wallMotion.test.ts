@@ -66,6 +66,24 @@ function packet(n: number, count = 1) {
     }
     return buf;
 }
+test('a sustained 500 px/s drag stays within 50 pixels of the pointer and settles at release', () => {
+    const { engine, register, send } = wall();
+    register(1);
+    const layer = engine.layers.get(1)!;
+    const layers = new Map([[1, { config: { ...pose } }]]);
+    for (let n = 0; n <= 40; n++) {
+        const t = 100 + n * 16;
+        const data = packet(0);
+        const x = 900 + n * 8;
+        new DataView(data).setFloat32(5, x, true);
+        send(anchorMotion(data, layers, t)!.buffer);
+        engine.renderLayers(t, () => false);
+        if (n >= 16) expect(x - engine.calculateCurrentPosition(layer, t).cx).toBeWithin(0, 50);
+    }
+    engine.renderLayers(840, () => false);
+    expect(engine.calculateCurrentPosition(layer, 840).cx).toBe(1220);
+});
+
 test('settled geometry sleeps until a move, resource wake, replacement or viewport change', () => {
     const { engine, register, send } = wall();
     for (let id = 1; id <= 512; id++) register(id);
@@ -104,6 +122,20 @@ test('settled geometry sleeps until a move, resource wake, replacement or viewpo
     frame(500);
     expect(visits).toBe(1090);
 });
+test('the timing probe counts late batches once, including a multi-layer move', () => {
+    const { engine, register, send, shadow } = wall();
+    register(1);
+    register(2);
+    const layers = new Map([
+        [1, { config: { ...pose } }],
+        [2, { config: { ...pose } }]
+    ]);
+    engine.getServerTime = () => 100 + MOVE_LEAD + 12;
+    send(anchorMotion(packet(0, 2), layers, 100)!.buffer);
+    send(anchorMotion(packet(1, 2), layers, 116)!.buffer);
+    expect(shadow.summary()).toContain('late moves 1/2 (12 ms max)');
+});
+
 test('a late segment catches up and an older packet cannot rewind it', () => {
     const { engine, register, send } = wall();
     register(1);

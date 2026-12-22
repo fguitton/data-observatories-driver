@@ -37,7 +37,7 @@ export function TimingOverlay({
             if (time - last >= 1000) {
                 const { p95, max } = frameStats(gaps);
                 const videos = Array.from(
-                    document.querySelectorAll('video'),
+                    document.querySelectorAll<HTMLVideoElement>('video:not([hidden])'),
                     (v) => v.currentTime.toFixed(3) + (v.readyState < 3 ? ' buffering' : '')
                 );
                 summary =
@@ -47,6 +47,7 @@ export function TimingOverlay({
                     max.toFixed(1) +
                     ' ms  ' +
                     videos.join(' ') +
+                    engine.loopSummary +
                     ' ' +
                     (engine.spatialShadow?.summary() ?? '');
                 gaps.length = 0;
