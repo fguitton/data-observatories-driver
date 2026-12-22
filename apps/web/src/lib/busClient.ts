@@ -420,7 +420,7 @@ export class BusClient {
             (auth.kind === 'wall' ||
             (auth.kind === 'controller' && !auth.portalToken) ||
             auth.kind === 'gallery'
-                ? await getOrCreateDeviceIdentity(auth.kind)
+                ? await getOrCreateDeviceIdentity(auth.kind).catch(() => null)
                 : null);
         if (identity) {
             try {

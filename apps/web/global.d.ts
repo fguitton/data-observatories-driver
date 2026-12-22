@@ -42,7 +42,11 @@ declare global {
             }) => Promise<{ status: 'answered' | 'ended' | 'gone'; requesterEmail: string | null }>;
             __BUS_RECOMPUTE_AUTH_CONTEXT__?: (payload: { email?: string }) => Promise<unknown>;
             __YJS_RECOMPUTE_AUTH_CONTEXT__?: (payload: { email?: string }) => Promise<unknown>;
-            __DISCONNECT_DEVICE__?: (deviceId: string, local?: boolean) => number;
+            __DISCONNECT_DEVICE__?: (
+                deviceId: string,
+                publicKey?: string,
+                local?: boolean
+            ) => number;
             __REBOOT_WALL__?: (wallId: string, node?: { c: number; r: number }) => number;
             /** Shows each screen's number on this gateway's screens of a wall (OPS-19). */
             __IDENTIFY_WALL__?: (

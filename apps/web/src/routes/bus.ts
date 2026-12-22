@@ -608,17 +608,26 @@ process.__BROADCAST_PROJECTS_CHANGED__ = (projectId?: string) => {
     process.__SIGNAGE_CONFIG_CHANGED__?.();
 };
 
-process.__DISCONNECT_DEVICE__ = (deviceId: string, local = false) => {
-    if (!local && deviceId.trim())
-        getCluster()?.relay({ kind: 'device_control', deviceId, action: 'disconnect' });
+// A device's sockets: registered ones by device id, and ones still showing an enrolment
+// code, which wait in pending-hello until enrolment, by public key.
+function* devicePeers(deviceId: string, publicKey = '') {
+    for (const entry of peers.values())
+        if (entry.meta.authContext?.device?.id === deviceId) yield entry.peer;
+    if (publicKey)
+        for (const pending of pendingHelloAuthByPeer.values())
+            if (pending.hello.devicePublicKey === publicKey) yield pending.peer;
+}
+
+process.__DISCONNECT_DEVICE__ = (deviceId: string, publicKey?: string, local = false) => {
     const normalized = deviceId.trim();
     if (!normalized) return 0;
+    if (!local)
+        getCluster()?.relay({ kind: 'device_control', deviceId, publicKey, action: 'disconnect' });
     let closed = 0;
-    for (const entry of peers.values()) {
-        const peerDeviceId = entry.meta.authContext?.device?.id;
-        if (peerDeviceId !== normalized) continue;
+    // A forgotten device reconnects as a new one, so a screen showing an old code gets a new one.
+    for (const peer of devicePeers(normalized, publicKey?.trim())) {
         try {
-            entry.peer.close();
+            peer.close();
             closed += 1;
         } catch {
             // no-op
@@ -671,28 +680,14 @@ process.__REBOOT_DEVICE__ = (deviceId: string, publicKey?: string, local = false
     if (!normalized) return 0;
     const payload = JSON.stringify({ type: 'reboot', immediate: true } satisfies GSMessage);
     let sent = 0;
-    for (const entry of peers.values()) {
-        const peerDeviceId = entry.meta.authContext?.device?.id;
-        if (peerDeviceId !== normalized) continue;
-        entry.peer.send(payload);
-        sent += 1;
-    }
-
-    // Enrollment flow keeps device sockets in pending-hello until after auth.
-    // Match those peers by device public key so they can reboot immediately.
-    const normalizedKey = typeof publicKey === 'string' ? publicKey.trim() : '';
-    if (normalizedKey) {
-        for (const pending of pendingHelloAuthByPeer.values()) {
-            if (pending.hello.devicePublicKey !== normalizedKey) continue;
-            try {
-                pending.peer.send(payload);
-                sent += 1;
-            } catch {
-                // no-op
-            }
+    for (const peer of devicePeers(normalized, publicKey?.trim())) {
+        try {
+            peer.send(payload);
+            sent += 1;
+        } catch {
+            // no-op
         }
     }
-
     return sent;
 };
 

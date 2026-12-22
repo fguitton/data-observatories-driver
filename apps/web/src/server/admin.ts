@@ -679,7 +679,7 @@ export async function adminDeleteDevice(input: { id: string; deletedBy: string }
         resourceType: 'device',
         resourceId: id
     });
-    process.__DISCONNECT_DEVICE__?.(id);
+    process.__DISCONNECT_DEVICE__?.(id, existing.publicKey);
 
     return { ok: true };
 }
