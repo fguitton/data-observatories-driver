@@ -114,7 +114,9 @@ const cspMiddleware = createMiddleware().server(({ next, request }) => {
             : isDev || host.startsWith('localhost')
               ? 'http'
               : 'https');
-    const reportUrl = `${protocol}://${host}/api/report-csp`;
+    // Relative, so the browser resolves it against the address it used, including behind a proxy
+    // that forwards plain HTTP.
+    const reportUrl = '/api/report-csp';
 
     const cspDirectives = buildBaseCsp({
         nonce,
