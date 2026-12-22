@@ -16,7 +16,7 @@ services:
                 - |
                     const hello = db.hello()
                     if (!hello.setName && !hello.isWritablePrimary) {
-                      try { rs.initiate({_id: "rs0", members: [{_id: 0, host: "mongo:27017"}]}) }
+                      try { rs.initiate({_id: "rs0", members: [{_id: 0, host: "localhost:27017"}]}) }
                       catch (e) { if (e.codeName !== "AlreadyInitialized") throw e }
                     }
                     quit(db.hello().isWritablePrimary ? 0 : 1)

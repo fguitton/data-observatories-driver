@@ -103,7 +103,7 @@ For separate logs run `bun run dev:setup` once, then run `bun run dev:studio` an
 
 - Run `docker compose -f compose.dev.yaml ps` and `docker compose -f compose.dev.yaml logs --tail 80` to inspect startup. If `docker version` hangs or reports only the client, start or repair the local engine first.
 - `bun run dev:setup --prepare` creates the local credentials for manual Compose startup. `bun run dev:setup --check` performs database and storage checks and initializes the development configuration against the running services. Both commands use the fixed local endpoints above.
-- If MongoDB advertises `mongo:27017` inside Compose, keep `directConnection=true` in the host URL. The single member is reachable from the host through its published port.
+- The replica set's single member is `localhost:27017`, so it needs no container name resolution. Keep `directConnection=true` in the host URL; the member is reachable through its published port. A stack initialised as `mongo:27017` keeps that name, which needs an engine that resolves service names. If MongoDB stays unhealthy on such a stack, check `docker compose logs mongo` and use `bun run dev:reset` for new volumes.
 - If the image worker cannot see a completed upload, check that web and worker started with the same environment. In Studio open the project's Code tab and inspect the runtime report. A pending upload must finish processing and indexing before a linked preview or release can be built.
 - An SDK package download failure usually means that the originating Vizzy host is unavailable. Check the URL in the cloned project's `package.json` and restart Studio if necessary.
 
