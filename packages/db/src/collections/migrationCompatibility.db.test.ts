@@ -766,7 +766,7 @@ rehearsal(
         expect(await jobs.findOne({ _id })).toMatchObject({
             status: 'queued',
             nodeId: 'media:local',
-            payload: { pooled: true, keepOriginal: true }
+            payload: { pooled: true }
         });
         expect((await planUpgrade(db, undefined, runtime)).legacyJobs).toEqual([]);
     }

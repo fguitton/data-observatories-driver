@@ -116,8 +116,7 @@ export async function recoverVideo(
                                 maxAttempts: 3,
                                 runAfter: new Date(),
                                 updatedAt: new Date(),
-                                'payload.pooled': true,
-                                'payload.keepOriginal': true
+                                'payload.pooled': true
                             },
                             $unset: {
                                 leaseUntil: '',

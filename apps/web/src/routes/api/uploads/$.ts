@@ -334,10 +334,6 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                 await requireAccepted();
             }
             const isData = upload.metadata?.kind === 'data';
-            const keepOriginal =
-                upload.metadata?.keepVideoOriginal === 'yes' &&
-                projectId !== PUBLIC_ASSET_PROJECT_ID &&
-                !isData;
             if (isData && (projectId === PUBLIC_ASSET_PROJECT_ID || !upload.size))
                 throw Error('Invalid project data file');
             // Detect type via magic bytes
@@ -444,7 +440,6 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                         sourceExt: ext,
                         duration,
                         numericId,
-                        keepOriginal,
                         pooled: true
                     }
                 });
@@ -492,7 +487,7 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                                     projectId,
                                     name: originalName,
                                     url: assetFilename,
-                                    ...(isVideo && keepOriginal
+                                    ...(isVideo
                                         ? {
                                               videoOriginal: {
                                                   file: upload.id + '_raw' + ext,

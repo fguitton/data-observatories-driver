@@ -104,7 +104,6 @@ export async function reencodeVideo(
                             sourceFilename: input.sourceFilename,
                             sourceExt: input.sourceExt,
                             pooled: true,
-                            keepOriginal: true,
                             reencodeOf: id,
                             duration: input.duration,
                             numericId: 0
