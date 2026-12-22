@@ -7,7 +7,7 @@ test.use({
     viewport: { width: 1280, height: 614 }
 });
 
-async function open(page: Page, project: 'slideRail' | 'interaction') {
+async function open(page: Page, project: 'slideRail' | 'interaction', search = '') {
     const { fixtures } = readHarnessManifest();
     const [id, commit, slide] =
         project === 'slideRail'
@@ -17,7 +17,7 @@ async function open(page: Page, project: 'slideRail' | 'interaction') {
                   fixtures.interactionCommitId,
                   fixtures.interactionSlideId
               ];
-    await page.goto(`/quarry/editor/${id}/${commit}/${slide}`);
+    await page.goto(`/quarry/editor/${id}/${commit}/${slide}${search}`);
     await expect(page.getByText('Loading slide...')).toBeHidden();
     await waitForCanvasReady(page, '#slate canvas');
 }
@@ -94,4 +94,40 @@ test('a wall wider than five screens still fills the height and scrolls', async 
     expect(box.top).toBe(0);
     expect(Math.abs(box.stageHeight - box.height)).toBeLessThanOrEqual(1);
     expect(box.stageWidth).toBeGreaterThan(box.width);
+});
+
+test('side by side keeps the code starter and its new element form in their own pane', async ({
+    page
+}) => {
+    // The slide rail project has no code yet, so the source pane under the slide shows its starter;
+    // create=element opens its name form, as the canvas's Live element button does; that button
+    // also focuses the input, which scrolls whatever holds it.
+    await open(page, 'slideRail', '?mode=split&create=element');
+    const name = page.getByRole('textbox', { name: 'Name' });
+    await name.focus();
+    await expect(name).toBeFocused();
+    const boxes = await page.evaluate(() => {
+        const box = (element: Element | null | undefined) => {
+            const { top, bottom, left, right } = element!.getBoundingClientRect();
+            return { top, bottom, left, right };
+        };
+        const heading = [...document.querySelectorAll('h2')].find(
+            (h) => h.textContent === 'Add code to your presentation'
+        );
+        return {
+            slide: box(document.getElementById('split-slide')),
+            source: box(document.getElementById('split-source')),
+            heading: box(heading),
+            name: box(document.querySelector('input[placeholder="Name"]'))
+        };
+    });
+    // The panes do not overlap, and the starter's heading and the focused name input show whole
+    // inside the source pane: before, the input scrolled a centred page up behind the slide.
+    expect(boxes.source.top).toBeGreaterThanOrEqual(boxes.slide.bottom);
+    for (const part of [boxes.heading, boxes.name]) {
+        expect(part.top).toBeGreaterThanOrEqual(boxes.source.top);
+        expect(part.bottom).toBeLessThanOrEqual(boxes.source.bottom);
+        expect(part.left).toBeGreaterThanOrEqual(boxes.source.left);
+        expect(part.right).toBeLessThanOrEqual(boxes.source.right);
+    }
 });
