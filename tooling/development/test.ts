@@ -8,6 +8,8 @@ import { assetKey, tileKey, type ObjectStore } from '../../apps/web/src/lib/asse
 import { checkPrograms } from '../../apps/web/src/lib/releaseChecks';
 import { LayerSchema, SlideProgramSchema, type Layer } from '../../apps/web/src/lib/types';
 import { developmentCollections } from '../../packages/db/src/collections/development.collection';
+import { coordinateUpgrade } from '../../packages/db/src/collections/installationUpgrade';
+import { readInstallation } from '../../packages/db/src/installation';
 import { discover, kinds } from '../../packages/sdk/discovery';
 import { uri, ports } from './catalog';
 import { seed, grantDevInputs } from './seed';
@@ -28,8 +30,26 @@ const store = {
     }
 } as ObjectStore;
 const key = randomBytes(32).toString('hex');
+// Shared storage, as in the local stack: Studio treats assets found before its first start
+// as media to import from an older installation.
+const gateway = {
+    settings: {
+        SERVER_DATABASE_URL: uri.replace('/vizzy_dev?', '/' + name + '?'),
+        SERVER_AUTH_SECRET: randomBytes(32).toString('hex'),
+        SERVER_CONFIG_ENCRYPTION_KEY: key
+    },
+    key,
+    namespace: () => 'http://127.0.0.1:38333/' + name,
+    // Workspace objects sit in the in-memory store above; Studio's start verifies them in S3.
+    verifyWorkspace: async () => {}
+};
 try {
+    await assert.rejects(seed(client, db, store, key), /installation/);
+    await coordinateUpgrade(db, gateway);
     const result = await seed(client, db, store, key);
+    // Studio's next start accepts the seeded installation.
+    await coordinateUpgrade(db, gateway);
+    assert.equal((await readInstallation(db))?.phase, 'ready');
     assert.deepEqual(result, { users: 4, walls: 5, projects: 12, workspaces: 4 });
     assert.equal(await records.devices.countDocuments(), 0);
     assert.equal(await records.commits.countDocuments(), 20);
