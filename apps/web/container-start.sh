@@ -137,9 +137,10 @@ install_ffmpeg() {
   return 1
 }
 
-# Playwright downloads the Chromium build matching its version, and skips one already present.
+# Studio launches Chromium headless only, so install just its headless shell. Playwright downloads
+# the build matching its version, and skips one already present.
 install_chromium() {
-  if bun /app/node_modules/playwright/cli.js install chromium >/dev/null; then
+  if bun /app/node_modules/playwright/cli.js install --only-shell chromium >/dev/null; then
     log "Chromium ready"
   else
     log "Chromium download failed. Stills and slide previews wait until a restart installs it."
