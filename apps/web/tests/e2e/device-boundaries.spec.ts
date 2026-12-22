@@ -276,11 +276,11 @@ test('a screen forgotten in Operations shows a new enrolment code, live and afte
         await expect(page.getByRole('alert')).toBeHidden();
         const second = enrolments.at(-1)!;
         expect(second).not.toBe(first);
-        await expect(page.getByText(second.slice(-6), { exact: true })).toBeVisible();
+        await expect(code).toHaveAttribute('data-device-id', second);
 
         await page.reload();
         await expect(code).toHaveAttribute('src', /^data:image\/png;base64,/);
-        await expect(page.getByText(second.slice(-6), { exact: true })).toBeVisible();
+        await expect(code).toHaveAttribute('data-device-id', second);
         await expect(page.getByText('This screen’s identity can’t be read')).toBeHidden();
     } finally {
         await operator.close();
@@ -310,9 +310,10 @@ test('a screen forgotten while it shows its code gets a new code without a reloa
     const operator = await browser.newPage({ storageState: actorStorageState('user_operator') });
     try {
         await page.goto('/wall?w=' + wall + '&c=0&r=0');
-        await expect(page.getByAltText('Enrolment code')).toBeVisible();
+        const code = page.getByAltText('Enrolment code');
+        await expect(code).toBeVisible();
         const first = enrolments.at(-1)!;
-        await expect(page.getByText(first.slice(-6), { exact: true })).toBeVisible();
+        await expect(code).toHaveAttribute('data-device-id', first);
 
         await operator.goto('/admin/devices');
         const row = operator.getByRole('row').filter({ hasText: first.slice(-6) });
@@ -322,10 +323,10 @@ test('a screen forgotten while it shows its code gets a new code without a reloa
         await expect(operator.getByText(/forgotten$/)).toBeVisible();
 
         // The old code names a device that no longer exists; the screen must not keep it.
-        await expect(page.getByText(first.slice(-6), { exact: true })).toBeHidden();
+        await expect(code).not.toHaveAttribute('data-device-id', first);
         const second = enrolments.at(-1)!;
         expect(second).not.toBe(first);
-        await expect(page.getByText(second.slice(-6), { exact: true })).toBeVisible();
+        await expect(code).toHaveAttribute('data-device-id', second);
     } finally {
         await operator.close();
         const ids = [...new Set(enrolments)].map((id) => new ObjectId(id));

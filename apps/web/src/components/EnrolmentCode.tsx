@@ -46,5 +46,14 @@ export function EnrolmentCode({
                 {error}
             </p>
         );
-    return <QrCode value={value} alt="Enrolment code" onDrawError={drawError} {...size} />;
+    return (
+        <QrCode
+            value={value}
+            alt="Enrolment code"
+            onDrawError={drawError}
+            // Not shown on screen; tests read which device the code names.
+            data-device-id={deviceId ?? undefined}
+            {...size}
+        />
+    );
 }
