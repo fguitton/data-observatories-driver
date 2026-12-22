@@ -14,8 +14,8 @@ async function refuseOrigin(page: Page, url: string) {
     );
 }
 
-async function requestCode(page: Page, email: string) {
-    await page.goto('/login');
+async function requestCode(page: Page, email: string, path = '/login') {
+    await page.goto(path);
     const field = page.getByRole('textbox', { name: 'Email' });
     await expect(field).toBeEditable();
     await field.fill(email);
@@ -56,6 +56,65 @@ test.describe('sign-in', () => {
             .toEqual({ email: 'flow-check@example.test', otp: '123456' });
         await expect(page.getByText('That code is wrong or has expired.')).toBeVisible();
         await expect(page.getByText('Invalid OTP')).toHaveCount(0);
+    });
+
+    test('an accepted code is checked once and shows no error while the next page loads', async ({
+        page
+    }) => {
+        await page.route(SEND_CODE, (route) =>
+            route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: '{"success":true}'
+            })
+        );
+        // As the server does: a code works once, and a second check of it is refused.
+        let checks = 0;
+        await page.route(CHECK_CODE, (route) => {
+            checks += 1;
+            return route.fulfill(
+                checks === 1
+                    ? {
+                          status: 200,
+                          contentType: 'application/json',
+                          body: JSON.stringify({ token: 'session', user: { id: 'user' } })
+                      }
+                    : {
+                          status: 400,
+                          contentType: 'application/json',
+                          body: JSON.stringify({ code: 'INVALID_OTP', message: 'Invalid OTP' })
+                      }
+            );
+        });
+        // The page the sign-in returns to arrives late, so the code form stays on screen meanwhile.
+        await page.route('**/quarry/signage', async (route) => {
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+            await route.fulfill({ status: 200, contentType: 'text/html', body: 'Signed in' });
+        });
+        // Locators wait for that navigation, so the page itself notes what the form showed.
+        await page.addInitScript(() => {
+            new MutationObserver(() => {
+                const text = document.body?.textContent ?? '';
+                for (const shown of ['Signing you in…', 'That code is wrong or has expired.'])
+                    if (text.includes(shown)) sessionStorage.setItem(shown, 'shown');
+            }).observe(document, { subtree: true, childList: true, characterData: true });
+        });
+
+        await requestCode(
+            page,
+            'flow-check@example.test',
+            '/login?redirect=' + encodeURIComponent('/quarry/signage')
+        );
+        const code = page.getByRole('textbox', { name: 'Sign-in code' });
+        await expect(code).toBeVisible();
+        await code.focus();
+        await page.keyboard.insertText('123456');
+
+        await expect(page).toHaveURL(/\/quarry\/signage$/);
+        expect(checks).toBe(1);
+        const shown = (text: string) => page.evaluate((key) => sessionStorage.getItem(key), text);
+        expect(await shown('Signing you in…')).toBe('shown');
+        expect(await shown('That code is wrong or has expired.')).toBeNull();
     });
 
     test('a refused origin reads in plain words when sending a code', async ({ page }) => {

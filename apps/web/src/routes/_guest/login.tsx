@@ -224,6 +224,11 @@ function OtpView({ email, onBack }: { email: string; onBack: () => void }) {
     const [digits, setDigits] = useState('');
     const [error, setError] = useState<string | null>(null);
     const [resent, setResent] = useState(false);
+    // Set once the code is accepted: the form stays locked while the next page loads.
+    const [signedIn, setSignedIn] = useState(false);
+    // The code last sent for checking. A code is used up once accepted, so sending it again
+    // after the check settles would be refused and read as a wrong code.
+    const checked = useRef<string | null>(null);
     const queryClient = useQueryClient();
     const navigate = useNavigate();
     const { redirect: back } = Route.useSearch();
@@ -240,10 +245,12 @@ function OtpView({ email, onBack }: { email: string; onBack: () => void }) {
             if (result.error) throw result.error;
         },
         onError: (failure) => {
+            setSignedIn(false);
             setError(authFailureMessage('check-code', failure as AuthFailure));
             setDigits('');
         },
         onSuccess: async () => {
+            setSignedIn(true);
             await queryClient.invalidateQueries(authQueryOptions());
             // A full load, so the page's socket handshakes with the new session.
             if (back) window.location.assign(returnTo(back));
@@ -251,29 +258,37 @@ function OtpView({ email, onBack }: { email: string; onBack: () => void }) {
         }
     });
 
+    const busy = isPending || signedIn;
+
     const appendDigit = useCallback(
         (d: string) => {
-            if (isPending) return;
+            if (busy) return;
             setDigits((prev) => (prev.length >= OTP_LENGTH ? prev : prev + d));
         },
-        [isPending]
+        [busy]
     );
 
     const deleteDigit = useCallback(() => {
-        if (isPending) return;
+        if (busy) return;
         setDigits((prev) => prev.slice(0, -1));
-    }, [isPending]);
+    }, [busy]);
 
-    // Auto-submit when all digits are entered
+    // Check the code once it is complete, and only once per code entered.
     useEffect(() => {
-        if (digits.length === OTP_LENGTH && !isPending) {
-            verifyOtp(digits);
+        if (digits.length < OTP_LENGTH) {
+            checked.current = null;
+            return;
         }
-    }, [digits, isPending, verifyOtp]);
+        if (busy || checked.current === digits) return;
+        checked.current = digits;
+        verifyOtp(digits);
+    }, [digits, busy, verifyOtp]);
 
-    const status = isPending
-        ? 'Checking your code…'
-        : (error ?? resend.error ?? (resent ? 'We sent a new code.' : null));
+    const status = signedIn
+        ? 'Signing you in…'
+        : isPending
+          ? 'Checking your code…'
+          : (error ?? resend.error ?? (resent ? 'We sent a new code.' : null));
 
     return (
         <div className="flex flex-col items-center gap-6">
@@ -281,38 +296,29 @@ function OtpView({ email, onBack }: { email: string; onBack: () => void }) {
                 We sent a code to <strong className="text-text">{email}</strong>.
             </GuestHead>
 
-            <CodeInput
-                value={digits}
-                onChange={setDigits}
-                length={OTP_LENGTH}
-                disabled={isPending}
-            />
+            <CodeInput value={digits} onChange={setDigits} length={OTP_LENGTH} disabled={busy} />
 
             <p
                 className="flex min-h-5 items-center gap-2 text-center text-text-2 data-error:text-err"
-                data-error={(!isPending && (error ?? resend.error)) || undefined}
+                data-error={(!busy && (error ?? resend.error)) || undefined}
                 aria-live="polite"
             >
-                {isPending ? <CircleNotchIcon className="size-4 animate-spin" aria-hidden /> : null}
+                {busy ? <CircleNotchIcon className="size-4 animate-spin" aria-hidden /> : null}
                 {status}
             </p>
 
-            <VirtualNumericKeypad
-                onDigit={appendDigit}
-                onDelete={deleteDigit}
-                disabled={isPending}
-            />
+            <VirtualNumericKeypad onDigit={appendDigit} onDelete={deleteDigit} disabled={busy} />
 
             <div className="flex flex-col items-center">
                 <Button
                     variant="link"
-                    disabled={resend.pending || isPending}
+                    disabled={resend.pending || busy}
                     onClick={() => resend.send(email)}
                 >
                     {resend.pending && <CircleNotchIcon className="animate-spin" />}
                     Send a new code
                 </Button>
-                <Button variant="link" onClick={onBack}>
+                <Button variant="link" disabled={busy} onClick={onBack}>
                     Use a different email
                 </Button>
             </div>
