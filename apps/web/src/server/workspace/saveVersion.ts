@@ -133,10 +133,10 @@ async function workingCopies(
     return found;
 }
 
-/** A slide-only version can be fully validated before the transaction commits. */
-export function canvasBuild(slides: StageContent[]): VersionBuild {
+/** How the slides build against these programs: a slide-only version has none. */
+export function canvasBuild(slides: StageContent[], programs: ProgramInfo[] = []): VersionBuild {
     try {
-        for (const content of slides) checkPrograms(content, []);
+        for (const content of slides) checkPrograms(content, programs);
         return { status: 'passed' };
     } catch (error) {
         return { status: 'failed', error: (error as Error).message.slice(0, 600) };
@@ -157,20 +157,22 @@ export async function buildVersion(
     pending?: (error: WorkspaceError) => void,
     configuration?: VersionDocument['configuration']
 ): Promise<VersionBuild> {
+    let programs: ProgramInfo[];
     try {
-        const programs: ProgramInfo[] = code.commit
-            ? await deps.build(repo, code, configuration)
-            : [];
-        for (const content of slides) checkPrograms(content, programs);
-        return { status: 'passed' };
+        programs = code.commit ? await deps.build(repo, code, configuration) : [];
     } catch (error) {
         if (error instanceof WorkspaceError && error.status === 503) {
             pending?.(error);
             console.warn('[Versions] Could not build a saved version', error.message);
             return { status: 'pending' };
         }
-        return { status: 'failed', error: (error as Error).message.slice(0, 600) };
+        // A build error is the author's to fix. Any other failure stays in the server log.
+        if (error instanceof WorkspaceError)
+            return { status: 'failed', error: error.message.slice(0, 600) };
+        console.error('[Versions] Could not build a saved version', error);
+        return { status: 'failed', error: 'Couldn’t build this version. Try again.' };
     }
+    return canvasBuild(slides, programs);
 }
 
 /**

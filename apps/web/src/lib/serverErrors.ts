@@ -32,3 +32,21 @@ export function publicServerError(error: unknown, reference: string): unknown {
         ...(typeof status === 'number' && status >= 400 && status <= 599 ? { status } : {})
     });
 }
+
+/** Shown when the upload service fails for a reason Vizzy didn’t write for people. */
+export const UPLOAD_FAILURE = 'Couldn’t finish the upload. Try again.\n';
+
+/**
+ * What the upload service (tus) sends for a failure. A refusal Vizzy or tus wrote, which carries
+ * its own status and body, passes unchanged. Anything else would reach the browser as tus's
+ * generic text followed by the error's own message, which can name paths, buckets or queries:
+ * it becomes a plain message with the same 500 status, and the server log keeps the error.
+ */
+export function publicUploadError(
+    error: Error | { status_code: number; body: string }
+): { status_code: number; body: string } | undefined {
+    const { status_code, body } = error as { status_code?: unknown; body?: unknown };
+    if (typeof status_code === 'number' && typeof body === 'string') return undefined;
+    console.error('[Tus] Upload request failed:', error);
+    return { status_code: 500, body: UPLOAD_FAILURE };
+}

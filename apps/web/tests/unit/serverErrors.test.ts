@@ -5,8 +5,10 @@ import { notFound, redirect } from '@tanstack/react-router';
 import { errorPage } from '../../src/components/DefaultCatchBoundary';
 import {
     publicServerError,
+    publicUploadError,
     SERVER_FAILURE,
-    serverErrorReference
+    serverErrorReference,
+    UPLOAD_FAILURE
 } from '../../src/lib/serverErrors';
 
 // A failure whose message and fields carry a path, a query and an id.
@@ -49,5 +51,31 @@ describe('server failures reach the browser without internal detail (PLT-41)', (
         expect(JSON.stringify(page)).not.toContain('/app/data');
         expect(errorPage(new Error('Forbidden')).kind).toBe('forbidden');
         expect(errorPage(internal()).reference).toBeNull();
+    });
+});
+
+describe('upload failures reach the browser without internal detail', () => {
+    test('a library or storage error becomes a plain message with the same 500 status', () => {
+        const quiet = console.error;
+        console.error = () => {};
+        try {
+            const shown = publicUploadError(internal());
+            expect(shown).toEqual({ status_code: 500, body: UPLOAD_FAILURE });
+            expect(JSON.stringify(shown)).not.toContain('vizzy.projects');
+        } finally {
+            console.error = quiet;
+        }
+    });
+    test('a refusal with its own status and body passes unchanged', () => {
+        expect(publicUploadError({ status_code: 401, body: 'Missing upload token' })).toBe(
+            undefined
+        );
+        class Refusal extends Error {
+            readonly status_code = 422;
+            constructor(readonly body: string) {
+                super(body);
+            }
+        }
+        expect(publicUploadError(new Refusal('media-error:unsupported'))).toBe(undefined);
     });
 });
