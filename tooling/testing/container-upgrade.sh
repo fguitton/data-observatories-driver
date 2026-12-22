@@ -119,8 +119,9 @@ original='iVBORw0KGgoAAAANSUhEUgAAACAAAAAMCAIAAACMdijuAAAACXBIWXMAAAPoAAAD6AG1e1
 "$engine" run --rm --entrypoint bun -v "$name-library:/app/data/assets" "$image" \
     -e 'await Bun.write("/app/data/assets/photo.png",Buffer.from(process.argv.at(-1),"base64"))' "$original"
 # A completed video can lack a poster. A failed legacy transcode may only have the raw file.
-"$engine" run --rm --entrypoint ffmpeg -v "$name-library:/library" "$image" \
-    -v error -f lavfi -i color=size=64x48:duration=1 -c:v libx264 /library/movie.mp4
+"$engine" run --rm --entrypoint sh -v "$name-library:/library" "$image" -ec \
+    'container-start.sh install-ffmpeg
+    "$FFMPEG_PATH" -v error -f lavfi -i color=size=64x48:duration=1 -c:v libx264 /library/movie.mp4'
 "$engine" run --rm --entrypoint bun -v "$name-library:/library" "$image" \
     -e 'await Bun.write("/library/failed_raw.mov",Bun.file("/library/movie.mp4"))'
 mongo '
