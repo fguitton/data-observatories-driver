@@ -817,6 +817,36 @@ function CodeWorkspace({
         !tree.files.length &&
         !tree.dirty &&
         !branch;
+    const workOnComputer = (
+        <Button
+            variant="outline"
+            nativeButton={false}
+            render={
+                <Link to="/quarry/projects/$projectId/versions" params={{ projectId }} hash="git" />
+            }
+        >
+            Work on your computer
+        </Button>
+    );
+    const startRow = (
+        <div className="flex flex-wrap items-center gap-2">
+            <span className="text-text-2">Start without the example</span>
+            {startingFile ? (
+                <NewSource
+                    tree={tree}
+                    blocked={blocked}
+                    create={create}
+                    kind={newElement ? 'element' : 'file'}
+                    cancel={() => startFile(false)}
+                />
+            ) : (
+                <Button variant="outline" disabled={blocked} onClick={() => startFile(true)}>
+                    <FilePlusIcon />
+                    New file
+                </Button>
+            )}
+        </div>
+    );
     const server = tree.entries.find(
         (e) => e.path === path && ['backend', 'service', 'task', 'function'].includes(e.kind)
     );
@@ -1013,7 +1043,33 @@ function CodeWorkspace({
                         }}
                     />
                 )}
-                {starter ? (
+                {starter && embedded ? (
+                    // Side by side gives the starter a short pane under the slide: it starts at the
+                    // top and scrolls there. While a new file is being named, only that form shows,
+                    // so its name input fits the pane (a centred full page was cut off there).
+                    <div
+                        role="region"
+                        aria-label="Add code"
+                        className="flex min-h-0 flex-1 flex-col items-start gap-3 overflow-y-auto px-4 py-3"
+                    >
+                        <h2 className="font-semibold">Add code to your presentation</h2>
+                        {!startingFile && (
+                            <>
+                                <p className="-mt-2 text-text-2">
+                                    Start with a Welcome element and a preview. Your slides stay as
+                                    they are until you add the element and publish.
+                                </p>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <Button disabled={blocked} onClick={initialize}>
+                                        Edit in Studio
+                                    </Button>
+                                    {workOnComputer}
+                                </div>
+                            </>
+                        )}
+                        {startRow}
+                    </div>
+                ) : starter ? (
                     <div className="mx-auto my-auto w-full max-w-3xl px-6 py-8">
                         <h2 className="text-title font-semibold">Add code to your presentation</h2>
                         <p className="mt-2 text-text-2">
@@ -1039,42 +1095,10 @@ function CodeWorkspace({
                                     Get the Git address and the commands to preview on your
                                     computer. Your first clone adds the same Welcome example.
                                 </p>
-                                <Button
-                                    variant="outline"
-                                    nativeButton={false}
-                                    render={
-                                        <Link
-                                            to="/quarry/projects/$projectId/versions"
-                                            params={{ projectId }}
-                                            hash="git"
-                                        />
-                                    }
-                                >
-                                    Work on your computer
-                                </Button>
+                                {workOnComputer}
                             </div>
                         </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-text-2">Start without the example</span>
-                            {startingFile ? (
-                                <NewSource
-                                    tree={tree}
-                                    blocked={blocked}
-                                    create={create}
-                                    kind={newElement ? 'element' : 'file'}
-                                    cancel={() => startFile(false)}
-                                />
-                            ) : (
-                                <Button
-                                    variant="outline"
-                                    disabled={blocked}
-                                    onClick={() => startFile(true)}
-                                >
-                                    <FilePlusIcon />
-                                    New file
-                                </Button>
-                            )}
-                        </div>
+                        {startRow}
                     </div>
                 ) : (
                     <ResizablePanelGroup
