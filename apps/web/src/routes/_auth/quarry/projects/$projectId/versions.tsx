@@ -290,7 +290,7 @@ function History({ projectId }: { projectId: string }) {
                                             {!b.key ? (
                                                 <span
                                                     className="inline-flex items-center gap-1 text-text-2"
-                                                    title="Main can't be renamed or archived. Pushes must build on its latest commit."
+                                                    title="Edit main in Studio. Push code from your computer to an experiment and merge it here."
                                                 >
                                                     <LockSimpleIcon aria-hidden /> Main
                                                 </span>
