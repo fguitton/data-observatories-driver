@@ -70,7 +70,15 @@ export default defineConfig(({ mode }) => {
         server: {
             host: '127.0.0.1',
             port: 3670,
-            allowedHosts: ['localhost', '127.0.0.1'],
+            // Hosts of VIZZY_DEV_ORIGINS, which bun run dev:local and dev:lan check and pass on.
+            allowedHosts: [
+                'localhost',
+                '127.0.0.1',
+                ...(process.env.VIZZY_DEV_ORIGINS ?? '')
+                    .split(',')
+                    .filter((o) => o.trim())
+                    .map((o) => new URL(o.trim()).hostname)
+            ],
             // Set by bun run dev:lan:https: a self-signed certificate for this machine's addresses.
             https: process.env.VIZZY_DEV_TLS
                 ? {

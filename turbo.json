@@ -13,6 +13,7 @@
         "VIZZY_NODE_ID",
         "VIZZY_CAPTURE_WORKER",
         "VIZZY_DEV_LAN",
+        "VIZZY_DEV_ORIGINS",
         "VIZZY_DEV_TLS",
         "VIZZY_S3_ENDPOINT",
         "VIZZY_S3_BUCKET",
