@@ -124,7 +124,7 @@ export function WorkspaceGit({
                               ? 'Main has no saved code yet. Close this and choose a branch that has a commit to clone it.'
                               : tree.commit
                                 ? 'Clones include committed files only. Commit Studio drafts before pushing from your editor.'
-                                : 'Your first clone adds the Vizzy SDK and a Welcome example. To bring in existing code, push it first.'}{' '}
+                                : 'Your first clone adds the Vizzy SDK and a Welcome example.'}{' '}
                         You still publish from Versions.
                         {empty && (
                             <span className="mt-2 block">

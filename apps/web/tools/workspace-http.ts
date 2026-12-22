@@ -449,11 +449,13 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
         '-c',
         'user.name=Fixture',
         'commit',
+        '--amend',
         '--allow-empty',
         '-m',
-        'Test protected main'
+        'Test a rewritten main'
     );
-    const rejected = Bun.spawn(['git', 'push', 'origin', 'HEAD:main'], {
+    // A force push that rewrites main is refused; forward pushes to main are accepted.
+    const rejected = Bun.spawn(['git', 'push', '--force', 'origin', 'HEAD:main'], {
         cwd: join(root, 'repo'),
         env: gitEnv,
         stdout: 'ignore',
@@ -462,7 +464,7 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
     assert.notEqual(await rejected.exited, 0);
     const help = await request('my-git-refusal');
     assert.equal(help?.branch, 'main');
-    assert.match(help.advice, /experiment/);
+    assert.match(help.advice, /Fetch the latest changes/);
     assert.deepEqual(Object.keys(help).sort(), ['advice', 'branch', 'createdAt']);
     await command('switch', 'main');
     await command('switch', '-c', 'feat/chart');
