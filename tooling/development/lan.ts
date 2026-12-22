@@ -6,8 +6,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { resolve } from 'node:path';
 
+import { localPort } from './port';
+
 if (process.argv.length > 2) throw Error('Use bun run dev:lan');
-const port = 3670;
+const port = localPort();
 const addresses = Object.values(networkInterfaces())
     .flat()
     .filter((a) => a && a.family === 'IPv4' && !a.internal)

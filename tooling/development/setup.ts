@@ -7,7 +7,7 @@ import { MongoClient } from 'mongodb';
 import { parse } from '../../apps/agent/src/deployment';
 import { resolveStorage } from '../../apps/agent/src/storage';
 import { createObjectStore } from '../../apps/web/src/lib/assetStorage';
-import { guestImage, uri } from './catalog';
+import { defaultPort, guestImage, uri } from './catalog';
 import { containerEngine } from './engine';
 import { compose } from './stack';
 
@@ -45,9 +45,9 @@ if (!existsSync(seed)) {
             VIZZY_NODE_ID: 'dev-local',
             VIZZY_CLUSTER_HOST: '127.0.0.1',
             VIZZY_CLUSTER_BIND: '127.0.0.1',
-            VITE_BASE_URL: 'http://localhost:3670',
-            ALLOWED_HOSTS: 'http://localhost:3670',
-            TRUSTED_ORIGINS: 'http://localhost:3670',
+            VITE_BASE_URL: 'http://localhost:' + defaultPort,
+            ALLOWED_HOSTS: 'http://localhost:' + defaultPort,
+            TRUSTED_ORIGINS: 'http://localhost:' + defaultPort,
             BOOT_NETWORK_CHECK_ENABLED: 'false',
             APP_DATA_DIR: './.data/dev-local',
             VIZZY_S3_ENDPOINT: endpoint,

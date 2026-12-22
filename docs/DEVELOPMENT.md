@@ -15,7 +15,7 @@ bun install --frozen-lockfile
 bun run dev:local
 ```
 
-Open the [development dashboard](http://localhost:3670/dev) after Vite starts. Wait for Vite to finish optimising dependencies on the first visit. The first run downloads container images. [Compose](../compose.dev.yaml) manages the three supporting services. Vite and the standalone image worker run from your checkout with live source access. The web process starts the regular media worker, cluster gateway and workspace scheduler. This development profile uses one MongoDB member and one SeaweedFS Mini process. It cannot establish failover or replication performance.
+Open the [development dashboard](http://localhost:3670/dev) after Vite starts. If port 3670 is taken, run `bun run dev:port N` once and use that port in the addresses below. Wait for Vite to finish optimising dependencies on the first visit. The first run downloads container images. [Compose](../compose.dev.yaml) manages the three supporting services. Vite and the standalone image worker run from your checkout with live source access. The web process starts the regular media worker, cluster gateway and workspace scheduler. This development profile uses one MongoDB member and one SeaweedFS Mini process. It cannot establish failover or replication performance.
 
 | Service   | Local address          | Purpose                                              |
 | --------- | ---------------------- | ---------------------------------------------------- |
@@ -58,6 +58,7 @@ Eight published examples have separate editable drafts. They include a media fol
 | `bun run dev:reset`             | Switch to fresh Compose volumes and start with examples                                                                               |
 | `bun run dev:clean`             | Switch to fresh volumes and start the ordinary onboarding flow without examples                                                       |
 | `bun run dev:restore vizzy-dev` | Select the initial volumes again. Then run `bun run dev:local`                                                                        |
+| `bun run dev:port 4000`         | Move Studio from port 3670 to another local port for its next start. Stop Studio first                                                |
 | `bun run test:dev`              | Exercise a random temporary database and in-memory object store, then remove only that test database                                  |
 | `bun run test:dev:browser`      | With Studio running and Dual display idle, launch the example via Gallery and check both peers and controller. Leaves the demo bound. |
 

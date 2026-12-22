@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 
 import { chromium } from 'playwright';
-const base = 'http://localhost:3670';
+
+import { localPort } from './port';
+const base = 'http://localhost:' + localPort();
 const b = await chromium.launch();
 try {
     const p = await b.newPage({ viewport: { width: 1400, height: 920 } });
