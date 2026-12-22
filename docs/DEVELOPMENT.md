@@ -31,9 +31,18 @@ The [setup script](../tooling/development/setup.ts) creates ignored local creden
 
 The local Studio launcher builds the [capture renderer](./CAPTURE.md) before starting Web. Install the matching browser once from apps/web with `bunx playwright install chromium` or supply CHROMIUM_PATH to a compatible local executable. For a lighter session use VIZZY_CAPTURE_WORKER=0. Saving and publishing still work when the renderer is offline.
 
-### Other devices on your network
+### Where Studio listens
 
-Run `bun run dev:lan` instead of `dev:local` to reach Studio from phones, tablets and other computers. Studio then serves HTTPS on every interface and prints its network addresses. Browsers create device keys only over HTTPS, and sign-in must not cross the network in clear, so Studio refuses any address beyond this machine without HTTPS. The script needs `openssl` and makes a self-signed certificate under `.vizzy-dev/lan`; accept it once on each device. Use a trusted network only: anyone who can reach the address can reach Studio. The /dev dashboard stays loopback-only.
+Choose how Studio listens with the start command. Each runs setup and seeding first, at the port `bun run dev:port` chose (3670 by default).
+
+| Command                   | Listens on      | Protocol |
+| ------------------------- | --------------- | -------- |
+| `bun run dev:local`       | This machine    | HTTP     |
+| `bun run dev:local:https` | This machine    | HTTPS    |
+| `bun run dev:lan`         | Every interface | HTTP     |
+| `bun run dev:lan:https`   | Every interface | HTTPS    |
+
+The network commands print Studio's addresses. Walls and controllers on other devices create device keys, which browsers allow only over HTTPS, so pair them with `dev:lan:https`. The HTTPS commands need `openssl` and make a self-signed certificate under `.vizzy-dev/lan`; accept it once on each device. Any other way of listening beyond this machine needs HTTPS. Use a trusted network only: anyone who can reach the address can reach Studio. The /dev dashboard stays loopback-only. `dev:studio`, `dev:studio:https`, `dev:studio:lan` and `dev:studio:lan:https` start Studio alone.
 
 ### Seeded development sandbox
 
@@ -129,7 +138,7 @@ Change `elements/Welcome.tsx`, commit and push. In Studio place the element on a
 
 ## Local programmable previews
 
-The managed loopback development server runs Studio and the media worker on your host. Docker or Podman runs the data services and isolated Linux guests for compilation, functions and backends. Use Docker Desktop in Linux container mode on Windows or macOS, Docker Engine on Linux, or Podman. Run `bun run dev:setup` to fetch the guest image after upgrading an existing checkout. This preserves projects and settings. Start with `bun run dev:local`. The host account needs access to the engine's CLI. Expose the development server only with `dev:lan` on a trusted network. Do not mount the engine socket into a guest.
+The managed loopback development server runs Studio and the media worker on your host. Docker or Podman runs the data services and isolated Linux guests for compilation, functions and backends. Use Docker Desktop in Linux container mode on Windows or macOS, Docker Engine on Linux, or Podman. Run `bun run dev:setup` to fetch the guest image after upgrading an existing checkout. This preserves projects and settings. Start with `bun run dev:local`. The host account needs access to the engine's CLI. Expose the development server only with `dev:lan` or `dev:lan:https` on a trusted network. Do not mount the engine socket into a guest.
 
 **Admin → Overview** checks the compiler on the responding gateway. A failed check affects new programmable builds. Check Docker, the guest image and available capacity before retrying. A configured supervisor takes precedence. Production does not use the development Docker launcher.
 
