@@ -126,7 +126,7 @@ function pixelAligned(value: number, lineWidth: number): number {
  * @param t  Slow-moving time axis value.  Advance by BACKGROUND_T_SPEED per second.
  */
 export function renderBackgroundNoise(
-    canvas: HTMLCanvasElement,
+    canvas: HTMLCanvasElement | OffscreenCanvas,
     layer: BackgroundNoiseLayer,
     col: number,
     row: number,

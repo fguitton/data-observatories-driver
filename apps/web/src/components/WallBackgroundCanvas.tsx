@@ -7,8 +7,10 @@ import { BACKGROUND_T_SPEED, BACKGROUND_TICK_MS } from '~/lib/backgroundNoise';
 import { paintBuiltIn } from '~/lib/builtInBackgrounds';
 import { backgroundSample } from '~/lib/playbackTiming';
 import type { BuiltInBackground } from '~/lib/types';
+import type { PaintRequest } from '~/lib/wallBackground.worker';
 
 interface WallBackgroundCanvasProps {
+    capture?: boolean;
     background: BuiltInBackground;
     col: number;
     row: number;
@@ -18,6 +20,7 @@ interface WallBackgroundCanvasProps {
 
 /** A slide's built-in background, live on one wall screen (decision 88). */
 export function WallBackgroundCanvas({
+    capture,
     background,
     col,
     row,
@@ -33,44 +36,115 @@ export function WallBackgroundCanvas({
     useEffect(() => {
         const canvas = canvasRef.current;
         if (!canvas) return;
-        const draw = (at: number) =>
-            paintBuiltIn(
-                canvas,
-                background,
-                {
-                    col,
-                    row,
-                    columns: 1,
-                    rows: 1,
-                    t: (at / 1000) * BACKGROUND_T_SPEED * background.speedFactor
-                },
-                layout
-            );
-        if (background.style === 'solid') {
+        const position = (at: number) => ({
+            col,
+            row,
+            columns: 1,
+            rows: 1,
+            t: (at / 1000) * BACKGROUND_T_SPEED * background.speedFactor
+        });
+        const draw = (at: number) => paintBuiltIn(canvas, background, position(at), layout);
+        if (background.style === 'solid' || background.speedFactor === 0) {
             draw(0);
             return;
         }
 
-        const waves = background.style === 'waves';
-        const particles = background.style === 'particle';
-        // Waves and particles need higher redraw cadence to avoid visible stepping.
-        const baseTickMs = waves ? 90 : particles ? 85 : BACKGROUND_TICK_MS;
-        const minTickMs = waves ? 50 : particles ? 45 : 200;
-        const tickMs = Math.max(minTickMs, baseTickMs / Math.max(background.speedFactor, 0.1));
-        // All panels paint the same server-time bucket, even after a late mount or stall.
-        let last = -Infinity;
+        const fast = background.style !== 'i-pattern';
+        const speed = Math.max(background.speedFactor, 0.1);
+        const fallbackTick = fast
+            ? Math.max(50, 90 / speed)
+            : Math.max(200, BACKGROUND_TICK_MS / speed);
+        if (capture) {
+            draw(
+                backgroundSample(
+                    getNowRef.current(performance.now()),
+                    fast ? 1000 / 30 : fallbackTick
+                )
+            );
+            return;
+        }
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        let worker: Worker | undefined;
+        let pending: number | undefined;
+        let ready: { slot: number; image: ImageBitmap } | undefined;
+        let displayed = -Infinity;
+        let deadline = 0;
         let id = 0;
+        const stop = () => {
+            worker?.terminate();
+            worker = undefined;
+            ready?.image.close();
+            ready = undefined;
+            pending = undefined;
+            displayed = -Infinity;
+        };
+        if (typeof OffscreenCanvas !== 'undefined' && typeof Worker !== 'undefined') {
+            try {
+                worker = new Worker(new URL('../lib/wallBackground.worker.ts', import.meta.url), {
+                    type: 'module'
+                });
+                worker.onerror = stop;
+                worker.onmessageerror = stop;
+                worker.onmessage = ({ data }: MessageEvent<ImageBitmap>) => {
+                    if (pending === undefined) return data.close();
+                    ready = { slot: pending, image: data };
+                    pending = undefined;
+                };
+            } catch {
+                stop();
+            }
+        }
+
+        // Prepare one frame ahead. The wall clock decides when to show it, never
+        // worker completion time. Skip missed slots without building a paint queue.
         const paint = (frame: number) => {
-            const at = backgroundSample(getNowRef.current(frame), tickMs);
-            if (at !== last) {
-                draw(at);
-                last = at;
+            const now = getNowRef.current(frame);
+            if (pending !== undefined && frame > deadline) stop();
+            if (worker) {
+                const tick = fast ? 1000 / 30 : fallbackTick;
+                const slot = Math.floor(now / tick);
+                if (ready && ready.slot > slot + 1) {
+                    ready.image.close();
+                    ready = undefined;
+                }
+                if (ready && ready.slot <= slot) {
+                    ctx.globalCompositeOperation = 'copy';
+                    ctx.drawImage(ready.image, 0, 0);
+                    ready.image.close();
+                    displayed = ready.slot;
+                    ready = undefined;
+                }
+                if (!ready && pending === undefined) {
+                    pending = displayed === slot ? slot + 1 : slot;
+                    deadline = frame + 5000;
+                    try {
+                        worker.postMessage({
+                            background,
+                            position: position(pending * tick),
+                            layout
+                        } satisfies PaintRequest);
+                    } catch {
+                        stop();
+                    }
+                }
+            }
+            if (!worker) {
+                const slot = Math.floor(now / fallbackTick);
+                if (slot !== displayed) {
+                    ctx.globalCompositeOperation = 'source-over';
+                    draw(slot * fallbackTick);
+                    displayed = slot;
+                }
             }
             id = requestAnimationFrame(paint);
         };
         paint(performance.now());
-        return () => cancelAnimationFrame(id);
-    }, [background, col, row, layout]);
+        return () => {
+            cancelAnimationFrame(id);
+            stop();
+        };
+    }, [background, col, row, layout, capture]);
 
     return (
         <canvas

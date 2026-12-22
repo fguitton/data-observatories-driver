@@ -38,15 +38,15 @@ type ParticleState = {
 type ParticleRuntime = {
     seed: number;
     layoutKey: string;
-    noiseCanvas: HTMLCanvasElement;
-    noiseCtx: CanvasRenderingContext2D;
+    noiseCanvas: HTMLCanvasElement | OffscreenCanvas;
+    noiseCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
     particles: ParticleState[];
     noiseA: ReturnType<typeof createNoise2D>;
     noiseB: ReturnType<typeof createNoise2D>;
     noiseC: ReturnType<typeof createNoise2D>;
 };
 
-const RUNTIME_BY_CANVAS = new WeakMap<HTMLCanvasElement, ParticleRuntime>();
+const RUNTIME_BY_CANVAS = new WeakMap<HTMLCanvasElement | OffscreenCanvas, ParticleRuntime>();
 
 function seededRandom(seed: number): () => number {
     let s = seed >>> 0;
@@ -75,7 +75,7 @@ function toCssRgba(c: [number, number, number, number], alphaMul = 1): string {
 }
 
 function ensureRuntime(
-    canvas: HTMLCanvasElement,
+    canvas: HTMLCanvasElement | OffscreenCanvas,
     layer: BackgroundNoiseLayer,
     layout: StageLayout
 ): ParticleRuntime {
@@ -85,7 +85,10 @@ function ensureRuntime(
         return existing;
     }
 
-    const noiseCanvas = document.createElement('canvas');
+    const noiseCanvas =
+        typeof document === 'undefined'
+            ? new OffscreenCanvas(240, 135)
+            : document.createElement('canvas');
     noiseCanvas.width = 240;
     noiseCanvas.height = 135;
     const noiseCtx = noiseCanvas.getContext('2d');
@@ -131,7 +134,7 @@ function ensureRuntime(
 }
 
 export function renderBackgroundParticle(
-    canvas: HTMLCanvasElement,
+    canvas: HTMLCanvasElement | OffscreenCanvas,
     layer: BackgroundNoiseLayer,
     col: number,
     row: number,

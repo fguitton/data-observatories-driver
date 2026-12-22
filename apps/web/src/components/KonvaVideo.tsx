@@ -9,7 +9,7 @@ import { EditorEngine } from '~/lib/editorEngine';
 import { applyKonvaFilters } from '~/lib/konvaFilters';
 import type { LayerWithEditorState } from '~/lib/types';
 
-import { syncVideo } from '../lib/playbackTiming';
+import { pauseVideoAt, syncVideo } from '../lib/playbackTiming';
 
 export function KonvaVideo({
     layer,
@@ -35,6 +35,9 @@ export function KonvaVideo({
     const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null);
 
     useEffect(() => {
+        // Only the optimistic upload URL is an image. Don't download the MP4
+        // a second time through an Image element.
+        if (!layer.isUploading) return;
         const i = new window.Image();
         if (!layer.url.startsWith('blob:') && !layer.url.startsWith('data:')) {
             i.crossOrigin = 'anonymous';
@@ -44,6 +47,9 @@ export function KonvaVideo({
             imageRef.current?.getLayer()?.batchDraw();
         };
         i.src = layer.url;
+        return () => {
+            i.onload = null;
+        };
     }, [layer.isUploading, layer.url, layer.numericId]);
 
     useEffect(() => {
@@ -92,18 +98,20 @@ export function KonvaVideo({
         const engine = EditorEngine.getInstance();
         const pbRef = { current: engine.getPlayback(layer.numericId) || layer.playback };
 
+        const repaint = () => imageRef.current?.getLayer()?.batchDraw();
+        const applyPause = () => {
+            const pb = pbRef.current;
+            if (pb.status !== 'paused' || videoElement.readyState === 0) return;
+            pauseVideoAt(videoElement, pb.anchorMediaTime);
+            if (!videoElement.seeking) repaint();
+        };
+        videoElement.addEventListener('loadedmetadata', applyPause);
+        videoElement.addEventListener('seeked', repaint);
+        applyPause();
         const unsubscribe = engine.subscribeToPlayback((id, pb) => {
-            if (id === layer.numericId) {
-                pbRef.current = pb;
-                if (pb.status === 'paused') {
-                    videoElement.pause();
-                    videoElement.playbackRate = 1;
-                    if (Math.abs(videoElement.currentTime - pb.anchorMediaTime) > 0.05) {
-                        videoElement.currentTime = pb.anchorMediaTime;
-                        imageRef.current?.getLayer()?.batchDraw();
-                    }
-                }
-            }
+            if (id !== layer.numericId) return;
+            pbRef.current = pb;
+            applyPause();
         });
 
         let frameId: number;
@@ -128,6 +136,8 @@ export function KonvaVideo({
         frameId = requestAnimationFrame(loop);
 
         return () => {
+            videoElement.removeEventListener('loadedmetadata', applyPause);
+            videoElement.removeEventListener('seeked', repaint);
             unsubscribe();
             cancelAnimationFrame(frameId);
         };

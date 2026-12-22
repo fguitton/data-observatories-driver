@@ -34,7 +34,7 @@ export function builtInBackground(
  * `row`) on a wall, or the whole wall for a still.
  */
 export function paintBuiltIn(
-    canvas: HTMLCanvasElement,
+    canvas: HTMLCanvasElement | OffscreenCanvas,
     background: BuiltInBackground,
     at: { col: number; row: number; columns: number; rows: number; t: number },
     layout: StageLayout

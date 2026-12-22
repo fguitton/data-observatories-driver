@@ -1,10 +1,11 @@
 'use client';
-import { throttle, Throttler } from '@tanstack/pacer';
+import { throttle } from '@tanstack/pacer';
 import { toast } from 'sonner';
 
 import { BusClient } from './busClient';
 import { changedFields, rebaseDraft } from './canvasFields';
 import { editorHistoryId } from './editorHistory';
+import { EditorMoves } from './editorMoves';
 import { PlaybackClock } from './playbackTiming';
 import { type ConnectionStatus } from './reconnectingWs';
 import { SlideDrafts } from './slideDrafts';
@@ -191,7 +192,10 @@ export class EditorEngine {
                 return;
             }
 
+            if (data.type === 'delete_layer') this.moves.discard(data.numericId);
+            if (data.type === 'clear_stage') this.cancelBinaryMove();
             if (data.type === 'hydrate') {
+                this.cancelBinaryMove();
                 this.identities.clear();
                 this.retired = new Set(data.retired);
                 for (const [id, entity] of Object.entries(data.identities ?? {}))
@@ -303,10 +307,12 @@ export class EditorEngine {
 
             if (data.type === 'hydrate') {
                 this.bufferedHydration = data;
-                data.layers.forEach((l) => {
-                    if (l.type === 'video' && l.playback && !this.playbackStates.has(l.numericId))
-                        this.playbackStates.set(l.numericId, l.playback);
-                });
+                this.playbackStates.clear();
+                for (const layer of data.layers) {
+                    if (layer.type !== 'video' || !layer.playback) continue;
+                    this.playbackStates.set(layer.numericId, layer.playback);
+                    this.playbackCallbacks.forEach((cb) => cb(layer.numericId, layer.playback));
+                }
                 if (this.hydrateResolver) {
                     this.hydrateResolver(data);
                     this.hydrateResolver = null;
@@ -374,7 +380,7 @@ export class EditorEngine {
     public destroy() {
         console.log('Editor Engine: Assassinating ghost instance...');
         if (this.pingTimer) clearTimeout(this.pingTimer);
-        this.binaryMoveThrottler.cancel();
+        this.cancelBinaryMove();
         this.stopPointerBroadcast();
         // Otherwise these fire after teardown and toast about a slide the user
         // has already navigated away from.
@@ -491,7 +497,6 @@ export class EditorEngine {
             this.currentSlideId !== slideId
         ) {
             this.clearDrafts({ project: projectId, commit: commitId, slide: slideId });
-            this.binaryMoveThrottler.cancel();
             for (const pending of this.pendingLayerCreates.values()) clearTimeout(pending.timer);
             this.pendingLayerCreates.clear();
         }
@@ -573,6 +578,7 @@ export class EditorEngine {
             toast.warning(
                 'Offline edits kept in this tab. Return to this slide when connected to send them.'
             );
+        this.cancelBinaryMove();
         this.offline.switchTo(next);
         this.retired.clear();
         this.identities.clear();
@@ -778,6 +784,10 @@ export class EditorEngine {
         )
             return false;
         if (data.type === 'delete_layer' && this.isLocalUpload(data.numericId)) return false;
+        // A queued transient pose must never follow its durable edit.
+        if (data.type === 'upsert_layer') this.flushBinaryMove();
+        if (data.type === 'delete_layer') this.moves.discard(data.numericId);
+        if (data.type === 'clear_stage' || data.type === 'seed_scope') this.cancelBinaryMove();
         if (data.type === 'seed_scope')
             data = {
                 ...data,
@@ -841,50 +851,20 @@ export class EditorEngine {
         return accepted(this.bus.sendJSON(data));
     };
 
-    private binaryMoveThrottler = new Throttler(
-        (
-            numericId: number,
-            x: number,
-            y: number,
-            width: number,
-            height: number,
-            scaleX: number,
-            scaleY: number,
-            rotation: number
-        ) => {
-            if (
-                this.isLocalUpload(numericId) ||
-                this.pendingLayerCreates.has(this.identities.get(numericId) ?? '')
-            )
-                return;
-            const buffer = new ArrayBuffer(33);
-            const view = new DataView(buffer);
-            view.setUint8(0, 0x05);
-            view.setUint16(1, 1, true);
-            view.setUint16(3, numericId, true);
-            view.setFloat32(5, x, true);
-            view.setFloat32(9, y, true);
-            view.setFloat32(13, width, true);
-            view.setFloat32(17, height, true);
-            view.setFloat32(21, scaleX, true);
-            view.setFloat32(25, scaleY, true);
-            view.setFloat32(29, rotation, true);
-            this.bus.sendRaw(buffer);
-        },
-        { wait: 16 }
-    );
+    private moves = new EditorMoves((packet) => this.bus.sendRaw(packet));
 
     private isLocalUpload(numericId: number): boolean {
         return Boolean(window.__EDITOR_STORE__?.getState().layers.get(numericId)?.isUploading);
     }
 
-    public broadcastBinaryMove = (
-        ...args: Parameters<typeof this.binaryMoveThrottler.maybeExecute>
-    ) => {
-        if (!this.isLocalUpload(args[0])) this.binaryMoveThrottler.maybeExecute(...args);
+    public broadcastBinaryMove = (...args: Parameters<EditorMoves['queue']>) => {
+        const id = args[0];
+        if (this.isLocalUpload(id) || this.pendingLayerCreates.has(this.identities.get(id) ?? ''))
+            return;
+        this.moves.queue(...args);
     };
-    public flushBinaryMove = () => this.binaryMoveThrottler.flush();
-    public cancelBinaryMove = () => this.binaryMoveThrottler.cancel();
+    public flushBinaryMove = () => this.moves.flush();
+    public cancelBinaryMove = () => this.moves.cancel();
 }
 
 // --- VITE HMR DEFENSE STRATEGY ---

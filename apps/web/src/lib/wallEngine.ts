@@ -2,7 +2,13 @@
 
 import { BusClient } from './busClient';
 import type { Pose } from './layerWindow';
-import { PlaybackClock, syncVideo, presentationTime, DecodedFrameGuard } from './playbackTiming';
+import {
+    PlaybackClock,
+    pauseVideoAt,
+    syncVideo,
+    presentationTime,
+    DecodedFrameGuard
+} from './playbackTiming';
 import { SpatialShadow } from './spatialShadow';
 import { getCullingPadding } from './stageGeometry';
 import { probeLease } from './timingProbe';
@@ -481,11 +487,7 @@ export class WallEngine {
         }
 
         if (layer.playback.status === 'paused') {
-            video.pause();
-            video.playbackRate = 1.0;
-            if (Math.abs(video.currentTime - layer.playback.anchorMediaTime) > 0.05) {
-                video.currentTime = layer.playback.anchorMediaTime;
-            }
+            pauseVideoAt(video, layer.playback.anchorMediaTime);
             layer.rvfcActive = false;
         } else if (layer.playback.status === 'playing') {
             // Seek during the coordinated lead-in so play() doesn't start on an old frame.

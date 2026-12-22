@@ -227,17 +227,26 @@ test('uploads image and video assets, persists metadata, and renders media on a 
             )
             .toBe(true);
 
-        await editorPage.evaluate((numericId) => {
-            const engine = (
+        await editorPage.evaluate((id) => {
+            const store = (
                 window as Window & {
-                    __EDITOR_ENGINE__?: {
-                        sendJSON: (message: Record<string, unknown>) => void;
+                    __EDITOR_STORE__?: {
+                        getState(): {
+                            selectedLayerIds: string[];
+                            toggleLayerSelection(id: string, shift: boolean, ctrl: boolean): void;
+                            setInspectorTab(tab: 'media'): void;
+                        };
                     };
                 }
-            ).__EDITOR_ENGINE__;
-            if (!engine) throw new Error('Editor engine was not ready');
-            engine.sendJSON({ type: 'video_play', numericId, issuedAt: Date.now() });
+            ).__EDITOR_STORE__?.getState();
+            if (!store) throw new Error('Editor store was not ready');
+            if (!store.selectedLayerIds.includes(String(id)))
+                store.toggleLayerSelection(String(id), false, false);
+            store.setInspectorTab('media');
         }, videoLayer.numericId);
+        const playback = editorPage.getByRole('group', { name: 'Playback' });
+        await expect(playback.getByRole('slider', { name: 'Video position' })).toBeVisible();
+        await playback.getByRole('button', { name: 'Play', exact: true }).click();
         await expect
             .poll(() =>
                 wallPage.evaluate(
@@ -253,17 +262,7 @@ test('uploads image and video assets, persists metadata, and renders media on a 
                 )
             )
             .toBe('playing');
-        await editorPage.evaluate((numericId) => {
-            const engine = (
-                window as Window & {
-                    __EDITOR_ENGINE__?: {
-                        sendJSON: (message: Record<string, unknown>) => void;
-                    };
-                }
-            ).__EDITOR_ENGINE__;
-            if (!engine) throw new Error('Editor engine was not ready');
-            engine.sendJSON({ type: 'video_pause', numericId, issuedAt: Date.now() });
-        }, videoLayer.numericId);
+        await playback.getByRole('button', { name: 'Pause', exact: true }).click();
         await expect
             .poll(() =>
                 wallPage.evaluate(

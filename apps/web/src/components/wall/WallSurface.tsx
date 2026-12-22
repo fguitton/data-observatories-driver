@@ -597,6 +597,7 @@ export function WallSurface({
             )}
             {background && (
                 <WallBackgroundCanvas
+                    capture={capture}
                     background={background}
                     col={col}
                     row={row}

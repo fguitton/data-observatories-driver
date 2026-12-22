@@ -9,7 +9,6 @@ import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
 import { runAction, type ActionId } from '~/lib/editorActions';
-import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 import type { InspectorTab } from '~/lib/editorStore.types';
 import { inspectorTabs } from '~/lib/inspectorTabs';
@@ -21,8 +20,6 @@ import { FilterPanel } from '../FilterPanel';
 import { LayerIcon } from '../LayerItem';
 import { LayerList } from '../LayerList';
 import { ParametersPanel } from '../ParametersPanel';
-import { PlaybackControls } from '../PlaybackControls';
-import { VideoScrubber } from '../VideoScrubber';
 import { WebLayerPanel } from '../WebLayerPanel';
 import { ActionButton } from './ActionMenuItem';
 import { AppearanceFields, Row } from './AppearanceFields';
@@ -125,7 +122,6 @@ function ElementPane({ projectId }: { projectId: string }) {
             ? (s.layers.get(parseInt(s.selectedLayerIds[0])) ?? null)
             : null
     );
-    const engine = typeof window === 'undefined' ? null : EditorEngine.getInstance();
 
     if (!ids.length)
         return (
@@ -198,12 +194,6 @@ function ElementPane({ projectId }: { projectId: string }) {
                     activeLayer={layer as Extract<LayerWithEditorState, { type: 'web' }>}
                     projectId={projectId}
                 />
-            )}
-            {layer.type === 'video' && !layer.isUploading && engine && (
-                <div className="flex flex-col gap-2" role="group" aria-label="Playback">
-                    <PlaybackControls key={`pc_${layer.numericId}`} layer={layer} engine={engine} />
-                    <VideoScrubber key={`vs_${layer.numericId}`} layer={layer} engine={engine} />
-                </div>
             )}
             {user?.role === 'admin' && (
                 <Row label="Filters">

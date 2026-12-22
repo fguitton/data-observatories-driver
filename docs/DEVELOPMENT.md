@@ -46,6 +46,32 @@ The network commands print Studio's addresses. Browsers allow the cryptography S
 
 When other addresses reach Studio, such as a proxy that forwards `https://studio.example.org` to this machine's address and port, list them comma separated before any of these commands: `VIZZY_DEV_ORIGINS=https://studio.example.org,https://wall.example.org bun run dev:lan`. Studio accepts their host names and trusts them for sign-in, and the HTTPS certificate includes them. An HTTPS address works on every device even when Studio itself serves HTTP. The proxy must forward WebSockets and keep the original `Host` header.
 
+### Diagnosing a busy LAN wall
+
+Keep the wall on its normal HTTPS origin. For a rehearsal, start with `VIZZY_LAN_TRACE=1 bun run dev:lan` and your usual `VIZZY_DEV_ORIGINS`. The trace defaults to off. The terminal still reports requests outstanding for over five seconds or a timer delayed by over one second. With tracing enabled, it prints a summary every five seconds even when idle. A long upload or a cold first visit may also trigger a report. No request URLs, credentials or screen overlays are added.
+
+From a workstation with access to that same HTTPS address, run the following during the slowdown. Replace the example origin. The first three GETs normally return 204 with no body. They are development checks only.
+
+```sh
+origin=https://studio.example.org
+for path in __vizzy/ingress __vizzy/runtime __vizzy/session wall; do
+  curl -sS -o /dev/null --max-time 5 -w "$path %{http_code} %{time_total}s\n" "$origin/$path"
+done
+```
+
+| First slow check | What to inspect                                                                                                                                                                                           |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ingress`        | Vite's HTTP listener. Check whether `probes` increases, `pending` grows, `loopLagMs` spikes or Linux `fd` approaches the process limit. Existing WebSockets can still work while new HTTP requests queue. |
+| `runtime`        | The handoff from Vite to Nitro and TanStack Start, before authentication. Look for dependency optimisation, worker restarts and full reloads in the same interval.                                        |
+| `session`        | Request authentication. An anonymous curl check covers the anonymous path. Use the same URL in the signed-in browser to check its session.                                                                |
+| `wall`           | Wall page rendering and route loaders. If the document loads but the screen stays blank, check module downloads and the signed font and media requests in the browser.                                    |
+
+The first visit to Code used to discover the TypeScript dependency while the wall was connected. Vite could then reload all screens together. Development now prepares that dependency up front, and LAN mode omits inline source maps for optimised vendor modules. Large immutable dependency responses share a bounded gzip cache when the browser accepts gzip. Application source maps remain available. Vite still serves hundreds of individual module requests per cold screen. On a freshly started development server, let one registered screen finish loading before bringing up the rest of a large wall. A simultaneous start can still time out while Vite transforms modules. Use the built application for production qualification.
+
+The TypeScript language service runs in a browser worker. Separately, a server compilation guest builds a project revision with up to 32 entry points in sequence. Repeated placements and additional screens do not create more compilation jobs. MongoDB coordinates live drafts. On a gateway, simultaneous builds with the same project, branch, verified source paths and hashes, and configuration share one compilation. The gateway reuses successful output for up to one minute (32 results, 16 MiB total). Failed jobs are retried on the next build request. Source integrity checks, library indexing and publication checks still run. The compiler health probe bypasses this cache.
+
+Animated wall backgrounds use a worker when available. Each screen prepares at most one future frame, and draws it on the shared presentation clock. Static captures and browsers without worker canvas support draw locally. Select one ready video on the canvas or in Layers to show playback controls at the bottom of the canvas, including when the inspector is closed.
+
 ### Seeded development sandbox
 
 On a new Compose installation, `dev:local` configures local mail, creates the first administrator, and inserts missing examples before starting Studio and the worker. Visit [/dev](http://localhost:3670/dev), choose an email and request a code. Read it in [Mailpit](http://localhost:38025). There is no shared password. Existing installations keep their original administrator and SMTP configuration. Sign out before switching users.

@@ -85,10 +85,13 @@ test('a legacy video launched on the wall loops using its loaded media duration'
         replacement
     );
     expect(replacement.currentTime).toBe(2);
+    // Both times are within the old 50 ms drift tolerance but can be distinct frames.
+    replacement.currentTime = 6.039;
     const pause = { status: 'paused', anchorMediaTime: 6, anchorServerTime: 0 };
     (engine as unknown as { handleMessage: (event: { data: string }) => void }).handleMessage({
         data: JSON.stringify({ type: 'video_sync', numericId: 12, playback: pause })
     });
+    expect(replacement.currentTime).toBe(6);
     engine.registerLayer(layer, video);
     expect(video.currentTime).toBe(6);
 });

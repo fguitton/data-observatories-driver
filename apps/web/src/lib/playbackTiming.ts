@@ -64,6 +64,14 @@ export function videoCorrection(
     };
 }
 
+// A playing clock can tolerate small drift. A paused frame must use the exact
+// same media time, even when the correction is smaller than one frame.
+export function pauseVideoAt(video: HTMLVideoElement, mediaTime: number) {
+    video.pause();
+    video.playbackRate = 1;
+    if (video.currentTime !== mediaTime) video.currentTime = mediaTime;
+}
+
 export function syncVideo(
     video: HTMLVideoElement,
     pb: Anchor,

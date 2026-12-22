@@ -57,7 +57,7 @@ function toCssRgba(c: [number, number, number, number], alphaMul = 1): string {
 }
 
 export function renderBackgroundWaves(
-    canvas: HTMLCanvasElement,
+    canvas: HTMLCanvasElement | OffscreenCanvas,
     layer: BackgroundNoiseLayer,
     col: number,
     row: number,

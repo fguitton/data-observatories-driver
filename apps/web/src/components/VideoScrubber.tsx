@@ -42,7 +42,7 @@ export function VideoScrubber({
                         : pb.anchorMediaTime;
                 if (!isDragging.current) {
                     seekInputRef.current.value = currentTime.toString();
-                    spanRef.current.innerText = `${currentTime.toFixed(1)}s`;
+                    spanRef.current.textContent = `${currentTime.toFixed(1)}s`;
                 }
             }
             frameId = requestAnimationFrame(loop);
@@ -51,15 +51,15 @@ export function VideoScrubber({
         return () => cancelAnimationFrame(frameId);
     }, [layer.duration, layer.loop, layer.numericId, engine]);
 
-    const handleInput = (e: React.FormEvent<HTMLInputElement>) => {
+    const handleInput = (e: React.SyntheticEvent<HTMLInputElement>) => {
         if (spanRef.current)
-            spanRef.current.innerText = `${parseFloat(e.currentTarget.value).toFixed(1)}s`;
+            spanRef.current.textContent = `${parseFloat(e.currentTarget.value).toFixed(1)}s`;
     };
 
     const handleSeek = () => {
         isDragging.current = false;
         if (seekInputRef.current) {
-            const playback = engine.getPlayback(layer.numericId);
+            const playback = engine.getPlayback(layer.numericId) ?? layer.playback;
             if (playback)
                 engine.sendJSON({
                     type: 'video_seek',
@@ -71,16 +71,17 @@ export function VideoScrubber({
         }
     };
 
-    const safeTime = pbRef.current?.anchorMediaTime || 0;
+    const safeTime = (engine.getPlayback(layer.numericId) ?? layer.playback)?.anchorMediaTime ?? 0;
 
     return (
-        <div className="flex w-48 items-center gap-2">
+        <div className="flex w-48 max-w-full items-center gap-2">
             <span ref={spanRef} className="w-10 font-mono text-xs text-text-2 tabular-nums">
                 {safeTime.toFixed(1)}s
             </span>
             <input
                 ref={seekInputRef}
                 type="range"
+                aria-label="Video position"
                 min="0"
                 max={layer.duration || 100}
                 step="0.01"
@@ -90,7 +91,13 @@ export function VideoScrubber({
                 }}
                 onInput={handleInput}
                 onPointerUp={handleSeek}
-                className="h-1.5 flex-1 cursor-pointer accent-primary-bg"
+                onPointerCancel={() => {
+                    isDragging.current = false;
+                }}
+                onChange={() => {
+                    if (!isDragging.current) handleSeek();
+                }}
+                className="h-1.5 min-w-0 flex-1 cursor-pointer accent-primary-bg"
             />
         </div>
     );

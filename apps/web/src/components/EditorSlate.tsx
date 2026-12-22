@@ -1,4 +1,5 @@
 import { CodeIcon } from '@phosphor-icons/react';
+import { TooltipProvider } from '@repo/ui/components/tooltip';
 import { Link } from '@tanstack/react-router';
 import Uppy from '@uppy/core';
 import Tus from '@uppy/tus';
@@ -113,9 +114,11 @@ import { EmptySlideStarters, STARTER } from './editor/EmptySlideStarters';
 import { SelectionTag } from './editor/SelectionTag';
 import { SnapGridLines } from './editor/SnapGridLines';
 import { TextEditorInPlace } from './editor/TextEditorInPlace';
+import { PlaybackControls } from './PlaybackControls';
 import { ScreenSeams } from './ScreenSeams';
 import { SlatePreview } from './SlatePreview';
 import { useImagePinch } from './useImagePinch';
+import { VideoScrubber } from './VideoScrubber';
 
 /** The action each armed insert tool runs at the pressed point. */
 const PLACE_ACTIONS: Record<PlaceKind, ActionId> = {
@@ -2475,6 +2478,23 @@ export function EditorSlate() {
                 className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
             >
                 {readOnly ? null : <EditorToolOptions />}
+                {!readOnly &&
+                    !isDrawing &&
+                    !isErasing &&
+                    engine &&
+                    singleSelectedLayer?.type === 'video' &&
+                    !singleSelectedLayer.isUploading && (
+                        <TooltipProvider>
+                            <fieldset
+                                key={singleSelectedLayer.numericId}
+                                aria-label="Playback"
+                                className="absolute bottom-3 left-1/2 z-20 flex w-max max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-box border border-line bg-raised px-3 py-1 shadow-pop"
+                            >
+                                <PlaybackControls layer={singleSelectedLayer} engine={engine} />
+                                <VideoScrubber layer={singleSelectedLayer} engine={engine} />
+                            </fieldset>
+                        </TooltipProvider>
+                    )}
                 <div
                     ref={stageSlot}
                     id="slate"

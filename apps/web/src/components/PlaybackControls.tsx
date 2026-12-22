@@ -15,7 +15,9 @@ export function PlaybackControls({
     layer: Extract<LayerWithEditorState, { type: 'video' }>;
     engine: EditorEngine;
 }) {
-    const [status, setStatus] = useState(engine.getPlayback(layer.numericId)?.status || 'paused');
+    const [status, setStatus] = useState(
+        engine.getPlayback(layer.numericId)?.status ?? layer.playback?.status ?? 'paused'
+    );
 
     useEffect(() => {
         const unsubscribe = engine.subscribeToPlayback((id: number, pb) => {
@@ -32,10 +34,12 @@ export function PlaybackControls({
                 <TooltipTrigger
                     render={
                         <Button
+                            aria-label="Rewind"
                             variant="ghost"
                             size="icon-sm"
                             onClick={() => {
-                                const playback = engine.getPlayback(layer.numericId);
+                                const playback =
+                                    engine.getPlayback(layer.numericId) ?? layer.playback;
                                 if (playback)
                                     engine.sendJSON({
                                         type: 'video_seek',
@@ -58,6 +62,7 @@ export function PlaybackControls({
                     <TooltipTrigger
                         render={
                             <Button
+                                aria-label="Play"
                                 variant="ghost"
                                 size="icon-sm"
                                 onClick={() =>
@@ -79,6 +84,7 @@ export function PlaybackControls({
                     <TooltipTrigger
                         render={
                             <Button
+                                aria-label="Pause"
                                 variant="ghost"
                                 size="icon-sm"
                                 onClick={() =>
@@ -101,6 +107,8 @@ export function PlaybackControls({
                 <TooltipTrigger
                     render={
                         <Button
+                            aria-label="Loop"
+                            aria-pressed={isLooping}
                             variant={isLooping ? 'secondary' : 'ghost'}
                             size="icon-sm"
                             onClick={() => {
