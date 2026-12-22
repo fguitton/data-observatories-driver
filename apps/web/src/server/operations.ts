@@ -79,8 +79,9 @@ export async function processingPage(db: Db, pool: string, options: Options, adm
               : '';
     const assetIds = admin ? [...new Set(list.map(assetIdOf).filter(Boolean))] : [];
     const urls = admin ? [...new Set(list.map(urlOf).filter(Boolean))] : [];
-    const byId = new Map<string, { name: string; projectId: string }>();
-    const byUrl = new Map<string, { name: string; projectId: string }>();
+    type File = { name: string; projectId: string; original: boolean };
+    const byId = new Map<string, File>();
+    const byUrl = new Map<string, File>();
     if (assetIds.length || urls.length) {
         const rows = projectLibraryCollections(db).assets.find(
             {
@@ -91,10 +92,14 @@ export async function processingPage(db: Db, pool: string, options: Options, adm
                 deletedAt: null,
                 hidden: { $ne: true }
             },
-            { projection: { url: 1, name: 1, projectId: 1 } }
+            { projection: { url: 1, name: 1, projectId: 1, videoOriginal: 1 } }
         );
         for await (const row of rows) {
-            const file = { name: String(row.name), projectId: String(row.projectId ?? '') };
+            const file = {
+                name: String(row.name),
+                projectId: String(row.projectId ?? ''),
+                original: !!row.videoOriginal
+            };
             byId.set(String(row._id), file);
             if (row.url) byUrl.set(String(row.url), file);
         }
@@ -153,8 +158,7 @@ export async function processingPage(db: Db, pool: string, options: Options, adm
                 j.status === 'completed' &&
                 'pooled' in j.payload &&
                 !!j.payload.pooled &&
-                j.payload.keepOriginal !== false &&
-                !!fileOf(j) &&
+                !!fileOf(j)?.original &&
                 !j.payload.reencodeOf,
             detail: jobDetail(j),
             available: workers.some(
@@ -227,8 +231,7 @@ export async function retryJob(db: Db, id: string) {
                         ...(staged
                             ? {
                                   nodeId: staged,
-                                  'payload.pooled': true,
-                                  'payload.keepOriginal': true
+                                  'payload.pooled': true
                               }
                             : {}),
                         status: 'queued',

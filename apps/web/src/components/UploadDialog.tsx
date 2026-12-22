@@ -13,7 +13,6 @@ import {
     DialogTitle,
     DialogTrigger
 } from '@repo/ui/components/dialog';
-import { Switch } from '@repo/ui/components/switch';
 import { cn } from '@repo/ui/lib/utils';
 import Uppy from '@uppy/core';
 import Tus from '@uppy/tus';
@@ -78,7 +77,6 @@ function ProjectUploadDialog({
     const [uploadUrl, setUploadUrl] = useState<string | null>(null);
     const [timeLeft, setTimeLeft] = useState('');
     const [files, setFiles] = useState<FileProgress[]>([]);
-    const [keepOriginal, setKeepOriginal] = useState(false);
     const [dragOver, setDragOver] = useState(false);
     // Shared media takes media only; a project's uploads also take its code's data files.
     const dataAllowed = projectId !== PUBLIC_ASSET_PROJECT_ID;
@@ -349,7 +347,6 @@ function ProjectUploadDialog({
                         meta: {
                             projectId,
                             uploadToken: token,
-                            ...(keepOriginal && !data ? { keepVideoOriginal: 'yes' } : {}),
                             ...(folder ? { folder } : {}),
                             ...(data ? { kind: 'data' } : {})
                         }
@@ -393,7 +390,7 @@ function ProjectUploadDialog({
                 cleanupFinishedUploads();
             });
         },
-        [projectId, token, keepOriginal, folder, cleanupFinishedUploads, dataAllowed]
+        [projectId, token, folder, cleanupFinishedUploads, dataAllowed]
     );
 
     const cancelUpload = useCallback(
@@ -433,7 +430,6 @@ function ProjectUploadDialog({
             open={open}
             onOpenChange={(nextOpen) => {
                 openRef.current = nextOpen;
-                if (!nextOpen) setKeepOriginal(false);
                 if (nextOpen) setFolder(initialFolder);
                 setOpen(nextOpen);
             }}
@@ -524,22 +520,6 @@ function ProjectUploadDialog({
                                     : 'Images, videos and WOFF2 fonts'}
                             </span>
                         </button>
-                        {!createTokenFn && (
-                            <div className="flex items-start gap-3">
-                                <Switch
-                                    id="upload-keep-original"
-                                    checked={keepOriginal}
-                                    onCheckedChange={setKeepOriginal}
-                                    aria-describedby="upload-keep-original-help"
-                                />
-                                <span className="flex flex-col">
-                                    <label htmlFor="upload-keep-original">Keep originals</label>
-                                    <span id="upload-keep-original-help" className="text-text-2">
-                                        Videos only. Uses more storage.
-                                    </span>
-                                </span>
-                            </div>
-                        )}
                         {files.some((f) => f.status === 'uploading') && (
                             <p className="text-text-2">
                                 You can close this window, but keep this browser tab open until

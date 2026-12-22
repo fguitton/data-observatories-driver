@@ -310,8 +310,9 @@ test.describe('media asset persistence', () => {
         await uploadTrigger.click();
         const dialog = page.getByRole('dialog');
         await expect(dialog.getByAltText('Code for uploading from a phone')).toBeVisible();
-        // Flow review 15: one drop zone for every file, and a plain Keep originals switch.
+        // One drop zone for every file. Originals are always kept, so there is no choice.
         await expect(dialog.getByRole('button', { name: /Upload data files/ })).toHaveCount(0);
+        await expect(dialog.getByRole('switch')).toHaveCount(0);
         await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
         const top = (await dialog.boundingBox())!.y;
         await dialog.locator('input[type="file"]').setInputFiles([

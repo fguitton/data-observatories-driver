@@ -123,7 +123,7 @@ export async function adoptLegacyJob(db: Db, id: string, runtime: UpgradeRuntime
                 status: 'queued',
                 runAfter: new Date(),
                 updatedAt: new Date(),
-                ...(input.video ? { 'payload.pooled': true, 'payload.keepOriginal': true } : {})
+                ...(input.video ? { 'payload.pooled': true } : {})
             },
             $unset: {
                 leaseOwner: '',

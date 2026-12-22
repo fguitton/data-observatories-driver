@@ -61,13 +61,13 @@ Run `bun --no-env-file --conditions=production apps/web/tools/shared-uploads.ts`
 
 New uploads use the [wall encoding settings](../apps/web/src/lib/jobs/videoEncoding.ts). The native player remains in use. Encoding does not change existing MP4s or republish slides.
 
-1. In the project asset library, open **Upload assets**. Select **Keep video originals for future encoding** before choosing local videos. It is off by default. This option applies to files selected in this dialog only. Direct editor placement, QR uploads and public assets keep their previous behaviour.
-2. Wait for processing. Retained originals consume their full upload size in addition to the MP4, poster and variants. Shared storage uses `video-inputs/`. Local storage uses `.video-inputs/` below the asset directory. Include this directory in local backups. Original videos can contain audio and metadata stripped from the MP4.
-3. As an administrator, open **Admin → Processing** and filter for completed video jobs. Identify the original job by filename and job ID. Select **Re-encode copy** and confirm. Access to the current storage pool and the original input is required. Older workers normally removed successful inputs. For an unavailable original, upload the source file again from your archive. Updating the worker does not reconstruct lost originals.
+1. Vizzy always keeps the original of every uploaded video, from any upload path, so it can be processed again later. Nobody chooses this.
+2. Originals use their full upload size in addition to the MP4, poster and variants. Shared storage uses `video-inputs/`. Local storage uses `.video-inputs/` below the asset directory. Include this directory in local backups. Original videos can contain audio and metadata stripped from the MP4.
+3. As an administrator, open **Admin → Processing** and filter for completed video jobs. Identify the original job by filename and job ID. Select **Re-encode copy** and confirm. Access to the current storage pool and the original input is required. The button appears only for videos whose original is recorded. Before originals were always kept, videos uploaded without the old _Keep originals_ switch lost their original after encoding. For those, upload the source file again from your archive. Updating the worker does not reconstruct lost originals.
 4. A new processing job creates a separate library asset ending in **(re-encoded)**. The job and asset are committed together with the audit record. Requests use the original job ID and the encoder options to deduplicate repeat clicks. Use **Try again** on a failed replacement job. For another profile start from the original job.
 5. Compare the copies, replace placements or library bindings deliberately, then review and publish. Existing URLs, releases and wall bindings stay unchanged. The normal offline [retirement procedure](#offline-upload-retention) removes the original with its owning upload. Do not remove raw objects directly.
 
-Deploy matching versions to all workers and gateways before opting into retention or re-encoding. An old worker may delete the input after completion. This feature does not automatically re-encode the library.
+Deploy matching versions to all workers and gateways before uploading videos. An old worker may delete the input after completion. This feature does not automatically re-encode the library.
 
 ## Trash
 

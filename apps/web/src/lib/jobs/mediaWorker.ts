@@ -17,7 +17,7 @@ import { libraryReader } from '~/server/libraryStorage';
 
 import { settleCleanup } from '../../server/drain';
 import { holdProcessSlot } from '../../server/processSlot';
-import { objectStore, videoKey } from '../assetStorage';
+import { objectStore } from '../assetStorage';
 import { MediaIntegrityError, classifyMediaError, type MediaFailureCode } from '../mediaFailure';
 import { SharedUploads } from '../sharedUploads';
 import { drainImageTextQueue } from './imageTextWorker';
@@ -315,18 +315,13 @@ async function processVideoJob(job: JobDocument, dir: string) {
 
     if (!previewOk) await unlink(previewPath).catch(() => {});
     await publishMedia(job, dir);
-    const accepted = await completeJob(job._id, workerId, {
+    // The source stays: originals are always kept so they can be processed again.
+    await completeJob(job._id, workerId, {
         blurhash,
         sizes,
         duration,
         ...(previewOk ? { previewFilename: `${payload.uploadId}.jpg` } : {})
     });
-
-    // Only remove raw source after successful transcode so retries remain possible on failure.
-    if (accepted && !payload.keepOriginal) {
-        if (payload.pooled) await objectStore()?.remove(videoKey(payload.sourceFilename));
-        await unlink(sourcePath).catch(() => {});
-    }
 }
 
 async function processJob(job: JobDocument) {
