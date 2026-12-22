@@ -99,7 +99,7 @@ export function receiveControl(
     switch (event.kind) {
         case 'device_control':
             if (event.action === 'disconnect')
-                process.__DISCONNECT_DEVICE__?.(event.deviceId, true);
+                process.__DISCONNECT_DEVICE__?.(event.deviceId, event.publicKey, true);
             else process.__REBOOT_DEVICE__?.(event.deviceId, event.publicKey, true);
             return;
         case 'wall_reboot_result':

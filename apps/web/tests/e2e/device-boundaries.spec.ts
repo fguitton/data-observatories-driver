@@ -225,3 +225,150 @@ test('an enrolled controller cannot select a wall outside its server assignment'
     const safelyScoped = actual === 'rejected' || actual === 'server-assigned';
     expect(safelyScoped).toBe(true);
 });
+
+test('a screen forgotten in Operations shows a new enrolment code, live and after a reload', async ({
+    browser,
+    page,
+    harnessDatabase
+}) => {
+    const wall = readHarnessManifest().fixtures.galleryWallId;
+    // oxlint-disable-next-line repo/no-direct-db-collection -- Playwright has no in-process gateway.
+    const devices = harnessDatabase.collection('devices');
+    const enrolments: string[] = [];
+    page.on('websocket', (socket) => {
+        if (!new URL(socket.url()).pathname.endsWith('/bus')) return;
+        socket.on('framereceived', ({ payload }) => {
+            if (typeof payload !== 'string' || !payload.startsWith('{')) return;
+            const message = JSON.parse(payload) as { type?: string; id?: string };
+            if (message.type === 'device_enrollment' && message.id) enrolments.push(message.id);
+        });
+    });
+    const operator = await browser.newPage({ storageState: actorStorageState('user_operator') });
+    try {
+        // A fresh browser makes its own identity and asks to be enrolled.
+        await page.goto('/wall?w=' + wall + '&c=0&r=0');
+        const code = page.getByAltText('Enrolment code');
+        await expect(code).toHaveAttribute('src', /^data:image\/png;base64,/);
+        const first = enrolments.at(-1)!;
+        const enrolled = await devices.updateOne(
+            { _id: new ObjectId(first), status: 'pending' },
+            {
+                $set: {
+                    status: 'active',
+                    assignedWallId: wall,
+                    assignedBy: 'e2e',
+                    assignedAt: Date.now()
+                }
+            }
+        );
+        expect(enrolled.modifiedCount).toBe(1);
+        await page.reload();
+        await waitForWallBusReady(page);
+        await expect(code).toBeHidden();
+
+        await operator.goto('/admin/walls/' + wall);
+        const row = operator.getByRole('listitem').filter({ hasText: first.slice(-6) });
+        await row.getByRole('button', { name: /^Actions for / }).click();
+        await operator.getByRole('menuitem', { name: 'Forget device' }).click();
+        await operator.getByRole('button', { name: 'Forget device' }).click();
+        await expect(operator.getByText(/forgotten$/)).toBeVisible();
+
+        // The gateway drops the forgotten screen; on reconnecting it is a new device.
+        await expect(code).toHaveAttribute('src', /^data:image\/png;base64,/);
+        await expect(page.getByRole('alert')).toBeHidden();
+        const second = enrolments.at(-1)!;
+        expect(second).not.toBe(first);
+        await expect(page.getByText(second.slice(-6), { exact: true })).toBeVisible();
+
+        await page.reload();
+        await expect(code).toHaveAttribute('src', /^data:image\/png;base64,/);
+        await expect(page.getByText(second.slice(-6), { exact: true })).toBeVisible();
+        await expect(page.getByText('This screen’s identity can’t be read')).toBeHidden();
+    } finally {
+        await operator.close();
+        const ids = [...new Set(enrolments)].map((id) => new ObjectId(id));
+        // oxlint-disable-next-line repo/no-direct-db-collection -- Remove only this test browser's identities.
+        await devices.deleteMany({ _id: { $in: ids } });
+    }
+});
+
+test('a screen forgotten while it shows its code gets a new code without a reload', async ({
+    browser,
+    page,
+    harnessDatabase
+}) => {
+    const wall = readHarnessManifest().fixtures.galleryWallId;
+    // oxlint-disable-next-line repo/no-direct-db-collection -- Playwright has no in-process gateway.
+    const devices = harnessDatabase.collection('devices');
+    const enrolments: string[] = [];
+    page.on('websocket', (socket) => {
+        if (!new URL(socket.url()).pathname.endsWith('/bus')) return;
+        socket.on('framereceived', ({ payload }) => {
+            if (typeof payload !== 'string' || !payload.startsWith('{')) return;
+            const message = JSON.parse(payload) as { type?: string; id?: string };
+            if (message.type === 'device_enrollment' && message.id) enrolments.push(message.id);
+        });
+    });
+    const operator = await browser.newPage({ storageState: actorStorageState('user_operator') });
+    try {
+        await page.goto('/wall?w=' + wall + '&c=0&r=0');
+        await expect(page.getByAltText('Enrolment code')).toBeVisible();
+        const first = enrolments.at(-1)!;
+        await expect(page.getByText(first.slice(-6), { exact: true })).toBeVisible();
+
+        await operator.goto('/admin/devices');
+        const row = operator.getByRole('row').filter({ hasText: first.slice(-6) });
+        await row.getByRole('button', { name: /^Actions for / }).click();
+        await operator.getByRole('menuitem', { name: 'Forget device' }).click();
+        await operator.getByRole('button', { name: 'Forget device' }).click();
+        await expect(operator.getByText(/forgotten$/)).toBeVisible();
+
+        // The old code names a device that no longer exists; the screen must not keep it.
+        await expect(page.getByText(first.slice(-6), { exact: true })).toBeHidden();
+        const second = enrolments.at(-1)!;
+        expect(second).not.toBe(first);
+        await expect(page.getByText(second.slice(-6), { exact: true })).toBeVisible();
+    } finally {
+        await operator.close();
+        const ids = [...new Set(enrolments)].map((id) => new ObjectId(id));
+        // oxlint-disable-next-line repo/no-direct-db-collection -- Remove only this test browser's identities.
+        await devices.deleteMany({ _id: { $in: ids } });
+    }
+});
+
+test('a screen whose browser cleared its key store asks to be enrolled again', async ({
+    page,
+    harnessDatabase
+}) => {
+    const wall = readHarnessManifest().fixtures.galleryWallId;
+    const enrolments: string[] = [];
+    page.on('websocket', (socket) => {
+        socket.on('framereceived', ({ payload }) => {
+            if (typeof payload !== 'string' || !payload.startsWith('{')) return;
+            const message = JSON.parse(payload) as { type?: string; id?: string };
+            if (message.type === 'device_enrollment' && message.id) enrolments.push(message.id);
+        });
+    });
+    try {
+        await page.goto('/wall?w=' + wall + '&c=0&r=0');
+        await expect(page.getByAltText('Enrolment code')).toBeVisible();
+        const first = enrolments.at(-1)!;
+        // Site storage settings can clear IndexedDB and keep localStorage.
+        await page.evaluate(
+            () =>
+                new Promise((resolve, reject) => {
+                    const request = indexedDB.deleteDatabase('vizzy-device-identities');
+                    request.onsuccess = resolve;
+                    request.onerror = reject;
+                })
+        );
+        await page.reload();
+        await expect(page.getByAltText('Enrolment code')).toBeVisible();
+        await expect(page.getByRole('alert')).toBeHidden();
+        expect(enrolments.at(-1)).not.toBe(first);
+    } finally {
+        const ids = [...new Set(enrolments)].map((id) => new ObjectId(id));
+        // oxlint-disable-next-line repo/no-direct-db-collection -- Remove only this test browser's identities.
+        await harnessDatabase.collection('devices').deleteMany({ _id: { $in: ids } });
+    }
+});

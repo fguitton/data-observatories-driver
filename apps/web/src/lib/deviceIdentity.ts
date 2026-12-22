@@ -39,6 +39,23 @@ function resolveDeviceSalt(): string {
     }
 }
 
+export type IdentityProblem = 'insecure' | 'storage' | 'several' | 'unreadable';
+
+class IdentityError extends Error {
+    constructor(readonly problem: IdentityProblem) {
+        super(problem);
+    }
+}
+
+function markerSlot(raw: string | null) {
+    try {
+        const value = raw && JSON.parse(raw);
+        return value?.v === 2 ? value.slot : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
 // A physical browser profile represents one device per role. The local dashboard
 // deliberately runs many tiles in one profile. Preserve distinct legacy slots too.
 function slotFor(kind: DeviceKind) {
@@ -49,9 +66,11 @@ function slotFor(kind: DeviceKind) {
     const keys = Object.keys(localStorage).filter(
         (key) => key.startsWith(prefix) && !key.endsWith('_vizzydev')
     );
-    if (keys.length > 1) {
-        if (!keys.includes(exact))
-            throw Error('Several identities exist. Open the original device address.');
+    // Two first loads at different positions can each leave a marker for the shared slot.
+    // Those markers name one identity, not several.
+    const shared = keys.every((key) => markerSlot(localStorage.getItem(key)) === kind);
+    if (keys.length > 1 && !shared) {
+        if (!keys.includes(exact)) throw new IdentityError('several');
         return { slot: exact, legacy: exact };
     }
     const legacy = keys[0] ?? exact;
@@ -63,6 +82,7 @@ type StoredIdentity = { v: 2; pub: JsonWebKey; key: CryptoKey };
 async function openDatabase() {
     return new Promise<IDBDatabase>((resolve, reject) => {
         const request = indexedDB.open('vizzy-device-identities', 1);
+        request.onblocked = () => reject(new IdentityError('storage'));
         request.onupgradeneeded = () => request.result.createObjectStore('devices');
         request.onsuccess = () => {
             const db = request.result;
@@ -105,8 +125,16 @@ async function verifyPair(value: StoredIdentity) {
 }
 
 async function loadIdentity(kind: DeviceKind) {
-    const { slot, legacy } = slotFor(kind);
-    const db = await openDatabase();
+    if (!window.isSecureContext || !window.crypto?.subtle) throw new IdentityError('insecure');
+    let db: IDBDatabase;
+    let slots: ReturnType<typeof slotFor>;
+    try {
+        slots = slotFor(kind);
+        db = await openDatabase();
+    } catch (error) {
+        throw error instanceof IdentityError ? error : new IdentityError('storage');
+    }
+    const { slot, legacy } = slots;
     try {
         const raw = localStorage.getItem(legacy);
         const old = raw === null ? undefined : JSON.parse(raw);
@@ -118,9 +146,10 @@ async function loadIdentity(kind: DeviceKind) {
         const selected = old?.v === 2 ? old.slot : id;
         let stored = await record(db, selected);
         if (!stored) {
-            if (old?.v === 2) throw Error('Device store missing');
+            // A marker without its key means the browser cleared the key store. That key
+            // cannot come back, so start again as a new device: the gateway asks for enrolment.
             let candidate: StoredIdentity;
-            if (old) {
+            if (old?.v === 1) {
                 candidate = {
                     v: 2,
                     pub: old.pub,
@@ -136,7 +165,10 @@ async function loadIdentity(kind: DeviceKind) {
             }
             await verifyPair(candidate);
             // The transaction elects one winner even on simultaneous first loads.
-            await record(db, selected, candidate);
+            // Some private modes refuse to store keys at all.
+            await record(db, selected, candidate).catch(() => {
+                throw new IdentityError('storage');
+            });
             stored = await record(db, selected);
         }
         if (!stored) throw Error('Device identity was not persisted');
@@ -165,7 +197,7 @@ async function loadIdentity(kind: DeviceKind) {
 }
 
 const identityCache = new Map<string, Promise<DeviceIdentity>>();
-const failures = new Map<DeviceKind, string>();
+const failures = new Map<DeviceKind, IdentityProblem>();
 const listeners = new Set<() => void>();
 export function observeIdentity(listener: () => void) {
     listeners.add(listener);
@@ -175,21 +207,29 @@ export function observeIdentity(listener: () => void) {
 }
 export const identityFailure = (kind: DeviceKind) => failures.get(kind);
 
+function report(kind: DeviceKind, problem: IdentityProblem | undefined) {
+    if (failures.get(kind) === problem) return;
+    if (problem) failures.set(kind, problem);
+    else failures.delete(kind);
+    for (const notify of listeners) notify();
+}
+
 export function getOrCreateDeviceIdentity(kind: DeviceKind): Promise<DeviceIdentity> {
     const cacheKey = kind + ':' + resolveDeviceSalt();
     const cached = identityCache.get(cacheKey);
     if (cached) return cached;
-    const pending = loadIdentity(kind).catch((error) => {
-        identityCache.delete(cacheKey);
-        failures.set(
-            kind,
-            !window.isSecureContext || !window.crypto?.subtle
-                ? 'Open this device over HTTPS in a browser that supports secure device keys.'
-                : 'Check browser storage and the Vizzy version, then reload. If this browser has several devices, use the original address.'
-        );
-        for (const notify of listeners) notify();
-        throw error;
-    });
+    const pending = loadIdentity(kind).then(
+        (identity) => {
+            // A later attempt that works clears an earlier failure: callers retry on reconnect.
+            report(kind, undefined);
+            return identity;
+        },
+        (error) => {
+            identityCache.delete(cacheKey);
+            report(kind, error instanceof IdentityError ? error.problem : 'unreadable');
+            throw error;
+        }
+    );
     identityCache.set(cacheKey, pending);
     return pending;
 }
