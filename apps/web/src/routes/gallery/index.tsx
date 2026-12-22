@@ -1,4 +1,4 @@
-import { ImagesIcon } from '@phosphor-icons/react';
+import { ImagesIcon, TriangleDashedIcon } from '@phosphor-icons/react';
 import { useAuth } from '@repo/auth/tanstack/hooks';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import { stageLayoutsEqual } from '@repo/db/schema';
@@ -675,20 +675,20 @@ function HomePage() {
     if (recovery) return recovery;
     if (galleryEnrollmentGateActive) {
         return (
-            <div className="flex h-full flex-col items-center justify-center gap-8 bg-bg px-6 text-center">
-                <EnrolmentCode
-                    key={deviceEnrollmentId}
-                    kind="gallery"
-                    deviceId={deviceEnrollmentId}
-                    width={240}
-                    height={240}
-                    className="size-60"
-                />
-                <div className="flex flex-col gap-2">
-                    <p className="text-display font-medium text-text">
-                        Gallery not set up. A facility operator can scan this code to set it up.
-                    </p>
-                    <p className="font-mono text-ui text-text-3">{deviceEnrollmentId?.slice(-6)}</p>
+            <div className="flex h-full flex-col items-center justify-center gap-5 bg-bg px-6 text-center text-neutral-500">
+                <TriangleDashedIcon size={56} weight="thin" />
+                <p className="text-center text-xl font-medium">
+                    This gallery hasn't been registered yet
+                </p>
+                <div className="flex flex-col items-center p-10">
+                    <EnrolmentCode
+                        key={deviceEnrollmentId}
+                        kind="gallery"
+                        deviceId={deviceEnrollmentId}
+                        width={200}
+                        height={200}
+                        className="size-50"
+                    />
                 </div>
                 <Logo className="absolute bottom-10 h-8 opacity-70" />
             </div>

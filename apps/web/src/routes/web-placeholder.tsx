@@ -5,17 +5,16 @@ import { WallNotice } from '~/components/wall/WallNotice';
 
 export const Route = createFileRoute('/web-placeholder')({
     head: () => ({
-        meta: [{ title: 'No address set · Vizzy Studio' }]
+        meta: [{ title: 'Web Placeholder · Vizzy Studio' }]
     }),
     component: WebPlaceholder
 });
 
-/** Shown inside a web layer that has no address. */
 function WebPlaceholder() {
     return (
-        <WallNotice
-            icon={<GlobeSimpleIcon weight="thin" />}
-            message="No web address yet. Add one in Studio."
-        />
+        <WallNotice>
+            <GlobeSimpleIcon size={64} weight="thin" />
+            <p className="text-lg">No URL configured</p>
+        </WallNotice>
     );
 }

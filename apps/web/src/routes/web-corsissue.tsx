@@ -1,21 +1,20 @@
-import { LockSimpleIcon } from '@phosphor-icons/react';
+import { YinYangIcon } from '@phosphor-icons/react';
 import { createFileRoute } from '@tanstack/react-router';
 
 import { WallNotice } from '~/components/wall/WallNotice';
 
 export const Route = createFileRoute('/web-corsissue')({
     head: () => ({
-        meta: [{ title: 'Site refuses to be shown · Vizzy Studio' }]
+        meta: [{ title: 'CORS Issue · Vizzy Studio' }]
     }),
-    component: WebRefused
+    component: WebNoNet
 });
 
-/** Shown inside a web layer whose site refuses to be framed. */
-function WebRefused() {
+function WebNoNet() {
     return (
-        <WallNotice
-            icon={<LockSimpleIcon weight="thin" />}
-            message="This website doesn’t allow itself to be shown on the display"
-        />
+        <WallNotice>
+            <YinYangIcon size={64} weight="thin" />
+            <p className="text-lg">Your target URL is actively rejecting CORS requests</p>
+        </WallNotice>
     );
 }
