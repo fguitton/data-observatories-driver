@@ -30,6 +30,29 @@ const development = env.NODE_ENV !== 'production';
 const safeAllowedHosts = buildAllowedHosts(allowedHosts, env.VITE_BASE_URL, development);
 const trustedOriginSeeds = buildTrustedOrigins(trustedOrigins, env.VITE_BASE_URL, development);
 
+/** Origins trusted for sign-in and other browser-only requests: the configured origins and this
+ * request's own origin when its host is allowed. */
+export async function trustedOriginsFor(request?: Request) {
+    const origins = new Set(trustedOriginSeeds);
+    if (request) {
+        const requestOrigin = toOrigin(request.url);
+        if (requestOrigin) {
+            try {
+                const parsed = new URL(requestOrigin);
+                if (
+                    safeAllowedHosts.includes(parsed.host) ||
+                    safeAllowedHosts.includes(parsed.hostname)
+                ) {
+                    origins.add(requestOrigin);
+                }
+            } catch {
+                // Non-URL or unparseable origin ignored
+            }
+        }
+    }
+    return Array.from(origins);
+}
+
 const otpRateLimitMap = new Map<string, number[]>();
 const OTP_WINDOW_MS = 5 * 60 * 1000;
 const OTP_MAX_PER_WINDOW = 3;
@@ -100,26 +123,7 @@ const core = betterAuth({
         allowedHosts: safeAllowedHosts,
         fallback: safeAllowedHosts[0]
     },
-    trustedOrigins: async (request) => {
-        const origins = new Set(trustedOriginSeeds);
-        if (request) {
-            const requestOrigin = toOrigin(request.url);
-            if (requestOrigin) {
-                try {
-                    const parsed = new URL(requestOrigin);
-                    if (
-                        safeAllowedHosts.includes(parsed.host) ||
-                        safeAllowedHosts.includes(parsed.hostname)
-                    ) {
-                        origins.add(requestOrigin);
-                    }
-                } catch {
-                    // Non-URL or unparseable origin ignored
-                }
-            }
-        }
-        return Array.from(origins);
-    },
+    trustedOrigins: trustedOriginsFor,
     secret:
         env.SERVER_AUTH_SECRET ||
         (env.NODE_ENV === 'production'
