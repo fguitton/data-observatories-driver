@@ -46,6 +46,8 @@ export function development(env: Record<string, string>): Plugin | undefined {
             server.middlewares.use(async (req, res, next) => {
                 const path = req.url?.split('?')[0];
                 if (!path || !(path === '/dev' || path.startsWith('/dev/'))) return next();
+                // HTTP/2 (dev:lan:https) carries the host as :authority.
+                const host = req.headers.host ?? req.headers[':authority'];
                 const fail = (status: number, message: string) => {
                     res.statusCode = status;
                     res.end(message);
@@ -54,7 +56,7 @@ export function development(env: Record<string, string>): Plugin | undefined {
                     !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(
                         req.socket.remoteAddress ?? ''
                     ) ||
-                    !['localhost:3670', '127.0.0.1:3670'].includes(req.headers.host ?? '')
+                    !['localhost:3670', '127.0.0.1:3670'].includes(String(host))
                 )
                     return fail(403, 'Loopback only');
                 res.setHeader('Cache-Control', 'no-store');
@@ -130,8 +132,7 @@ export function development(env: Record<string, string>): Plugin | undefined {
                         req.method !== 'POST' ||
                         path !== '/dev/device' ||
                         req.headers.origin !==
-                            (server.config.server.https ? 'https://' : 'http://') +
-                                req.headers.host ||
+                            (server.config.server.https ? 'https://' : 'http://') + host ||
                         req.headers['content-type'] !== 'application/json'
                     )
                         return fail(403, 'Local simulator only');
