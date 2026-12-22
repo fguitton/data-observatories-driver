@@ -1011,6 +1011,10 @@ test('Try on the display asks the room before replacing a Gallery presentation (
             boundSource: 'live',
             boundProjectId: convergenceProjectId
         });
+        // The HTTP response and the Gallery's socket can arrive in either order.
+        // Observe both transitions in the room before sending a launch-scoped End.
+        const badge = gallery.getByText('Presenting', { exact: true });
+        await expect(badge).toHaveCount(0);
         const wall = await walls.findOne({ wallId: ownershipWallId });
         const ended = await author.request.post(
             '/api/projects/' + convergenceProjectId + '/workspace/wall-preview',
@@ -1028,8 +1032,9 @@ test('Try on the display asks the room before replacing a Gallery presentation (
         );
         expect(ended.status()).toBe(200);
         await expect
-            .poll(async () => (await walls.findOne({ wallId: ownershipWallId }))?.boundSource)
-            .toBe('gallery');
+            .poll(() => walls.findOne({ wallId: ownershipWallId }))
+            .toMatchObject({ boundSource: 'gallery', boundProjectId: presenting?.boundProjectId });
+        await expect(badge.first()).toBeVisible();
         // Leave the wall idle for the specs that follow.
         await clearWall(gallery, ownershipWallId);
         await expect

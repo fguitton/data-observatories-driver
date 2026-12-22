@@ -4,7 +4,7 @@ import { expect, type Page } from 'playwright/test';
 
 export const PUBLIC_PROJECT = 'Harness Public Project';
 
-type GalleryEngine = { unbindWall: (wallId: string) => void };
+export { clearGalleryWall as clearWall } from './harness';
 
 export async function openGallery(page: Page, wallId: string, enrolled = true) {
     await page.goto(`/gallery?w=${wallId}&c=0&r=0${enrolled ? '&enroll' : ''}`);
@@ -25,15 +25,6 @@ export async function openGallery(page: Page, wallId: string, enrolled = true) {
             }
         )
         .toBe(true);
-}
-
-/** Start from an idle wall through the Gallery's own channel. */
-export async function clearWall(gallery: Page, wallId: string) {
-    await gallery.evaluate((id) => {
-        (window as unknown as { __GALLERY_ENGINE__: GalleryEngine }).__GALLERY_ENGINE__.unbindWall(
-            id
-        );
-    }, wallId);
 }
 
 export async function showProject(
