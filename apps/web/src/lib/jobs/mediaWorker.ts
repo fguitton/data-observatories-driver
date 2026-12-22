@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readdir, stat, unlink, mkdtemp, rm } from 'node:fs/promises';
 import { hostname } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { db } from '@repo/db';
@@ -26,8 +26,15 @@ import { mediaPool, adoptJobs, startWorkerPresence, videoInputs } from './mediaP
 import { reconcileMedia } from './mediaReconcile';
 import { publishMedia, stageSource } from './mediaResults';
 import {
+    FFMPEG_COMMAND,
+    FFPROBE_COMMAND,
+    VIDEO_TOOLS_RECHECK_MS,
+    videoToolsReady
+} from './mediaTools';
+import {
     claimNextJob,
     completeJob,
+    deferJob,
     ensureJobIndexes,
     failJob,
     heartbeatJob,
@@ -36,7 +43,6 @@ import {
 import type { JobDocument, ProcessImageAssetPayload, ProcessVideoAssetPayload } from './types';
 import { videoEncoding } from './videoEncoding';
 
-const FFMPEG_COMMAND = process.env.FFMPEG_PATH || 'ffmpeg';
 const HEARTBEAT_INTERVAL_MS = 2_000;
 const STALE_HEARTBEAT_MS = 2 * 60 * 1000;
 const REAPER_INTERVAL_MS = 10_000;
@@ -257,10 +263,7 @@ async function processVideoJob(job: JobDocument, dir: string) {
         throw new Error(`Video source file not found: ${sourcePath}`);
     }
 
-    const probe =
-        process.env.FFPROBE_PATH ||
-        (process.env.FFMPEG_PATH ? join(dirname(FFMPEG_COMMAND), 'ffprobe') : 'ffprobe');
-    const declared = await sourceDuration(probe, sourcePath);
+    const declared = await sourceDuration(FFPROBE_COMMAND, sourcePath);
 
     let lastProgressAt = 0;
     const result = await runFFmpegWithProgress(
@@ -298,7 +301,7 @@ async function processVideoJob(job: JobDocument, dir: string) {
     let blurhash: string | undefined;
     let sizes: number[] | undefined;
     const { stdout } = await promisify(execFile)(
-        probe,
+        FFPROBE_COMMAND,
         ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', outputPath],
         { timeout: 15000, windowsHide: true }
     );
@@ -348,6 +351,10 @@ async function processJob(job: JobDocument) {
         }
         throw new Error('Unsupported job type');
     } catch (err) {
+        if (job.type === 'process_video_asset' && !(await videoToolsReady(true))) {
+            await deferJob(job._id, workerId, VIDEO_TOOLS_RECHECK_MS);
+            return;
+        }
         const message = err instanceof Error ? err.message : String(err);
         await failJob(job._id, workerId, message, err instanceof MediaIntegrityError);
     } finally {
@@ -368,7 +375,13 @@ async function drainQueue() {
         while (!shutdown.signal.aborted) {
             await verifyGatewayStorage();
             if (shutdown.signal.aborted) break;
-            const job = await claimNextJob(randomUUID(), [workerNodeId, hostname()]);
+            const job = await claimNextJob(
+                randomUUID(),
+                [workerNodeId, hostname()],
+                (await videoToolsReady())
+                    ? ['process_image_asset', 'process_video_asset']
+                    : ['process_image_asset']
+            );
             if (!job) break;
             await processJob(job);
         }

@@ -8,7 +8,7 @@ Choose the workflow that matches what you are changing.
 
 ## Start a local installation
 
-Run from the repository root. Install Git, Bun 1.4.5, Node.js 26 and Docker or Podman with Compose. The scripts use `docker` when it is on your PATH, otherwise `podman`. Use a local engine on a trusted development machine. Install FFmpeg and ffprobe for video processing. You can exercise ordinary project creation and the SDK without them. Image text recognition needs no system package: the media worker runs the bundled Tesseract WebAssembly engine and English model from `bun install`.
+Run from the repository root. Install Git, Bun 1.4.5, Node.js 26 and Docker or Podman with Compose. The scripts use `docker` when it is on your PATH, otherwise `podman`. Use a local engine on a trusted development machine. Install FFmpeg and ffprobe for video processing. You can exercise ordinary project creation and the SDK without them: uploaded videos wait in the queue until both are installed, and `dev:setup` warns while either or Chromium is missing. Image text recognition needs no system package: the media worker runs the bundled Tesseract WebAssembly engine and English model from `bun install`.
 
 ```sh
 bun install --frozen-lockfile

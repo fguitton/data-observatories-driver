@@ -94,6 +94,7 @@ async function getSharedBrowser(): Promise<any> {
     const { chromium } = await import('playwright');
     sharedBrowser = await chromium.launch({
         headless: true,
+        executablePath: process.env.CHROMIUM_PATH,
         args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
     });
     return sharedBrowser;
