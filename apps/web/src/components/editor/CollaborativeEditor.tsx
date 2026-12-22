@@ -30,14 +30,12 @@ const editorConfig = {
 export function CollaborativeEditor({
     layerId,
     scale,
-    barAbove,
     onDone,
     onMeasuredHeight
 }: {
     layerId: number;
     /** Stage pixels per wall pixel. */
     scale: number;
-    barAbove: boolean;
     onDone: () => void;
     onMeasuredHeight?: (height: number) => void;
 }) {
@@ -108,7 +106,6 @@ export function CollaborativeEditor({
                     <TextEditor
                         layerId={layerId}
                         scale={scale}
-                        barAbove={barAbove}
                         onDone={onDone}
                         hydrationState={hydration}
                         onRetryHydration={retryHydration}
