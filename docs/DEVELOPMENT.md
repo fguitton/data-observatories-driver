@@ -44,6 +44,8 @@ Choose how Studio listens with the start command. Each runs setup and seeding fi
 
 The network commands print Studio's addresses. Walls and controllers on other devices create device keys, which browsers allow only over HTTPS, so pair them with `dev:lan:https`. The HTTPS commands need `openssl` and make a self-signed certificate under `.vizzy-dev/lan`; accept it once on each device. Any other way of listening beyond this machine needs HTTPS. Use a trusted network only: anyone who can reach the address can reach Studio. The /dev dashboard stays loopback-only. `dev:studio`, `dev:studio:https`, `dev:studio:lan` and `dev:studio:lan:https` start Studio alone.
 
+When other addresses reach Studio, such as a proxy that forwards `https://studio.example.org` to this machine's address and port, list them comma separated before any of these commands: `VIZZY_DEV_ORIGINS=https://studio.example.org,https://wall.example.org bun run dev:lan`. Studio accepts their host names and trusts them for sign-in, and the HTTPS certificate includes them. Devices pair through an HTTPS address even when Studio itself serves HTTP. The proxy must forward WebSockets and keep the original `Host` header.
+
 ### Seeded development sandbox
 
 On a new Compose installation, `dev:local` configures local mail, creates the first administrator, and inserts missing examples before starting Studio and the worker. Visit [/dev](http://localhost:3670/dev), choose an email and request a code. Read it in [Mailpit](http://localhost:38025). There is no shared password. Existing installations keep their original administrator and SMTP configuration. Sign out before switching users.

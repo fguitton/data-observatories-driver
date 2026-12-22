@@ -1,7 +1,8 @@
 // Start Studio for local development at the port bun run dev:port chose. --lan listens on every
 // interface so that phones, tablets and other computers on a trusted network can reach it.
 // --https serves a self-signed certificate: browsers create device keys only in a secure context,
-// so walls and controllers on other devices pair over HTTPS only.
+// so walls and controllers on other devices pair over HTTPS only. VIZZY_DEV_ORIGINS lists, comma
+// separated, other addresses that reach Studio, such as https://studio.example.org through a proxy.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
@@ -14,6 +15,16 @@ if (flags.some((f) => f !== '--lan' && f !== '--https')) throw Error('Expected -
 const lan = flags.includes('--lan');
 const https = flags.includes('--https');
 const port = localPort();
+const extra = (process.env.VIZZY_DEV_ORIGINS ?? '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean)
+    .map((o) => {
+        const url = URL.parse(o);
+        if (!url || !['http:', 'https:'].includes(url.protocol) || url.href !== url.origin + '/')
+            throw Error('VIZZY_DEV_ORIGINS takes addresses such as https://studio.example.org');
+        return url;
+    });
 const addresses = lan
     ? Object.values(networkInterfaces())
           .flat()
@@ -23,6 +34,8 @@ const addresses = lan
 if (lan && addresses.length === 0)
     throw Error('No network address found. Connect to a network first.');
 const names = ['localhost', '127.0.0.1', ...addresses];
+// The certificate also covers the listed names, for addresses that reach this machine directly.
+const subjectNames = [...new Set([...names, ...extra.map((u) => u.hostname)])];
 
 const directory = resolve('.vizzy-dev/lan');
 if (https) {
@@ -33,7 +46,7 @@ if (https) {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     const current = () => {
         if (!existsSync(cert) || !existsSync(subjects)) return false;
-        if (readFileSync(subjects, 'utf8') !== names.join(',')) return false;
+        if (readFileSync(subjects, 'utf8') !== subjectNames.join(',')) return false;
         try {
             execFileSync('openssl', ['x509', '-checkend', '86400', '-noout', '-in', cert]);
             return true;
@@ -42,7 +55,7 @@ if (https) {
         }
     };
     if (!current()) {
-        const alt = names.map((n) => (/^[\d.]+$/.test(n) ? 'IP:' : 'DNS:') + n).join(',');
+        const alt = subjectNames.map((n) => (/^[\d.]+$/.test(n) ? 'IP:' : 'DNS:') + n).join(',');
         execFileSync(
             'openssl',
             [
@@ -68,24 +81,28 @@ if (https) {
             ],
             { stdio: 'ignore' }
         );
-        writeFileSync(subjects, names.join(','));
+        writeFileSync(subjects, subjectNames.join(','));
     }
 }
 
 const scheme = https ? 'https://' : 'http://';
-const origins = names.map((n) => scheme + n + ':' + port).join(',');
-// A plain local start keeps the origin dev:setup wrote; other modes add theirs.
+const origins = [...names.map((n) => scheme + n + ':' + port), ...extra.map((u) => u.origin)].join(
+    ','
+);
+// A plain local start keeps the origin dev:setup wrote; other modes and listed origins add theirs.
 const env = {
     ...process.env,
     ...(lan && { VIZZY_DEV_LAN: '1' }),
     ...(https && { VIZZY_DEV_TLS: directory, VITE_BASE_URL: 'https://localhost:' + port }),
-    ...((lan || https) && { ALLOWED_HOSTS: origins, TRUSTED_ORIGINS: origins })
+    ...((lan || https || extra.length > 0) && { ALLOWED_HOSTS: origins, TRUSTED_ORIGINS: origins })
 };
 execFileSync('bun', ['run', 'capture:build'], { cwd: 'apps/web', stdio: 'inherit', env });
 if (lan)
     console.log(
         'Studio on this network: ' +
-            addresses.map((a) => scheme + a + ':' + port).join(' ') +
+            [...addresses.map((a) => scheme + a + ':' + port), ...extra.map((u) => u.origin)].join(
+                ' '
+            ) +
             (https
                 ? '\nEach device accepts the self-signed certificate once.'
                 : '\nWalls and controllers on other devices pair only over HTTPS: add :https.') +
