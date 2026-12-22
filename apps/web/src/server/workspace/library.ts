@@ -32,16 +32,26 @@ async function indexFile(reader: Reader, file: string, signal?: AbortSignal) {
         total = 0;
     let width: number | undefined, height: number | undefined;
     const mimeType = mime(file);
+    // Most formats state their size in the first block. A WebP must be read whole: sharp refuses a
+    // cut-off WebP, and its orientation sits after the image data.
+    const webp: Buffer[] | undefined = mimeType === 'image/webp' ? [] : undefined;
+    async function measure(bytes: Buffer) {
+        const meta = await sharp(bytes)
+            .metadata()
+            .catch(() => undefined);
+        width = meta?.autoOrient?.width ?? meta?.width;
+        height = meta?.autoOrient?.height ?? meta?.height;
+    }
     async function finish() {
         const bytes = block.subarray(0, used);
         hashes.push(digest(bytes));
-        if (hashes.length === 1 && mimeType.startsWith('image/') && mimeType !== 'image/svg+xml') {
-            const meta = await sharp(bytes)
-                .metadata()
-                .catch(() => undefined);
-            width = meta?.autoOrient?.width ?? meta?.width;
-            height = meta?.autoOrient?.height ?? meta?.height;
-        }
+        if (webp) webp.push(Buffer.from(bytes));
+        else if (
+            hashes.length === 1 &&
+            mimeType.startsWith('image/') &&
+            mimeType !== 'image/svg+xml'
+        )
+            await measure(bytes);
         used = 0;
     }
     const stream = (await reader.stream(file, undefined, signal)).getReader();
@@ -64,6 +74,7 @@ async function indexFile(reader: Reader, file: string, signal?: AbortSignal) {
     }
     if (used) await finish();
     if (total !== size) throw changed();
+    if (webp) await measure(Buffer.concat(webp));
     return { file, hashes, info: { size, mimeType, width, height } };
 }
 
