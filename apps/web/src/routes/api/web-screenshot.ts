@@ -314,7 +314,7 @@ export const Route = createFileRoute('/api/web-screenshot')({
                         }
                     });
                     return new Response(
-                        JSON.stringify({ error: error?.message ?? 'Blocked target' }),
+                        JSON.stringify({ error: 'Vizzy can’t capture this address.' }),
                         {
                             status: 400,
                             headers: { 'Content-Type': 'application/json' }
@@ -371,9 +371,11 @@ export const Route = createFileRoute('/api/web-screenshot')({
                 let releaseSlot: (() => void) | null = null;
                 try {
                     releaseSlot = await acquireCaptureSlot();
-                } catch (err: any) {
+                } catch {
                     return new Response(
-                        JSON.stringify({ error: err?.message ?? 'Screenshot service is busy' }),
+                        JSON.stringify({
+                            error: 'Another capture is running. Try again in a moment.'
+                        }),
                         {
                             status: 429,
                             headers: { 'Content-Type': 'application/json', 'Retry-After': '5' }
@@ -475,15 +477,14 @@ export const Route = createFileRoute('/api/web-screenshot')({
                             request
                         }
                     });
+                    // The reason stays in the log and audit record, not in the reply.
                     const notReady =
                         message.includes('Executable does not exist') ||
                         message.includes('browserType.launch') ||
                         message.includes('playwright');
                     return new Response(
                         JSON.stringify({
-                            error: notReady
-                                ? 'Screenshot browser is not ready yet. Retry shortly.'
-                                : message
+                            error: 'Couldn’t capture a still image of this page. Try again later.'
                         }),
                         {
                             status: notReady ? 503 : 500,
