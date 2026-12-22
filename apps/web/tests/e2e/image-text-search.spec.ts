@@ -116,9 +116,9 @@ test('reads text from an uploaded image on a slide and finds it in the staff lib
         { name: stripName, mimeType: 'image/png', buffer: await renderImage(page, 40, 6000, '') }
     ]);
     // A quick transfer can clear its row before the check sees it. Wait for the library tiles,
-    // which the open dialog hides from the accessibility tree.
-    await expect(media.locator(`img[alt="${imageName}"]`)).toBeAttached({ timeout: 45_000 });
-    await expect(media.locator(`img[alt="${stripName}"]`)).toBeAttached({ timeout: 45_000 });
+    // found outside the Media panel's role: the open dialog hides that from the accessibility tree.
+    await expect(page.locator(`img[alt="${imageName}"]`)).toBeAttached({ timeout: 45_000 });
+    await expect(page.locator(`img[alt="${stripName}"]`)).toBeAttached({ timeout: 45_000 });
     if (await upload.isVisible()) await page.keyboard.press('Escape');
     await expect(upload).toBeHidden();
     // Clicking a library tile places the image on the open slide.
@@ -156,6 +156,17 @@ test('reads text from an uploaded image on a slide and finds it in the staff lib
                 timeout: 5_000
             });
         }).toPass({ timeout: 90_000, intervals: [2_000, 5_000] });
+
+        // The editor's Layers search finds the placed image by its recognised words too,
+        // ignoring case. Its file name does not contain them.
+        await page.getByRole('tab', { name: 'Layers' }).click();
+        const layers = page.getByRole('tabpanel', { name: 'Layers' });
+        await layers.getByRole('searchbox', { name: 'Search layers' }).fill('GLACIER');
+        await expect(layers.locator('[data-list-row]')).toHaveCount(1);
+        await expect(layers.locator('[data-list-row]')).toContainText(
+            imageName.replace(/\.png$/, '')
+        );
+        await expect(layers.locator('[data-list-row]')).toContainText(`In image: ${POSTER_TEXT}`);
     } finally {
         await staff.close();
     }
