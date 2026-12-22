@@ -1,5 +1,6 @@
 import { extname } from 'node:path';
 
+import type { AssetDocument } from '@repo/db/documents';
 import {
     installation,
     readInstallation,
@@ -60,9 +61,10 @@ export async function checkStorageIdentity(
 
 // All three WebP formats put the canvas width in the first 30 bytes. Do not pull
 // multi-megabyte originals into the gateway just to identify a full-width alias.
-async function webpWidth(store: ObjectStore, key: string) {
+async function webpWidth(store: InventorySource, key: string) {
     const size = await store.size(key);
     if (!size || size < 30) return;
+    if (store.local) return store.width(key);
     return webpHeaderWidth(
         Buffer.from(await (await store.read(key, { start: 0, end: 29 })).arrayBuffer())
     );
@@ -84,13 +86,84 @@ export function webpHeaderWidth(header: Buffer) {
     }
 }
 
+type InventorySource =
+    | (Pick<ObjectStore, 'size' | 'read'> & { local?: false })
+    | { local: true; size: ObjectStore['size']; width(key: string): Promise<number | undefined> };
+type FileCheck = (
+    key: string,
+    expected?: number,
+    tile?: boolean,
+    fullWidth?: { key: string; width: number }
+) => Promise<void>;
+
+export function validMediaLength(length: number | null, expected?: number, tile = false) {
+    return (
+        length !== null &&
+        length > 0 &&
+        (!expected || expected === length) &&
+        (!tile || (length >= 12 && length <= 2097152))
+    );
+}
+
+// Only a pending or failed encode may lack its output. The original image is
+// already durable before asynchronous processing can start.
+export async function inventoryAsset(
+    asset: Pick<
+        AssetDocument,
+        | 'url'
+        | 'size'
+        | 'videoOriginal'
+        | 'mediaProcessing'
+        | 'mediaFailure'
+        | 'mediaIndex'
+        | 'previewUrl'
+        | 'sizes'
+        | 'deepZoom'
+    >,
+    source: { local?: boolean; size: ObjectStore['size'] },
+    check: FileCheck
+) {
+    if (asset.videoOriginal)
+        await check(videoKey(asset.videoOriginal.file), asset.videoOriginal.bytes);
+    const original = assetKey(asset.url);
+    if (
+        (asset.mediaProcessing || asset.mediaFailure) &&
+        !asset.mediaIndex &&
+        asset.url.endsWith('.mp4') &&
+        (await source.size(original)) === null
+    ) {
+        return;
+    }
+    const ext = extname(asset.url);
+    // Older asynchronous video uploads retained the raw file size.
+    await check(original, ext === '.mp4' ? undefined : asset.size);
+    if (asset.previewUrl) await check(assetKey(asset.previewUrl));
+    for (const width of asset.sizes ?? []) {
+        await check(
+            assetKey(asset.url.slice(0, -ext.length) + '_' + width + '.webp'),
+            undefined,
+            false,
+            ext.toLowerCase() === '.webp' ? { key: original, width } : undefined
+        );
+    }
+    if (!source.local && asset.deepZoom?.status === 'ready') {
+        const image = ImageDeepZoomAsset.parse(asset.deepZoom);
+        if (image.status !== 'ready') throw Error('Invalid tile metadata');
+        const { levels, sourceId } = pyramidCoverage(image);
+        for (const [z, level] of levels.entries())
+            for (let x = 0; x < level.columns; x++)
+                for (let y = 0; y < level.rows; y++)
+                    await check(tileKey({ sourceId, z, x, y }), undefined, true);
+    }
+}
+
 type Progress = Pick<StorageScan, 'checked' | 'issues' | 'examples'>;
 
 // An online inventory is read-only. Check object lengths in bounded groups, including all
 // ready tile levels. Avoid holding a Mongo cursor during a large tile pyramid.
 export async function scanMedia(
     db: Db,
-    store: ObjectStore,
+    store: InventorySource,
     progress: (value: Progress) => Promise<void>
 ) {
     const result: Progress = { checked: 0, issues: 0, examples: [] };
@@ -120,56 +193,40 @@ export async function scanMedia(
                 // A full-width WebP variant can alias the original.
                 if ((await webpWidth(store, fullWidth.key)) === fullWidth.width) return;
             }
-            if (
-                !length ||
-                (expected && expected !== length) ||
-                (tile && (length < 12 || length > 2097152))
-            )
-                issue(key);
+            if (!validMediaLength(length, expected, tile)) issue(key);
         });
         if (batch.length >= 8) await flush();
     }
     const assets = projectLibraryCollections(db).assets;
     let last: ObjectId | undefined;
     for (;;) {
-        const asset = await assets.findOne(last ? { _id: { $gt: last } } : {}, {
+        const asset = (await assets.findOne(last ? { _id: { $gt: last } } : {}, {
             sort: { _id: 1 }
-        });
+        })) as AssetDocument | null;
         if (!asset) break;
         last = asset._id;
-        if (asset.videoOriginal)
-            await check(videoKey(asset.videoOriginal.file), asset.videoOriginal.bytes);
-        const original = assetKey(asset.url);
-        if (
-            (asset.mediaProcessing || asset.mediaFailure) &&
-            !asset.mediaIndex &&
+        // Main can leave a local transcode awaiting adoption, without mediaProcessing.
+        // The legacy job check verifies the source before activation.
+        const pendingLocal =
+            store.local &&
             asset.url.endsWith('.mp4') &&
-            (await store.size(original)) === null
-        ) {
-            await flush();
-            continue;
-        }
-        const ext = extname(asset.url);
-        // Older asynchronous video uploads retained the raw file size.
-        await check(original, ext === '.mp4' ? undefined : asset.size);
-        if (asset.previewUrl) await check(assetKey(asset.previewUrl));
-        for (const width of asset.sizes ?? []) {
-            await check(
-                assetKey(asset.url.slice(0, -ext.length) + '_' + width + '.webp'),
-                undefined,
-                false,
-                ext.toLowerCase() === '.webp' ? { key: original, width } : undefined
-            );
-        }
-        if (asset.deepZoom?.status === 'ready') {
-            const image = ImageDeepZoomAsset.parse(asset.deepZoom);
-            if (image.status !== 'ready') throw Error('Invalid tile metadata');
-            const { levels, sourceId } = pyramidCoverage(image);
-            for (const [z, level] of levels.entries())
-                for (let x = 0; x < level.columns; x++)
-                    for (let y = 0; y < level.rows; y++)
-                        await check(tileKey({ sourceId, z, x, y }), undefined, true);
-        }
+            !asset.mediaIndex &&
+            !asset.mediaProcessing &&
+            !asset.mediaFailure &&
+            (('mediaFailed' in asset && asset.mediaFailed === true) ||
+                (await operationsCollections(db).jobs.findOne(
+                    {
+                        type: 'process_video_asset',
+                        status: { $in: ['queued', 'running'] },
+                        'payload.uploadId': asset.url.slice(0, -4)
+                    },
+                    { projection: { _id: 1 } }
+                )));
+        await inventoryAsset(
+            pendingLocal ? { ...asset, mediaProcessing: true } : asset,
+            store,
+            check
+        );
         await flush();
     }
     for await (const job of operationsCollections(db).jobs.find({

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile, link, unlink, lstat } from 'node:fs/promises';
+import { mkdir, lstat } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,35 +8,9 @@ import { operationsCollections, projectLibraryCollections } from '@repo/db/proje
 import { ObjectId } from 'mongodb';
 
 import { objectStore, assetKey } from '../assetStorage';
+import { storageIdentity } from '../localPool';
 import { ASSET_DIR } from '../serverVariables';
-
-// Storage identity survives replacement of a gateway. Two independent local
-// directories must never share claims merely because they use the same MongoDB.
-export async function storageIdentity(directory: string) {
-    const file = join(directory, '.vizzy-pool');
-    await mkdir(directory, { recursive: true });
-    try {
-        return await readIdentity(file);
-    } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
-    }
-    const candidate = randomUUID();
-    const temp = file + '.' + candidate;
-    await writeFile(temp, candidate, { flag: 'wx' });
-    try {
-        await link(temp, file);
-    } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
-    } finally {
-        await unlink(temp);
-    }
-    return readIdentity(file);
-}
-async function readIdentity(file: string) {
-    const id = (await readFile(file, 'utf8')).trim();
-    if (!/^[a-f0-9-]{36}$/.test(id)) throw Error('Invalid media pool identity');
-    return 'media:' + id;
-}
+export { storageIdentity } from '../localPool';
 let identity: Promise<string> | undefined;
 export const mediaPool = () =>
     (identity ??= (

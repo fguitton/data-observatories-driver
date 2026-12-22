@@ -894,7 +894,10 @@ export async function planUpgrade(
     const configuration = await inspectConfiguration(db, failures, runtime);
     // A standalone preflight is read-only. The coordinator inventories once under its lease.
     const legacyMediaFailures = await inspectMedia(db, failures);
-    if (!failures.length && !ownHold) await runtime?.checkLocalTiles?.(db);
+    if (!failures.length && !ownHold) {
+        await runtime?.checkLocalTiles?.(db);
+        await runtime?.checkLocalLibrary?.(db, false);
+    }
     const mediaImport =
         !ownHold && !failures.length && configuration.importMedia
             ? await runtime?.importMedia?.(db, false, async () => {})
@@ -967,6 +970,7 @@ export async function applyUpgrade(
         if (!isDeepStrictEqual(ordered(initial.backgrounds), ordered(before.backgrounds)))
             throw Error('Background conversion plan changed before apply');
         await runtime?.checkLocalTiles?.(db);
+        await runtime?.checkLocalLibrary?.(db, false);
         await runtime?.checkStorage?.(before.configuration.importMedia);
         await ownership?.('applying');
         if (before.configuration.importMedia) {

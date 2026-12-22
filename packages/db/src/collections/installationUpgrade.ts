@@ -100,6 +100,7 @@ export async function coordinateUpgrade(
             await verifyDestination(db, target, false);
             await runtime.checkStorage?.(false);
             await runtime.checkIdentity?.(db, 'verify');
+            await runtime.checkLocalLibrary?.(db, true);
             return;
         }
         if (status === 'owned') break;
@@ -191,6 +192,7 @@ export async function coordinateUpgrade(
         await renew();
         await options.confirmStorage?.();
         await runtime.checkIdentity?.(db, 'activate');
+        await runtime.checkLocalLibrary?.(db, true);
         await renew();
         await verifyDestination(db, target, true, runtime.key);
         // Explicit maintenance only. Never collect during an ordinary restart,

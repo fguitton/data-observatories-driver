@@ -13,6 +13,11 @@ import { MongoClient, ObjectId } from 'mongodb';
 import sharp from 'sharp';
 
 import { encryptValue, decryptValue } from '../../../packages/db/src/configEnvelope';
+import {
+    installation,
+    installationVersion,
+    storageMarkerKey
+} from '../../../packages/db/src/installation';
 import { verifyDestination } from '../../../packages/db/src/storageDestination';
 import { createObjectStore, assetReader, assetKey, tileKey } from '../src/lib/assetStorage';
 import { readImageTile } from '../src/lib/serverAssetUtils';
@@ -183,6 +188,16 @@ fixture: try {
                 verifyDestination(sourceDb, store.namespace + '-other'),
                 /destination/
             );
+            const storageIdentity = randomUUID();
+            await installation(sourceDb).insertOne({
+                _id: 'studio',
+                phase: 'ready',
+                version: installationVersion,
+                target: installationVersion,
+                updatedAt: new Date(),
+                storageIdentity
+            });
+            await store.put(storageMarkerKey, new Blob([storageIdentity]), undefined, true);
             const release = new ObjectId();
             await sourceDb.collection('config').insertOne({
                 key: 'storage.s3',
@@ -246,6 +261,7 @@ fixture: try {
                 'PASS offline database and S3 archive, encrypted configuration, indexes and target isolation'
             );
         } finally {
+            await store.remove(storageMarkerKey);
             await sourceDb.dropDatabase();
             await targetDb.dropDatabase();
             await client.close();

@@ -40,6 +40,24 @@ export async function inspectCoordinator(
 }> {
     const state = installation(db);
     const row = await state.findOne(key, { session });
+    // Main never wrote a storage pin. A missing coordinator on a pinned database
+    // is a partial restore, not permission to adopt another library or reset sign-in.
+    if (
+        !row &&
+        (await db
+            .collection<{ _id: string }>('config')
+            .findOne(
+                { $or: [{ key: 'storage.destination' }, { _id: 'storage.destination' }] },
+                { session, projection: { _id: 1 } }
+            ))
+    )
+        return {
+            version: 0,
+            phase: 'absent',
+            status: 'invalid',
+            failure:
+                'Missing installation record for a pinned library. Restore the matching vizzyInstallation record.'
+        };
     const hold = await holds(db).findOne({ _id: 'editing' }, { session });
     const moving = row && ['checking', 'applying', 'verifying'].includes(row.phase);
     // A previous coordinator may have stopped after staging a video but before pinning

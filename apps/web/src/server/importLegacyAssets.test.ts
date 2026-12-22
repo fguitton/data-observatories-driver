@@ -323,6 +323,39 @@ test.skipIf(!uri)(
             expect(await Bun.file(join(dir, 'photo.png')).arrayBuffer()).toEqual(
                 Uint8Array.from(original).buffer
             );
+            // A snapshot without its coordinator cannot be treated as a first upgrade.
+            const installed = (await installation(db).findOne({}))!;
+            await installation(db).deleteOne({});
+            await assert.rejects(
+                backup(db, runtime.settings, join(root, 'no-state')),
+                /missing installation/
+            );
+            const saved = new Map(objects);
+            objects.clear();
+            await assert.rejects(start(), /Missing installation record/);
+            expect(objects.size).toBe(0);
+            expect(await installation(db).findOne({})).toBeNull();
+            for (const [name, body] of saved) objects.set(name, body);
+            await installation(db).insertOne(installed);
+            objects.set(key, original.subarray(0, 3));
+            await assert.rejects(
+                backup(db, runtime.settings, join(root, 'short-image')),
+                /media length/
+            );
+            objects.delete(key);
+            await assets.updateOne({ url: 'photo.png' }, { $set: { mediaProcessing: true } });
+            await assert.rejects(
+                backup(db, runtime.settings, join(root, 'missing-image')),
+                /missing assets/
+            );
+            await assets.updateOne({ url: 'photo.png' }, { $unset: { mediaProcessing: '' } });
+            objects.set(key, original);
+            objects.set(tilePath, Buffer.alloc(3));
+            await assert.rejects(
+                backup(db, runtime.settings, join(root, 'short-tile')),
+                /media length/
+            );
+            objects.set(tilePath, tile);
             const pool = (r: typeof runtime) =>
                 'media:' + createHash('sha256').update(r.namespace(r.settings)!).digest('hex');
             const sourcePool = pool(runtime),
@@ -349,6 +382,30 @@ test.skipIf(!uri)(
             try {
                 const archivePath = join(root, 'archive');
                 const digest = await backup(db, runtime.settings, archivePath);
+                // Re-sign an internally damaged snapshot to exercise coverage independently of checksum verification.
+                const manifestPath = join(archivePath, 'manifest.json');
+                const raw = await Bun.file(manifestPath).text();
+                const manifest = JSON.parse(raw);
+                const index = manifest.entries.findIndex(
+                    (e: { name: string }) => e.name === 'assets/photo.png'
+                );
+                expect(index).toBeGreaterThanOrEqual(0);
+                const file = join(archivePath, index + '.bin');
+                const short = original.subarray(0, 3);
+                await writeFile(file, short);
+                const hash = (data: Buffer | string) =>
+                    createHash('sha256').update(data).digest('hex');
+                manifest.entries[index].hash = hash(short);
+                const damaged = JSON.stringify(manifest);
+                await writeFile(manifestPath, damaged);
+                await assert.rejects(
+                    restore(target, other.settings, archivePath, hash(damaged)),
+                    /media length/
+                );
+                expect([...objects.keys()].some((key) => key.startsWith('/restored/'))).toBeFalse();
+                expect(await target.listCollections().toArray()).toHaveLength(0);
+                await writeFile(file, original);
+                await writeFile(manifestPath, raw);
                 await restore(target, other.settings, archivePath, digest);
                 await coordinateUpgrade(target, other);
                 expect((await installation(target).findOne({}))?.storageScan).toBeUndefined();
@@ -407,4 +464,46 @@ test.skipIf(!uri)(
         }
     },
     90000
+);
+
+test.skipIf(!uri)(
+    'local upgrade checks ordinary media before pinning the volume and rejects a replacement',
+    async () => {
+        const client = await MongoClient.connect(uri!);
+        const db = client.db('local_media_' + new ObjectId());
+        const { assets } = projectLibraryCollections(db);
+        const root = await mkdtemp(join(tmpdir(), 'vizzy-local-'));
+        const dir = join(root, 'assets');
+        const runtime = upgradeRuntime({
+            APP_DATA_DIR: root,
+            SERVER_DATABASE_URL: uri,
+            SERVER_CONFIG_ENCRYPTION_KEY: 'fixture',
+            SERVER_AUTH_SECRET: 'fixture'
+        });
+        const start = () => coordinateUpgrade(db, runtime);
+        try {
+            await assets.insertMany([
+                { _version: 1, url: 'photo.png', size: 3 },
+                { _version: 1, url: 'clip.mp4', size: 100 }
+            ]);
+            await assert.rejects(planUpgrade(db, undefined, runtime), /photo.png/);
+            await assert.rejects(start(), /clip.mp4/);
+            await mkdir(dir);
+            await writeFile(join(dir, 'photo.png'), 'abc');
+            await writeFile(join(dir, 'clip.mp4'), 'encoded');
+            await start();
+            const pool = await installation(db).findOne({});
+            expect(pool?.localPool).toMatch(/^media:/);
+            await writeFile(join(dir, '.vizzy-pool'), crypto.randomUUID());
+            await assert.rejects(start(), /Local media pool mismatch/);
+            await rm(join(dir, '.vizzy-pool'));
+            await assert.rejects(start(), /Local media pool mismatch/);
+            expect(await Bun.file(join(dir, '.vizzy-pool')).exists()).toBe(false);
+        } finally {
+            await db.dropDatabase();
+            await client.close();
+            await rm(root, { recursive: true, force: true, maxRetries: 4 });
+        }
+    },
+    30000
 );

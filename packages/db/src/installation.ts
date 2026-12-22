@@ -23,6 +23,7 @@ export interface Installation {
     mutated?: boolean;
     pendingDestination?: string;
     storageIdentity?: string;
+    localPool?: string;
     storageScan?: StorageScan;
     updatedAt: Date;
 }

@@ -3,10 +3,10 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readFile, writeFile, open } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
-import { ImageDeepZoomAsset } from '@repo/db/schema';
+import type { AssetDocument } from '@repo/db/documents';
 import { AwsClient } from 'aws4fetch';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { BSON, MongoClient, type Db, type Document } from 'mongodb';
@@ -19,8 +19,7 @@ import {
     verifyDestination
 } from '../../../packages/db/src/storageDestination';
 import { videoKey, assetKey, tileKey, createObjectStore } from '../src/lib/assetStorage';
-import { webpHeaderWidth } from '../src/server/storageIntegrity';
-import { pyramidCoverage } from '../src/server/tileRetention';
+import { inventoryAsset, validMediaLength, webpHeaderWidth } from '../src/server/storageIntegrity';
 import { decodePackIndex } from '../src/server/workspace/packIndex';
 import { releaseObjects } from '../src/server/workspace/releaseObjects';
 
@@ -193,6 +192,27 @@ async function coverage(dir: string, entries: Entry[], expected?: string, versio
         if (i === undefined) throw Error('Archive missing ' + key);
         return file(dir, i);
     }
+    async function size(key: string) {
+        return objects.has(key) ? Bun.file(requireKey(key)).size : null;
+    }
+    async function checkFile(
+        key: string,
+        expectedBytes?: number,
+        tile = false,
+        alias?: { key: string; width: number }
+    ) {
+        if (
+            !objects.has(key) &&
+            alias &&
+            webpHeaderWidth(
+                Buffer.from(await Bun.file(requireKey(alias.key)).slice(0, 30).arrayBuffer())
+            ) === alias.width
+        )
+            return;
+        const path = requireKey(key);
+        if (!validMediaLength(Bun.file(path).size, expectedBytes, tile))
+            throw Error('Invalid archive media length ' + key);
+    }
     function object(project: string, hash: string) {
         const key = 'workspaces/' + project + '/objects/' + hash;
         const path = requireKey(key);
@@ -260,41 +280,17 @@ async function coverage(dir: string, entries: Entry[], expected?: string, versio
                         ['queued', 'running'].includes(doc.status) &&
                         !doc.payload.reencodeOf
                     )
-                        requireKey(videoKey(doc.payload.sourceFilename));
+                        await checkFile(videoKey(doc.payload.sourceFilename));
+                    if (
+                        ['process_image_asset', 'process_image_tiles'].includes(doc.type) &&
+                        ['queued', 'running'].includes(doc.status) &&
+                        doc.payload?.sourceFilename
+                    )
+                        await checkFile(assetKey(doc.payload.sourceFilename));
                     break;
                 case 'assets': {
-                    if (doc.videoOriginal) requireKey(videoKey(doc.videoOriginal.file));
-                    if (
-                        (doc.mediaFailure || doc.mediaProcessing) &&
-                        !doc.mediaIndex &&
-                        !objects.has(assetKey(doc.url))
-                    )
-                        break;
-                    const source = requireKey(assetKey(doc.url));
-                    if (doc.previewUrl) requireKey(assetKey(doc.previewUrl));
+                    await inventoryAsset(doc as AssetDocument, { size }, checkFile);
                     if (doc.mediaIndex?.index) object(String(doc.projectId), doc.mediaIndex.index);
-                    const ext = extname(doc.url);
-                    for (const width of doc.sizes ?? []) {
-                        const key = assetKey(doc.url.slice(0, -ext.length) + '_' + width + '.webp');
-                        if (
-                            !objects.has(key) &&
-                            ext.toLowerCase() === '.webp' &&
-                            webpHeaderWidth(
-                                Buffer.from(await Bun.file(source).slice(0, 30).arrayBuffer())
-                            ) === width
-                        )
-                            continue;
-                        requireKey(key);
-                    }
-                    if (doc.deepZoom?.status === 'ready') {
-                        const image = ImageDeepZoomAsset.parse(doc.deepZoom);
-                        if (image.status !== 'ready') throw Error('Invalid pyramid');
-                        const pyramid = pyramidCoverage(image);
-                        for (const [z, { columns, rows }] of pyramid.levels.entries())
-                            for (let x = 0; x < columns; x++)
-                                for (let y = 0; y < rows; y++)
-                                    requireKey(tileKey({ sourceId: pyramid.sourceId, z, x, y }));
-                    }
                     break;
                 }
                 case 'workspaceHeads': {
@@ -320,6 +316,7 @@ async function coverage(dir: string, entries: Entry[], expected?: string, versio
         (version !== undefined && installation !== version)
     )
         throw Error('Archive storage or installation identity mismatch');
+    if (expected !== undefined && !installation) throw Error('Archive missing installation record');
     return installation;
 }
 

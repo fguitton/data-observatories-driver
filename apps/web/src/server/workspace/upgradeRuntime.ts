@@ -8,6 +8,7 @@ import { createObjectStore } from '../../lib/assetStorage';
 import { localLegacyMedia } from '../../lib/jobs/legacyMedia';
 import type { WorkspaceDocuments } from '../collections';
 import { importLegacyAssets } from '../importLegacyAssets';
+import { checkLocalLibrary } from '../localLibrary';
 import { checkStorageIdentity } from '../storageIntegrity';
 import { pyramidPlan, maintainPyramid } from '../tileRetention';
 import { verifySourceHistory } from './git';
@@ -20,6 +21,9 @@ export function upgradeRuntime(settings: Record<string, string | undefined>) {
     const root = settings.APP_DATA_DIR ?? join(process.cwd(), '.data');
     const assets = settings.ASSET_DIR || join(root, 'assets');
     return {
+        checkLocalLibrary: store
+            ? undefined
+            : (db: Db, pin: boolean) => checkLocalLibrary(db, assets, pin),
         checkLocalTiles: store
             ? undefined
             : async (db: Db) => {

@@ -12,6 +12,7 @@ import { workspaceSettings } from '../workspaceSettings';
 export interface UpgradeRuntime {
     acknowledgeSignage?: boolean;
     reclaimGit?: (db: Db, renew: () => Promise<void>) => Promise<void>;
+    checkLocalLibrary?: (db: Db, pin: boolean) => Promise<void>;
     checkLocalTiles?: (db: Db) => Promise<void>;
     checkIdentity?: (db: Db, mode: 'prepare' | 'activate' | 'verify') => Promise<void>;
     checkStorage?: (adopt: boolean) => Promise<void>;
