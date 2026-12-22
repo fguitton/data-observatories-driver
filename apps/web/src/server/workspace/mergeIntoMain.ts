@@ -563,11 +563,18 @@ export async function mergeIntoMain(
                         outcome +
                         ' Try again.'
                 );
+            // A build error is the author's to fix. Any other failure stays in the server log.
+            if (!(error instanceof WorkspaceError)) {
+                console.error('[Merge] Could not check the merged code', error);
+                throw new MergeRefused(
+                    'Couldn’t check that the merged code builds. ' + outcome + ' Try again.'
+                );
+            }
             throw new MergeRefused(
                 (saved.length
                     ? outcome + ' The merged code doesn’t build. '
                     : 'The merged code doesn’t build, so nothing changed: ') +
-                    (error as Error).message +
+                    error.message +
                     ' Fix it on ' +
                     name +
                     ', then merge.'

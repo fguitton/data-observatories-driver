@@ -59,6 +59,7 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
     const announced: MergeChange[] = [];
     const build = {
         fails: '',
+        crashes: false,
         unavailable: false,
         busy: false,
         programs: [] as { kind: string; name: string }[]
@@ -74,7 +75,11 @@ async function setUp(db: ReturnType<MongoClient['db']>) {
         build: async () => {
             if (build.unavailable) throw new CodeUnavailable();
             if (build.busy) throw new WorkspaceError('Git is busy', 503);
-            if (build.fails) throw Error(build.fails);
+            if (build.fails) throw new WorkspaceError(build.fails, 422);
+            if (build.crashes)
+                throw Object.assign(new Error('connection to mongo:27017 closed'), {
+                    code: 'ECONNRESET'
+                });
             return build.programs;
         },
         announce: async (change) => void announced.push(change)
@@ -379,8 +384,23 @@ test.skipIf(!uri)(
             expect((await t.main.head()).version).toBe(code.version);
             expect((await t.commits.findById(t.mainHead))!.parentId).toBe(head.parentId);
 
-            // A server that can't run code can't check the build: it says so, and still refuses.
+            // Any other failure says plainly that the check didn't run; the log keeps the reason.
             t.build.fails = '';
+            t.build.crashes = true;
+            const quiet = console.error;
+            console.error = () => {};
+            try {
+                const crashed = await attempt();
+                expect(crashed.message).toBe(
+                    'Couldn’t check that the merged code builds. Nothing changed. Try again.'
+                );
+                expect(crashed.message).not.toContain('mongo');
+            } finally {
+                console.error = quiet;
+            }
+            t.build.crashes = false;
+
+            // A server that can't run code can't check the build: it says so, and still refuses.
             t.build.unavailable = true;
             expect((await attempt()).message).toBe(
                 'This Vizzy server can’t run code, so it can’t check that the merged code builds. Nothing changed.'

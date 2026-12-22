@@ -25,6 +25,7 @@ import { jobSignalBus } from '~/lib/jobs/signalBus';
 import { mediaFailureBody, type MediaFailure } from '~/lib/mediaFailure';
 import { mediaStateHeaders } from '~/lib/mediaUtils';
 import { readImageUploadPolicy, inspectNewImageUpload } from '~/lib/serverAssetUtils';
+import { publicUploadError } from '~/lib/serverErrors';
 import { UPLOAD_DIR, ASSET_DIR } from '~/lib/serverVariables';
 import { SharedUploads } from '~/lib/sharedUploads';
 import {
@@ -148,6 +149,7 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
     // (https page following an http Location header).
     respectForwardedHeaders: true,
     generateUrl: (_req, { path, id }) => `${path}/${id}`,
+    onResponseError: (_req, error) => publicUploadError(error),
 
     async onIncomingRequest(req, id) {
         if (req.method !== 'PATCH') return;

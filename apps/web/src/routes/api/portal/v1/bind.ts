@@ -65,10 +65,8 @@ export const Route = createFileRoute('/api/portal/v1/bind')({
                             request
                         }
                     });
-                    return json(request, 400, {
-                        error: 'Invalid request body',
-                        details: error?.message ?? String(error)
-                    });
+                    // The validation detail stays in the audit record, not in the reply.
+                    return json(request, 400, { error: 'Invalid request body' });
                 }
 
                 const currentScopeId = wallBindings.get(validated.wallId);
