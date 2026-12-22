@@ -1,5 +1,6 @@
 import { MongoClient } from 'mongodb';
 
+import { snapGridOf, snapSteps } from '../../src/lib/snapGrid';
 import { actorStorageState, readHarnessManifest, waitForCanvasReady } from '../support/harness';
 import { expect, test, type Page } from '../support/test';
 
@@ -421,3 +422,121 @@ for (const scheme of ['light', 'dark'] as const)
             .poll(async () => (await menu.boundingBox())?.y)
             .toBeGreaterThanOrEqual(caret.y + caret.height - 1);
     });
+
+test('Side by side drops a live element file on the stage as a layer, snapped and undoable', async ({
+    page
+}) => {
+    const { fixtures } = readHarnessManifest();
+    await writeElement(page, 'DropProbe', 'drop-probe-marker');
+    const plain = await page.request.put(
+        '/api/projects/' + fixtures.interactionProjectId + '/workspace/files/lib/dropHelper.ts',
+        {
+            headers: { 'x-vizzy-workspace': '1' },
+            data: {
+                version: (
+                    await (
+                        await page.request.get(
+                            '/api/projects/' + fixtures.interactionProjectId + '/workspace/tree'
+                        )
+                    ).json()
+                ).version,
+                text: 'export const helper = 1;\n'
+            }
+        }
+    );
+    expect(plain.ok(), await plain.text()).toBeTruthy();
+    await openInteractionEditor(page, '?mode=split');
+
+    // Only live element files drag; other files and folders stay put.
+    const row = page.locator('[data-node="elements/DropProbe.tsx"]');
+    await expect(row).toHaveAttribute('draggable', 'true');
+    await expect(page.locator('[data-node="lib/dropHelper.ts"]')).not.toHaveAttribute(
+        'draggable',
+        'true'
+    );
+
+    type Web = { numericId: number; type: string; url?: string; config: Record<string, number> };
+    const state = () =>
+        page.evaluate(() => {
+            const s = (
+                window as unknown as {
+                    __EDITOR_STORE__: {
+                        getState: () => {
+                            layers: Map<number, unknown>;
+                            selectedLayerIds: string[];
+                            isSnapping: boolean;
+                            stageLayout: unknown;
+                            stageSnapGrid: unknown;
+                        };
+                    };
+                }
+            ).__EDITOR_STORE__.getState();
+            return {
+                layers: [...s.layers.values()] as Web[],
+                selected: s.selectedLayerIds,
+                snapping: s.isSnapping,
+                layout: s.stageLayout,
+                grid: s.stageSnapGrid
+            };
+        });
+    const setSnapping = (on: boolean) =>
+        page.evaluate((on) => {
+            const store = (
+                window as unknown as {
+                    __EDITOR_STORE__: {
+                        getState: () => { isSnapping: boolean; toggleSnapping: () => void };
+                    };
+                }
+            ).__EDITOR_STORE__.getState();
+            if (store.isSnapping !== on) store.toggleSnapping();
+        }, on);
+    const dropAt = async (x: number, y: number) => {
+        const target = await stagePoint(page, x, y);
+        const slate = (await page.locator('#slate').boundingBox())!;
+        await row.dragTo(page.locator('#slate'), {
+            targetPosition: { x: target.x - slate.x, y: target.y - slate.y }
+        });
+    };
+    const dropped = async () =>
+        (await state()).layers.filter((l) => l.url === 'vizzy:element/DropProbe');
+
+    const before = await state();
+    const top = Math.max(...before.layers.map((l) => l.config.zIndex));
+    await setSnapping(false);
+    await dropAt(700, 500);
+    await expect.poll(async () => (await dropped()).length).toBe(1);
+    const [layer] = await dropped();
+    // Added as the Live element menu adds it: a web layer on top, selected, where it was dropped.
+    expect(layer.type).toBe('web');
+    expect(layer.config.zIndex).toBeGreaterThan(top);
+    expect((await state()).selected).toEqual([String(layer.numericId)]);
+    // The pointer lands on whole screen pixels: allow one, in stage pixels.
+    const pixel = 1000 / ((await stagePoint(page, 1000, 0)).x - (await stagePoint(page, 0, 0)).x);
+    expect(Math.abs(layer.config.cx - 700)).toBeLessThanOrEqual(pixel);
+    expect(Math.abs(layer.config.cy - 500)).toBeLessThanOrEqual(pixel);
+
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(async () => (await dropped()).length).toBe(0);
+
+    // With snapping on, its top-left corner lands on the grid, as a dragged layer's does.
+    await setSnapping(true);
+    await dropAt(713, 517);
+    await expect.poll(async () => (await dropped()).length).toBe(1);
+    const [snapped] = await dropped();
+    const now = await state();
+    const step = snapSteps(
+        now.layout as Parameters<typeof snapSteps>[0],
+        snapGridOf(
+            now.layout as Parameters<typeof snapGridOf>[0],
+            now.grid as Parameters<typeof snapGridOf>[1]
+        )
+    );
+    const left = snapped.config.cx - snapped.config.width / 2;
+    const upper = snapped.config.cy - snapped.config.height / 2;
+    expect(Math.abs(left / step.x - Math.round(left / step.x))).toBeLessThan(0.001);
+    expect(Math.abs(upper / step.y - Math.round(upper / step.y))).toBeLessThan(0.001);
+    expect(Math.abs(snapped.config.cx - 713)).toBeLessThanOrEqual(step.x / 2 + pixel);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(async () => (await dropped()).length).toBe(0);
+    await setSnapping(before.snapping);
+});

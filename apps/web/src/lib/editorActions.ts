@@ -104,7 +104,7 @@ const some = (s: EditorState) => s.selectedLayerIds.length > 0;
 const several = (s: EditorState) => selected(s).length > 1;
 
 /** Runs `add` with its new layer centred on `at`, then puts the insertion point back. */
-function placeAt(s: EditorState, at: Point | undefined, add: () => void) {
+export function placeAt(s: EditorState, at: Point | undefined, add: () => void) {
     if (!at) return add();
     const before = s.insertionCenter;
     s.setInsertionCenter(at.x, at.y);

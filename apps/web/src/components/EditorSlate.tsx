@@ -44,6 +44,7 @@ import { PeerCursors } from '~/components/PeerCursors';
 import {
     actionForKey,
     pasteInto,
+    placeAt,
     runAction,
     selectionCentre,
     type ActionId
@@ -71,13 +72,14 @@ import { getCanvasSelectionModifiers } from '~/lib/editorSelection';
 import { useEditorStore } from '~/lib/editorStore';
 import type { PlaceKind } from '~/lib/editorStore.types';
 import { adjustEraserWidth } from '~/lib/eraser';
-import { fitSizeToViewport, MIN_LAYER_DIMENSION } from '~/lib/fitSizeToViewport';
+import { fitSizeToViewport, liveElementSize, MIN_LAYER_DIMENSION } from '~/lib/fitSizeToViewport';
 import {
     appendEraserPoint,
     eraseLinePaths,
     getLineEraseFailureMessage,
     type LineEraseGesture
 } from '~/lib/lineEraser';
+import { carriesLiveElement, droppedLiveElement } from '~/lib/liveElementDrag';
 import { getMapPreviewMap } from '~/lib/mapPreviewStore';
 import {
     clampMapView,
@@ -332,7 +334,10 @@ export function EditorSlate() {
     const handleStageDragOver = useCallback(
         (e: DragEvent<HTMLDivElement>) => {
             if (readOnly) return;
-            if (e.dataTransfer.types.includes(getAssetDragMimeType())) {
+            if (
+                e.dataTransfer.types.includes(getAssetDragMimeType()) ||
+                carriesLiveElement(e.dataTransfer)
+            ) {
                 e.preventDefault();
                 e.dataTransfer.dropEffect = 'copy';
             }
@@ -343,6 +348,28 @@ export function EditorSlate() {
     const handleStageDrop = useCallback(
         async (e: DragEvent<HTMLDivElement>) => {
             if (readOnly) return;
+            const store = useEditorStore.getState();
+            const element = store.projectId
+                ? droppedLiveElement(e.dataTransfer, store.projectId)
+                : null;
+            if (element) {
+                e.preventDefault();
+                const box = stageBox.current;
+                if (!box) return;
+                const rect = box.getBoundingClientRect();
+                const scale = Math.max(stageScaleFactor, 0.001);
+                let x = (e.clientX - rect.left) / scale;
+                let y = (e.clientY - rect.top) / scale;
+                if (store.isSnapping) {
+                    // As a dragged layer does: its top-left corner goes on the grid.
+                    const size = liveElementSize(store.stageLayout, store.insertionViewport);
+                    x = snapToGrid(x - size.width / 2, snapStep.x) + size.width / 2;
+                    y = snapToGrid(y - size.height / 2, snapStep.y) + size.height / 2;
+                }
+                // The Live element menu's own path, at the drop point: one undoable layer on top.
+                placeAt(store, { x, y }, () => store.addWebLayer(element));
+                return;
+            }
             const raw = e.dataTransfer.getData(getAssetDragMimeType());
             if (!raw) return;
             e.preventDefault();
@@ -365,7 +392,7 @@ export function EditorSlate() {
 
             await addDroppedAssetAsLayer(asset, { x, y });
         },
-        [addDroppedAssetAsLayer, readOnly, stageScaleFactor]
+        [addDroppedAssetAsLayer, readOnly, snapStep, stageScaleFactor]
     );
 
     const syncInsertionCenter = useCallback(() => {

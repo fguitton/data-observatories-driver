@@ -12,8 +12,9 @@ import {
     XIcon
 } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
-import { useState, useRef, useEffect, type KeyboardEvent } from 'react';
+import { useState, useRef, useEffect, type DragEvent, type KeyboardEvent } from 'react';
 
+import { startLiveElementDrag } from '~/lib/liveElementDrag';
 import type { Collaborator } from '~/lib/studioLink';
 import { kinds, scaffold, type Kind } from '~/lib/workspace';
 import type { Tree } from '~/lib/workspaceClient';
@@ -186,13 +187,16 @@ export function SourceExplorer({
     path,
     open,
     people,
-    start: startKind
+    start: startKind,
+    dragProject
 }: Creation & {
     path: string;
     open: (path: string) => void;
     people: Collaborator[];
     /** Opens with the new-file form at the top, set to this kind. */
     start?: Kind;
+    /** In Side by side, live element files drag onto this project's stage as layers. */
+    dragProject?: string;
 }) {
     const [folded, fold] = useState<string[]>([]);
     const [query, search] = useState('');
@@ -317,10 +321,17 @@ export function SourceExplorer({
                         const entry = entries.get(file.path);
                         const large = file.size > 256000;
                         const users = people.filter((p) => p.path === file.path);
+                        const drag =
+                            dragProject && entry?.kind === 'element'
+                                ? (e: DragEvent<HTMLButtonElement>) =>
+                                      startLiveElementDrag(e.dataTransfer, dragProject, entry.name)
+                                : undefined;
                         return (
                             <button
                                 key={file.path}
                                 data-node={file.path}
+                                draggable={drag ? true : undefined}
+                                onDragStart={drag}
                                 onKeyDown={(e) => navigate(e, prefix)}
                                 type="button"
                                 aria-pressed={file.path === path}
