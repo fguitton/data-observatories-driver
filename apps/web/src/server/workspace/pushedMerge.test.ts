@@ -9,7 +9,7 @@ import { workspaceCollections } from '@repo/db/project-library';
 import { MongoClient, ObjectId } from 'mongodb';
 
 import type { WorkspaceDocuments } from '../collections';
-import { commitFiles, createSourceBranch, gitHttp, gitIdentity, projectPushPolicy } from './git';
+import { commitFiles, createSourceBranch, gitHttp, gitIdentity } from './git';
 import type { MergeDeps } from './mergeIntoMain';
 import { readPackParts } from './packIndex';
 import { landPush } from './pushedMerge';
@@ -196,7 +196,7 @@ async function setUp(db: Db) {
     });
     const clone = local(db.dir);
     /** Pushes `next` to a branch over the project's Git URL; returns Git's report. */
-    async function push(name: string, old: string, next: string, protect = false) {
+    async function push(name: string, old: string, next: string) {
         const ref = 'refs/heads/' + name;
         const line = old + ' ' + next + ' ' + ref + '\0report-status\n';
         const pkt = (Buffer.byteLength(line) + 4).toString(16).padStart(4, '0') + line + '0000';
@@ -236,9 +236,6 @@ async function setUp(db: Db) {
                             audits.push(details);
                         }
                     ),
-                // Exercise the landing transaction independently of the public endpoint policy.
-                authorize: (target, empty) =>
-                    protect ? projectPushPolicy(target, empty, false) : null,
                 land: async (landing) =>
                     (
                         await landPush(deps, info, {
@@ -553,26 +550,19 @@ for (const reason of [
     );
 }
 
-test('main requires an explicit, first import and experiments stay writable (VER-19)', () => {
-    expect(projectPushPolicy('main', true, true)).toBeNull();
-    expect(projectPushPolicy('main', true, false)).toContain('protected');
-    expect(projectPushPolicy('main', false, true)).toContain('empty');
-    expect(projectPushPolicy('test/import', true, true)).toContain('HEAD:main');
-    expect(projectPushPolicy('test/experiment', false, false)).toBeNull();
-});
-
-test.skipIf(!uri)(
-    'protected Git refuses a main fast-forward without moving it (VER-19)',
-    async () =>
-        withDb(async (db) => {
-            const t = await setUp(db);
-            const base = await t.main.head();
-            await t.clone.fetch(t.main, base);
-            const response = await t.push('main', base.commit, t.clone.commit(base.commit), true);
-            expect(response).toContain('ng refs/heads/main Main is protected.');
-            expect((await t.main.head()).commit).toBe(base.commit);
-            expect(t.audits).toHaveLength(0);
-        })
+test.skipIf(!uri)('main takes a forward push and refuses a rewrite (decision 90)', async () =>
+    withDb(async (db) => {
+        const t = await setUp(db);
+        const base = await t.main.head();
+        await t.clone.fetch(t.main, base);
+        const next = t.clone.commit(base.commit);
+        expect(await t.push('main', base.commit, next)).toContain('ok refs/heads/main');
+        expect((await t.main.head()).commit).toBe(next);
+        // A sibling of the new tip would drop it: a force push.
+        const rewrite = t.clone.merge(base.commit);
+        expect(await t.push('main', next, rewrite)).toContain('ng refs/heads/main');
+        expect((await t.main.head()).commit).toBe(next);
+    })
 );
 
 test.skipIf(!uri)(
@@ -684,7 +674,7 @@ for (const condition of ['clean', 'draft', 'shared SHA'] as const)
                 );
                 await t.clone.fetch(t.main, main);
                 const next = t.clone.commit(main.commit);
-                const status = await t.push(name, '0'.repeat(40), next, true);
+                const status = await t.push(name, '0'.repeat(40), next);
                 const result = await a.repo.head();
                 if (condition !== 'draft') {
                     expect(status).toContain('ok refs/heads/' + name);
@@ -730,9 +720,7 @@ test.skipIf(!uri)(
                 [a, t.v1, 'studio/v1', start],
                 [b, v2, 'studio/v2', moved({ cy: 40 })]
             ] as const) {
-                expect(await t.push(name, code.commit, tip, true)).toContain(
-                    'ok refs/heads/' + name
-                );
+                expect(await t.push(name, code.commit, tip)).toContain('ok refs/heads/' + name);
                 expect(await t.branchVersions(experiment.key)).toBe(1);
                 const version = (await t.versions.latest(t.info.id, experiment.key))!;
                 expect(version).toMatchObject({

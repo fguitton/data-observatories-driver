@@ -210,13 +210,11 @@ git push -u origin my-experiment
 
 Project IDs remain stable when a project is renamed.
 
-Main accepts edits and merges in Studio. To import an existing Git repository into an empty workspace, run this in the existing checkout before any clone or fetch. The import creates the first Git history. Save a version in Studio to pair the code with slides and settings.
+Every branch, main included, takes pushes that move it forward from its current tip. Force pushes and deletes are refused on every branch, so a push must already contain any merge made in Studio: fetch it first. To bring an existing Git repository into an empty workspace, push it to main before any clone, because the first clone adds starter code. Save a version in Studio to pair the code with slides and settings.
 
 ```sh
-git -c http.extraHeader="X-Vizzy-Import: 1" push https://staging.example.org/api/projects/PROJECT_ID/git HEAD:main
+git push https://staging.example.org/api/projects/PROJECT_ID/git HEAD:main
 ```
-
-An import is refused once the project has workspace history, an experiment or a code draft. Push subsequent edits to an experiment and merge in Studio.
 
 ### First clone
 
@@ -270,7 +268,7 @@ Your choices stay in the open dialog until you select **Share choices** or compl
 
 ### Rename or retire a Git branch
 
-In **Versions**, choose an experiment and open **More actions** to rename it, add a description or archive it. An editor may manage an experiment they created. The current project owners and editors with the `experiments.manage` permission can manage others’ experiments. Impersonation disables these actions. Publication authority alone does not grant them. Experiments with no recorded creator can be managed by owners and authorised operators. Main is protected.
+In **Versions**, choose an experiment and open **More actions** to rename it, add a description or archive it. An editor may manage an experiment they created. The current project owners and editors with the `experiments.manage` permission can manage others’ experiments. Impersonation disables these actions. Publication authority alone does not grant them. Experiments with no recorded creator can be managed by owners and authorised operators. Main can't be renamed or archived.
 
 Studio records the starting version and creates the working copies and settings together. Returning to the same historical version reuses your open automatic experiment until its first save. Git experiments use the nearest matching commit in the first 1,024 first-parent commits. Several visual versions can share the same Git commit. If you fork from version 10 and someone else forks from version 11 in Studio, the two experiments keep distinct starting slides even if both names point to identical code. Later pushes use each experiment’s own working copy. A branch first created by Git takes the highest project version at the nearest matching commit. If no commit matches existing project history, choose the starting slides and settings on **Versions**. Suggested versions and a number field are provided. Only the first successful selection applies to the experiment. Pushed files remain intact. If there is only a draft on main, first choose **Save the first version of main**, then **Use these slides and settings**. This includes collaborators’ edits. Creating a branch from Git never adopts another branch’s unsaved draft. Git commits created by Studio use a stable no-reply address. Imported commits keep their existing attribution, which can include real email addresses.
 
@@ -403,7 +401,7 @@ Run `bash tooling/testing/workspace-acceptance.sh` from the repository root with
 
 Use the same repository root for the SDK Vite plugin and Studio. Commit the local tooling, lockfile, tests and source together. Keep installed dependencies, private settings and large media outside Git. The complete tracked tree and reachable history must fit the limits above. Build tooling runs locally. Vizzy discovers the declared entry paths and uses its own compiler.
 
-For an empty project, copy its Git URL from Studio before cloning would initialise starter code. Add it as a second remote and run `git -c http.extraHeader="X-Vizzy-Import: 1" push vizzy-dev HEAD:main` once. For subsequent changes, push an experiment and merge in Studio. Compare `git rev-parse HEAD` with `git ls-remote vizzy-dev refs/heads/main`. Pull Studio commits with `git pull --ff-only vizzy-dev main`. Reconcile any divergence before pushing. A project previously seeded from a filtered tree can have unrelated ancestry.
+For an empty project, copy its Git URL from Studio before cloning would initialise starter code. Add it as a second remote and run `git push vizzy-dev HEAD:main` once. Later changes can go to main or to an experiment. Compare `git rev-parse HEAD` with `git ls-remote vizzy-dev refs/heads/main`. Pull Studio commits with `git pull --ff-only vizzy-dev main`. Reconcile any divergence before pushing. A project previously seeded from a filtered tree can have unrelated ancestry.
 
 From the Vizzy repository root, set `VIZZY_TEST_MONGO` to a disposable loopback replica set and run
 

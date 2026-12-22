@@ -485,14 +485,6 @@ export type Landing = {
     candidate: Head;
     write: (session: ClientSession, slides?: PushedSlides) => Promise<Head>;
 };
-/** Only an explicit import into a completely empty workspace can populate main over Git. */
-export function projectPushPolicy(name: string, empty: boolean, importing: boolean) {
-    if (importing && (name !== 'main' || !empty))
-        return 'Import requires an empty project and HEAD:main. Push an experiment instead.';
-    if (name === 'main' && !importing)
-        return 'Main is protected. Use git push origin HEAD:refs/heads/my-experiment and merge in Studio.';
-    return null;
-}
 export function gitHttp(
     repo: Repository,
     base: Head,
@@ -512,7 +504,6 @@ export function gitHttp(
             initialize?: Parameters<Repository['createNamed']>[2];
         }>;
         denied?: (branch: string, advice: string) => void;
-        authorize: (name: string, empty: boolean) => string | null;
         land: (landing: Landing) => Promise<Head>;
         changed: (head: Head) => void;
     }
@@ -568,15 +559,13 @@ export function gitHttp(
             const name = refs.length === 1 ? refs[0].ref.replace(/^refs\/heads\//, '') : '';
             push?.denied?.(
                 /^[a-zA-Z0-9._/-]{1,160}$/.test(name) ? name : '',
-                reason.startsWith('Main is protected')
-                    ? 'Push an experiment with git push origin HEAD:refs/heads/my-experiment, then merge it in Studio.'
-                    : /draft|unsaved/i.test(reason)
-                      ? 'Save the shared draft as a version in Studio before pushing.'
-                      : /archiv|delet/i.test(reason)
-                        ? 'Manage archived experiments in Versions. Ask an owner if you cannot reopen one.'
-                        : /branch advanced|non-fast-forward/i.test(reason)
-                          ? 'Fetch the latest changes and merge locally before pushing again.'
-                          : 'Check the Git message. Push one experiment at a time using the project clone address.'
+                /draft|unsaved/i.test(reason)
+                    ? 'Save the shared draft as a version in Studio before pushing.'
+                    : /archiv|delet/i.test(reason)
+                      ? 'Manage archived experiments in Versions. Ask an owner if you cannot reopen one.'
+                      : /branch advanced|non-fast-forward/i.test(reason)
+                        ? 'Fetch the latest changes and merge locally before pushing again.'
+                        : 'Check the Git message. Push one branch at a time using the project clone address.'
             );
 
             if (!capabilities.some((c) => c === 'report-status' || c === 'report-status-v2'))
@@ -603,11 +592,6 @@ export function gitHttp(
             return reject(
                 'Deleting project branches is disabled. Archive an experiment in Studio.'
             );
-        const refusal = push?.authorize(
-            name,
-            !base.version && !base.dirty && !base.commit && !base.files.length && !others.length
-        );
-        if (refusal) return reject(refusal);
         if (repo.branch && name !== branchName(repo, base))
             return reject('Use the project Git URL for other branches');
         const existing = others.find((r) => r.name === name);

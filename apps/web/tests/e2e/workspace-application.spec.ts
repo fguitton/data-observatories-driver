@@ -128,16 +128,7 @@ if (app)
             );
             const restored = process.env.VIZZY_PORT_RESTORED === '1';
             if (!restored) {
-                await expect(git('push', 'origin', 'FETCH_HEAD:refs/heads/main')).rejects.toThrow(
-                    /Main is protected/
-                );
-                await git(
-                    '-c',
-                    'http.extraHeader=X-Vizzy-Import: 1',
-                    'push',
-                    'origin',
-                    'FETCH_HEAD:refs/heads/main'
-                );
+                await git('push', 'origin', 'FETCH_HEAD:refs/heads/main');
             }
             const chooser = page.getByRole('dialog', { name: /^Publish / });
             const reviewing = page.getByRole('dialog', { name: /· Preview of / });
@@ -802,10 +793,6 @@ if (app)
                     '-m',
                     'test: Verify publication authority'
                 );
-                await expect(git('push', 'origin', 'main')).rejects.toThrow(/Main is protected/);
-                await expect(
-                    git('-c', 'http.extraHeader=X-Vizzy-Import: 1', 'push', 'origin', 'main')
-                ).rejects.toThrow(/empty project/);
                 const main = (await (await page.request.get(base + 'tree')).json()).version;
                 const { key } = await post('branches', { version: main, name: 'test/authority' });
                 await git('push', 'origin', 'HEAD:refs/heads/test/authority');

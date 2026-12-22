@@ -19,14 +19,7 @@ import { buildRevision } from './build';
 import { deployment, serviceControl } from './deployment';
 import { deploymentOverview } from './deploymentOverview';
 import { document, editFile, merge, resolveFile } from './drafts';
-import {
-    validateBranch,
-    pinnedFiles,
-    projectPushPolicy,
-    gitHttp,
-    history,
-    limitedBody
-} from './git';
+import { validateBranch, pinnedFiles, gitHttp, history, limitedBody } from './git';
 import { gitAccount } from './gitAccess';
 import { publicationImpact } from './impact';
 import { initializeWorkspace } from './initialize';
@@ -427,8 +420,6 @@ async function handleRequest(
                     audit.refused = true;
                     audit.refusal = { branch: ref, advice };
                 },
-                authorize: (name, empty) =>
-                    projectPushPolicy(name, empty, request.headers.get('x-vizzy-import') === '1'),
                 // A pushed Git merge of another branch brings its slides (VER-60).
                 land: async (landing) => {
                     const landed = await landPush(await mergeDeps(), project, {

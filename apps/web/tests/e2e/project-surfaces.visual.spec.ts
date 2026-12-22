@@ -119,10 +119,9 @@ test.describe('Project management', () => {
         await expect(commands).toHaveText('bun install\nbun run dev');
         await expect(panel.getByRole('button', { name: 'Edit in Studio' })).toBeVisible();
         await waitForFonts(page);
-        const importCommand = panel.locator('code').filter({ hasText: 'X-Vizzy-Import' });
+        const importCommand = panel.locator('code').filter({ hasText: 'HEAD:main' });
         const actualUrl = new URL('/api/projects/' + project + '/git', page.url()).href;
-        const expected =
-            'git -c http.extraHeader="X-Vizzy-Import: 1" push ' + actualUrl + ' HEAD:main';
+        const expected = 'git push ' + actualUrl + ' HEAD:main';
         await expect(importCommand).toHaveText(expected);
         // Stabilise the generated identifier and port only for the screenshot, after
         // verifying that a developer can copy the exact command for this project.

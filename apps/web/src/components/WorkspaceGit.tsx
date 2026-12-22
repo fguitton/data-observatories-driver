@@ -126,22 +126,11 @@ export function WorkspaceGit({
                                 ? 'Clones include committed files only. Commit Studio drafts before pushing from your editor.'
                                 : 'Your first clone adds the Vizzy SDK and a Welcome example. To bring in existing code, push it first.'}{' '}
                         You still publish from Versions.
-                        {branch === 'main' && (
-                            <span className="mt-2 block">
-                                Main is protected. Push a new experiment, then merge it in Studio.
-                                <code className="mt-1 block break-all">
-                                    git push origin HEAD:refs/heads/my-experiment
-                                </code>
-                            </span>
-                        )}
                         {empty && (
                             <span className="mt-2 block">
-                                To import your current repository instead, run this once before
-                                cloning.
+                                To bring in your current repository instead, push it before cloning.
                                 <code className="mt-1 block break-all">
-                                    {'git -c http.extraHeader="X-Vizzy-Import: 1" push ' +
-                                        url +
-                                        ' HEAD:main'}
+                                    {'git push ' + url + ' HEAD:main'}
                                 </code>
                             </span>
                         )}

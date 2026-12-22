@@ -33,7 +33,7 @@ See the [cross-track work register](WORK_REGISTER.md) for follow-up outside vers
 - [x] **VER-16** Read-only archive guards cover slide edits, source, settings, merges, and unsafe direct push. Tests cover concurrent archiving and two cleanup workers.
 - [x] **VER-17** Studio links and cached drafts check the project, format and experiment. An unavailable experiment in Versions cannot silently show main. Explicit links take precedence over remembered tab state.
 - [x] **VER-18** Version graph tests cover shortcut edges, cyclic and incomplete histories and multiple best bases. A real merge no longer reverses a revert.
-- [x] **VER-19** The server protects main, supports explicit import into an empty project and gives Studio merge instructions. Tested in the Linux application rehearsal and focused Git tests.
+- [x] **VER-19** Main takes forward pushes like any branch; force pushes and deletes are refused everywhere (decision 90). Tested in focused Git tests and the Linux application rehearsal.
 - [x] **VER-20** The dialog lists recent editors on both branches and explains persisted checkpoints. Merge saves edits across formats before resolving choices. Tests cover aborts, shared conflicts, changed drafts, transaction rollback and preserved bindings.
 - [x] **VER-21** Slide merge tests exercise separate field choices, program parameters, cues, restart and replacement conflicts, additions and deletions.
 - [x] **VER-22** The merge review exposes conflicting values, deletion and manual choices. Independent text hunks and resulting values are tested. History and Compare use VER-29. Showing those stills on individual conflict cards remains an authoring follow-up under AUT-06.
@@ -71,7 +71,7 @@ See the [cross-track work register](WORK_REGISTER.md) for follow-up outside vers
 - [x] **VER-54** Upgrade repairs implicit stage IDs and duplicate drafts before enabling uniqueness. Retain legacy snapshot fields and the branch join key for historical reads and recovery. Destructive field removal remains gated on compatibility.
 - — **VER-55** Withdrawn at baseline. Presentation content in the Git tree was withdrawn. Keep authoritative slides in MongoDB and large media outside Git.
 - [x] **VER-56** Studio forks keep their exact visual bases. Git-only branch creation takes the latest saved version at the nearest matching commit. Missing history still requires a choice.
-- [x] **VER-57** Approved first-clone starter and explicit import supersede the empty initial Git commit. Pure visual saves use explicit no-code status.
+- [x] **VER-57** Approved first-clone starter and a first push to main supersede the empty initial Git commit. Pure visual saves use explicit no-code status.
 - [x] **VER-58** Starting from a historical snapshot reuses a matching automatic experiment for its creator. The idle sweeper protects modified, reviewed and active branches. See releaseNumbers and fork tests.
 - [x] **VER-59** A release can start a named fix experiment. Version warnings follow actual ancestry including second parents. Branch state labels the common release as a starting point.
 - [x] **VER-60** The push path preserves both drafts, validates the combined result and only archives the exact merged source. Tests cover stale destination and source, missing programs and conflicts.
@@ -99,9 +99,9 @@ Focused evidence lives in the workspace merge, pushed merge and save tests, plus
 
 Focused evidence includes migrationCompatibility.db, upgrade.db, the versioning workspace tests, deployment transitions on Linux, and the development seed rehearsal. No physical qualification is implied by these checks.
 
-### Protected Git and experiment ownership
+### Git pushes and experiment ownership
 
-- VER-09, VER-19, VER-32, VER-33, VER-47 and VER-57. The project endpoint refuses direct main updates, including fast-forwards, except explicit first import. Clone still seeds an empty workspace. A Git protocol refusal inside HTTP 200 records denial. Studio commits use contributor no-reply addresses and version trailers on version saves. Imported Git identities remain untouched. Verify token audit visibility and the staged application import with browsers.
+- VER-09, VER-19, VER-32, VER-33, VER-47 and VER-57. Main takes forward pushes; force pushes and deletes are refused. Clone still seeds an empty workspace. A Git protocol refusal inside HTTP 200 records denial. Studio commits use contributor no-reply addresses and version trailers on version saves. Imported Git identities remain untouched. Verify token audit visibility and the staged application import with browsers.
 - VER-14–16, VER-46, VER-56 and VER-58. Experiment creation now records provenance, saves the selected starting point, and seeds format heads with settings. Ambiguous Git ancestry waits for a shared choice. Management uses the creator, current project owner or an authorised operator and requires edit access. Archived drafts reject late visual writes. Reopening a historical version reuses the author’s unsaved automatic experiment. Automatic idle archival and older experiments with unknown provenance need further review.
 - VER-62. A Git reopen requires a unique common main version, an authorised caller, fast-forward history and clean drafts. The starting slides, settings, ref and audit change together. Otherwise the author can explicitly restore the draft. Owner notification and reopening history still require follow-up.
 
