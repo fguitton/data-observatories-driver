@@ -30,6 +30,7 @@ async function fake(path: string, exports: Record<string, unknown>) {
         mock.module(path, () => real);
     });
 }
+await fake('../../src/lib/gatewayStorage', { verifyGatewayStorage: async () => {} });
 await fake('../../src/lib/jobs/repo', {
     ensureJobIndexes: async () => {},
     claimNextJob: async () => null,

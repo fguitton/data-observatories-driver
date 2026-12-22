@@ -34,6 +34,12 @@ let queued = 0;
 let outcome: () => Promise<unknown> = async () => {
     throw engineMissing;
 };
+let available = true;
+await fake('../../src/lib/gatewayStorage', {
+    verifyGatewayStorage: async () => {
+        if (!available) throw Error('Missing library marker');
+    }
+});
 await fake('../../src/lib/jobs/repo', {
     claimNextJob: async () => (queued > 0 ? (queued--, job) : null),
     heartbeatJob: async () => {},
@@ -93,6 +99,22 @@ test('the worker logs the cause with the asset and stores a short reason on the 
         expect(logged).toContain(job.payload.assetId);
         expect(logged).toContain(engineMissing);
     } finally {
+        warn.mockRestore();
+    }
+});
+
+test('OCR leaves jobs queued until the library identity is verified', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+        available = false;
+        expect(await drain(async () => ({ outcome: 'indexed' }))).toEqual([]);
+        expect(queued).toBe(1);
+        available = true;
+        const { drainImageTextQueue } = await import('../../src/lib/jobs/imageTextWorker');
+        await drainImageTextQueue('pool');
+        expect(calls).toEqual([{ complete: { ocr: 'indexed' } }]);
+    } finally {
+        available = true;
         warn.mockRestore();
     }
 });
