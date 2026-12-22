@@ -11,22 +11,43 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
 import { useEditorStore } from '~/lib/editorStore';
-import { textBarPlacement } from '~/lib/textBarPlacement';
+import { textBarPlacement, type ScreenRect, type TextBarPlacement } from '~/lib/textBarPlacement';
 import { measureDocumentHeight } from '~/lib/textLayerFit';
 import { TEXT_BASE_STYLE } from '~/lib/textRenderConfig';
 
 import TextEditorToolbar from './TextEditorToolbar';
 import type { TextHydrationState } from './textHydrationState';
 
+/** The caret line or selection inside `input`, on screen; null when the selection is elsewhere. */
+function caretRect(input: HTMLElement): ScreenRect | null {
+    const selection = window.getSelection();
+    if (!selection?.rangeCount) return null;
+    const range = selection.getRangeAt(0);
+    if (!input.contains(range.commonAncestorContainer)) return null;
+    const lines = [...range.getClientRects()].filter((r) => r.height > 0);
+    if (lines.length > 0)
+        return {
+            left: Math.min(...lines.map((r) => r.left)),
+            top: Math.min(...lines.map((r) => r.top)),
+            right: Math.max(...lines.map((r) => r.right)),
+            bottom: Math.max(...lines.map((r) => r.bottom))
+        };
+    // A caret on an empty line has no text to measure: use the line itself.
+    const node = range.startContainer;
+    const element =
+        node instanceof Element ? (node.childNodes[range.startOffset] ?? node) : node.parentElement;
+    const line = element instanceof Element ? element.getBoundingClientRect() : null;
+    return line && line.height > 0 ? line : null;
+}
+
 /**
  * The text being edited, in place on the slide (S05 text-selected): the document sits over the
- * layer at the stage's scale with the caret in it, and the text bar floats under the frame, or
- * above it where the slide ends.
+ * layer at the stage's scale with the caret in it, and the text bar floats just above the frame,
+ * below it, or beside the caret, wherever it stays whole on the visible slide.
  */
 export function TextEditor({
     layerId,
     scale,
-    barAbove,
     onDone,
     onMeasuredHeight,
     hydrationState,
@@ -35,7 +56,6 @@ export function TextEditor({
     layerId: number;
     /** Stage pixels per wall pixel. */
     scale: number;
-    barAbove: boolean;
     onDone: () => void;
     onMeasuredHeight?: (height: number) => void;
     hydrationState: TextHydrationState;
@@ -87,35 +107,104 @@ export function TextEditor({
         };
     }, [editor, onMeasuredHeight, safeWidth, safeHeight]);
 
-    // The bar starts under the text, then moves sideways to stay whole on the visible slide.
+    // The bar follows the frame and the caret: placed again on typing, caret moves, scrolling,
+    // zoom and resizing, once per frame.
+    const frame = useRef<HTMLDivElement>(null);
     const bar = useRef<HTMLFieldSetElement>(null);
-    const [placement, setPlacement] = useState<{ shift: number; maxWidth: number }>();
+    const [placement, setPlacement] = useState<TextBarPlacement & { x: number; y: number }>();
     useLayoutEffect(() => {
         const element = bar.current;
-        const area = element?.closest('#slate');
-        if (!element || !area) return;
-        let shift = 0;
+        const box = frame.current;
+        const root = rootRef.current;
+        const area = root?.closest('#slate');
+        const input = box?.querySelector<HTMLElement>('.editor-input');
+        if (!element || !box || !root || !area || !input) return;
+        let previous: { side: TextBarPlacement['side']; offset: number } | undefined;
+        // The caret relative to the frame, kept while the selection is in the bar's own fields.
+        let caretInBox: ScreenRect | undefined;
         const fit = () => {
-            const next = textBarPlacement(
-                element.getBoundingClientRect(),
-                area.getBoundingClientRect(),
-                shift
+            // The frame, plus any text running past it before the box grows to fit.
+            const boxRect = [input.firstElementChild, input.lastElementChild].reduce<ScreenRect>(
+                (all, child) => {
+                    const r = child?.getBoundingClientRect();
+                    return r && r.height > 0
+                        ? {
+                              left: Math.min(all.left, r.left),
+                              top: Math.min(all.top, r.top),
+                              right: Math.max(all.right, r.right),
+                              bottom: Math.max(all.bottom, r.bottom)
+                          }
+                        : all;
+                },
+                box.getBoundingClientRect()
             );
-            shift = next.shift;
+            const areaRect = area.getBoundingClientRect();
+            const visible = {
+                left: areaRect.left + area.clientLeft,
+                top: areaRect.top + area.clientTop,
+                right: areaRect.left + area.clientLeft + area.clientWidth,
+                bottom: areaRect.top + area.clientTop + area.clientHeight
+            };
+            const caret = caretRect(input);
+            if (caret)
+                caretInBox = {
+                    left: caret.left - boxRect.left,
+                    top: caret.top - boxRect.top,
+                    right: caret.right - boxRect.left,
+                    bottom: caret.bottom - boxRect.top
+                };
+            const line = caretInBox ?? { left: 0, top: 0, right: 0, bottom: 0 };
+            const next = textBarPlacement({
+                box: boxRect,
+                caret: {
+                    left: boxRect.left + line.left,
+                    top: boxRect.top + line.top,
+                    right: boxRect.left + line.right,
+                    bottom: boxRect.top + line.bottom
+                },
+                bar: { width: element.offsetWidth, height: element.offsetHeight },
+                area: visible,
+                previous
+            });
+            previous = { side: next.side, offset: next.top - boxRect.top };
+            const rootRect = root.getBoundingClientRect();
+            const x = Math.round(next.left - rootRect.left);
+            const y = Math.round(next.top - rootRect.top);
             setPlacement((old) =>
-                old?.shift === next.shift && old.maxWidth === next.maxWidth ? old : next
+                old?.x === x &&
+                old.y === y &&
+                old.side === next.side &&
+                old.maxWidth === next.maxWidth
+                    ? old
+                    : { ...next, x, y }
             );
+        };
+        let pending = 0;
+        const schedule = () => {
+            if (!pending)
+                pending = requestAnimationFrame(() => {
+                    pending = 0;
+                    fit();
+                });
         };
         fit();
-        const resize = new ResizeObserver(fit);
+        const resize = new ResizeObserver(schedule);
         resize.observe(element);
+        resize.observe(box);
         resize.observe(area);
-        area.addEventListener('scroll', fit, true);
+        area.addEventListener('scroll', schedule, true);
+        window.addEventListener('resize', schedule);
+        document.addEventListener('selectionchange', schedule);
+        const unregister = editor.registerUpdateListener(schedule);
         return () => {
+            cancelAnimationFrame(pending);
             resize.disconnect();
-            area.removeEventListener('scroll', fit, true);
+            area.removeEventListener('scroll', schedule, true);
+            window.removeEventListener('resize', schedule);
+            document.removeEventListener('selectionchange', schedule);
+            unregister();
         };
-    }, [scaleX, scaleY, safeWidth, safeHeight, barAbove]);
+    }, [editor, scaleX, scaleY, safeWidth, safeHeight]);
 
     const isSynced = hydrationState === 'synced';
     // A text just placed opens with its placeholder selected, so the first key replaces it.
@@ -132,6 +221,7 @@ export function TextEditor({
             style={{ width: safeWidth * scaleX, height: safeHeight * scaleY }}
         >
             <div
+                ref={frame}
                 className="absolute inset-0 outline-2 outline-offset-2 outline-accent"
                 style={{ transform: `rotate(${rotation}deg)` }}
             >
@@ -188,13 +278,15 @@ export function TextEditor({
             <fieldset
                 ref={bar}
                 aria-label="Text formatting"
+                data-side={placement?.side}
                 className={cn(
-                    'absolute left-0 z-10 m-0 flex w-max max-w-[min(48rem,90vw)] items-start gap-1 rounded-lg border-0 bg-panel p-0 shadow-sheet',
-                    barAbove ? 'bottom-full mb-4' : 'top-full mt-4'
+                    'absolute top-0 left-0 z-10 m-0 flex w-max max-w-[min(48rem,90vw)] items-start gap-1 rounded-lg border-0 bg-panel p-0 shadow-sheet',
+                    !placement && 'invisible'
                 )}
                 style={
                     placement && {
-                        translate: placement.shift + 'px',
+                        left: placement.x,
+                        top: placement.y,
                         maxWidth: `min(48rem, 90vw, ${placement.maxWidth}px)`
                     }
                 }

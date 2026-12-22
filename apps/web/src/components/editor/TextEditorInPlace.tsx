@@ -7,9 +7,6 @@ import { growTextLayer } from '~/lib/textLayerFit';
 
 import { CollaborativeEditor } from './CollaborativeEditor';
 
-/** Room the text bar needs under the frame, in screen pixels; with less it goes above. */
-const BAR_ROOM = 72;
-
 /**
  * The text layer being edited, on the slide itself (S05 text-selected) rather than in a dialog.
  * Esc, Done or a press elsewhere on the slide ends editing.
@@ -30,7 +27,6 @@ export function TextEditorInPlace({
 function EditingText({ layerId, scale }: { layerId: number; scale: number }) {
     const box = useRef<HTMLDialogElement>(null);
     const config = useEditorStore((s) => s.layers.get(layerId)?.config);
-    const wallHeight = useEditorStore((s) => s.stageLayout.rows * s.stageLayout.screenHeight);
     const latestMeasuredHeightRef = useRef<number | null>(null);
     const openSyncDoneRef = useRef(false);
     const stop = useCallback(() => {
@@ -54,7 +50,6 @@ function EditingText({ layerId, scale }: { layerId: number; scale: number }) {
     if (!config) return null;
     const width = config.width * (config.scaleX ?? 1);
     const height = config.height * (config.scaleY ?? 1);
-    const barAbove = (config.cy + height / 2) * scale + BAR_ROOM > wallHeight * scale;
     return (
         <dialog
             ref={box}
@@ -71,7 +66,6 @@ function EditingText({ layerId, scale }: { layerId: number; scale: number }) {
             <CollaborativeEditor
                 layerId={layerId}
                 scale={scale}
-                barAbove={barAbove}
                 onDone={stop}
                 onMeasuredHeight={(measured) => {
                     latestMeasuredHeightRef.current = measured;
