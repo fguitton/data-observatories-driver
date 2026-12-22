@@ -4,7 +4,20 @@ export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'di
 
 type StatusCallback = (status: ConnectionStatus) => void;
 
+// Spread wall retries across the second half of each backoff window.
+// Keep trying even if an unattended display outlives a long service outage.
+export const wallRetries = {
+    initialDelay: 1200,
+    maxDelay: 10000,
+    maxAttempts: Infinity,
+    jitter: true
+};
+export function retryDelay(cap: number, random = Math.random()) {
+    return Math.round(cap * (0.5 + random / 2));
+}
+
 interface ReconnectingWebSocketOptions {
+    jitter?: boolean;
     onOpen?: () => void;
     onMessage?: (event: MessageEvent) => void;
     binaryType?: BinaryType;
@@ -31,6 +44,7 @@ export class ReconnectingWebSocket {
         this.url = url;
         this.opts = {
             initialDelay: 500,
+            jitter: false,
             maxDelay: 15_000,
             multiplier: 2,
             maxAttempts: 20,
@@ -103,15 +117,14 @@ export class ReconnectingWebSocket {
 
         this.setStatus('reconnecting');
 
-        const delay = Math.min(
+        const cap = Math.min(
             this.opts.initialDelay * Math.pow(this.opts.multiplier, this.attempt),
             this.opts.maxDelay
         );
+        const delay = this.opts.jitter ? retryDelay(cap) : cap;
         this.attempt++;
 
-        console.log(
-            `ReconnectingWebSocket: reconnecting in ${delay}ms (attempt ${this.attempt}/${this.opts.maxAttempts})`
-        );
+        console.log(`ReconnectingWebSocket: reconnecting in ${delay}ms (attempt ${this.attempt})`);
 
         this.clearReconnectTimer();
         this.reconnectTimer = setTimeout(() => {

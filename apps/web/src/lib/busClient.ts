@@ -2,7 +2,7 @@
 
 import { buildInfo } from './buildInfo';
 import { getOrCreateDeviceIdentity, type DeviceIdentity } from './deviceIdentity';
-import { type ConnectionStatus, ReconnectingWebSocket } from './reconnectingWs';
+import { type ConnectionStatus, wallRetries, ReconnectingWebSocket } from './reconnectingWs';
 import { getWebSocketUrl } from './runtimeUrl';
 import { readyFrame } from './studioWire';
 import type { GSMessage } from './types';
@@ -51,7 +51,10 @@ function normalizeVersion(value: unknown): string | null {
     return normalized.length > 0 ? normalized : null;
 }
 
-function checkForVersionMismatch(message: Pick<ServerHelloMessage, 'commit' | 'builtAt'>): boolean {
+function checkForVersionMismatch(
+    message: Pick<ServerHelloMessage, 'commit' | 'builtAt'>,
+    wall: boolean
+): boolean {
     if (versionReloadTriggered) return true;
 
     const localCommit = normalizeVersion(buildInfo.commitSha);
@@ -69,7 +72,8 @@ function checkForVersionMismatch(message: Pick<ServerHelloMessage, 'commit' | 'b
             local: { commit: localCommit, builtAt: localBuiltAt },
             server: { commit: serverCommit, builtAt: serverBuiltAt }
         });
-        window.location.reload();
+        if (wall) setTimeout(() => window.location.reload(), Math.random() * 2000);
+        else window.location.reload();
     }
     return mismatch;
 }
@@ -91,6 +95,7 @@ export class BusClient {
         this.opts = options;
 
         this.rws = new ReconnectingWebSocket(getVizzyBusUrl(), {
+            ...(options.auth?.kind === 'wall' && wallRetries),
             binaryType: 'arraybuffer',
             onOpen: () => {
                 clearSnapshot(this);
@@ -377,7 +382,10 @@ export class BusClient {
         }
 
         if (parsed.type === 'server_hello') {
-            const hasVersionMismatch = checkForVersionMismatch(parsed);
+            const hasVersionMismatch = checkForVersionMismatch(
+                parsed,
+                this.opts.auth?.kind === 'wall'
+            );
             if (hasVersionMismatch) {
                 this.isAuthenticated = false;
                 this.isReady = false;

@@ -41,10 +41,29 @@ Choose how Studio listens with the start command. Each runs setup and seeding fi
 | `bun run dev:local:https` | This machine    | HTTPS    |
 | `bun run dev:lan`         | Every interface | HTTP     |
 | `bun run dev:lan:https`   | Every interface | HTTPS    |
+| `bun run dev:lan:built`   | Every interface | HTTP     |
 
 The network commands print Studio's addresses. Browsers allow the cryptography Studio needs only over HTTPS or at `localhost`, so other devices open Studio at an `https://` address: use `dev:lan:https`, or `dev:lan` behind a proxy that serves HTTPS. At a plain `http://` address other than `localhost`, Studio shows a message instead of starting. The HTTPS commands need `openssl` and make a self-signed certificate under `.vizzy-dev/lan`; accept it once on each device. Any other way of listening beyond this machine needs HTTPS. Use a trusted network only: anyone who can reach the address can reach Studio. The /dev dashboard stays loopback-only. `dev:studio`, `dev:studio:https`, `dev:studio:lan` and `dev:studio:lan:https` start Studio alone.
 
 When other addresses reach Studio, such as a proxy that forwards `https://studio.example.org` to this machine's address and port, list them comma separated before any of these commands: `VIZZY_DEV_ORIGINS=https://studio.example.org,https://wall.example.org bun run dev:lan`. Studio accepts their host names and trusts them for sign-in, and the HTTPS certificate includes them. An HTTPS address works on every device even when Studio itself serves HTTP. The proxy must forward WebSockets and keep the original `Host` header.
+
+### Rehearsing on a large wall
+
+Keep the normal HTTPS address, proxy, wall assignments and registered browsers. Stop the current development server and its media worker before switching modes. From the repository root, substitute the actual public origin and run
+
+```sh
+VIZZY_DEV_ORIGINS=https://studio.example.org bun run dev:lan:built
+```
+
+This builds Studio once and runs the Bun server on the usual port. It uses the same managed development database, storage, seed and image worker. Open the regular wall, Gallery and Studio URLs. The Vite-only `/dev` simulator and hot reload of Vizzy itself are unavailable. Visual edits, Code edits and project compilation still work through Vizzy. Restart the command after changes to Vizzy's source. With setup, seed and the image worker already running separately, `bun run dev:studio:lan:built` starts just the application.
+
+Use a trusted development host only. The special build under `apps/web/.output/lan` can use the local container engine for isolated project code. Never ship that output as a production release. The normal production build uses the execution supervisor.
+
+For development with hot reload, use `dev:lan` behind the same proxy or `dev:lan:https` with a local certificate. Wait for **[lan-http] LAN ready** before launching screens. Preparing the wall page, Gallery, Slides, Code and their workers can take over a minute. `GET /__vizzy/ready` returns 503 during preparation and 204 on success. Early wall navigations wait on a black page and retry at varying intervals. Bus handshakes receive a temporary 503 during this period so they do not compete with the first server-side page load. An already open editor may need a refresh after an extended outage. If preparation fails or exceeds three minutes, the terminal reports the problem, the check stays at 503 and normal on-demand loading resumes. This check covers Vite preparation only. It does not certify guest compilation or device enrolment.
+
+Screens connect immediately on opening. After a disconnect they retry independently, initially after 0.6–1.2 seconds, eventually every 5–10 seconds, until the connection returns. A changed server build can trigger a separate page reload spread over two seconds. Vite can also reload a page independently during development. After a restart, check the actual slide on each screen. A connected socket alone does not confirm playback.
+
+To check restart recovery, use a published Gallery launch so the presentation persists independently of an editor. Restart the server twice with the screens still connected. For each restart, record the time until Studio accepts requests and the time until the last screen displays the correct slide. Confirm that all screens advance together, including text using project fonts and protected media. Then bind a live edit, drag a shape across the seam over an animated background, open Code and introduce a live component. Compare response times below before and during each action. Keep physical playback and seam checks separate from the socket test in `apps/web/tests/unit/wallRetries.test.ts`.
 
 ### Diagnosing a busy LAN wall
 
@@ -66,7 +85,7 @@ done
 | `session`        | Request authentication. An anonymous curl check covers the anonymous path. Use the same URL in the signed-in browser to check its session.                                                                |
 | `wall`           | Wall page rendering and route loaders. If the document loads but the screen stays blank, check module downloads and the signed font and media requests in the browser.                                    |
 
-The first visit to Code used to discover the TypeScript dependency while the wall was connected. Vite could then reload all screens together. Development now prepares that dependency up front, and LAN mode omits inline source maps for optimised vendor modules. Large immutable dependency responses share a bounded gzip cache when the browser accepts gzip. Application source maps remain available. Vite still serves hundreds of individual module requests per cold screen. On a freshly started development server, let one registered screen finish loading before bringing up the rest of a large wall. A simultaneous start can still time out while Vite transforms modules. Use the built application for production qualification.
+The first visit to Code used to discover the TypeScript dependency while the wall was connected. Vite could then reload all screens together. Development now prepares that dependency up front, and LAN mode omits inline source maps for optimised vendor modules. Large immutable dependency responses share a bounded gzip cache when the browser accepts gzip. Application source maps remain available. Vite still serves hundreds of individual module requests per cold screen. Even after preparation, a simultaneous page reload can generate tens of thousands of requests. For comparison, repeat the same slide, drag and first Code visit with `dev:lan:built`. The Vite diagnostic URLs above apply only to the hot-reload server. In both modes time a normal `/wall` GET through HTTPS and check for fresh slide changes and clock responses. Record whether failure begins on initial load, an editor visit or sustained playback. A motion count summed over 64 screens measures deliveries. Divide by 64 for the approximate number of original broadcasts when all screens receive every update.
 
 The TypeScript language service runs in a browser worker. Separately, a server compilation guest builds a project revision with up to 32 entry points in sequence. Repeated placements and additional screens do not create more compilation jobs. MongoDB coordinates live drafts. On a gateway, simultaneous builds with the same project, branch, verified source paths and hashes, and configuration share one compilation. The gateway reuses successful output for up to one minute (32 results, 16 MiB total). Failed jobs are retried on the next build request. Source integrity checks, library indexing and publication checks still run. The compiler health probe bypasses this cache.
 

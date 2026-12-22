@@ -49,6 +49,8 @@ function networkNeedsHttps(): Plugin {
 
 export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, process.cwd(), '');
+    // Keep local container access confined to the explicitly selected development build.
+    const lanBuild = mode === 'lan-built' && process.env.VIZZY_DEV_LAN === '1';
     const isHttps = env.VITE_HTTPS === 'true';
     const buildMetadata = resolveBuildMetadata(env);
 
@@ -102,7 +104,7 @@ export default defineConfig(({ mode }) => {
         plugins: [
             networkNeedsHttps(),
             lanHttp(),
-            development(env),
+            development(env, lanBuild),
             nitroAssetRoutesPlugin(),
             isHttps
                 ? mkcert({
@@ -121,6 +123,7 @@ export default defineConfig(({ mode }) => {
             tanstackStart(),
             // https://tanstack.com/start/latest/docs/framework/react/guide/hosting
             nitro({
+                ...(lanBuild && { output: { dir: '.output/lan' } }),
                 serverDir: './src/addons',
                 hooks: {
                     compiled: ({ options }) => packageOcr(options.output.serverDir, process.cwd())

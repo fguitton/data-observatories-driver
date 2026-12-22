@@ -12,9 +12,13 @@ import { resolve } from 'node:path';
 import { localPort } from './port';
 
 const flags = process.argv.slice(2);
-if (flags.some((f) => f !== '--lan' && f !== '--https')) throw Error('Expected --lan or --https');
+const built = flags.includes('--built');
+if (flags.some((f) => !['--lan', '--https', '--built'].includes(f)))
+    throw Error('Unexpected Studio flag');
 const lan = flags.includes('--lan');
 const https = flags.includes('--https');
+if (built && (!lan || https))
+    throw Error('Use --built with --lan and terminate HTTPS at the proxy');
 const port = localPort();
 const extra = (process.env.VIZZY_DEV_ORIGINS ?? '')
     .split(',')
@@ -97,10 +101,17 @@ const env = {
     ...(https && { VIZZY_DEV_TLS: directory, VITE_BASE_URL: 'https://localhost:' + port }),
     ...((lan || https || extra.length > 0) && { ALLOWED_HOSTS: origins, TRUSTED_ORIGINS: origins })
 };
+if (built) {
+    execFileSync('bun', ['run', 'build', '--mode', 'lan-built'], {
+        cwd: 'apps/web',
+        stdio: 'inherit',
+        env: { ...env, NITRO_PRESET: 'bun', NODE_ENV: 'production' }
+    });
+}
 execFileSync('bun', ['run', 'capture:build'], { cwd: 'apps/web', stdio: 'inherit', env });
 if (lan)
     console.log(
-        'Studio on this network: ' +
+        (built ? 'Starting built Studio at ' : 'Preparing Studio (wait for LAN ready) at ') +
             [...addresses.map((a) => scheme + a + ':' + port), ...extra.map((u) => u.origin)].join(
                 ' '
             ) +
@@ -110,10 +121,13 @@ if (lan)
             ' Use a trusted network only.'
     );
 const host = lan ? '0.0.0.0' : '127.0.0.1';
-const studio = spawn('bun', ['run', 'dev', '--host', host, '--strictPort'], {
+const args = built
+    ? ['--env-file=.env', '.output/lan/server/index.mjs']
+    : ['run', 'dev', '--host', host, '--strictPort', ...(lan ? ['--logLevel', 'warn'] : [])];
+const studio = spawn('bun', args, {
     cwd: 'apps/web',
     stdio: 'inherit',
-    env
+    env: built ? { ...env, HOST: host, PORT: String(port), NODE_ENV: 'production' } : env
 });
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => studio.kill(signal));
 studio.on('exit', (code) => process.exit(code ?? 1));

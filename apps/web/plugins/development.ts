@@ -15,17 +15,17 @@ import {
 } from '../../../tooling/development/catalog';
 import { containerEngine } from '../../../tooling/development/engine';
 
-export function development(env: Record<string, string>): Plugin | undefined {
+export function development(env: Record<string, string>, lanBuild = false): Plugin | undefined {
     if (
         env.SERVER_DATABASE_URL !== uri ||
         env.VIZZY_NODE_ID !== 'dev-local' ||
-        process.env.NODE_ENV === 'production'
+        (process.env.NODE_ENV === 'production' && !lanBuild)
     )
         return;
     const port = env.VITE_BASE_URL ? portOf(env.VITE_BASE_URL) : defaultPort;
     return {
         name: 'local-development-dashboard',
-        apply: 'serve',
+        apply: lanBuild ? 'build' : 'serve',
         config(config) {
             // Listen where the local origin says (bun run dev:port).
             const server = { port };

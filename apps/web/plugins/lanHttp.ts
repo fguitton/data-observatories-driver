@@ -5,6 +5,8 @@ import { gzip } from 'node:zlib';
 
 import type { Plugin } from 'vite';
 
+import { prepareLan } from './lanWarmup.ts';
+
 // Only printed locally. No request paths, headers, device identities or query strings.
 function descriptors() {
     if (process.platform !== 'linux') return '';
@@ -88,6 +90,7 @@ export function lanHttp(): Plugin | undefined {
             return { code: code + '\n', map: { mappings: '' } };
         },
         configureServer(server) {
+            const warm = prepareLan(server);
             const compressVendor = vendorCompression();
             const active = new Map<object, number>();
             let received = 0;
@@ -119,6 +122,29 @@ export function lanHttp(): Plugin | undefined {
                 res.once('close', () => {
                     if (active.delete(res)) aborted++;
                 });
+                if (req.method === 'GET' && req.url === '/__vizzy/ready') {
+                    res.setHeader('Cache-Control', 'no-store');
+                    res.statusCode = warm() === 'ready' ? 204 : 503;
+                    res.end();
+                    return;
+                }
+                // During a restart Vite's own HMR client can reload all 64 documents
+                // independently of bus retries. Let early browsers wait off-server.
+                if (
+                    req.method === 'GET' &&
+                    /^\/wall\/?(?:\?|$)/.test(req.url ?? '') &&
+                    req.headers['sec-fetch-mode'] === 'navigate' &&
+                    warm() === 'starting'
+                ) {
+                    res.setHeader('Cache-Control', 'no-store');
+                    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+                    res.end(
+                        '<!doctype html><meta http-equiv="refresh" content="' +
+                            (2 + Math.floor(Math.random() * 5)) +
+                            '"><title>Starting display</title><style>html{background:black}</style>'
+                    );
+                    return;
+                }
                 if (req.method === 'GET' && req.url === '/__vizzy/ingress') {
                     ingress++;
                     res.setHeader('Cache-Control', 'no-store');
