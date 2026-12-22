@@ -6,7 +6,7 @@ import { devtools } from '@tanstack/devtools-vite';
 import { tanstackStart } from '@tanstack/react-start/plugin/vite';
 import viteReact, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { nitro } from 'nitro/vite';
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import mkcert from 'vite-plugin-mkcert';
 
 import { development } from './plugins/development';
@@ -20,6 +20,27 @@ import { packageOcr } from './tools/packageOcr.ts';
 const shouldEnableSourceMaps = ['1', 'true', 'yes', 'on'].includes(
     String(process.env.BUILD_SOURCEMAPS ?? '').toLowerCase()
 );
+
+// Off this machine Studio is served only over HTTPS: other devices pair through secure-context keys,
+// and sign-in cookies must not cross the network in clear. Loopback stays plain HTTP.
+const loopback = [undefined, 'localhost', '127.0.0.1', '::1'];
+function networkNeedsHttps(): Plugin {
+    return {
+        name: 'network-needs-https',
+        configResolved({ server, preview }) {
+            for (const [name, side] of [
+                ['dev', server],
+                ['preview', preview]
+            ] as const)
+                if (!loopback.includes(side.host as string | undefined) && !side.https)
+                    throw Error(
+                        'The ' +
+                            name +
+                            ' server listens beyond this machine only over HTTPS. Use bun run dev:lan.'
+                    );
+        }
+    };
+}
 
 export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, process.cwd(), '');
@@ -43,10 +64,10 @@ export default defineConfig(({ mode }) => {
             tsconfigPaths: true
         },
         server: {
-            host: '0.0.0.0',
+            host: '127.0.0.1',
             port: 3670,
             allowedHosts: ['localhost', '127.0.0.1'],
-            // Set by bun run dev:lan:https: a self-signed certificate for this machine's addresses.
+            // Set by bun run dev:lan: a self-signed certificate for this machine's addresses.
             https: process.env.VIZZY_DEV_TLS
                 ? {
                       key: readFileSync(process.env.VIZZY_DEV_TLS + '/key.pem'),
@@ -61,6 +82,7 @@ export default defineConfig(({ mode }) => {
             }
         },
         plugins: [
+            networkNeedsHttps(),
             development(env),
             nitroAssetRoutesPlugin(),
             isHttps
