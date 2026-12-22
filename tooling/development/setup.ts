@@ -7,6 +7,7 @@ import { MongoClient } from 'mongodb';
 import { parse } from '../../apps/agent/src/deployment';
 import { resolveStorage } from '../../apps/agent/src/storage';
 import { createObjectStore } from '../../apps/web/src/lib/assetStorage';
+import { FFMPEG_COMMAND, FFPROBE_COMMAND } from '../../apps/web/src/lib/jobs/mediaTools';
 import packageJson from '../../package.json';
 import { defaultPort, guestImage, uri } from './catalog';
 import { containerEngine } from './engine';
@@ -146,4 +147,27 @@ try {
     );
 } finally {
     await client.close();
+}
+
+// Studio starts without these. Videos wait in the queue for FFmpeg, and stills and slide previews
+// need a Chromium.
+if (mode === 'up') {
+    const runs = (command: string) => {
+        try {
+            execFileSync(command, ['-version'], { stdio: 'ignore' });
+            return true;
+        } catch {
+            return false;
+        }
+    };
+    if (!runs(FFMPEG_COMMAND) || !runs(FFPROBE_COMMAND))
+        console.warn(
+            'FFmpeg or FFprobe is missing. Uploaded videos wait in the queue until both are installed.'
+        );
+    const { chromium } = await import('playwright');
+    if (!existsSync(process.env.CHROMIUM_PATH || chromium.executablePath()))
+        console.warn(
+            'Chromium is missing, so stills and slide previews are unavailable. In apps/web run ' +
+                'bunx playwright install chromium (with --with-deps on Linux), or set CHROMIUM_PATH.'
+        );
 }
