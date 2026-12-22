@@ -1,5 +1,5 @@
 import { afterAll, expect, mock, test } from 'bun:test';
-import { copyFile, mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -7,7 +7,7 @@ import { ObjectId } from 'mongodb';
 
 import { collectionsStub } from './serverStubs';
 
-// Originals are always kept: a finished video job leaves its uploaded source where it was.
+// Originals are always kept: a finished media job leaves the uploaded file where it was.
 const root = await mkdtemp(join(tmpdir(), 'vizzy-video-original-'));
 const assets = join(root, 'assets');
 const inputs = join(assets, '.video-inputs');
@@ -17,26 +17,44 @@ await copyFile(
     join(import.meta.dir, '../../../../tooling/development/media/wave.webm'),
     join(inputs, source)
 );
+const image = 'still.png';
+await copyFile(
+    join(import.meta.dir, '../../../../tooling/development/media/wave.png'),
+    join(assets, image)
+);
 afterAll(() => rm(root, { recursive: true, force: true }));
 
-const job = {
-    _id: new ObjectId(),
-    nodeId: 'pool',
-    type: 'process_video_asset',
-    status: 'running',
-    leaseOwner: 'worker',
-    payload: {
-        uploadId: 'clip',
-        sourceFilename: source,
-        sourceExt: '.webm',
-        pooled: true,
-        duration: 0,
-        numericId: 0
+const lease = { status: 'running', leaseOwner: 'worker', nodeId: 'pool' };
+const jobs = [
+    {
+        ...lease,
+        _id: new ObjectId(),
+        type: 'process_video_asset',
+        payload: {
+            uploadId: 'clip',
+            sourceFilename: source,
+            sourceExt: '.webm',
+            pooled: true,
+            duration: 0,
+            numericId: 0
+        }
+    },
+    {
+        ...lease,
+        _id: new ObjectId(),
+        type: 'process_image_asset',
+        payload: { uploadId: 'still', sourceFilename: image, sourceExt: '.png' }
     }
+];
+const queue = [...jobs];
+const outcomes: string[] = [];
+let settle: () => void;
+const settled = new Promise<void>((resolve) => (settle = resolve));
+const record = (outcome: string) => {
+    outcomes.push(outcome);
+    if (outcomes.length === jobs.length) settle();
+    return true;
 };
-let claimed = false;
-let settle: (outcome: string) => void;
-const outcome = new Promise<string>((resolve) => (settle = resolve));
 
 mock.module('../../src/server/collections', () =>
     collectionsStub({
@@ -58,9 +76,9 @@ await fake('../../src/lib/jobs/repo', {
     ensureJobIndexes: async () => {},
     markStalledRunningJobs: async () => {},
     heartbeatJob: async () => true,
-    claimNextJob: async () => (claimed ? null : ((claimed = true), job)),
-    completeJob: async () => (settle('completed'), true),
-    failJob: async (_id: unknown, _owner: unknown, error: string) => (settle(error), true)
+    claimNextJob: async () => queue.shift() ?? null,
+    completeJob: async () => record('completed'),
+    failJob: async (_id: unknown, _owner: unknown, error: string) => record(error)
 });
 await fake('../../src/lib/jobs/mediaPool', {
     mediaPool: async () => 'pool',
@@ -81,14 +99,22 @@ await fake('../../src/server/workspace/mediaIndexer', {
 const { processSlots } = await import('../../src/server/processSlot');
 const { startMediaWorker } = await import('../../src/lib/jobs/mediaWorker');
 
-test('an encoded video keeps its original upload', async () => {
+test('processed videos and images keep their original uploads byte for byte', async () => {
+    const before = {
+        video: await readFile(join(inputs, source)),
+        image: await readFile(join(assets, image))
+    };
     const stop = await startMediaWorker();
     try {
-        expect(await outcome).toBe('completed');
+        await settled;
     } finally {
         await stop?.();
         delete processSlots.__vizzyMediaWorker;
     }
-    expect((await stat(join(inputs, source))).isFile()).toBe(true);
-    expect(await readdir(assets)).toEqual(expect.arrayContaining(['clip.mp4', '.video-inputs']));
+    expect(outcomes).toEqual(['completed', 'completed']);
+    expect(await readFile(join(inputs, source))).toEqual(before.video);
+    expect(await readFile(join(assets, image))).toEqual(before.image);
+    expect(await readdir(assets)).toEqual(
+        expect.arrayContaining(['clip.mp4', 'clip.jpg', 'still_50.webp'])
+    );
 }, 60000);
