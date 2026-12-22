@@ -42,6 +42,7 @@ Choose how Studio listens with the start command. Each runs setup and seeding fi
 | `bun run dev:lan`         | Every interface | HTTP     |
 | `bun run dev:lan:https`   | Every interface | HTTPS    |
 | `bun run dev:lan:built`   | Every interface | HTTP     |
+| `bun run dev:lan:start`   | Every interface | HTTP     |
 
 The network commands print Studio's addresses. Browsers allow the cryptography Studio needs only over HTTPS or at `localhost`, so other devices open Studio at an `https://` address: use `dev:lan:https`, or `dev:lan` behind a proxy that serves HTTPS. At a plain `http://` address other than `localhost`, Studio shows a message instead of starting. The HTTPS commands need `openssl` and make a self-signed certificate under `.vizzy-dev/lan`; accept it once on each device. Any other way of listening beyond this machine needs HTTPS. Use a trusted network only: anyone who can reach the address can reach Studio. The /dev dashboard stays loopback-only. `dev:studio`, `dev:studio:https`, `dev:studio:lan` and `dev:studio:lan:https` start Studio alone.
 
@@ -49,13 +50,23 @@ When other addresses reach Studio, such as a proxy that forwards `https://studio
 
 ### Rehearsing on a large wall
 
-Keep the normal HTTPS address, proxy, wall assignments and registered browsers. Stop the current development server and its media worker before switching modes. From the repository root, substitute the actual public origin and run
+Keep the normal HTTPS address, proxy, wall assignments and registered browsers. Stop the current development server and its media worker before switching modes. From the repository root, substitute the actual public origin. Set it again if you open a new terminal.
 
 ```sh
-VIZZY_DEV_ORIGINS=https://studio.example.org bun run dev:lan:built
+export VIZZY_DEV_ORIGINS=https://studio.example.org
+bun run dev:lan:built
 ```
 
-This builds Studio once and runs the Bun server on the usual port. It uses the same managed development database, storage, seed and image worker. Open the regular wall, Gallery and Studio URLs. The Vite-only `/dev` simulator and hot reload of Vizzy itself are unavailable. Visual edits, Code edits and project compilation still work through Vizzy. Restart the command after changes to Vizzy's source. With setup, seed and the image worker already running separately, `bun run dev:studio:lan:built` starts just the application.
+**For a quick restart**, press Ctrl+C, leave the Compose services running and run `bun run dev:lan:start`. It reuses the existing build and starts Studio and the image worker on the usual settings. It skips setup, seeding and all builds. If you ran `bun run dev:stop` or restarted the host, run `bun run dev:setup` first to bring the services back.
+
+| When                                                 | Command                                                                                                                                     |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| First rehearsal or a full refresh                    | `bun run dev:lan:built` runs setup, seed, build and start every time                                                                        |
+| Prepare updated Vizzy code ahead of a session        | Stop Studio and the worker, then run `bun run dev:lan:build` to compile Studio, the capture page and the image worker without starting them |
+| Start or restart with the prepared build             | `bun run dev:lan:start`                                                                                                                     |
+| Restart just Studio while the worker runs separately | `bun run dev:studio:lan:built`                                                                                                              |
+
+The fast commands keep using the prepared files even after a Git pull. Rebuild after changing Vizzy source or dependencies, or if the command reports missing or incomplete output. The regular wall, Gallery and Studio URLs work as usual. Visual edits, Code edits and project compilation still work without rebuilding Vizzy. The Vite-only `/dev` simulator and hot reload of Vizzy itself are unavailable.
 
 Use a trusted development host only. The special build under `apps/web/.output/lan` can use the local container engine for isolated project code. Never ship that output as a production release. The normal production build uses the execution supervisor.
 

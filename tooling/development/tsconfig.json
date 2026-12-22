@@ -1,5 +1,8 @@
 {
     "extends": "../tsconfig/base.json",
-    "compilerOptions": { "types": ["node", "bun"], "paths": { "~/*": ["../../apps/web/src/*"] } },
-    "include": ["*.ts", "../../apps/web/plugins/development.ts"]
+    "compilerOptions": {
+        "types": ["node", "bun", "vite/client"],
+        "paths": { "~/*": ["../../apps/web/src/*"] }
+    },
+    "include": ["*.ts", "../../apps/web/*.d.ts", "../../apps/web/plugins/development.ts"]
 }

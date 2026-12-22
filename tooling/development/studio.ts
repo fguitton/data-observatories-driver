@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { resolve } from 'node:path';
 
+import { checkLanBuild } from './lanBuild';
 import { localPort } from './port';
 
 const flags = process.argv.slice(2);
@@ -19,6 +20,7 @@ const lan = flags.includes('--lan');
 const https = flags.includes('--https');
 if (built && (!lan || https))
     throw Error('Use --built with --lan and terminate HTTPS at the proxy');
+if (built) checkLanBuild(false);
 const port = localPort();
 const extra = (process.env.VIZZY_DEV_ORIGINS ?? '')
     .split(',')
@@ -101,14 +103,8 @@ const env = {
     ...(https && { VIZZY_DEV_TLS: directory, VITE_BASE_URL: 'https://localhost:' + port }),
     ...((lan || https || extra.length > 0) && { ALLOWED_HOSTS: origins, TRUSTED_ORIGINS: origins })
 };
-if (built) {
-    execFileSync('bun', ['run', 'build', '--mode', 'lan-built'], {
-        cwd: 'apps/web',
-        stdio: 'inherit',
-        env: { ...env, NITRO_PRESET: 'bun', NODE_ENV: 'production' }
-    });
-}
-execFileSync('bun', ['run', 'capture:build'], { cwd: 'apps/web', stdio: 'inherit', env });
+if (!built)
+    execFileSync('bun', ['run', 'capture:build'], { cwd: 'apps/web', stdio: 'inherit', env });
 if (lan)
     console.log(
         (built ? 'Starting built Studio at ' : 'Preparing Studio (wait for LAN ready) at ') +

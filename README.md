@@ -19,7 +19,7 @@ bun run dev:local
 
 Open the [local sandbox](http://localhost:3670/dev) for preconfigured walls, Gallery projects and development accounts. Follow the [development guide](./docs/DEVELOPMENT.md) for seeded accounts, the local inbox, worker, Linux execution and test commands. Studio and the media worker run on the host. Compose provisions development MongoDB, SeaweedFS and Mailpit. The managed local server uses disposable Linux Docker guests for programmable builds and execution on Windows, macOS and Linux. Use `bun run dev:stop` after stopping the local processes.
 
-For a large wall behind an HTTPS proxy, use [the prebuilt LAN rehearsal](./docs/DEVELOPMENT.md#rehearsing-on-a-large-wall) to exercise playback and live editing without serving Vizzy's source modules to every screen.
+For a large wall behind an HTTPS proxy, use [the prebuilt LAN rehearsal](./docs/DEVELOPMENT.md#rehearsing-on-a-large-wall). Run `bun run dev:lan:built` for the first launch, then `bun run dev:lan:start` for quick restarts. Use `bun run dev:lan:build` to prepare an updated build separately.
 
 Already have a Vizzy project? Use [the author workflow](./docs/DEVELOPMENT.md#create-and-preview-a-project). For implementation and acceptance status see [Integration status](./docs/INTEGRATION_STATUS.md).
 
