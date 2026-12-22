@@ -110,8 +110,9 @@ function command() {
 }
 
 const pool = projectPool();
-// Defined only by the managed loopback Vite plugin. Never read from guest input or host environment.
+// Defined only by the managed development Vite plugin. Never read from guest input or host environment.
 declare const __VIZZY_DEV_GUEST_IMAGE__: string;
+declare const __VIZZY_DEV_CONTAINER_ENGINE__: string;
 
 /**
  * Bounds of the container launcher. A container engine that stops answering, or answers but
@@ -177,11 +178,11 @@ export const guestLabel =
     'vizzy.dev-guest=' + createHash('sha256').update(process.cwd()).digest('hex').slice(0, 16);
 const guestName = /^vizzy-dev-guest-[0-9a-f-]{36}$/;
 
-function dockerEngine(image: string): ContainerEngine {
+function cliEngine(cli: string, image: string): ContainerEngine {
     return {
         run: (name, label) =>
             spawn(
-                'docker',
+                cli,
                 [
                     'run',
                     '--pull=never',
@@ -213,7 +214,7 @@ function dockerEngine(image: string): ContainerEngine {
             ),
         call: (args, timeoutMs) =>
             new Promise((resolve) => {
-                const child = spawn('docker', args, {
+                const child = spawn(cli, args, {
                     stdio: ['ignore', 'pipe', 'pipe'],
                     windowsHide: true
                 });
@@ -324,7 +325,7 @@ function freshState(engine: ContainerEngine | undefined): EngineState {
 const shared = globalThis as typeof globalThis & { [stateKey]?: EngineState };
 const state = (shared[stateKey] ??= freshState(
     typeof __VIZZY_DEV_GUEST_IMAGE__ === 'string'
-        ? dockerEngine(__VIZZY_DEV_GUEST_IMAGE__)
+        ? cliEngine(__VIZZY_DEV_CONTAINER_ENGINE__, __VIZZY_DEV_GUEST_IMAGE__)
         : undefined
 ));
 const { breakers, live, unsettled, leftover, health, probe } = state;

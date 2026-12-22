@@ -6,6 +6,7 @@ import { MongoClient } from 'mongodb';
 
 import { developmentCollections } from '../../packages/db/src/collections/development.collection';
 import { uri } from './catalog';
+import { containerEngine } from './engine';
 const choice = '.vizzy-dev/stack';
 export function project() {
     const name = existsSync(choice) ? readFileSync(choice, 'utf8').trim() : 'vizzy-dev';
@@ -14,7 +15,7 @@ export function project() {
 }
 export function compose(...args: string[]) {
     const result = spawnSync(
-        'docker',
+        containerEngine(),
         ['compose', '-p', project(), '-f', 'compose.dev.yaml', ...args],
         { stdio: 'inherit', timeout: 240000 }
     );

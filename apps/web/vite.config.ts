@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
 import { devtools } from '@tanstack/devtools-vite';
@@ -43,8 +45,14 @@ export default defineConfig(({ mode }) => {
         server: {
             host: '0.0.0.0',
             port: 3670,
-            allowedHosts: ['localhost', '127.0.0.1']
-            // https: isHttps ? {} : undefined
+            allowedHosts: ['localhost', '127.0.0.1'],
+            // Set by bun run dev:lan:https: a self-signed certificate for this machine's addresses.
+            https: process.env.VIZZY_DEV_TLS
+                ? {
+                      key: readFileSync(process.env.VIZZY_DEV_TLS + '/key.pem'),
+                      cert: readFileSync(process.env.VIZZY_DEV_TLS + '/cert.pem')
+                  }
+                : undefined
         },
         css: {
             transformer: 'lightningcss',

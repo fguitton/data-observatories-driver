@@ -3,12 +3,12 @@
 Choose the workflow that matches what you are changing.
 
 - **Presentation authors** need Git, Bun 1.4.5 and Node 26. With an existing Vizzy installation, use [Create and preview a project](#create-and-preview-a-project). You can also try the [SDK example](../packages/sdk/README.md#without-vite) from this repository without running Vizzy.
-- **Vizzy contributors** can start the application and its dependencies with the instructions below. Use a dedicated checkout and a local Docker engine with Compose v2 or later.
+- **Vizzy contributors** can start the application and its dependencies with the instructions below. Use a dedicated checkout and a local Docker or Podman engine with Compose v2 or later.
 - **Release and backend developers** can use Docker guests on Windows, macOS and Linux or [Linux execution](#linux-execution). The browser playground simulates backend code on Windows, macOS and Linux.
 
 ## Start a local installation
 
-Run from the repository root. Install Git, Bun 1.4.5, Node.js 26 and Docker with Compose. Use a local engine on a trusted development machine. Install FFmpeg and ffprobe for video processing. You can exercise ordinary project creation and the SDK without them. Image text recognition needs no system package: the media worker runs the bundled Tesseract WebAssembly engine and English model from `bun install`.
+Run from the repository root. Install Git, Bun 1.4.5, Node.js 26 and Docker or Podman with Compose. The scripts use `docker` when it is on your PATH, otherwise `podman`. Use a local engine on a trusted development machine. Install FFmpeg and ffprobe for video processing. You can exercise ordinary project creation and the SDK without them. Image text recognition needs no system package: the media worker runs the bundled Tesseract WebAssembly engine and English model from `bun install`.
 
 ```sh
 bun install --frozen-lockfile
@@ -30,6 +30,10 @@ The [setup script](../tooling/development/setup.ts) creates ignored local creden
 ### Saved presentation previews
 
 The local Studio launcher builds the [capture renderer](./CAPTURE.md) before starting Web. Install the matching browser once from apps/web with `bunx playwright install chromium` or supply CHROMIUM_PATH to a compatible local executable. For a lighter session use VIZZY_CAPTURE_WORKER=0. Saving and publishing still work when the renderer is offline.
+
+### Other devices on your network
+
+Run `bun run dev:lan` instead of `dev:local` to reach Studio from phones, tablets and other computers. Studio then listens on every interface and prints its network addresses. Walls and controllers create device keys, which browsers allow only over HTTPS, so pair them with `bun run dev:lan:https`. It needs `openssl` and makes a self-signed certificate under `.vizzy-dev/lan`; accept it once on each device. Use a trusted network only: anyone who can reach the address can reach Studio. The /dev dashboard stays loopback-only.
 
 ### Seeded development sandbox
 
@@ -124,7 +128,7 @@ Change `elements/Welcome.tsx`, commit and push. In Studio place the element on a
 
 ## Local programmable previews
 
-The managed loopback development server runs Studio and the media worker on your host. Docker runs the data services and isolated Linux guests for compilation, functions and backends. Use Docker Desktop in Linux container mode on Windows or macOS, or Docker Engine on Linux. Run `bun run dev:setup` to fetch the guest image after upgrading an existing checkout. This preserves projects and settings. Start with `bun run dev:local`. The host account needs Docker CLI access. Do not expose the development server or mount the Docker socket into a guest.
+The managed loopback development server runs Studio and the media worker on your host. Docker or Podman runs the data services and isolated Linux guests for compilation, functions and backends. Use Docker Desktop in Linux container mode on Windows or macOS, Docker Engine on Linux, or Podman. Run `bun run dev:setup` to fetch the guest image after upgrading an existing checkout. This preserves projects and settings. Start with `bun run dev:local`. The host account needs access to the engine's CLI. Expose the development server only with `dev:lan` or `dev:lan:https` on a trusted network. Do not mount the engine socket into a guest.
 
 **Admin → Overview** checks the compiler on the responding gateway. A failed check affects new programmable builds. Check Docker, the guest image and available capacity before retrying. A configured supervisor takes precedence. Production does not use the development Docker launcher.
 
