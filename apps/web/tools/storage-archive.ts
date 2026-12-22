@@ -229,6 +229,33 @@ async function coverage(dir: string, entries: Entry[], expected?: string, versio
         for (const segment of manifest?.segments ?? [])
             for (const hash of segment.parts) object(project, hash);
     }
+    const pending = new Map<string, string>();
+    const jobs = entries.findIndex((e) => e.kind === 'collection' && e.name === 'jobs');
+    if (jobs >= 0)
+        for await (const job of documents(file(dir, jobs), true)) {
+            if (job.type !== 'process_video_asset' || !['queued', 'running'].includes(job.status))
+                continue;
+            const p = job.payload;
+            if (!p?.pooled || !p.uploadId || !p.sourceFilename)
+                throw Error('Missing pooled video input');
+            await checkFile(videoKey(p.sourceFilename));
+            pending.set(p.uploadId + '.mp4', p.sourceFilename);
+        }
+    const commits = entries.findIndex((e) => e.kind === 'collection' && e.name === 'commits');
+    const referenced = async (url: string) => {
+        if (commits >= 0)
+            for await (const doc of documents(file(dir, commits), true))
+                if (
+                    doc.content?.slides?.some((s: Document) =>
+                        s.layers?.some(
+                            (layer: Document) =>
+                                layer.url === url || layer.url === '/api/assets/' + url
+                        )
+                    )
+                )
+                    return true;
+        return false;
+    };
     let destination: string | undefined,
         installation = 0;
     for (const [i, entry] of entries.entries()) {
@@ -279,13 +306,6 @@ async function coverage(dir: string, entries: Entry[], expected?: string, versio
                     break;
                 case 'jobs':
                     if (
-                        doc.type === 'process_video_asset' &&
-                        doc.payload?.pooled &&
-                        ['queued', 'running'].includes(doc.status) &&
-                        !doc.payload.reencodeOf
-                    )
-                        await checkFile(videoKey(doc.payload.sourceFilename));
-                    if (
                         ['process_image_asset', 'process_image_tiles'].includes(doc.type) &&
                         ['queued', 'running'].includes(doc.status) &&
                         doc.payload?.sourceFilename
@@ -293,7 +313,13 @@ async function coverage(dir: string, entries: Entry[], expected?: string, versio
                         await checkFile(assetKey(doc.payload.sourceFilename));
                     break;
                 case 'assets': {
-                    await inventoryAsset(doc as AssetDocument, { size }, checkFile);
+                    await inventoryAsset(
+                        doc as AssetDocument,
+                        { size },
+                        checkFile,
+                        pending,
+                        referenced
+                    );
                     if (doc.mediaIndex?.index) object(String(doc.projectId), doc.mediaIndex.index);
                     break;
                 }

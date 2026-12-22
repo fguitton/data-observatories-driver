@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { extname } from 'node:path';
 
 import type { AssetDocument } from '@repo/db/documents';
@@ -22,6 +23,22 @@ export async function checkStorageIdentity(
     store: ObjectStore,
     mode: 'preflight' | 'prepare' | 'activate' | 'verify'
 ) {
+    const pool = 'media:' + createHash('sha256').update(store.namespace).digest('hex');
+    if (
+        await operationsCollections(db).jobs.findOne(
+            {
+                status: { $in: ['queued', 'running'] },
+                type: {
+                    $in: ['process_image_asset', 'process_video_asset', 'recognize_image_text']
+                },
+                nodeId: { $regex: /^media:/, $ne: pool }
+            },
+            { projection: { _id: 1 } }
+        )
+    )
+        throw Error(
+            'Pending media jobs belong to another storage pool. Restore the matching job queue.'
+        );
     const row = await readInstallation(db);
     // Pre-v7 libraries may legitimately have no marker. Preflight must never create one.
     if (mode === 'preflight' && !row?.storageIdentity && (row?.version ?? 0) < 7) {
@@ -83,7 +100,13 @@ export function webpHeaderWidth(header: Buffer) {
 
 type InventorySource =
     | (Pick<ObjectStore, 'size' | 'read'> & { local?: false })
-    | { local: true; size: ObjectStore['size']; width(key: string): Promise<number | undefined> };
+    | {
+          local: true;
+          prepare?(asset: AssetDocument): Promise<void>;
+          allowLegacy: boolean;
+          size: ObjectStore['size'];
+          width(key: string): Promise<number | undefined>;
+      };
 type FileCheck = (
     key: string,
     expected?: number,
@@ -106,6 +129,8 @@ export async function inventoryAsset(
     asset: Pick<
         AssetDocument,
         | 'url'
+        | 'public'
+        | 'deletedAt'
         | 'size'
         | 'videoOriginal'
         | 'mediaProcessing'
@@ -116,18 +141,27 @@ export async function inventoryAsset(
         | 'deepZoom'
     >,
     source: { local?: boolean; size: ObjectStore['size'] },
-    check: FileCheck
+    check: FileCheck,
+    pending: ReadonlyMap<string, string>,
+    referenced: (url: string) => Promise<boolean>
 ) {
     if (asset.videoOriginal)
         await check(videoKey(asset.videoOriginal.file), asset.videoOriginal.bytes);
     const original = assetKey(asset.url);
-    if (
-        (asset.mediaProcessing || asset.mediaFailure) &&
-        !asset.mediaIndex &&
-        asset.url.endsWith('.mp4') &&
-        (await source.size(original)) === null
-    ) {
-        return;
+    if (!asset.mediaIndex && asset.url.endsWith('.mp4') && (await source.size(original)) === null) {
+        const input = pending.get(asset.url);
+        // A flag alone cannot stand in for the missing output.
+        if (input && (!asset.videoOriginal || asset.videoOriginal.file === input)) return;
+        if (!asset.mediaProcessing && asset.mediaFailure) {
+            if (asset.videoOriginal) return;
+            if (
+                asset.mediaFailure.code === 'source-missing' &&
+                !asset.public &&
+                !asset.deletedAt &&
+                !(await referenced(asset.url))
+            )
+                return;
+        }
     }
     const ext = extname(asset.url);
     // Older asynchronous video uploads retained the raw file size.
@@ -192,7 +226,29 @@ export async function scanMedia(
         });
         if (batch.length >= 8) await flush();
     }
-    const assets = projectLibraryCollections(db).assets;
+    const { assets, commits } = projectLibraryCollections(db);
+    const pending = new Map<string, string>();
+    for await (const job of operationsCollections(db).jobs.find({
+        type: 'process_video_asset',
+        status: { $in: ['queued', 'running'] }
+    })) {
+        const input = job.payload?.sourceFilename;
+        if (!input || !job.payload.uploadId) {
+            issue('video job ' + job._id);
+            continue;
+        }
+        if (job.payload.pooled) await check(videoKey(input));
+        else if (!store.local || !store.allowLegacy) {
+            issue('unpooled video job ' + job._id);
+            continue;
+        }
+        pending.set(job.payload.uploadId + '.mp4', input);
+    }
+    const referenced = async (url: string) =>
+        !!(await commits.findOne(
+            { 'content.slides.layers.url': { $in: [url, '/api/assets/' + url] } },
+            { projection: { _id: 1 } }
+        ));
     let last: ObjectId | undefined;
     for (;;) {
         const asset = (await assets.findOne(last ? { _id: { $gt: last } } : {}, {
@@ -200,37 +256,10 @@ export async function scanMedia(
         })) as AssetDocument | null;
         if (!asset) break;
         last = asset._id;
-        // Main can leave a local transcode awaiting adoption, without mediaProcessing.
-        // The legacy job check verifies the source before activation.
-        const pendingLocal =
-            store.local &&
-            asset.url.endsWith('.mp4') &&
-            !asset.mediaIndex &&
-            !asset.mediaProcessing &&
-            !asset.mediaFailure &&
-            (('mediaFailed' in asset && asset.mediaFailed === true) ||
-                (await operationsCollections(db).jobs.findOne(
-                    {
-                        type: 'process_video_asset',
-                        status: { $in: ['queued', 'running'] },
-                        'payload.uploadId': asset.url.slice(0, -4)
-                    },
-                    { projection: { _id: 1 } }
-                )));
-        await inventoryAsset(
-            pendingLocal ? { ...asset, mediaProcessing: true } : asset,
-            store,
-            check
-        );
+        if (store.local) await store.prepare?.(asset);
+        await inventoryAsset(asset, store, check, pending, referenced);
         await flush();
     }
-    for await (const job of operationsCollections(db).jobs.find({
-        type: 'process_video_asset',
-        status: { $in: ['queued', 'running'] },
-        'payload.pooled': true,
-        'payload.reencodeOf': { $exists: false }
-    }))
-        await check(videoKey(job.payload.sourceFilename));
     await flush();
     return result;
 }

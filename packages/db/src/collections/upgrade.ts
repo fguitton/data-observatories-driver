@@ -977,9 +977,9 @@ export async function applyUpgrade(
         if (!isDeepStrictEqual(ordered(initial.backgrounds), ordered(before.backgrounds)))
             throw Error('Background conversion plan changed before apply');
         await runtime?.checkLocalTiles?.(db);
-        await runtime?.checkLocalLibrary?.(db, false);
         await runtime?.checkStorage?.(before.configuration.importMedia);
         await ownership?.('applying');
+        await runtime?.checkLocalLibrary?.(db, false, true);
         if (before.configuration.importMedia) {
             await runtime?.importMedia?.(db, true, async () => {
                 await ownership?.();

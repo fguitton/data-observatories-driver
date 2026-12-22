@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 // Storage identity survives replacement of a gateway. Two independent local
 // directories must never share claims merely because they use the same MongoDB.
-export async function storageIdentity(directory: string) {
+export async function storageIdentity(directory: string, recovered?: string) {
     const file = join(directory, '.vizzy-pool');
     await mkdir(directory, { recursive: true });
     try {
@@ -12,8 +12,10 @@ export async function storageIdentity(directory: string) {
     } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
     }
-    const candidate = randomUUID();
-    const temp = file + '.' + candidate;
+    if (recovered && !/^media:[0-9a-f-]{36}$/.test(recovered))
+        throw Error('Invalid local media pool');
+    const candidate = recovered?.slice(6) ?? randomUUID();
+    const temp = file + '.' + randomUUID();
     await writeFile(temp, candidate, { flag: 'wx' });
     try {
         await link(temp, file);

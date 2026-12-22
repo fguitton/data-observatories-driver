@@ -23,7 +23,7 @@ export function upgradeRuntime(settings: Record<string, string | undefined>) {
     return {
         checkLocalLibrary: store
             ? undefined
-            : (db: Db, pin: boolean) => checkLocalLibrary(db, assets, pin),
+            : (db: Db, pin: boolean, apply = false) => checkLocalLibrary(db, assets, pin, apply),
         checkLocalTiles: store
             ? undefined
             : async (db: Db) => {

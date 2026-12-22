@@ -3,7 +3,7 @@ import { test, expect } from 'bun:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -285,6 +285,29 @@ test.skipIf(!uri)(
                 savedIdentity.toString()
             );
             const shared = createObjectStore(runtime.settings)!;
+            const orphan = await assets.insertOne({
+                _version: 2,
+                url: 'orphan.mp4',
+                mediaProcessing: true,
+                public: true
+            });
+            await assert.rejects(
+                backup(db, runtime.settings, join(root, 'orphan')),
+                /missing assets\/orphan/
+            );
+            const { scanMedia } = await import('./storageIntegrity');
+            expect((await scanMedia(db, shared, async () => {})).examples).toContain(
+                'assets/orphan.mp4'
+            );
+            await assets.deleteOne({ _id: orphan.insertedId });
+            const foreign = await jobs.insertOne({
+                nodeId: 'media:' + crypto.randomUUID(),
+                type: 'recognize_image_text',
+                status: 'queued',
+                payload: {}
+            });
+            await assert.rejects(start(), /another storage pool/);
+            await jobs.deleteOne({ _id: foreign.insertedId });
             const panel = () => storageReport(db, shared);
             const scan = async () => {
                 const result = await beginStorageScan(db, shared);
@@ -514,11 +537,63 @@ test.skipIf(!uri)(
             await assert.rejects(start(), /clip.mp4/);
             await mkdir(dir);
             await writeFile(join(dir, 'photo.png'), 'abc');
-            await writeFile(join(dir, 'clip.mp4'), 'encoded');
+            const clip = join(dir, 'clip.mp4');
+            await writeFile(clip, 'bad');
+            await assert.rejects(start(), /Invalid local video/);
+            if (Bun.which('ffmpeg') && Bun.which('ffprobe')) {
+                execFileSync(
+                    'ffmpeg',
+                    [
+                        '-v',
+                        'error',
+                        '-y',
+                        '-f',
+                        'lavfi',
+                        '-i',
+                        'color=size=48x32:duration=1',
+                        '-c:v',
+                        'libx264',
+                        clip
+                    ],
+                    { windowsHide: true }
+                );
+                await assets.updateOne(
+                    { url: 'clip.mp4' },
+                    { $set: { previewUrl: 'clip.jpg', sizes: [16] } }
+                );
+                await writeFile(join(dir, 'clip_16.webp'), 'broken');
+                await planUpgrade(db, undefined, runtime);
+                expect(await Bun.file(join(dir, 'clip.jpg')).exists()).toBeFalse();
+                expect(await readFile(join(dir, 'clip_16.webp'), 'utf8')).toBe('broken');
+                await start();
+                expect((await sharp(await readFile(join(dir, 'clip.jpg'))).metadata()).format).toBe(
+                    'jpeg'
+                );
+                expect(
+                    (await sharp(await readFile(join(dir, 'clip_16.webp'))).metadata()).width
+                ).toBe(16);
+            } else await assets.deleteOne({ url: 'clip.mp4' });
             await start();
             await verifyWorkerStorage(db, null, dir);
             const pool = await installation(db).findOne({});
             expect(pool?.localPool).toMatch(/^media:/);
+            const jobs = operationsCollections(db).jobs;
+            const job = {
+                nodeId: pool!.localPool,
+                type: 'process_image_asset',
+                status: 'queued',
+                payload: { sourceFilename: 'photo.png' }
+            };
+            await jobs.insertOne({ ...job });
+            await installation(db).updateOne({}, { $unset: { localPool: '' } });
+            await rm(join(dir, '.vizzy-pool'));
+            const second = await jobs.insertOne({ ...job, nodeId: 'media:' + crypto.randomUUID() });
+            await assert.rejects(start(), /Conflicting media pools/);
+            expect(await Bun.file(join(dir, '.vizzy-pool')).exists()).toBeFalse();
+            await jobs.deleteOne({ _id: second.insertedId });
+            await start();
+            expect((await installation(db).findOne({}))?.localPool).toBe(pool?.localPool);
+            await verifyWorkerStorage(db, null, dir);
             await writeFile(join(dir, '.vizzy-pool'), crypto.randomUUID());
             await assert.rejects(start(), /Local media pool mismatch/);
             await assert.rejects(verifyWorkerStorage(db, null, dir), /Local media pool mismatch/);
@@ -528,8 +603,14 @@ test.skipIf(!uri)(
         } finally {
             await db.dropDatabase();
             await client.close();
+            // Release libvips' cached file handles before removing derivatives on Windows.
+            if (process.platform === 'win32') {
+                const { memory, files, items } = sharp.cache();
+                sharp.cache(false);
+                sharp.cache({ memory: memory.max, files: files.max, items: items.max });
+            }
             await rm(root, { recursive: true, force: true, maxRetries: 4 });
         }
     },
-    30000
+    60000
 );

@@ -26,6 +26,88 @@ async function regular(path: string, recoverable = false) {
 }
 
 // Only derived bytes may be replaced. A link, directory or access error must still stop the import.
+function mediaPath(directory: string, name: string) {
+    if (typeof name !== 'string' || name.startsWith('.')) throw Error('Invalid stored media name');
+    assetKey(name);
+    return join(directory, name);
+}
+
+// The disk and S3 paths must generate exactly the same derivatives. An indexed or
+// deleted upload has immutable bytes, so a missing dependency needs restoration.
+export async function derivatives(
+    asset: Pick<
+        AssetDocument,
+        'url' | 'mediaIndex' | 'deletedAt' | 'previewUrl' | 'sizes' | 'deepZoom'
+    >,
+    directory: string,
+    copy: (key: string, bytes: Blob, generated?: boolean) => Promise<void>
+) {
+    let rebuilt = 0;
+    const pathFor = (name: string) => mediaPath(directory, name);
+    const video = asset.url.endsWith('.mp4');
+    const file = pathFor(asset.url);
+    const original = async (name: string) => {
+        const path = pathFor(name);
+        if (!(await regular(path))) throw Error('Missing local file ' + name);
+        await checkImage(path);
+        await copy(assetKey(name), Bun.file(path));
+        return path;
+    };
+    let source: string | Buffer = file;
+    if (asset.previewUrl) {
+        const preview = pathFor(asset.previewUrl);
+        const rebuildable =
+            video &&
+            !asset.mediaIndex &&
+            !asset.deletedAt &&
+            asset.previewUrl === asset.url.slice(0, -4) + '.jpg';
+        if (!rebuildable) source = await original(asset.previewUrl);
+        else if (await readableImage(preview)) {
+            source = preview;
+            await copy(assetKey(asset.previewUrl), Bun.file(preview));
+        } else {
+            source = await posterFrame(file);
+            await copy(
+                assetKey(asset.previewUrl),
+                new Blob([new Uint8Array(source)], { type: 'image/jpeg' }),
+                true
+            );
+            rebuilt++;
+        }
+    }
+    const ext = extname(asset.url);
+    for (const width of new Set<number>(asset.sizes ?? [])) {
+        if (!Number.isSafeInteger(width) || width <= 0 || !ext)
+            throw Error('Invalid image variant');
+        const name = asset.url.slice(0, -ext.length) + '_' + width + '.webp';
+        if (await readableImage(pathFor(name))) {
+            await copy(assetKey(name), Bun.file(pathFor(name)));
+            continue;
+        }
+        const meta = await sharp(source).metadata();
+        // WebP uploads use the original for the full width.
+        if (source === file && ext.toLowerCase() === '.webp' && meta.width === width) continue;
+        if (
+            asset.mediaIndex ||
+            asset.deletedAt ||
+            asset.deepZoom ||
+            !meta.width ||
+            width > meta.width ||
+            width > 16383
+        )
+            throw Error('Missing protected or invalid variant ' + name);
+        // Match generateVariants. Rebuild only a missing, unpinned derivative.
+        const image = sharp(source).rotate();
+        const full = width === meta.width;
+        if (!full) image.resize(width, undefined, { fit: 'inside', withoutEnlargement: true });
+        const bytes = await image.webp({ quality: full ? 85 : 80 }).toBuffer();
+        await copy(assetKey(name), new Blob([new Uint8Array(bytes)], { type: 'image/webp' }), true);
+        rebuilt++;
+    }
+
+    return rebuilt;
+}
+
 async function readableImage(path: string) {
     if (!(await regular(path, true))) return false;
     try {
@@ -65,12 +147,7 @@ export async function importLegacyAssets(
         report[state]++;
         if (state !== 'existing') report.bytes += source.size;
     };
-    function pathFor(name: string) {
-        if (typeof name !== 'string' || name.startsWith('.'))
-            throw Error('Invalid stored media name');
-        assetKey(name);
-        return join(directory, name);
-    }
+    const pathFor = (name: string) => mediaPath(directory, name);
     async function original(name: string, inspect: (path: string) => Promise<void> = checkImage) {
         const path = pathFor(name);
         if (!(await regular(path))) throw Error('Missing local file ' + name);
@@ -120,60 +197,7 @@ export async function importLegacyAssets(
                 }
                 await copy(assetKey(asset.url), Bun.file(file));
             } else await original(asset.url, (path) => checkSource(path, asset));
-            let source: string | Buffer = file;
-            if (asset.previewUrl) {
-                const preview = pathFor(asset.previewUrl);
-                const rebuildable =
-                    video &&
-                    !asset.mediaIndex &&
-                    !asset.deletedAt &&
-                    asset.previewUrl === asset.url.slice(0, -4) + '.jpg';
-                if (!rebuildable) source = await original(asset.previewUrl);
-                else if (await readableImage(preview)) {
-                    source = preview;
-                    await copy(assetKey(asset.previewUrl), Bun.file(preview));
-                } else {
-                    source = await posterFrame(file);
-                    await copy(
-                        assetKey(asset.previewUrl),
-                        new Blob([new Uint8Array(source)], { type: 'image/jpeg' })
-                    );
-                    report.rebuilt++;
-                }
-            }
-            const ext = extname(asset.url);
-            for (const width of new Set<number>(asset.sizes ?? [])) {
-                if (!Number.isSafeInteger(width) || width <= 0 || !ext)
-                    throw Error('Invalid image variant');
-                const name = asset.url.slice(0, -ext.length) + '_' + width + '.webp';
-                if (await readableImage(pathFor(name))) {
-                    await copy(assetKey(name), Bun.file(pathFor(name)));
-                    continue;
-                }
-                const meta = await sharp(source).metadata();
-                // WebP uploads use the original for the full width.
-                if (source === file && ext.toLowerCase() === '.webp' && meta.width === width)
-                    continue;
-                if (
-                    asset.mediaIndex ||
-                    asset.deepZoom ||
-                    !meta.width ||
-                    width > meta.width ||
-                    width > 16383
-                )
-                    throw Error('Missing protected or invalid variant ' + name);
-                // Match generateVariants. Rebuild only a missing, unpinned derivative.
-                const image = sharp(source).rotate();
-                const full = width === meta.width;
-                if (!full)
-                    image.resize(width, undefined, { fit: 'inside', withoutEnlargement: true });
-                const bytes = await image.webp({ quality: full ? 85 : 80 }).toBuffer();
-                await copy(
-                    assetKey(name),
-                    new Blob([new Uint8Array(bytes)], { type: 'image/webp' })
-                );
-                report.rebuilt++;
-            }
+            report.rebuilt += await derivatives(asset, directory, copy);
             if (asset.deepZoom?.status === 'ready') {
                 const plan = pyramidPlan(
                     String(asset._id),
