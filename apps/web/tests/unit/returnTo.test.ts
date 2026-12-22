@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { returnTo } from '../../src/lib/returnTo';
+import { returnTo, signInLanding } from '../../src/lib/returnTo';
 
 test('sign-in returns to the page the person came from (PLT-06)', () => {
     expect(returnTo('/admin/walls')).toBe('/admin/walls');
@@ -41,4 +41,19 @@ test('only same-origin relative paths are followed', () => {
         '/quarry/%2F/evil'
     ])
         expect(returnTo(value)).toBe('/quarry');
+});
+
+test('sign-in lands administrators and operators on Operations, everyone else on projects', () => {
+    expect(signInLanding({ role: 'admin' })).toBe('/admin');
+    expect(signInLanding({ role: 'operator' })).toBe('/admin');
+    expect(signInLanding({ role: 'user' })).toBe('/quarry');
+    // An account with no stored role is a User; an unknown one holds no role at all.
+    expect(signInLanding({ role: null })).toBe('/quarry');
+    expect(signInLanding({ role: 'superuser' })).toBe('/quarry');
+    expect(signInLanding(null)).toBe('/quarry');
+});
+test('a page to return to wins over the landing; an unsafe one falls back to it', () => {
+    expect(returnTo('/quarry/signage', '/admin')).toBe('/quarry/signage');
+    expect(returnTo('//evil.example/path', '/admin')).toBe('/admin');
+    expect(returnTo(undefined, '/admin')).toBe('/admin');
 });

@@ -1,7 +1,7 @@
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router';
 
-import { returnTo } from '~/lib/returnTo';
+import { returnTo, signInLanding } from '~/lib/returnTo';
 
 export const Route = createFileRoute('/_guest')({
     beforeLoad: async ({ context, location }) => {
@@ -19,7 +19,12 @@ export const Route = createFileRoute('/_guest')({
             revalidateIfStale: true
         });
         if (user) {
-            throw redirect({ href: REDIRECT_URL });
+            throw redirect({
+                href: returnTo(
+                    (location.search as { redirect?: unknown }).redirect,
+                    signInLanding(user)
+                )
+            });
         }
 
         return {

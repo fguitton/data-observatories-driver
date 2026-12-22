@@ -1,12 +1,22 @@
+import { opsGroupsFor } from '../components/operations/nav';
+
 const HERE = 'http://vizzy.invalid';
+
+/**
+ * Where sign-in lands when there is no page to return to: Operations for those who may use it
+ * (administrators and operators), the project list for everyone else.
+ */
+export function signInLanding(user: { role?: string | null } | null | undefined) {
+    return opsGroupsFor(user).length ? ('/admin' as const) : ('/quarry' as const);
+}
 
 /**
  * Where sign-in returns a person (PLT-06): the page they came from, as a path on this site only.
  * Anything else (another origin, a protocol-relative or backslash address before or after
- * normalisation, the sign-in and first-run pages themselves) falls back to the project list.
+ * normalisation, the sign-in and first-run pages themselves) falls back to `fallback`: the
+ * project list unless the caller knows the person's own landing.
  */
-export function returnTo(value: unknown): string {
-    const fallback = '/quarry';
+export function returnTo(value: unknown, fallback: string = '/quarry'): string {
     if (typeof value !== 'string' || !value.startsWith('/') || value.includes('\\'))
         return fallback;
     let url: URL;
