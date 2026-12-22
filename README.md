@@ -310,7 +310,7 @@ Review [workspace permissions and Portal grants](./docs/WORKSPACE_STAGING.md#rou
 - Any endpoint using `canViewProject` should be reviewed when used by gallery/public preview flows, to confirm whether strict membership is intended or a scoped public/published exception is required.
 - Re-audit these endpoints when changing auth rules:
 
-1. `apps/web/src/server/projects.fns.ts`: `$getProject`, `$getCommit`, `$listAssets`, `$listAssetsByUrlsForPicker`, `$getProjectCommits`, `$getAudits`, `$getAuditsPage`.
+1. `apps/web/src/server/projects.fns.ts`: `$getProject`, `$getCommit`, `$listAssets`, `$listAssetsByUrlsForPicker`, `$layerImageText`, `$getProjectCommits`, `$getAudits`, `$getAuditsPage`.
 2. `apps/web/src/server/bus/bus.peers.ts`: websocket editor session checks in `registerEditorPeer` and `recomputePeerAuthContexts`.
 3. `apps/web/src/routes/api/assets/$uri.ts`: public/published fallback logic must stay aligned with gallery preview requirements and not regress to strict membership-only checks.
 

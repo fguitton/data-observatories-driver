@@ -105,7 +105,13 @@ export interface EditorState {
     toggleLayerVisibility: (numericId: number) => void;
     toggleLayerLock: (numericId: number) => void;
     deselectAllLayers: () => void;
-    toggleLayerSelection: (id: string, isShiftClick: boolean, isCtrlClick: boolean) => void;
+    /** `rangeOrder`: the row order a shift range runs over, when the list shows only some rows. */
+    toggleLayerSelection: (
+        id: string,
+        isShiftClick: boolean,
+        isCtrlClick: boolean,
+        rangeOrder?: readonly string[]
+    ) => void;
     setHoveredLayerId: (id: string | null) => void;
     copySelectedLayers: () => number;
     copyLayer: (numericId: number) => boolean;

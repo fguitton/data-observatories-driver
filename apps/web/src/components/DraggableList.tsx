@@ -21,6 +21,11 @@ import { CSS } from '@dnd-kit/utilities';
 import { cn } from '@repo/ui/lib/utils';
 import React, { useState } from 'react';
 
+import type { ListMove } from '~/lib/layerSearch';
+
+/** Selects the rows of a DraggableList, for moving focus between them. */
+export const LIST_ROW = '[data-list-row]';
+
 interface DraggableItem {
     id: string;
 }
@@ -28,10 +33,13 @@ interface DraggableItem {
 interface DraggableListProps<T extends DraggableItem> {
     items: T[];
     selectedIds: string[];
-    onReorder: (items: T[]) => void;
+    /** The rows in their new order, and the drop that made it: rows moved beside another row. */
+    onReorder: (items: T[], move: ListMove) => void;
     onSelect: (id: string, shiftKey: boolean, ctrlKey: boolean) => void;
     onItemDoubleClick?: (item: T) => void;
     onItemHover?: (item: T | null) => void;
+    /** Keys a row does not handle itself (it takes Enter and Space to select). */
+    onItemKeyDown?: (item: T, event: React.KeyboardEvent<HTMLDivElement>) => void;
     isItemDisabled?: (item: T) => boolean;
     /** The row's accessible name, when its visible content does not say it all. */
     itemLabel?: (item: T) => string;
@@ -46,6 +54,7 @@ function SortableItem<T extends DraggableItem>({
     onSelect,
     onItemDoubleClick,
     onItemHover,
+    onItemKeyDown,
     isItemDisabled,
     itemLabel,
     itemRenderer
@@ -55,6 +64,7 @@ function SortableItem<T extends DraggableItem>({
     onSelect: (id: string, shiftKey: boolean, ctrlKey: boolean) => void;
     onItemDoubleClick?: (item: T) => void;
     onItemHover?: (item: T | null) => void;
+    onItemKeyDown?: (item: T, event: React.KeyboardEvent<HTMLDivElement>) => void;
     isItemDisabled?: (item: T) => boolean;
     itemLabel?: (item: T) => string;
     itemRenderer: (item: T, props: { isSelected: boolean }) => React.ReactNode;
@@ -91,7 +101,7 @@ function SortableItem<T extends DraggableItem>({
         if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             onSelect(item.id, e.shiftKey, e.ctrlKey || e.metaKey);
-        }
+        } else onItemKeyDown?.(item, e);
     };
 
     return (
@@ -109,6 +119,7 @@ function SortableItem<T extends DraggableItem>({
             onMouseLeave={() => onItemHover?.(null)}
             // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
             role="button"
+            data-list-row=""
             tabIndex={0}
             aria-label={itemLabel?.(item)}
             className={cn(
@@ -128,6 +139,7 @@ export function DraggableList<T extends DraggableItem>({
     onSelect,
     onItemDoubleClick,
     onItemHover,
+    onItemKeyDown,
     isItemDisabled,
     itemLabel,
     itemRenderer,
@@ -191,7 +203,11 @@ export function DraggableList<T extends DraggableItem>({
         const part1 = newItems.slice(0, slicePoint);
         const part2 = newItems.slice(slicePoint);
 
-        onReorder([...part1, ...selectedAndSorted, ...part2]);
+        onReorder([...part1, ...selectedAndSorted, ...part2], {
+            ids: selectedAndSorted.map((item) => item.id),
+            overId,
+            placement: draggingDown ? 'after' : 'before'
+        });
     };
 
     const isMultiDrag =
@@ -216,6 +232,7 @@ export function DraggableList<T extends DraggableItem>({
                         onSelect={onSelect}
                         onItemDoubleClick={onItemDoubleClick}
                         onItemHover={onItemHover}
+                        onItemKeyDown={onItemKeyDown}
                         isItemDisabled={isItemDisabled}
                         itemLabel={itemLabel}
                         itemRenderer={itemRenderer}

@@ -82,6 +82,10 @@ const ROW_MENU: (ActionId | null)[] = [
 interface LayerItemProps {
     layer: LayerWithEditorState;
     isSelected: boolean;
+    /** While the list is searched: the matched words, when they are not in the name. */
+    detail?: string;
+    /** While the list is searched: where the layer sits in the whole stack, front first. */
+    position?: { at: number; of: number };
 }
 
 /**
@@ -89,7 +93,7 @@ interface LayerItemProps {
  * show on hover, focus, touch and the selected row, and stay shown while on; the row menu (⋯, or
  * right-click) adds Copy, Duplicate, Rename and Delete from the editor's actions.
  */
-export function LayerItem({ layer, isSelected }: LayerItemProps) {
+export function LayerItem({ layer, isSelected, detail, position }: LayerItemProps) {
     const s = useEditorStore.getState;
     const isHidden = !layer.config.visible;
     const isLocked = Boolean(layer.config.locked);
@@ -118,7 +122,22 @@ export function LayerItem({ layer, isSelected }: LayerItemProps) {
         >
             <DotsSixVerticalIcon aria-hidden className="reveal size-4 shrink-0 text-text-3" />
             <LayerIcon layer={layer} />
-            <span className="min-w-0 flex-1 truncate">{name}</span>
+            {detail ? (
+                <span className="flex min-w-0 flex-1 flex-col py-0.5">
+                    <span className="truncate">{name}</span>
+                    <span className="truncate text-xs text-text-2">{detail}</span>
+                </span>
+            ) : (
+                <span className="min-w-0 flex-1 truncate">{name}</span>
+            )}
+            {position && (
+                <span
+                    className="shrink-0 text-xs text-text-3 tabular-nums"
+                    title={`Layer ${position.at} of ${position.of}, counting from the front`}
+                >
+                    {position.at}
+                </span>
+            )}
             <Button
                 variant="ghost"
                 size="icon-sm"
