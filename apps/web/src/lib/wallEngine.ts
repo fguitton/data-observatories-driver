@@ -91,6 +91,7 @@ export class WallEngine {
                 this.active.delete(id);
         }
     }
+    waitingForEnrolment = false;
     private layoutCallbacks = new Set<LayoutUpdateCallback>();
     public viewport: Viewport;
     public wallId: string;
@@ -401,7 +402,12 @@ export class WallEngine {
                 this.boundSource = data.boundSource;
             }
 
+            // Only a real server hydrate confirms registration. A local blank frame
+            // during a disconnect must leave the pending screen's code visible.
+            if (data.type === 'device_enrollment') this.waitingForEnrolment = true;
+            if (data.type === 'hydrate') this.waitingForEnrolment = false;
             if (
+                data.type === 'auth_denied' ||
                 data.type === 'hydrate' ||
                 data.type === 'upsert_layer' ||
                 data.type === 'delete_layer' ||

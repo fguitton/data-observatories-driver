@@ -338,7 +338,7 @@ export const $adminDevicesEnrollBySignature = createServerFn({ method: 'POST' })
         z.object({
             id: z.string(),
             signature: z.string(),
-            kind: z.enum(['wall', 'gallery', 'controller']),
+            kind: z.enum(['wall', 'gallery', 'controller']).optional(),
             wallId: z.string()
         })
     )

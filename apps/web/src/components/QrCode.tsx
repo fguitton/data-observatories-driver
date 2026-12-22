@@ -49,8 +49,12 @@ export function QrCode({
     value,
     alt,
     className,
+    onDrawError,
     ...props
-}: { value: string | null; alt: string } & Omit<ComponentProps<'img'>, 'src' | 'alt'>) {
+}: { value: string | null; alt: string; onDrawError?: () => void } & Omit<
+    ComponentProps<'img'>,
+    'src' | 'alt'
+>) {
     const ref = useRef<HTMLImageElement>(null);
     const colour = useSyncExternalStore(
         subscribeTheme,
@@ -73,11 +77,13 @@ export function QrCode({
             .then((url) => {
                 if (!cancelled) setDrawn({ key, url });
             })
-            .catch(() => {});
+            .catch(() => {
+                if (!cancelled) onDrawError?.();
+            });
         return () => {
             cancelled = true;
         };
-    }, [key, value, colour]);
+    }, [key, value, colour, onDrawError]);
 
     const src = drawn?.key === key ? drawn.url : null;
     return (

@@ -1,4 +1,8 @@
+import { ObjectId } from 'mongodb';
+import QRCode from 'qrcode';
+
 import {
+    actorStorageState,
     installDeviceIdentity,
     readHarnessManifest,
     waitForWallBusReady
@@ -77,6 +81,115 @@ test('a pending wall remains in the enrollment posture', async ({ context, page 
     await expect(code).toHaveAttribute('src', /^data:image\/png;base64,/);
     await expect(code).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(page.getByText('Visual harness', { exact: false })).toBeHidden();
+});
+
+// Replace only the camera. The browser still draws the signed QR, decodes it
+// using the shipped scanner and submits it through the operator's real session.
+async function openScanner(operator: Page, wall: string) {
+    await operator.context().grantPermissions(['camera']);
+    await operator.addInitScript(() => {
+        navigator.mediaDevices.getUserMedia = async () => {
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = 640;
+            const ctx = canvas.getContext('2d')!;
+            setInterval(() => {
+                ctx.fillStyle = '#111';
+                ctx.fillRect(0, 0, 640, 640);
+                const code = document.querySelector<HTMLImageElement>('#test-camera');
+                if (code?.naturalWidth) ctx.drawImage(code, 70, 70, 500, 500);
+            }, 100);
+            return canvas.captureStream(10);
+        };
+    });
+    await operator.goto('/admin/walls/' + wall);
+    await operator.getByRole('button', { name: 'Enrol devices' }).first().click();
+    const dialog = operator.getByRole('dialog');
+    await expect(dialog.locator('video')).toBeVisible();
+    return dialog;
+}
+
+async function showCode(operator: Page, src: string) {
+    await operator.evaluate((value) => {
+        const img = document.querySelector<HTMLImageElement>('#test-camera') ?? new Image();
+        img.id = 'test-camera';
+        img.hidden = true;
+        img.src = value;
+        document.body.append(img);
+    }, src);
+}
+
+test('a scanner opened before a new screen can retry and the screen rejoins after a missed reboot', async ({
+    browser,
+    page,
+    harnessDatabase,
+    browserName
+}) => {
+    test.skip(browserName !== 'chromium', 'Synthetic camera stream and permission grant');
+    const wall = readHarnessManifest().fixtures.galleryWallId;
+    const operator = await browser.newPage({ storageState: actorStorageState('user_operator') });
+    let deviceId: string | undefined;
+    try {
+        const dialog = await openScanner(operator, wall);
+        // Lose just the approval notification. The next connection must clear
+        // the QR even when there is no presentation playing on this display.
+        await page.routeWebSocket('**/bus', (socket) => {
+            const server = socket.connectToServer();
+            server.onMessage((data) => {
+                if (typeof data === 'string' && data.startsWith('{')) {
+                    const message = JSON.parse(data);
+                    if (message.type === 'device_enrollment') deviceId = message.id;
+                    if (message.type === 'reboot') {
+                        void socket.close();
+                        return;
+                    }
+                }
+                socket.send(data);
+            });
+        });
+        await page.goto('/wall?w=' + wall + '&c=0&r=0');
+        const code = page.getByAltText('Enrolment code');
+        await expect(code).toBeVisible();
+        expect(deviceId).toBeTruthy();
+        const image = await code.screenshot();
+        // A well-formed but invalid signature must reach the gateway and give
+        // the operator a specific reason, without assigning the pending device.
+        await showCode(
+            operator,
+            await QRCode.toDataURL(JSON.stringify({ did: deviceId, sig: 'A'.repeat(86) }), {
+                width: 500,
+                color: { dark: '#ffffff', light: '#111111' }
+            })
+        );
+        await expect(dialog.getByRole('status')).toContainText('signature does not match');
+        await expect(code).toBeVisible();
+        let attempts = 0;
+        await operator.route('**/_serverFn/**', (route) => {
+            if (route.request().method() === 'POST' && ++attempts === 1)
+                return route.abort('connectionfailed');
+            return route.continue();
+        });
+        await showCode(operator, 'data:image/png;base64,' + image.toString('base64'));
+        await expect(dialog.getByRole('status')).toContainText('could not confirm');
+        await expect(code).toBeVisible();
+        const media = page.waitForResponse('**/api/wall/media-cookie');
+        await dialog.getByRole('button', { name: /^Retry / }).click();
+        await expect(dialog.getByRole('status')).toContainText('Enrolled.');
+        expect((await media).status()).toBe(204);
+        await expect(code).toBeHidden();
+        expect(attempts).toBe(2);
+        await page.reload();
+        await waitForWallBusReady(page);
+        await expect(code).toBeHidden();
+        await page.goto('/wall?w=' + readHarnessManifest().fixtures.wallId + '&c=0&r=0');
+        await expect(page.getByText(/enrolled on another display/)).toBeVisible();
+    } finally {
+        await operator.close();
+        await page.close();
+        if (deviceId) {
+            // oxlint-disable-next-line repo/no-direct-db-collection -- Remove only this test browser's identity.
+            await harnessDatabase.collection('devices').deleteOne({ _id: new ObjectId(deviceId) });
+        }
+    }
 });
 
 test('a revoked wall device is rejected before runtime registration', async ({ context, page }) => {

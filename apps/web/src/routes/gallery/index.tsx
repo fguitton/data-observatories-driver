@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { useDeviceRecovery } from '~/components/DeviceRecovery';
+import { EnrolmentCode } from '~/components/EnrolmentCode';
 import { AboutScreenDialog } from '~/components/gallery/AboutScreenDialog';
 import { GalleryFooterLine } from '~/components/gallery/GalleryFooterLine';
 import {
@@ -24,8 +25,6 @@ import { TakeoverRequest } from '~/components/gallery/TakeoverRequest';
 import { useDarkRoom } from '~/components/gallery/useDarkRoom';
 import { GalleryProjectCard } from '~/components/GalleryProjectCard';
 import { LiveGalleryController } from '~/components/LiveGalleryController';
-import { QrCode } from '~/components/QrCode';
-import { getOrCreateDeviceIdentity } from '~/lib/deviceIdentity';
 import { GalleryEngine } from '~/lib/galleryEngine';
 import { initGalleryStore, useGalleryStore } from '~/lib/galleryStore';
 import { roomScreens } from '~/lib/roomScreens';
@@ -88,7 +87,6 @@ function HomePage() {
     const { user } = useAuth();
     const [activeTag, setActiveTag] = useState<string | null>(null);
     const [activeBucket, setActiveBucket] = useState<TagBucketKey | null>(null);
-    const [enrollmentPayload, setEnrollmentPayload] = useState<string | null>(null);
     const [session, setSession] = useState<{ wall: string; launch?: string }>();
 
     const [liveSessionRevision, setLiveSessionRevision] = useState(0);
@@ -470,31 +468,6 @@ function HomePage() {
     }, [galleryEngine, queryClient, wallId, viewerEmail]);
 
     useEffect(() => {
-        const deviceId = deviceEnrollmentId?.trim();
-        if (!enrollmentModeEnabled || !deviceId) return;
-        let cancelled = false;
-        Promise.resolve()
-            .then(async () => {
-                const identity = await getOrCreateDeviceIdentity('gallery');
-                const signature = await identity.signPayload(deviceId);
-                const payload = JSON.stringify({
-                    did: deviceId,
-                    sig: signature
-                });
-                return payload;
-            })
-            .then((payload) => {
-                if (!cancelled) setEnrollmentPayload(payload);
-            })
-            .catch(() => {
-                if (!cancelled) setEnrollmentPayload(null);
-            });
-        return () => {
-            cancelled = true;
-        };
-    }, [deviceEnrollmentId, enrollmentModeEnabled]);
-
-    useEffect(() => {
         if (!pendingOverride) return;
         // The 20 s window is strict (decision 38): the card goes when it lapses.
         const id = window.setTimeout(
@@ -703,9 +676,10 @@ function HomePage() {
     if (galleryEnrollmentGateActive) {
         return (
             <div className="flex h-full flex-col items-center justify-center gap-8 bg-bg px-6 text-center">
-                <QrCode
-                    value={enrollmentPayload}
-                    alt="Enrolment code"
+                <EnrolmentCode
+                    key={deviceEnrollmentId}
+                    kind="gallery"
+                    deviceId={deviceEnrollmentId}
                     width={240}
                     height={240}
                     className="size-60"
@@ -714,9 +688,7 @@ function HomePage() {
                     <p className="text-display font-medium text-text">
                         Gallery not set up. A facility operator can scan this code to set it up.
                     </p>
-                    <p className="font-mono text-ui text-text-3">
-                        {deviceEnrollmentId?.slice(0, 8)}
-                    </p>
+                    <p className="font-mono text-ui text-text-3">{deviceEnrollmentId?.slice(-6)}</p>
                 </div>
                 <Logo className="absolute bottom-10 h-8 opacity-70" />
             </div>

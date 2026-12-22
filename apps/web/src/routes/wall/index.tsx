@@ -7,12 +7,11 @@ import { createFileRoute } from '@tanstack/react-router';
 import { useEffect, useState, useMemo, useRef } from 'react';
 
 import { useDeviceRecovery } from '~/components/DeviceRecovery';
-import { QrCode } from '~/components/QrCode';
+import { EnrolmentCode } from '~/components/EnrolmentCode';
 import { WallNotice } from '~/components/wall/WallNotice';
 import { WallSurface } from '~/components/wall/WallSurface';
 import { WorkspaceFrame } from '~/components/WorkspaceFrame';
 import { useWallFonts } from '~/hooks/useWallFonts';
-import { getOrCreateDeviceIdentity } from '~/lib/deviceIdentity';
 import { signedFetch } from '~/lib/signedFetch';
 import { navigateSlide, type Placement } from '~/lib/slideNavigation';
 import type { BuiltInBackground, LayerWithWallComponentState } from '~/lib/types';
@@ -88,6 +87,7 @@ function WallApp() {
     const [frameabilityByUrl, setFrameabilityByUrl] = useState<
         Record<string, { ok: boolean; reason?: string; fallback?: string }>
     >({});
+    const [denial, setDenial] = useState<string | null>(null);
     const [deviceEnrollmentId, setDeviceEnrollmentId] = useState<string | null>(null);
     /** Identify (OPS-19): this screen's number and position, shown over the scene until `until`. */
     const [identify, setIdentify] = useState<{
@@ -96,7 +96,6 @@ function WallApp() {
         row: number;
         until: number;
     } | null>(null);
-    const [enrollmentPayload, setEnrollmentPayload] = useState<string | null>(null);
     const isClient = typeof window !== 'undefined';
     const searchParams = useMemo(() => {
         if (!isClient) return null;
@@ -293,7 +292,7 @@ function WallApp() {
         let cancelled = false;
 
         const refreshMediaCookie = () => {
-            if (cancelled) return;
+            if (cancelled || engine.waitingForEnrolment) return;
             if (refreshTimer !== null) {
                 window.clearTimeout(refreshTimer);
                 refreshTimer = null;
@@ -336,6 +335,10 @@ function WallApp() {
     useEffect(() => {
         const unsubscribe = engine?.subscribeToLayoutUpdates((data) => {
             if (data.type === 'hydrate') {
+                if (!engine.waitingForEnrolment) {
+                    setDeviceEnrollmentId(null);
+                    setDenial(null);
+                }
                 stageHydrateRef.current?.({
                     layers: data.layers,
                     programPreview: data.programPreview,
@@ -362,7 +365,16 @@ function WallApp() {
             } else if (data.type === 'delete_layer') {
                 engine?.removeLayer(data.numericId);
                 setLayers((prev) => prev.filter((l) => l.numericId !== data.numericId));
+            } else if (data.type === 'auth_denied') {
+                setDenial(
+                    data.reason === 'wall_assignment_mismatch'
+                        ? 'This screen is enrolled on another display. Check the display address in Operations.'
+                        : data.reason === 'device_revoked'
+                          ? 'This screen was revoked. Contact a facility operator.'
+                          : 'Vizzy could not verify this screen. Reload it and check its enrolment in Operations.'
+                );
             } else if (data.type === 'device_enrollment') {
+                setDenial(null);
                 setDeviceEnrollmentId(data.id);
             } else if (data.type === 'identify') {
                 const { screen, col, row, until } = data;
@@ -378,32 +390,6 @@ function WallApp() {
             unsubscribe?.();
         };
     }, [engine]);
-    useEffect(() => {
-        const deviceId = deviceEnrollmentId?.trim();
-        if (!deviceId) return;
-        let cancelled = false;
-        Promise.resolve()
-            .then(async () => {
-                const identity = await getOrCreateDeviceIdentity('wall');
-                const signature = await identity.signPayload(deviceId);
-                const payload = JSON.stringify({
-                    // schema: 'gem://',
-                    // kind: 'wall',
-                    did: deviceId,
-                    sig: signature
-                });
-                return payload;
-            })
-            .then((payload) => {
-                if (!cancelled) setEnrollmentPayload(payload);
-            })
-            .catch(() => {
-                if (!cancelled) setEnrollmentPayload(null);
-            });
-        return () => {
-            cancelled = true;
-        };
-    }, [deviceEnrollmentId]);
 
     useEffect(() => {
         return () => {
@@ -476,13 +462,23 @@ function WallApp() {
 
     const recovery = useDeviceRecovery('wall');
     if (recovery) return recovery;
+    if (denial)
+        return (
+            <WallNotice
+                icon={<GridFourIcon weight="thin" />}
+                message="Screen cannot join this display"
+                detail={denial}
+            />
+        );
     if (deviceEnrollmentId) {
         return (
             <WallNotice
                 icon={
-                    <QrCode
-                        value={enrollmentPayload}
-                        alt="Enrolment code"
+                    <EnrolmentCode
+                        key={deviceEnrollmentId}
+                        kind="wall"
+                        deviceId={deviceEnrollmentId}
+                        wall={wallId}
                         width={240}
                         height={240}
                         className="size-[37vmin]"
@@ -490,9 +486,7 @@ function WallApp() {
                 }
                 message="Screen not set up. A facility operator can scan this code to set it up."
                 detail={
-                    <span className="font-mono text-[2.4vmin]">
-                        {deviceEnrollmentId.slice(0, 8)}
-                    </span>
+                    <span className="font-mono text-[2.4vmin]">{deviceEnrollmentId.slice(-6)}</span>
                 }
             />
         );

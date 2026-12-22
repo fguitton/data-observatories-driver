@@ -8,6 +8,7 @@ import {
     TimerIcon
 } from '@phosphor-icons/react';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
+import { hasPermission } from '@repo/db/permissions';
 import { Button } from '@repo/ui/components/button';
 import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
 import { DateDisplay } from '@repo/ui/components/date-display';
@@ -58,10 +59,12 @@ import {
 
 export const Route = createFileRoute('/admin/walls/$wallId/')({
     loader: async ({ context, params }) => {
-        const wall = await context.queryClient.ensureQueryData(
-            adminWallQueryOptions(params.wallId)
-        );
-        void context.queryClient.prefetchQuery(adminDevicesForWallQueryOptions(params.wallId));
+        // Settle both initial queries before streaming the page. Otherwise the server
+        // can send a skeleton while the browser already has the device list.
+        const [wall] = await Promise.all([
+            context.queryClient.ensureQueryData(adminWallQueryOptions(params.wallId)),
+            context.queryClient.prefetchQuery(adminDevicesForWallQueryOptions(params.wallId))
+        ]);
         return { wallName: wall?.name || wall?.wallId || 'Display' };
     },
     head: ({ loaderData }) => ({
@@ -85,6 +88,7 @@ function WallPage() {
     });
     const { data: user } = useSuspenseQuery(authQueryOptions());
     const { data: walls = [] } = useQuery(adminWallsQueryOptions());
+    const canEnrol = hasPermission(user, 'devices.manage');
     const [enrolling, setEnrolling] = useState(false);
     const [selected, setSelected] = useState<Position | null>(null);
     const [asking, setAsking] = useState<Position | 'all' | null>(null);
@@ -177,10 +181,12 @@ function WallPage() {
                             <EyeIcon />
                             {identify.active ? 'Stop identifying' : 'Identify screens'}
                         </Button>
-                        <Button variant="outline" onClick={() => setEnrolling(true)}>
-                            <QrCodeIcon />
-                            Enrol devices
-                        </Button>
+                        {canEnrol && (
+                            <Button variant="outline" onClick={() => setEnrolling(true)}>
+                                <QrCodeIcon />
+                                Enrol devices
+                            </Button>
+                        )}
                         <WallMenu
                             wall={{ ...wall, boundSource: wall.boundSource ?? null }}
                             open={false}
@@ -227,7 +233,7 @@ function WallPage() {
                                 wallId={wall.wallId}
                                 connected={wall.connectedScreens}
                                 waiting={wall.screens.waiting}
-                                enrol={() => setEnrolling(true)}
+                                enrol={canEnrol ? () => setEnrolling(true) : undefined}
                             />
                             {user?.role === 'admin' ? (
                                 <section aria-labelledby="h-recent">
@@ -272,12 +278,14 @@ function WallPage() {
                     )
                 }
             />
-            <EnrolDevicesDialog
-                wallId={wall.wallId}
-                wallName={name}
-                open={enrolling}
-                onOpenChange={setEnrolling}
-            />
+            {canEnrol && enrolling && (
+                <EnrolDevicesDialog
+                    key={wall.wallId}
+                    wallId={wall.wallId}
+                    wallName={name}
+                    onOpenChange={setEnrolling}
+                />
+            )}
         </>
     );
 }
@@ -656,7 +664,7 @@ function Devices({
     wallId: string;
     connected: { deviceId: string | null }[];
     waiting: number;
-    enrol: () => void;
+    enrol?: () => void;
 }) {
     const devices = useQuery(adminDevicesForWallQueryOptions(wallId));
     const online = new Set(connected.map((s) => s.deviceId).filter(Boolean));
@@ -667,13 +675,15 @@ function Devices({
                 id="h-devices"
                 title="Screens and controllers"
                 aside={
-                    <button
-                        type="button"
-                        className="text-accent-text hover:underline"
-                        onClick={enrol}
-                    >
-                        Enrol devices
-                    </button>
+                    enrol && (
+                        <button
+                            type="button"
+                            className="text-accent-text hover:underline"
+                            onClick={enrol}
+                        >
+                            Enrol devices
+                        </button>
+                    )
                 }
             />
             {waiting ? (
@@ -699,8 +709,12 @@ function Devices({
                 <EmptyState
                     icon={QrCodeIcon}
                     title="Nothing enrolled yet"
-                    body="Open Vizzy on each screen, then scan the code it shows."
-                    action={<Button onClick={enrol}>Enrol devices</Button>}
+                    body={
+                        enrol
+                            ? 'Open Vizzy on each screen, then scan the code it shows.'
+                            : 'Ask someone with Manage devices permission to scan the codes.'
+                    }
+                    action={enrol && <Button onClick={enrol}>Enrol devices</Button>}
                 />
             )}
         </section>

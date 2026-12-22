@@ -642,22 +642,27 @@ export async function adminDevicesList() {
 export async function adminDevicesEnrollBySignature(input: {
     id: string;
     signature: string;
-    kind: 'wall' | 'gallery' | 'controller';
+    kind?: 'wall' | 'gallery' | 'controller';
     wallId: string;
     assignedBy: string;
 }) {
     const wall = await findWallById(input.wallId);
-    if (!wall) throw new Error('This display no longer exists. Refresh the list.');
+    if (!wall)
+        return { ok: false, message: 'This display no longer exists. Refresh the list.' } as const;
     const resolvedWallId = String(wall.wallId ?? input.wallId).trim();
-    const enrolled = await adminEnrollDeviceBySignature({
+    const result = await adminEnrollDeviceBySignature({
         ...input,
         wallId: resolvedWallId
     });
-    process.__REBOOT_DEVICE__?.(
-        enrolled.id,
-        typeof enrolled.publicKey === 'string' ? enrolled.publicKey : undefined
-    );
-    return enrolled;
+    if (!result.ok) return result;
+    const enrolled = result.device;
+    try {
+        process.__REBOOT_DEVICE__?.(enrolled.id, enrolled.publicKey);
+    } catch {
+        // The assignment is committed. A disconnected device can rejoin on reload.
+        console.warn('[enrolment] Could not notify device', enrolled.id);
+    }
+    return { ok: true } as const;
 }
 
 export async function adminDeleteDevice(input: { id: string; deletedBy: string }) {

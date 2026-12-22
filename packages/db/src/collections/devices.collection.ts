@@ -106,7 +106,7 @@ export class DevicesCollection extends BaseCollection<DeviceDocument> {
         data: { assignedWallId: string; assignedBy: string; assignedAt: number }
     ): Promise<PublicDoc<DeviceDocument> | null> {
         const result = await this.raw.findOneAndUpdate(
-            { ...(await this.currentId(id)), status: { $ne: 'revoked' }, assignedWallId: null },
+            { ...(await this.currentId(id)), status: 'pending', assignedWallId: null },
             {
                 $set: {
                     ...data,

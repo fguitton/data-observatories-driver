@@ -36,16 +36,15 @@ import {
 } from '~/components/controller/ControllerSideBar';
 import { ControllerToolbar } from '~/components/ControllerToolbar';
 import { useDeviceRecovery } from '~/components/DeviceRecovery';
+import { EnrolmentCode } from '~/components/EnrolmentCode';
 import { useDarkRoom } from '~/components/gallery/useDarkRoom';
 import { KonvaLineSegments } from '~/components/KonvaLineSegments';
-import { QrCode } from '~/components/QrCode';
 import { ReadOnlyMediaLayer, ReadOnlyTextLayer } from '~/components/ReadOnlyLayers';
 import { ViewerSlatePreview } from '~/components/ViewerSlatePreview';
 import { WorkspaceFrame } from '~/components/WorkspaceFrame';
 import { ControllerEngine } from '~/lib/controllerEngine';
 import { controllerStageScale } from '~/lib/controllerStageScale';
 import { useControllerStore } from '~/lib/controllerStore';
-import { getOrCreateDeviceIdentity } from '~/lib/deviceIdentity';
 import { adjustEraserWidth } from '~/lib/eraser';
 import { MIN_LAYER_DIMENSION } from '~/lib/fitSizeToViewport';
 import { eraseLinePaths } from '~/lib/lineEraser';
@@ -270,7 +269,6 @@ function Controller() {
         return () => window.removeEventListener('message', receive);
     }, [embedded, wallId]);
     const [deviceEnrollmentId, setDeviceEnrollmentId] = useState<string | null>(null);
-    const [enrollmentPayload, setEnrollmentPayload] = useState<string | null>(null);
     const [renderState, setRenderState] = useState<RenderState>({ hydrationReady: false });
     const [hasBindingSignal, setHasBindingSignal] = useState(false);
     const [slides, setSlides] = useState<SlideEntry[]>([]);
@@ -330,38 +328,12 @@ function Controller() {
         if (!engine) return;
         return engine.onMessage((data) => {
             if (data.type === 'wall_screens') setScreenReport(data);
+            if (data.type === 'wall_binding_status') setDeviceEnrollmentId(null);
             if (data.type === 'device_enrollment') {
                 setDeviceEnrollmentId(data.id);
             }
         });
     }, [engine]);
-
-    useEffect(() => {
-        const deviceId = deviceEnrollmentId?.trim();
-        if (!deviceId) return;
-        let cancelled = false;
-        Promise.resolve()
-            .then(async () => {
-                const identity = await getOrCreateDeviceIdentity('controller');
-                const signature = await identity.signPayload(deviceId);
-                const payload = JSON.stringify({
-                    // schema: 'gem://',
-                    // kind: 'wall',
-                    did: deviceId,
-                    sig: signature
-                });
-                return payload;
-            })
-            .then((payload) => {
-                if (!cancelled) setEnrollmentPayload(payload);
-            })
-            .catch(() => {
-                if (!cancelled) setEnrollmentPayload(null);
-            });
-        return () => {
-            cancelled = true;
-        };
-    }, [deviceEnrollmentId]);
 
     useEffect(() => {
         if (!engine) return;
@@ -1065,9 +1037,10 @@ function Controller() {
     if (deviceEnrollmentId)
         return notice(
             <>
-                <QrCode
-                    value={enrollmentPayload}
-                    alt="Enrolment code"
+                <EnrolmentCode
+                    key={deviceEnrollmentId}
+                    kind="controller"
+                    deviceId={deviceEnrollmentId}
                     width={200}
                     height={200}
                     className="size-50"
@@ -1075,7 +1048,7 @@ function Controller() {
                 <p className="text-title font-medium">
                     Controller not set up. A facility operator can scan this code to set it up.
                 </p>
-                <p className="font-mono text-ui text-text-3">{deviceEnrollmentId.slice(0, 8)}</p>
+                <p className="font-mono text-ui text-text-3">{deviceEnrollmentId.slice(-6)}</p>
             </>
         );
 

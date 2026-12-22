@@ -106,7 +106,16 @@ Payload forms accepted:
     - receives `gallery_state` snapshot
     - participates in bind override approvals
 
-Pending/unapproved devices may receive `device_enrollment` and stay in pending state.
+### 6.3 Enrolling a new screen
+
+1. Open `/wall?w=<display-address>&c=<column>&r=<row>` on the screen. Use HTTPS on the network. Each physical screen needs its own browser profile. Reloading the same profile preserves its identity.
+2. In **Operations → Displays**, open the matching display and choose **Enrol devices**. The operator needs permission to manage devices. The scanner can be opened before the screen connects.
+3. Scan the code. The last six characters of the device ID match the ones on the screen. On a connection failure, choose **Retry** next to the failed scan. Leave the scanner open to enrol more devices.
+4. Look for the screen in the display’s connected list. A successful scan confirms assignment. If the screen remains on the code, reload it at its original address. An empty display can be connected with nothing playing.
+
+Pending devices receive `device_enrollment` after proving possession of their key. The QR contains the device ID and its signature. New wall codes also include a display address to catch operator mistakes. This hint grants no authority. The gateway reads the device type and key from the database, verifies the signature and assigns only a pending, unassigned device. Existing codes without the address remain supported.
+
+After assignment the gateway requests a reload. If the socket was disconnected, the next successful wall hydrate or controller binding clears the code. A wall opened at a different address is rejected. Check the address before replacing any browser identity.
 
 ## 7) Authorization and Rate Limits
 

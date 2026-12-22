@@ -24,27 +24,29 @@ export function useDeviceRecovery(kind: DeviceKind) {
             <h2 className="text-title">This screen’s identity can’t be read</h2>
             <p className="max-w-lg">{error || message}</p>
             <Button onClick={() => location.reload()}>Reload</Button>
-            <Button
-                variant="outline"
-                onClick={async () => {
-                    if (
-                        !window.confirm(
-                            'Replace this device identity? An operator will need to approve the new device and retire the old one.'
+            {window.isSecureContext && window.crypto?.subtle && (
+                <Button
+                    variant="outline"
+                    onClick={async () => {
+                        if (
+                            !window.confirm(
+                                'Replace this device identity? An operator will need to approve the new device and retire the old one.'
+                            )
                         )
-                    )
-                        return;
-                    try {
-                        await forgetBrokenIdentity(kind);
-                        location.reload();
-                    } catch {
-                        setError(
-                            'Could not replace this identity. Check storage, the original address and the installed Vizzy version.'
-                        );
-                    }
-                }}
-            >
-                Enrol again
-            </Button>
+                            return;
+                        try {
+                            await forgetBrokenIdentity(kind);
+                            location.reload();
+                        } catch {
+                            setError(
+                                'Could not replace this identity. Check storage, the original address and the installed Vizzy version.'
+                            );
+                        }
+                    }}
+                >
+                    Enrol again
+                </Button>
+            )}
         </div>
     );
 }

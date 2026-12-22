@@ -82,27 +82,49 @@ export async function ensureDeviceByPublicKey(input: {
 export async function adminEnrollDeviceBySignature(input: {
     id: string;
     signature: string;
-    kind: DeviceDocument['kind'];
+    kind?: DeviceDocument['kind'];
     wallId: string;
     assignedBy: string;
-}): Promise<PublicDoc<DeviceDocument>> {
+}) {
     const id = input.id.trim();
     const signature = input.signature.trim();
     const wallId = input.wallId.trim();
-    if (!id) throw new Error('Device ID is required');
-    if (!signature) throw new Error('Signature is required');
-    if (!wallId) throw new Error('Enter an address for the display.');
+    if (!/^[a-f\d]{24}$/i.test(id) || !signature || !wallId)
+        return { ok: false, message: 'Scan the enrolment code shown on the device.' } as const;
 
     const device = await dbCol.devices.findById(id);
-    if (!device) throw new Error('Unknown device');
-    if (device.kind !== input.kind) throw new Error('Device kind mismatch');
-    if (device.status === 'revoked') throw new Error('Device is revoked');
+    if (!device)
+        return {
+            ok: false,
+            message:
+                'Device not found. Check both devices use the same Vizzy installation and reload the screen.'
+        } as const;
+    if (input.kind && device.kind !== input.kind)
+        return {
+            ok: false,
+            message: 'Device type changed. Reload the screen and scan its new code.'
+        } as const;
+    if (device.status === 'revoked')
+        return {
+            ok: false,
+            message: 'This device was revoked. Contact an administrator.'
+        } as const;
     if (device.assignedWallId || device.status === 'active') {
-        throw new Error('Device is already enrolled');
+        return {
+            ok: false,
+            message: 'Already enrolled. Reload the device to reconnect it.'
+        } as const;
     }
 
-    const valid = await verifySignature(String(device.publicKey ?? ''), id, signature);
-    if (!valid) throw new Error('Invalid device signature');
+    const valid = await verifySignature(String(device.publicKey ?? ''), id, signature).catch(
+        () => false
+    );
+    if (!valid)
+        return {
+            ok: false,
+            message:
+                'The signature does not match this device. Reload the screen and scan its new code.'
+        } as const;
 
     const now = Date.now();
     const result = await dbCol.devices.enroll(device.id, {
@@ -110,16 +132,20 @@ export async function adminEnrollDeviceBySignature(input: {
         assignedBy: input.assignedBy,
         assignedAt: now
     });
-    if (!result) throw new Error('Failed to enroll device');
+    if (!result)
+        return {
+            ok: false,
+            message: 'Device status changed during enrolment. Refresh the device list.'
+        } as const;
     await logAuditSuccess({
         action: 'DEVICE_ENROLLED',
         actorId: input.assignedBy,
         resourceType: 'device',
         resourceId: id,
         projectId: null,
-        changes: { wallId, kind: input.kind, status: 'active' }
+        changes: { wallId, kind: device.kind, status: 'active' }
     });
-    return result;
+    return { ok: true, device: result } as const;
 }
 
 export async function adminListDevices(): Promise<PublicDoc<DeviceDocument>[]> {

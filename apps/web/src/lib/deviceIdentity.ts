@@ -183,7 +183,9 @@ export function getOrCreateDeviceIdentity(kind: DeviceKind): Promise<DeviceIdent
         identityCache.delete(cacheKey);
         failures.set(
             kind,
-            'Check browser storage and the Vizzy version, then reload. If this browser has several devices, use the original address.'
+            !window.isSecureContext || !window.crypto?.subtle
+                ? 'Open this device over HTTPS in a browser that supports secure device keys.'
+                : 'Check browser storage and the Vizzy version, then reload. If this browser has several devices, use the original address.'
         );
         for (const notify of listeners) notify();
         throw error;
