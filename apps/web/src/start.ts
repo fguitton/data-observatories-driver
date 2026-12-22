@@ -158,7 +158,19 @@ const csrfMiddleware = createCsrfMiddleware({
 });
 
 const authContextMiddleware = createMiddleware().server(async ({ next, request, context }) => {
+    // Development-only checkpoints behind the same HTTPS origin as the wall.
+    // Neither returns session data or changes access to any application route.
+    const probe =
+        process.env.NODE_ENV === 'development' &&
+        process.env.VIZZY_DEV_LAN &&
+        request.method === 'GET'
+            ? new URL(request.url).pathname
+            : '';
+    if (probe === '/__vizzy/runtime')
+        return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
     const { authContext } = await resolveRequestAuthContext(request);
+    if (probe === '/__vizzy/session')
+        return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
     touchUserLastSeenThrottled(authContext.user?.email);
     return next({
         context: {

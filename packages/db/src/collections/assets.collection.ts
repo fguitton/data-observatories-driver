@@ -345,6 +345,31 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
         };
     }
 
+    /** Wall launch needs only font descriptors, even in a large media library. */
+    async wallFonts(projectId: string) {
+        const owner = new OID(projectId);
+        const fonts = await this.raw
+            .find(
+                {
+                    hidden: { $ne: true },
+                    deletedAt: { $exists: false },
+                    $and: [
+                        { $or: [{ projectId: owner }, { public: true }] },
+                        { $or: [{ mimeType: 'font/woff2' }, { name: /\.woff2$/i }] }
+                    ]
+                },
+                {
+                    projection: { projectId: 1, name: 1, url: 1, mimeType: 1 },
+                    sort: { createdAt: -1 }
+                }
+            )
+            .toArray();
+        // Keep project fonts before public ones. A public font owned here appears once.
+        return fonts
+            .sort((a, b) => Number(owner.equals(b.projectId)) - Number(owner.equals(a.projectId)))
+            .map(({ name, url, mimeType }) => ({ name, url, mimeType: mimeType ?? null }));
+    }
+
     async findByProject(
         projectId: string | ObjectId,
         includeDeleted = false,

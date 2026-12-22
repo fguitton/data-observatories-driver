@@ -10,6 +10,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 import mkcert from 'vite-plugin-mkcert';
 
 import { development } from './plugins/development';
+import { lanHttp } from './plugins/lanHttp';
 import { nitroAssetRoutesPlugin } from './plugins/nitroAssetRoutes.ts';
 import { sdkArchive } from './plugins/sdkArchive';
 import { thirdPartyNoticesPlugin } from './plugins/thirdPartyNotices.ts';
@@ -67,8 +68,13 @@ export default defineConfig(({ mode }) => {
         resolve: {
             tsconfigPaths: true
         },
+        // The language worker is outside the normal entry scan. Discovering
+        // TypeScript later forces a full reload on every connected wall screen.
+        optimizeDeps: { include: ['typescript-editor'] },
         server: {
             host: '127.0.0.1',
+            // Managed development stores runtime data here, outside the source tree.
+            watch: { ignored: ['**/.data/**'] },
             port: 3670,
             // Hosts of VIZZY_DEV_ORIGINS, which bun run dev:local and dev:lan check and pass on.
             allowedHosts: [
@@ -95,6 +101,7 @@ export default defineConfig(({ mode }) => {
         },
         plugins: [
             networkNeedsHttps(),
+            lanHttp(),
             development(env),
             nitroAssetRoutesPlugin(),
             isHttps

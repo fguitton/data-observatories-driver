@@ -1,12 +1,24 @@
 import { createFileRoute } from '@tanstack/react-router';
 
-import { isFontAsset } from '~/lib/mediaUtils';
 import { logAuditDenied } from '~/server/audit';
 import { dbCol } from '~/server/collections';
-import { listAssets } from '~/server/projects';
 import type { AuthContext } from '~/server/requestAuthContext';
 
 const isDev = process.env.NODE_ENV === 'development';
+
+// Only share work while the query is running. Every request still proves its
+// identity and checks the current wall binding before reaching this point.
+const loading = new Map<string, Promise<string>>();
+function fontManifest(projectId: string) {
+    const pending = loading.get(projectId);
+    if (pending) return pending;
+    const query = (async () => {
+        if (!(await dbCol.projects.findById(projectId))) throw new Error('Project not found');
+        return JSON.stringify({ fonts: await dbCol.assets.wallFonts(projectId) });
+    })().finally(() => loading.delete(projectId));
+    loading.set(projectId, query);
+    return query;
+}
 
 async function denied(input: {
     request: Request;
@@ -74,12 +86,7 @@ export const Route = createFileRoute('/api/wall/fonts')({
                     });
                 }
 
-                const assets = await listAssets(projectId);
-                const fonts = assets
-                    .filter(isFontAsset)
-                    .map((a) => ({ name: a.name, url: a.url, mimeType: a.mimeType ?? null }));
-
-                return new Response(JSON.stringify({ fonts }), {
+                return new Response(await fontManifest(projectId), {
                     status: 200,
                     headers: {
                         'Content-Type': 'application/json',

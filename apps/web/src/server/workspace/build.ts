@@ -2,6 +2,7 @@ import { manifest, type Settings } from '~/lib/workspace';
 
 import compiler from '../../../../../packages/sdk/compiler.js?raw';
 import sdk from '../../../../../packages/sdk/index.js?raw';
+import { compilerCache, compilerInput } from './compilerCache';
 import { compileGuest } from './isolate';
 import type { LibraryIndex } from './library';
 import { parameters } from './parameters';
@@ -69,6 +70,7 @@ export async function compile(files: Map<string, string>, settings?: Settings) {
 }
 // Older immutable releases predate the optional asset index.
 type Compiled = Awaited<ReturnType<typeof compile>>;
+const compiledRevision = compilerCache<Compiled>();
 export type Bundle = Omit<Compiled, 'assets'> &
     Partial<Pick<Compiled, 'assets'>> & {
         commit?: string;
@@ -107,10 +109,12 @@ export async function buildRevision(
             'Review vizzy.json against Studio settings. Save any settings you need, then remove the file before building.'
         );
     const assetParts = await indexLargeAssets(repo, base.files);
-    const files = await repo.source(base.files.filter((f) => !assetParts[f.path]));
+    const entries = base.files.filter((f) => !assetParts[f.path]);
+    const files = await repo.source(entries);
     let bundle;
     try {
-        bundle = await compile(files, config.value);
+        const key = digest(compilerInput(repo.id, repo.branch, entries, config));
+        bundle = await compiledRevision(key, () => compile(files, config.value));
     } catch (e) {
         if (e instanceof WorkspaceError) throw e;
         throw new WorkspaceError(
