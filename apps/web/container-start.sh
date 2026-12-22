@@ -54,7 +54,7 @@ start_as_app_background() {
 normalize_runtime_env
 
 APP_PID=""
-FFMPEG_INSTALL_PID=""
+CHROMIUM_INSTALL_PID=""
 
 shutdown() {
   signal="$1"
@@ -63,8 +63,8 @@ shutdown() {
   if [ -n "$APP_PID" ] && kill -0 "$APP_PID" 2>/dev/null; then
     kill -TERM "$APP_PID" 2>/dev/null || true
   fi
-  if [ -n "$FFMPEG_INSTALL_PID" ] && kill -0 "$FFMPEG_INSTALL_PID" 2>/dev/null; then
-    kill -TERM "$FFMPEG_INSTALL_PID" 2>/dev/null || true
+  if [ -n "$CHROMIUM_INSTALL_PID" ] && kill -0 "$CHROMIUM_INSTALL_PID" 2>/dev/null; then
+    kill -TERM "$CHROMIUM_INSTALL_PID" 2>/dev/null || true
   fi
 }
 
@@ -74,106 +74,101 @@ trap 'shutdown QUIT' QUIT
 # tini -g also delivers the drain request directly to Bun. Keep the parent alive.
 trap ':' USR2
 
-# The browser is bundled outside writable runtime data.
+# FFmpeg and Chromium are not shipped in the image. They are downloaded at start and kept in the
+# data volume, so each download happens once per version.
 DEPS_ROOT="${APP_DATA_DIR:-/app/data}"
-PW_PATH="${PLAYWRIGHT_BROWSERS_PATH:-/opt/vizzy-playwright}"
 UPLOAD_PATH="${UPLOAD_DIR:-$DEPS_ROOT/uploads}"
 TMP_PATH="${TMP_DIR:-$DEPS_ROOT/tmp}"
 ASSET_PATH="${ASSET_DIR:-$DEPS_ROOT/assets}"
-# Only manage the writable cache. A packaged FFmpeg may live under /usr/bin.
-BIN_PATH="$DEPS_ROOT/bin"
-CACHE_PATH="$DEPS_ROOT/cache"
-FFMPEG_CACHE_PATH="$CACHE_PATH/ffmpeg"
+FFMPEG_BIN="${FFMPEG_PATH:-$DEPS_ROOT/bin/ffmpeg}"
+BIN_PATH="$(dirname "$FFMPEG_BIN")"
+PW_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$DEPS_ROOT/playwright}"
+
+# A static GPL build of FFmpeg and FFprobe, pinned by checksum. BtbN keeps month-end builds.
+FFMPEG_RELEASE=https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45
+case "$(uname -m)" in
+  x86_64)
+    FFMPEG_ARCHIVE=ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1.tar.xz
+    FFMPEG_SHA256=3bd3f0fbc19de29dc1ab395ca8539cd4f202d6a95be6a7ff7a8e2ddb966f92da ;;
+  aarch64)
+    FFMPEG_ARCHIVE=ffmpeg-n8.1.3-1018-g945159fc5b-linuxarm64-gpl-8.1.tar.xz
+    FFMPEG_SHA256=ecc3b94e08441bbb1d1ed4e1d27c6000d8f8e7069a74661db639b8228fce6fdd ;;
+  *)
+    FFMPEG_ARCHIVE=""
+    FFMPEG_SHA256="" ;;
+esac
+
+# Install FFmpeg and FFprobe once, and only after they encode a test video.
+install_ffmpeg() {
+  if [ -x "$FFMPEG_BIN" ] && [ -x "$BIN_PATH/ffprobe" ] &&
+    [ "$(cat "$BIN_PATH/ffmpeg.sha256" 2>/dev/null)" = "$FFMPEG_SHA256" ]; then
+    log "FFmpeg present"
+    return 0
+  fi
+  if [ -z "$FFMPEG_ARCHIVE" ]; then
+    log "No FFmpeg build for $(uname -m). Videos wait in the queue."
+    return 1
+  fi
+  mkdir -p "$BIN_PATH" "$TMP_PATH"
+  work="$(mktemp -d "$TMP_PATH/ffmpeg.XXXXXX")"
+  log "Downloading FFmpeg"
+  if ! curl -fsSL --connect-timeout 20 --max-time 90 -o "$work/archive.tar.xz" \
+    "$FFMPEG_RELEASE/$FFMPEG_ARCHIVE"; then
+    log "FFmpeg download failed. Videos wait in the queue until a restart installs it."
+  elif ! echo "$FFMPEG_SHA256  $work/archive.tar.xz" | sha256sum -c - >/dev/null 2>&1; then
+    log "FFmpeg download has the wrong checksum. Not installed."
+  elif ! tar -xJf "$work/archive.tar.xz" -C "$work" --strip-components=2 --wildcards \
+    '*/bin/ffmpeg' '*/bin/ffprobe' ||
+    ! "$work/ffmpeg" -v error -f lavfi -i color=size=32x32 -frames:v 1 -c:v libx264 \
+      -pix_fmt yuv420p "$work/check.mp4" ||
+    [ "$("$work/ffprobe" -v error -select_streams v:0 -show_entries stream=codec_name \
+      -of csv=p=0 "$work/check.mp4")" != h264 ]; then
+    log "Downloaded FFmpeg does not run. Not installed."
+  else
+    rm -f "$BIN_PATH/ffmpeg.sha256"
+    mv "$work/ffmpeg" "$FFMPEG_BIN"
+    mv "$work/ffprobe" "$BIN_PATH/ffprobe"
+    echo "$FFMPEG_SHA256" > "$BIN_PATH/ffmpeg.sha256"
+    rm -rf "$work"
+    log "FFmpeg installed"
+    return 0
+  fi
+  rm -rf "$work"
+  return 1
+}
+
+# Playwright downloads the Chromium build matching its version, and skips one already present.
+install_chromium() {
+  if bun /app/node_modules/playwright/cli.js install chromium >/dev/null; then
+    log "Chromium ready"
+  else
+    log "Chromium download failed. Stills and slide previews wait until a restart installs it."
+  fi
+}
+
+# The installers run as their own process, without the parent's signal handling.
+case "${1:-}" in
+  install-ffmpeg|install-chromium) trap - TERM INT QUIT USR2 ;;
+esac
+case "${1:-}" in
+  install-ffmpeg) install_ffmpeg; exit $? ;;
+  install-chromium) install_chromium; exit 0 ;;
+esac
 
 # Create writable runtime folders on every boot.
-mkdir -p \
-  "$DEPS_ROOT" \
-  "$UPLOAD_PATH" \
-  "$TMP_PATH" \
-  "$ASSET_PATH" \
-  "$BIN_PATH" \
-  "$CACHE_PATH" \
-  "$FFMPEG_CACHE_PATH"
-
+mkdir -p "$DEPS_ROOT" "$UPLOAD_PATH" "$TMP_PATH" "$ASSET_PATH" "$BIN_PATH" "$PW_PATH"
 if [ "$(id -u)" = "0" ]; then
-  chown -R app:app \
-    "$DEPS_ROOT" \
-    "$UPLOAD_PATH" \
-    "$TMP_PATH" \
-    "$ASSET_PATH" \
-    "$BIN_PATH" \
-    "$CACHE_PATH" \
-    "$FFMPEG_CACHE_PATH" >/dev/null 2>&1 || true
+  chown -R app:app "$DEPS_ROOT" "$UPLOAD_PATH" "$TMP_PATH" "$ASSET_PATH" "$BIN_PATH" \
+    "$PW_PATH" >/dev/null 2>&1 || true
 fi
 
-log "Dependency root: $DEPS_ROOT"
-log "Playwright cache path: $PW_PATH"
-
-# Chromium is installed in the image alongside its matching Playwright version.
-
-# Install static ffmpeg silently in the background if missing.
-FFMPEG_BIN="${FFMPEG_PATH:-$DEPS_ROOT/bin/ffmpeg}"
-if [ ! -x "$FFMPEG_BIN" ]; then
-  (
-    log "FFmpeg install started"
-    URL="${FFMPEG_STATIC_URL:-}"
-    SHA="${FFMPEG_STATIC_SHA256:-}"
-    if [ -z "$URL" ]; then
-      log "FFmpeg install skipped: FFMPEG_STATIC_URL is empty"
-      exit 0
-    fi
-
-    CACHE_DIR="$FFMPEG_CACHE_PATH"
-    TMP_DIR="$(mktemp -d /tmp/ffmpeg.XXXXXX)"
-    ARCHIVE="$TMP_DIR/ffmpeg.tar.xz"
-    mkdir -p "$CACHE_DIR" "$(dirname "$FFMPEG_BIN")" >/dev/null 2>&1 || true
-
-    if [ -f "$CACHE_DIR/archive.tar.xz" ] && [ -n "$SHA" ]; then
-      if echo "$SHA  $CACHE_DIR/archive.tar.xz" | sha256sum -c - >/dev/null 2>&1; then
-        log "FFmpeg cache hit (checksum valid)"
-        cp "$CACHE_DIR/archive.tar.xz" "$ARCHIVE"
-      else
-        log "FFmpeg cache present but checksum invalid; redownloading"
-      fi
-    fi
-
-    if [ ! -f "$ARCHIVE" ]; then
-      log "Downloading FFmpeg archive"
-      if ! curl -fsSL "$URL" -o "$ARCHIVE"; then
-        log "FFmpeg download failed"
-        exit 0
-      fi
-      if [ -z "$SHA" ]; then
-        log "CRITICAL: FFMPEG_STATIC_SHA256 is required; refusing to install unverified binary"
-        exit 1
-      fi
-      if ! echo "$SHA  $ARCHIVE" | sha256sum -c - >/dev/null 2>&1; then
-        log "CRITICAL: FFmpeg checksum verification failed"
-        exit 1
-      fi
-      cp "$ARCHIVE" "$CACHE_DIR/archive.tar.xz" >/dev/null 2>&1 || true
-    fi
-
-    if ! tar -xJf "$ARCHIVE" -C "$TMP_DIR" >/dev/null 2>&1; then
-      log "FFmpeg archive extraction failed"
-      exit 0
-    fi
-    FOUND="$(find "$TMP_DIR" -type f -name ffmpeg | head -n 1)"
-    if [ -n "$FOUND" ]; then
-      if cp "$FOUND" "$FFMPEG_BIN.tmp" && chmod 0755 "$FFMPEG_BIN.tmp" && mv "$FFMPEG_BIN.tmp" "$FFMPEG_BIN"; then
-        log "FFmpeg install completed at $FFMPEG_BIN"
-      else
-        log "FFmpeg install failed while copying binary to $FFMPEG_BIN"
-      fi
-    else
-      log "FFmpeg binary not found in extracted archive"
-    fi
-    rm -rf "$TMP_DIR"
-  ) &
-  FFMPEG_INSTALL_PID="$!"
-else
-  log "FFmpeg already present at $FFMPEG_BIN"
+# Studio needs FFprobe before it starts: the upgrade migration checks videos with it.
+# The capture worker needs only Chromium.
+if [ "${VIZZY_CAPTURE_WORKER:-}" != "only" ]; then
+  as_app "$0" install-ffmpeg || true
 fi
+start_as_app_background "$0" install-chromium
+CHROMIUM_INSTALL_PID="$!"
 
 if [ "${VIZZY_CAPTURE_WORKER:-}" = "only" ]; then
     log "Starting presentation capture worker"
@@ -193,8 +188,8 @@ while :; do
 done
 set -e
 
-if [ -n "$FFMPEG_INSTALL_PID" ] && kill -0 "$FFMPEG_INSTALL_PID" 2>/dev/null; then
-  wait "$FFMPEG_INSTALL_PID" 2>/dev/null || true
+if [ -n "$CHROMIUM_INSTALL_PID" ] && kill -0 "$CHROMIUM_INSTALL_PID" 2>/dev/null; then
+  wait "$CHROMIUM_INSTALL_PID" 2>/dev/null || true
 fi
 
 exit "$APP_EXIT_CODE"

@@ -96,8 +96,8 @@ ENV NODE_ENV=production \
     UPLOAD_DIR=/app/data/uploads \
     TMP_DIR=/app/data/tmp \
     ASSET_DIR=/app/data/assets \
-    PLAYWRIGHT_BROWSERS_PATH=/opt/vizzy-playwright \
-    FFMPEG_PATH=/usr/bin/ffmpeg
+    PLAYWRIGHT_BROWSERS_PATH=/app/data/playwright \
+    FFMPEG_PATH=/app/data/bin/ffmpeg
 
 WORKDIR /app/apps/web
 COPY package.json /app/package.json
@@ -105,8 +105,8 @@ COPY package.json /app/package.json
 # Runtime system packages:
 # - tini: proper signal handling / zombie reaping
 # - ca-certificates: TLS trust store
-# - curl/xz-utils: required to fetch/extract static ffmpeg at boot
-# - Playwright browser OS deps (Chromium) so boot-time install can run reliably
+# - curl/xz-utils: fetch and unpack FFmpeg at start
+# - Chromium's system libraries, so Chromium downloaded at start can run
 RUN set -eux; \
     PW_VERSION="$(bun -e "import pkg from '/app/package.json'; const v = pkg?.workspaces?.catalog?.playwright; if(!v) process.exit(1); process.stdout.write(String(v).replace(/^[~^]/,''));")"; \
     echo "$PW_VERSION" > /app/.playwright-version
@@ -120,19 +120,13 @@ RUN set -eux; \
 # Layer B: minimal process/runtime essentials.
 RUN set -eux; \
     apt-get update; \
-    apt-get install -y --no-install-recommends tini git ca-certificates curl xz-utils iputils-ping netcat-openbsd gosu libatomic1 ffmpeg; \
+    apt-get install -y --no-install-recommends tini git ca-certificates curl xz-utils iputils-ping netcat-openbsd gosu libatomic1; \
     rm -rf /var/lib/apt/lists/*
 
-# Fail the image build before upload tests if the packaged encoder or probe is unusable.
-RUN set -eu; \
-    "$FFMPEG_PATH" -v error -f lavfi -i color=size=32x32 -frames:v 1 -c:v libx264 -pix_fmt yuv420p /tmp/vizzy-encode.mp4; \
-    test "$(/usr/bin/ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 /tmp/vizzy-encode.mp4)" = h264; \
-    rm /tmp/vizzy-encode.mp4
-
-# Layer browser shared-library dependencies used by Playwright Chromium.
+# Chromium's system libraries only. FFmpeg and Chromium themselves are downloaded at start.
 RUN set -eux; \
     PW_VERSION="$(cat /app/.playwright-version)"; \
-    bunx "playwright@$PW_VERSION" install --with-deps chromium; \
+    bunx "playwright@$PW_VERSION" install-deps chromium; \
     rm -rf /var/lib/apt/lists/*
 
 # Create dedicated non-root user.

@@ -45,9 +45,7 @@ const RawEnvSchema = z.object({
     IMAGE_TILE_WORKER_PATH: z.string().optional(),
 
     PLAYWRIGHT_BROWSERS_PATH: z.string().optional(),
-    FFMPEG_PATH: z.string().optional(),
-    FFMPEG_STATIC_URL: z.string().optional(),
-    FFMPEG_STATIC_SHA256: z.string().optional()
+    FFMPEG_PATH: z.string().optional()
 });
 
 export function parseEnvironment(settings: Record<string, string | undefined>) {
@@ -161,11 +159,7 @@ export const env = {
     IMAGE_TILE_WORKER_PATH: raw.IMAGE_TILE_WORKER_PATH ?? '',
 
     PLAYWRIGHT_BROWSERS_PATH: raw.PLAYWRIGHT_BROWSERS_PATH ?? '',
-    FFMPEG_PATH: raw.FFMPEG_PATH ?? '',
-    FFMPEG_STATIC_URL:
-        raw.FFMPEG_STATIC_URL ??
-        'https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz',
-    FFMPEG_STATIC_SHA256: raw.FFMPEG_STATIC_SHA256 ?? ''
+    FFMPEG_PATH: raw.FFMPEG_PATH ?? ''
 } as const;
 
 export function splitCsv(value: string): string[] {
