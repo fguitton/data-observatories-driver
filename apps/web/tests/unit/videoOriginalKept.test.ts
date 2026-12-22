@@ -78,10 +78,13 @@ await fake('../../src/server/workspace/mediaIndexer', {
     stopMediaIndexer: async () => {}
 });
 
+const { videoToolsReady } = await import('../../src/lib/jobs/mediaTools');
 const { processSlots } = await import('../../src/server/processSlot');
 const { startMediaWorker } = await import('../../src/lib/jobs/mediaWorker');
 
 test('an encoded video keeps its original upload', async () => {
+    // Without FFmpeg the worker would leave the video queued, so fail now instead of waiting.
+    expect(await videoToolsReady()).toBe(true);
     const stop = await startMediaWorker();
     try {
         expect(await outcome).toBe('completed');
