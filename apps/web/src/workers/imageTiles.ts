@@ -21,13 +21,12 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import { db } from '@repo/db';
-import { compatible, readInstallation, requireInstallation } from '@repo/db/installation';
+import { compatible, readInstallation } from '@repo/db/installation';
 import { ImageDeepZoomAsset } from '@repo/db/schema';
 import { env } from '@repo/env';
 import { ObjectId, type ChangeStream } from 'mongodb';
 import sharp from 'sharp';
 
-import { verifyDestination } from '../../../../packages/db/src/storageDestination';
 import { objectStore, publishAsset, assetKey, tileKey } from '../lib/assetStorage';
 import {
     type ImageTileSettings,
@@ -51,6 +50,7 @@ import {
     ensureJobIndexes
 } from '../lib/jobs/repo';
 import type { JobDocument, ProcessImageTilesPayload } from '../lib/jobs/types';
+import { verifyWorkerStorage } from '../lib/libraryIdentity';
 import { computeBlurhash } from '../lib/serverAssetUtils';
 import { APP_DATA_DIR, ASSET_DIR } from '../lib/serverVariables';
 import { collections } from '../server/collections';
@@ -78,8 +78,7 @@ if (process.argv.includes('--healthcheck')) {
 
     const clearHealth = () => rm(healthFile, { force: true });
     const writeHealth = async () => {
-        await requireInstallation(db);
-        await verifyDestination(db, objectStore()?.namespace, false);
+        await verifyWorkerStorage(db, objectStore(), ASSET_DIR);
         if (stopping) return;
         const temporary = `${healthFile}.${process.pid}`;
         await writeFile(temporary, JSON.stringify({ pid: process.pid, checkedAt: Date.now() }));
@@ -109,7 +108,7 @@ if (process.argv.includes('--healthcheck')) {
         while (!stopping && !compatible(await readInstallation(db)))
             await new Promise((resolve) => setTimeout(resolve, 1000));
         if (stopping) return;
-        await verifyDestination(db, objectStore()?.namespace, false);
+        await verifyWorkerStorage(db, objectStore(), ASSET_DIR);
         const work = join(APP_DATA_DIR, 'image-tile-work');
         const tiles = join(APP_DATA_DIR, 'image-tiles');
         const previews = join(APP_DATA_DIR, 'previews');
@@ -193,6 +192,14 @@ async function startImageTileQueue(
     const drain = createConcurrentJobDrain({
         concurrency: settings.workers,
         claim: async () => {
+            // Change streams and completions can wake the queue between polls.
+            try {
+                await verifyWorkerStorage(db, objectStore(), ASSET_DIR);
+            } catch (error) {
+                await onPollError();
+                throw error;
+            }
+            if (shutdown.signal.aborted) return null;
             const owner = `image_tiles_${randomUUID()}`;
             const job = await claimNextJob(owner, settings.nodeId, ['process_image_tiles']);
             return job ? { job, owner } : null;
@@ -227,6 +234,8 @@ async function startImageTileQueue(
         if (shutdown.signal.aborted || polling) return;
         polling = (async () => {
             // Recovery lives with the consumer, even while the web app is offline.
+            await onPoll();
+            if (shutdown.signal.aborted) return;
             await markStalledRunningJobs(120_000, {
                 nodeId: settings.nodeId,
                 types: ['process_image_tiles']
@@ -249,7 +258,6 @@ async function startImageTileQueue(
             }
             if (shutdown.signal.aborted) return;
             drain.wake();
-            await onPoll();
         })()
             .catch(async (error) => {
                 console.error('[ImageTiles] Queue poll failed:', error);

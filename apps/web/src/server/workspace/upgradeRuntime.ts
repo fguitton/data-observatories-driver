@@ -52,7 +52,7 @@ export function upgradeRuntime(settings: Record<string, string | undefined>) {
                   }
               },
         checkIdentity: store
-            ? (db: Db, mode: 'prepare' | 'activate' | 'verify') =>
+            ? (db: Db, mode: 'preflight' | 'prepare' | 'activate' | 'verify') =>
                   checkStorageIdentity(db, store, mode)
             : undefined,
         checkStorage: store ? (adopt: boolean) => store.checkAccess(adopt) : undefined,

@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 
+import { db } from '@repo/db';
 import type { Browser } from 'playwright';
 
+import { objectStore } from '../../lib/assetStorage';
+import { verifyWorkerStorage } from '../../lib/libraryIdentity';
+import { ASSET_DIR } from '../../lib/serverVariables';
 import { collections } from '../collections';
 import { checkBundle, captureRoot, captureTile, startBrowser } from './browser';
 import { compose } from './compose';
@@ -163,6 +167,8 @@ export function startCaptureWorker() {
                 );
                 await report();
             }
+            if (stopped) return;
+            await verifyWorkerStorage(db, objectStore(), ASSET_DIR);
             if (stopped) return;
             const job = await jobs.claim();
             if (job) {

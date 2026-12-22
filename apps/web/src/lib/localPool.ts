@@ -30,3 +30,10 @@ export async function readIdentity(file: string) {
     if (!/^[a-f0-9-]{36}$/.test(id)) throw Error('Invalid media pool identity');
     return 'media:' + id;
 }
+
+export async function verifyLocalPool(directory: string, pool: string) {
+    if ((await readIdentity(join(directory, '.vizzy-pool')).catch(() => null)) !== pool || !pool)
+        throw Error(
+            'Local media pool mismatch. Mount the original asset directory including .vizzy-pool.'
+        );
+}

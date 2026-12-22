@@ -208,3 +208,25 @@ test('a failed fallback is stopped and preserves the activation, rollback and cl
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('worker asset directory follows Studio on configuration and reactivation', async () => {
+    const { syncStorage } = await import('../src/storage');
+    const dir = mkdtempSync(tmpdir() + '/vizzy-test-');
+    try {
+        configure(
+            dir,
+            '192.0.2.5',
+            'SERVER_DATABASE_URL=test\nSERVER_AUTH_SECRET=auth\nSERVER_CONFIG_ENCRYPTION_KEY=config\nVIZZY_CLUSTER_SECRET=secret\nVITE_BASE_URL=https://example.org\nASSET_DIR=/data/library\nASSET_DIR_SECRET=hidden'
+        );
+        const file = dir + '/worker.env';
+        expect(read(file)).toContain('ASSET_DIR=/data/library');
+        expect(read(file)).not.toContain('SECRET');
+        const { save } = await import('../src/deployment');
+        save(file, read(file).replace('ASSET_DIR=/data/library', ''));
+        await syncStorage(dir);
+        expect(read(file)).toContain('ASSET_DIR=/data/library');
+        expect(read(file)).not.toContain('SECRET');
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});

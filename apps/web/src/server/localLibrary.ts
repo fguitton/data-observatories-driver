@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { installation, readInstallation } from '@repo/db/installation';
 import type { Db } from 'mongodb';
 
-import { readIdentity, storageIdentity } from '../lib/localPool';
+import { verifyLocalPool, storageIdentity } from '../lib/localPool';
 import { scanMedia, webpHeaderWidth } from './storageIntegrity';
 
 export async function checkLocalLibrary(db: Db, directory: string, pin: boolean) {
@@ -53,11 +53,4 @@ export async function checkLocalLibrary(db: Db, directory: string, pin: boolean)
     );
     if (!claimed.matchedCount && (await readInstallation(db))?.localPool !== pool)
         throw Error('Local media pool changed during verification');
-}
-
-export async function verifyLocalPool(directory: string, pool: string) {
-    if ((await readIdentity(join(directory, '.vizzy-pool')).catch(() => null)) !== pool || !pool)
-        throw Error(
-            'Local media pool mismatch. Mount the original asset directory including .vizzy-pool.'
-        );
 }

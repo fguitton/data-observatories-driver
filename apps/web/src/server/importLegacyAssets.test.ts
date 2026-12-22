@@ -16,6 +16,7 @@ import sharp from 'sharp';
 
 import { backup, restore } from '../../tools/storage-archive';
 import { createObjectStore } from '../lib/assetStorage';
+import { verifyWorkerStorage } from '../lib/libraryIdentity';
 import { beginStorageScan, storageReport } from './storageIntegrity';
 import { upgradeRuntime } from './workspace/upgradeRuntime';
 
@@ -312,7 +313,10 @@ test.skipIf(!uri)(
             );
             expect((await panel())?.scan?.status).toBe('interrupted');
             expect((await scan())?.scan?.issues).toBe(0);
+            await verifyWorkerStorage(db, shared, dir);
             objects.set(marker, Buffer.from(crypto.randomUUID()));
+            await assert.rejects(planUpgrade(db, undefined, runtime), /library identity/);
+            await assert.rejects(verifyWorkerStorage(db, shared, dir), /library identity/);
             await assert.rejects(start(), /library identity/);
             expect((await panel())?.verified).toBe(false);
             await assert.rejects(
@@ -378,6 +382,16 @@ test.skipIf(!uri)(
                     payload: { pooled: true }
                 }
             ]);
+            const pendingTiles = ['old', 'retained'].map((nodeId) => ({
+                nodeId,
+                type: 'process_image_tiles',
+                status: 'queued'
+            }));
+            await jobs.insertMany(pendingTiles);
+            await assert.rejects(start(), /IMAGE_DEEP_ZOOM_NODE_ID/);
+            runtime.settings.IMAGE_DEEP_ZOOM_NODE_ID = 'old';
+            runtime.settings.IMAGE_DEEP_ZOOM_POOL_IDS = 'retained';
+            await start();
             const target = client.db('restored_' + new ObjectId());
             try {
                 const archivePath = join(root, 'archive');
@@ -406,11 +420,21 @@ test.skipIf(!uri)(
                 expect(await target.listCollections().toArray()).toHaveLength(0);
                 await writeFile(file, original);
                 await writeFile(manifestPath, raw);
+                await assert.rejects(
+                    restore(target, other.settings, archivePath, digest),
+                    /Missing restored tile worker pool/
+                );
+                expect([...objects.keys()].some((key) => key.startsWith('/restored/'))).toBeFalse();
+                other.settings.IMAGE_DEEP_ZOOM_NODE_ID = 'new';
+                other.settings.IMAGE_DEEP_ZOOM_POOL_IDS = 'retained';
                 await restore(target, other.settings, archivePath, digest);
                 await coordinateUpgrade(target, other);
                 expect((await installation(target).findOne({}))?.storageScan).toBeUndefined();
                 expect(objects.get('/restored/' + storageMarkerKey)).toEqual(savedIdentity);
                 const restored = operationsCollections(target).jobs;
+                expect(
+                    (await restored.distinct('nodeId', { type: 'process_image_tiles' })).sort()
+                ).toEqual(['new', 'retained']);
                 expect(await restored.countDocuments({ nodeId: sourcePool })).toBe(0);
                 expect(
                     await restored.countDocuments({ nodeId: targetPool, status: 'queued' })
@@ -492,10 +516,12 @@ test.skipIf(!uri)(
             await writeFile(join(dir, 'photo.png'), 'abc');
             await writeFile(join(dir, 'clip.mp4'), 'encoded');
             await start();
+            await verifyWorkerStorage(db, null, dir);
             const pool = await installation(db).findOne({});
             expect(pool?.localPool).toMatch(/^media:/);
             await writeFile(join(dir, '.vizzy-pool'), crypto.randomUUID());
             await assert.rejects(start(), /Local media pool mismatch/);
+            await assert.rejects(verifyWorkerStorage(db, null, dir), /Local media pool mismatch/);
             await rm(join(dir, '.vizzy-pool'));
             await assert.rejects(start(), /Local media pool mismatch/);
             expect(await Bun.file(join(dir, '.vizzy-pool')).exists()).toBe(false);

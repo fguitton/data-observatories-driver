@@ -895,6 +895,7 @@ export async function planUpgrade(
     // A standalone preflight is read-only. The coordinator inventories once under its lease.
     const legacyMediaFailures = await inspectMedia(db, failures);
     if (!failures.length && !ownHold) {
+        await runtime?.checkIdentity?.(db, 'preflight');
         await runtime?.checkLocalTiles?.(db);
         await runtime?.checkLocalLibrary?.(db, false);
     }

@@ -56,3 +56,12 @@ export async function requireInstallation(db: Db, session?: ClientSession) {
     const row = await installation(db).findOne({ _id: 'studio' }, { session });
     if (!compatible(row)) throw Error('Studio installation upgrade incomplete or incompatible');
 }
+
+/** Other pools must be declared explicitly on each gateway in a multi-pool deployment. */
+export function tilePools(env: Record<string, string | undefined>) {
+    return new Set(
+        [env.IMAGE_DEEP_ZOOM_NODE_ID ?? '', ...(env.IMAGE_DEEP_ZOOM_POOL_IDS ?? '').split(',')]
+            .map((id) => id.trim())
+            .filter(Boolean)
+    );
+}

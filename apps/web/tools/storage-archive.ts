@@ -12,7 +12,11 @@ import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { BSON, MongoClient, type Db, type Document } from 'mongodb';
 
 import { decryptValue, encryptValue } from '../../../packages/db/src/configEnvelope';
-import { installationVersion, storageMarkerKey } from '../../../packages/db/src/installation';
+import {
+    installationVersion,
+    storageMarkerKey,
+    tilePools
+} from '../../../packages/db/src/installation';
 import {
     destinationKey,
     destinationId,
@@ -370,8 +374,14 @@ function restoreJob(doc: Document, source: string | undefined, target: string, e
     const pending = doc.status === 'queued' || doc.status === 'running';
     if (doc.type === 'process_image_tiles') {
         if (!pending) return;
-        if (env.IMAGE_DEEP_ZOOM_NODE_ID) doc.nodeId = env.IMAGE_DEEP_ZOOM_NODE_ID;
-        if (!doc.nodeId) throw Error('Missing restored tile worker pool');
+        if (!tilePools(env).has(doc.nodeId)) {
+            const targetPool = env.IMAGE_DEEP_ZOOM_NODE_ID?.trim();
+            if (!targetPool)
+                throw Error(
+                    'Missing restored tile worker pool. Set IMAGE_DEEP_ZOOM_NODE_ID or declare the retained pool in IMAGE_DEEP_ZOOM_POOL_IDS.'
+                );
+            doc.nodeId = targetPool;
+        }
     } else if (
         ['process_video_asset', 'process_image_asset', 'recognize_image_text'].includes(doc.type)
     ) {

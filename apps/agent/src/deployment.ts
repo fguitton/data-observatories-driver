@@ -122,7 +122,7 @@ export function configure(dir: string, address: string, text: string) {
                 .filter(
                     ([key]) =>
                         target === 'studio' ||
-                        /^(IMAGE_|VIZZY_S3_|APP_DATA_|SERVER_DATABASE_URL$)/.test(key)
+                        /^(IMAGE_|VIZZY_S3_|APP_DATA_|ASSET_DIR$|SERVER_DATABASE_URL$)/.test(key)
                 )
                 .map(([k, v]) => k + '=' + v + '\n')
                 .join('')

@@ -1,15 +1,14 @@
 import { db } from '@repo/db';
-import { requireInstallation } from '@repo/db/installation';
 
-import { verifyDestination } from '../../../../packages/db/src/storageDestination';
 import { objectStore } from '../lib/assetStorage';
+import { verifyWorkerStorage } from '../lib/libraryIdentity';
+import { ASSET_DIR } from '../lib/serverVariables';
 import { checkBundle } from '../server/capture/browser';
 import { startCaptureWorker } from '../server/capture/worker';
 
 // Standalone role. The gateway alone owns migrations and adoption of storage.
 async function verify() {
-    await requireInstallation(db);
-    await verifyDestination(db, objectStore()?.namespace, false);
+    await verifyWorkerStorage(db, objectStore(), ASSET_DIR);
 }
 await verify();
 await checkBundle();

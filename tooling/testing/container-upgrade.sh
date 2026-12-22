@@ -7,11 +7,11 @@ name="vizzy-replace-$$-$RANDOM"
 db="$name-db"
 database=rehearsal
 storage=()
-mount=()
+mount=(-v "$name-local:/app/data/assets")
 cleanup(){
     "$engine" rm -f "$name-a" "$name-b" >/dev/null 2>&1 || true
     "$engine" rm -fv "$name-s3" >/dev/null 2>&1 || true
-    "$engine" volume rm "$name-library" >/dev/null 2>&1 || true
+    "$engine" volume rm "$name-library" "$name-local" >/dev/null 2>&1 || true
     "$engine" rm -fv "$db" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -80,6 +80,11 @@ replace(){
     probe a "$1"
     "$engine" stop -t 30 "$name-a" >/dev/null
 }
+# A replacement with an empty container filesystem must stay unavailable.
+mount=()
+replace startup
+mount=(-v "$name-local:/app/data/assets")
+replace ready
 # Rehearse the forward transition from an earlier V2 database with a recorded destination.
 mongo 'db.vizzyInstallation.updateOne({_id:"studio"},{$set:{version:1,target:1}})'
 replace ready
@@ -95,6 +100,7 @@ echo "PASS concurrent first upgrade, frozen publication, replacement, explicit r
 # A separate main-era database has an on-disk library and no destination marker.
 # Share the private network namespace so neither S3 nor Mongo needs a host port.
 database=legacyS3
+mount=()
 "$engine" run -d --name "$name-s3" --network "container:$db" \
     -e AWS_ACCESS_KEY_ID=fixture -e AWS_SECRET_ACCESS_KEY=fixture-secret \
     docker.io/chrislusf/seaweedfs:4.58 mini -dir=/data -ip.bind=0.0.0.0 -admin.ui=false -bucket=vizzy-audit >/dev/null

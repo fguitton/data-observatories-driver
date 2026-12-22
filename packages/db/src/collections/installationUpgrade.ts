@@ -3,6 +3,7 @@ import type { Db } from 'mongodb';
 import { installation, installationVersion, type Phase } from '../installation';
 import { destinationId, destinationKey, verifyDestination } from '../storageDestination';
 import { reason, holds, live, key, inspectCoordinator } from './installationState';
+import { checkPendingTilePools } from './legacyJobs';
 import { applyUpgrade, installationIntegrity, registrationPlan } from './upgrade';
 import { inspectConfiguration, type UpgradeRuntime } from './upgradeConfig';
 
@@ -66,6 +67,7 @@ async function claim(db: Db, owner: string, force: boolean, destination: string)
 
 async function checkCurrent(db: Db, runtime: UpgradeRuntime) {
     const failures: string[] = [];
+    await checkPendingTilePools(db, failures, runtime);
     const config = await inspectConfiguration(db, failures, runtime);
     if ((await registrationPlan(db, failures)).action !== 'preserve')
         failures.push('Missing registration policy on an upgraded database');

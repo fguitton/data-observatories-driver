@@ -12,35 +12,29 @@ import { ImageDeepZoomAsset } from '@repo/db/schema';
 import type { Db, ObjectId } from 'mongodb';
 
 import { assetKey, videoKey, tileKey, type ObjectStore } from '../lib/assetStorage';
+import { identity, mismatch } from '../lib/libraryIdentity';
 import { pyramidCoverage } from './tileRetention';
-
-const mismatch =
-    'Shared library identity is missing or incorrect. Restore the matching database and bucket.';
-
-async function identity(store: ObjectStore, token: string | undefined) {
-    if (!token || !/^[0-9a-f-]{36}$/.test(token)) throw Error(mismatch);
-    const size = await store.size(storageMarkerKey);
-    if (size === null) return false;
-    if (size !== token.length || (await (await store.read(storageMarkerKey)).text()) !== token)
-        throw Error(mismatch);
-    return true;
-}
 
 // The coordinator commits the random token before writes. Only a first adoption may create
 // the matching object. A retry must tolerate a crash between the conditional PUT and activation.
 export async function checkStorageIdentity(
     db: Db,
     store: ObjectStore,
-    mode: 'prepare' | 'activate' | 'verify'
+    mode: 'preflight' | 'prepare' | 'activate' | 'verify'
 ) {
     const row = await readInstallation(db);
-    if (!row?.storageIdentity) throw Error(mismatch);
-    const found = await identity(store, row.storageIdentity);
+    // Pre-v7 libraries may legitimately have no marker. Preflight must never create one.
+    if (mode === 'preflight' && !row?.storageIdentity && (row?.version ?? 0) < 7) {
+        if ((await store.size(storageMarkerKey)) !== null) throw Error(mismatch);
+        if (!row?.version) return;
+    }
+    if (!row || (!row.storageIdentity && mode !== 'preflight')) throw Error(mismatch);
+    const found = row.storageIdentity ? await identity(store, row.storageIdentity) : false;
     if (mode === 'verify' || row.version >= 7) {
         if (!found) throw Error(mismatch);
         return;
     }
-    if (mode === 'prepare') {
+    if (mode === 'prepare' || mode === 'preflight') {
         // A previously pinned bucket skips disk import. Verify its existing inventory once.
         if (row.version > 0) {
             const audit = await scanMedia(db, store, async () => {
@@ -55,6 +49,7 @@ export async function checkStorageIdentity(
         }
         return;
     }
+    if (!row.storageIdentity) throw Error(mismatch);
     if (!found) await store.put(storageMarkerKey, new Blob([row.storageIdentity]), undefined, true);
     if (!(await identity(store, row.storageIdentity))) throw Error(mismatch);
 }

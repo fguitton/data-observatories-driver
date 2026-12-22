@@ -1,11 +1,12 @@
 import { ObjectId, type Db, type Document } from 'mongodb';
 
+import { tilePools } from '../installation';
 import type { UpgradeRuntime } from './upgradeConfig';
 
 const pending = {
     type: { $in: ['process_video_asset', 'process_image_asset', 'process_image_tiles'] },
     status: { $in: ['queued', 'running'] },
-    nodeId: { $not: /^media:/ }
+    $or: [{ type: 'process_image_tiles' }, { nodeId: { $not: /^media:/ } }]
 };
 export function legacyInput(job: Document) {
     const p = job.payload;
@@ -26,6 +27,25 @@ export function legacyInput(job: Document) {
     return { video, name: p.sourceFilename, url: video ? p.uploadId + '.mp4' : p.sourceFilename };
 }
 
+export async function checkPendingTilePools(db: Db, failures: string[], runtime: UpgradeRuntime) {
+    const allowed = tilePools(runtime.settings);
+    for (const pool of await db
+        .collection('jobs')
+        .distinct('nodeId', { type: 'process_image_tiles', status: pending.status })) {
+        if (!allowed.has(pool))
+            failures.push(
+                'Pending tile work requires IMAGE_DEEP_ZOOM_NODE_ID or IMAGE_DEEP_ZOOM_POOL_IDS for pool ' +
+                    String(pool)
+            );
+    }
+    if (
+        await db
+            .collection('jobs')
+            .findOne({ type: 'process_image_tiles', status: pending.status, nodeId: null })
+    )
+        failures.push('Missing tile worker pool on pending job');
+}
+
 export async function inspectLegacyJobs(db: Db, failures: string[], runtime?: UpgradeRuntime) {
     const plans = [];
     const jobs = db.collection('jobs');
@@ -33,7 +53,7 @@ export async function inspectLegacyJobs(db: Db, failures: string[], runtime?: Up
         const id = String(job._id);
         const item = { id, type: String(job.type), status: String(job.status) };
         if (job.type === 'process_image_tiles') {
-            if (!job.nodeId || job.nodeId !== runtime?.settings.IMAGE_DEEP_ZOOM_NODE_ID)
+            if (!tilePools(runtime?.settings ?? {}).has(job.nodeId))
                 failures.push(
                     'Drain tile job ' + id + ' or retain its IMAGE_DEEP_ZOOM_NODE_ID and volume'
                 );

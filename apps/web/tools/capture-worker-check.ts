@@ -149,10 +149,18 @@ try {
         due: new Date(0),
         until: new Date(0)
     });
-    if (process.argv.includes('--standalone')) {
+    {
         const { installation, installationVersion } = await import('@repo/db/installation');
         const { verifyDestination } = await import('../../../packages/db/src/storageDestination');
+        const { storageIdentity } = await import('../src/lib/localPool');
+        const { ASSET_DIR } = await import('../src/lib/serverVariables');
+        const { storageMarkerKey } = await import('@repo/db/installation');
+        const token = crypto.randomUUID();
+        if (store) await store.put(storageMarkerKey, new Blob([token]), undefined, true);
         await installation(db).insertOne({
+            ...(store
+                ? { storageIdentity: token }
+                : { localPool: await storageIdentity(ASSET_DIR) }),
             _id: 'studio',
             phase: 'ready',
             version: installationVersion,
@@ -160,6 +168,8 @@ try {
             updatedAt: new Date()
         });
         await verifyDestination(db, store?.namespace);
+    }
+    if (process.argv.includes('--standalone')) {
         const worker = Bun.spawn(
             [process.execPath, '--no-env-file', '.output/capture-worker/worker.mjs'],
             {
