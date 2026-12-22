@@ -9,6 +9,7 @@ import {
     $getProject,
     $getProjectCommits,
     $getStageLayoutLimits,
+    $layerImageText,
     $listAssets,
     $listAssetsByUrlsForPicker,
     $listKnownTags,
@@ -131,4 +132,12 @@ export const commitQueryOptions = (commitId: string) =>
     queryOptions({
         queryKey: ['commits', commitId],
         queryFn: () => $getCommit({ data: { id: commitId } })
+    });
+
+/** Recognised image text for the Layers tab's search, by asset key. */
+export const layerImageTextQueryOptions = (projectId: string, keys: string[]) =>
+    queryOptions({
+        queryKey: ['projects', projectId, 'assets', 'layer-image-text', keys],
+        queryFn: () => $layerImageText({ data: { projectId, keys: keys.slice(0, 200) } }),
+        staleTime: 60_000
     });

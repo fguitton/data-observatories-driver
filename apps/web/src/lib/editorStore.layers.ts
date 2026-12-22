@@ -305,7 +305,12 @@ export function createLayerSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
             set(() => ({ selectedLayerIds: [] }));
         },
 
-        toggleLayerSelection: (id: string, isShiftClick: boolean, isCtrlClick: boolean) => {
+        toggleLayerSelection: (
+            id: string,
+            isShiftClick: boolean,
+            isCtrlClick: boolean,
+            rangeOrder?: readonly string[]
+        ) => {
             const { layers, lastSelectedLayerId } = get();
             const selectedLayer = layers.get(Number.parseInt(id, 10));
             if (!selectedLayer) return;
@@ -315,8 +320,15 @@ export function createLayerSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
                 const layer = layers.get(Number.parseInt(layerId, 10));
                 return Boolean(layer && !layer.config.locked);
             };
-            const layersArray = Array.from(layers.values());
-            if (isShiftClick && lastSelectedLayerId) {
+            // A shift range runs over the rows the list shows (a filtered list skips the rest).
+            const layersArray = rangeOrder
+                ? rangeOrder.flatMap((layerId) => layers.get(Number.parseInt(layerId, 10)) ?? [])
+                : Array.from(layers.values());
+            if (
+                isShiftClick &&
+                lastSelectedLayerId &&
+                layersArray.some((l) => l.numericId.toString() === lastSelectedLayerId)
+            ) {
                 const lastIndex = layersArray.findIndex(
                     (l) => l.numericId.toString() === lastSelectedLayerId
                 );

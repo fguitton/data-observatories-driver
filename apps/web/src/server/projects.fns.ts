@@ -3,6 +3,7 @@ import {
     freshAuthMiddleware,
     requirePermission
 } from '@repo/auth/tanstack/middleware';
+import { db } from '@repo/db';
 import { isAccountRole } from '@repo/db/permissions';
 import { Collaborator, ProjectVisibility, SnapGrid, StageLayout } from '@repo/db/schema';
 import { env } from '@repo/env';
@@ -20,6 +21,7 @@ import { adminDeletePublicAsset } from '~/server/admin';
 import { logAuditDenied, logAuditSuccess } from '~/server/audit';
 import { dbCol } from '~/server/collections';
 import { listWallLayoutTemplates } from '~/server/displayLayouts';
+import { layerImageText } from '~/server/layerImageText';
 import {
     actorFromAuthContext,
     canEditProject,
@@ -275,6 +277,32 @@ export const $listAssetsByUrlsForPicker = createServerFn({ method: 'POST' })
             throw new Error('You don’t have access to this project. Ask an owner to add you.');
         }
         return listAssetsByUrlsForPicker(data.projectId, data.urls);
+    });
+
+/** Text recognised in the slide's library images, so the Layers tab can search it. */
+export const $layerImageText = createServerFn({ method: 'POST' })
+    .validator(
+        z.object({
+            projectId: z.string(),
+            keys: z.array(z.string().max(512)).max(200)
+        })
+    )
+    .middleware([authMiddleware])
+    .handler(async ({ context, data }) => {
+        const actor = actorFromAuthContext(context);
+        const allowed = actor ? await canViewProject(actor, data.projectId) : false;
+        if (!allowed) {
+            await denyProjectFn({
+                context,
+                operation: '$layerImageText',
+                reasonCode: actor ? 'PROJECT_VIEW_FORBIDDEN' : 'MISSING_ACTOR',
+                projectId: data.projectId,
+                resourceType: 'project',
+                resourceId: data.projectId
+            });
+            throw new Error('You don’t have access to this project. Ask an owner to add you.');
+        }
+        return layerImageText(db, data.projectId, data.keys);
     });
 
 export const $getProject = createServerFn({ method: 'GET' })
