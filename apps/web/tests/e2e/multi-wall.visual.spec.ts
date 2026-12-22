@@ -91,11 +91,7 @@ test('four wall units crop one world consistently across seams and overlaps @vis
             units.map(async ({ page, col, row }) => {
                 await page.goto(`/wall?w=${manifest.fixtures.multiWallId}&c=${col}&r=${row}`);
                 await waitForWallBusReady(page);
-                await expect(
-                    page.getByText(
-                        'Screen not set up. A facility operator can scan this code to set it up.'
-                    )
-                ).toBeHidden();
+                await expect(page.getByText("This screen hasn't been registered yet")).toBeHidden();
             })
         );
 

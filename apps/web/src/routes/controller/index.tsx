@@ -8,7 +8,8 @@ import {
     CircleNotchIcon,
     MonitorIcon,
     PlugsIcon,
-    ProhibitIcon
+    ProhibitIcon,
+    TriangleDashedIcon
 } from '@phosphor-icons/react';
 import { useAuth } from '@repo/auth/tanstack/hooks';
 import { DEFAULT_STAGE_LAYOUT, type StageLayout } from '@repo/db/schema';
@@ -1036,20 +1037,22 @@ function Controller() {
 
     if (deviceEnrollmentId)
         return notice(
-            <>
-                <EnrolmentCode
-                    key={deviceEnrollmentId}
-                    kind="controller"
-                    deviceId={deviceEnrollmentId}
-                    width={200}
-                    height={200}
-                    className="size-50"
-                />
-                <p className="text-title font-medium">
-                    Controller not set up. A facility operator can scan this code to set it up.
+            <div className="flex flex-col items-center justify-center gap-5 text-neutral-500">
+                <TriangleDashedIcon size={56} weight="thin" />
+                <p className="text-center text-xl font-medium">
+                    This controller hasn't been registered yet
                 </p>
-                <p className="font-mono text-ui text-text-3">{deviceEnrollmentId.slice(-6)}</p>
-            </>
+                <div className="flex flex-col items-center p-10">
+                    <EnrolmentCode
+                        key={deviceEnrollmentId}
+                        kind="controller"
+                        deviceId={deviceEnrollmentId}
+                        width={200}
+                        height={200}
+                        className="size-50"
+                    />
+                </div>
+            </div>
         );
 
     if (!renderState.hydrationReady) return notice(busy('Connecting to display…'));

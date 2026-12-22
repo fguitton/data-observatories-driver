@@ -1,6 +1,6 @@
 'use client';
 
-import { GridFourIcon } from '@phosphor-icons/react';
+import { TriangleDashedIcon } from '@phosphor-icons/react';
 import { DEFAULT_STAGE_LAYOUT, type StageLayout } from '@repo/db/schema';
 import { Logo } from '@repo/ui/components/logo';
 import { createFileRoute } from '@tanstack/react-router';
@@ -464,41 +464,40 @@ function WallApp() {
     if (recovery) return recovery;
     if (denial)
         return (
-            <WallNotice
-                icon={<GridFourIcon weight="thin" />}
-                message="Screen cannot join this display"
-                detail={denial}
-            />
+            <WallNotice>
+                <TriangleDashedIcon size={64} weight="thin" />
+                <p className="text-lg">Screen cannot join this display</p>
+                <p className="max-w-xl px-6 text-center">{denial}</p>
+            </WallNotice>
         );
     if (deviceEnrollmentId) {
         return (
-            <WallNotice
-                icon={
+            <WallNotice className="gap-5 px-6 text-neutral-500">
+                <TriangleDashedIcon size={56} weight="thin" />
+                <p className="text-center text-xl font-medium">
+                    This screen hasn't been registered yet
+                </p>
+                <div className="flex flex-col items-center p-10">
                     <EnrolmentCode
                         key={deviceEnrollmentId}
                         kind="wall"
                         deviceId={deviceEnrollmentId}
                         wall={wallId}
-                        width={240}
-                        height={240}
-                        className="size-[37vmin]"
+                        width={200}
+                        height={200}
+                        className="size-50"
                     />
-                }
-                message="Screen not set up. A facility operator can scan this code to set it up."
-                detail={
-                    <span className="font-mono text-[2.4vmin]">{deviceEnrollmentId.slice(-6)}</span>
-                }
-            />
+                </div>
+            </WallNotice>
         );
     }
 
     if (isClient && hasMissingParams)
         return (
-            <WallNotice
-                icon={<GridFourIcon weight="thin" />}
-                message="This screen isn’t placed on a display yet"
-                detail="A facility operator can place it in Operations."
-            />
+            <WallNotice>
+                <TriangleDashedIcon size={64} weight="thin" />
+                <p className="text-lg">This screen hasn't been assigned a position yet</p>
+            </WallNotice>
         );
 
     return (
