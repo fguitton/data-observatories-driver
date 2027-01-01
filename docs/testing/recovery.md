@@ -8,7 +8,8 @@ and the replicated SeaweedFS archive smoke test.
 
 Each drill runs on a separate Ubuntu runner with its own loopback services and disposable data.
 On PRs, the recovery matrix runs only the restore drill, and only when the PR merge changes
-`workspace-restored.spec.ts` or its snapshots. Draft affected-test selection also routes
+`workspace-restored.spec.ts` or its snapshots. Incremental runs compare against the last verified
+workspace run so unrelated updates need not repeat the drill. Draft affected-test selection also routes
 workspace-only specs to Linux workspace acceptance. Specs with both portable and workspace
 scenarios run in both environments.
 

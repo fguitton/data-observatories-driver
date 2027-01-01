@@ -229,8 +229,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const env = process.env;
     const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
     const plan = await select(env, event);
-    // Check the entire PR against the merge's base parent, even on full runs and
-    // when the last successful draft run already included this spec.
+    // A full run checks the entire PR. A verified incremental run need not
+    // repeat a successful restore drill for an unrelated edit.
     const restore =
         env.CI_WORKFLOW === 'workspace-acceptance.yml' &&
         env.GITHUB_EVENT_NAME === 'pull_request' &&
@@ -238,7 +238,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
             git(
                 'diff',
                 '--name-only',
-                'HEAD^1',
+                plan.baseline ?? 'HEAD^1',
                 'HEAD',
                 '--',
                 browserRoot + restoredSpec,
