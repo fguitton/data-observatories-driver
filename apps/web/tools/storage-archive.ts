@@ -8,7 +8,8 @@ import { pipeline } from 'node:stream/promises';
 
 import type { AssetDocument } from '@repo/db/documents';
 import { AwsClient } from 'aws4fetch';
-import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import { XMLParser } from 'fast-xml-parser';
+import { SyntaxValidator } from 'fast-xml-validator';
 import { BSON, MongoClient, type Db, type Document } from 'mongodb';
 
 import { auditExpiryPlan, EXPIRY_INDEX } from '../../../packages/db/src/auditExpiry';
@@ -70,8 +71,12 @@ async function inventory(env: Env) {
         const result = await signer.fetch(url.href, { redirect: 'error' });
         if (!result.ok) throw Error('Cannot list bucket ' + result.status);
         const xml = await result.text();
-        if (xml.includes('<!DOCTYPE') || XMLValidator.validate(xml) !== true)
+        if (xml.includes('<!DOCTYPE')) throw Error('Invalid bucket list');
+        try {
+            SyntaxValidator.validate(xml);
+        } catch {
             throw Error('Invalid bucket list');
+        }
         const page = parser.parse(xml).ListBucketResult;
         if (!['true', 'false'].includes(page?.IsTruncated)) throw Error('Incomplete bucket list');
         for (const row of page.Contents ?? []) {

@@ -73,6 +73,7 @@
         "date-fns": "catalog:",
         "diff": "10.0.1",
         "fast-xml-parser": "5.12.2",
+        "fast-xml-validator": "1.4.4",
         "happy-dom": "catalog:",
         "lexical": "catalog:",
         "maplibre-gl": "catalog:",

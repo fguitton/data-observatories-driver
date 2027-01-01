@@ -73,8 +73,13 @@ function getCleanString(value: unknown): string | null {
     return trimmed;
 }
 
+// Some persisted jobs predate filename-based staging and carry absolute paths.
+function legacySourcePath(payload: ProcessImageAssetPayload | ProcessVideoAssetPayload) {
+    return 'sourcePath' in payload ? getCleanString(payload.sourcePath) : null;
+}
+
 async function resolveVideoSourcePath(payload: ProcessVideoAssetPayload): Promise<string> {
-    const legacyPath = getCleanString(payload.sourcePath);
+    const legacyPath = legacySourcePath(payload);
     if (legacyPath) return legacyPath;
 
     const sourceFilename = getCleanString(payload.sourceFilename);
@@ -95,8 +100,7 @@ async function processImageJob(job: JobDocument, dir: string) {
     const workerId = job.leaseOwner!;
     const payload = job.payload as ProcessImageAssetPayload;
     const sourcePath =
-        getCleanString(payload.sourcePath) ??
-        (await stageSource(payload.sourceFilename, ASSET_DIR, dir));
+        legacySourcePath(payload) ?? (await stageSource(payload.sourceFilename, ASSET_DIR, dir));
     // SVG is drawing instructions, not stored pixels: there is nothing to cut short.
     if (payload.sourceExt !== '.svg') await checkImage(sourcePath);
     const blurhash = await computeBlurhash(sourcePath);
@@ -254,8 +258,10 @@ async function processVideoJob(job: JobDocument, dir: string) {
     const sourcePath = payload.pooled
         ? await stageSource(payload.sourceFilename, videoInputs, dir, true)
         : await resolveVideoSourcePath(payload);
-    const outputPath = getCleanString(payload.outputPath) ?? join(dir, `${payload.uploadId}.mp4`);
-    const previewPath = getCleanString(payload.previewPath) ?? join(dir, `${payload.uploadId}.jpg`);
+    const legacyOutputPath = 'outputPath' in payload ? getCleanString(payload.outputPath) : null;
+    const legacyPreviewPath = 'previewPath' in payload ? getCleanString(payload.previewPath) : null;
+    const outputPath = legacyOutputPath ?? join(dir, `${payload.uploadId}.mp4`);
+    const previewPath = legacyPreviewPath ?? join(dir, `${payload.uploadId}.jpg`);
     const sourceExists = await stat(sourcePath)
         .then((s) => s.isFile())
         .catch(() => false);

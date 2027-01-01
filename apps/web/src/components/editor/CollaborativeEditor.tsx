@@ -1,7 +1,8 @@
 import { LexicalCollaboration } from '@lexical/react/LexicalCollaborationContext';
 import { CollaborationPlugin } from '@lexical/react/LexicalCollaborationPlugin';
-import { LexicalComposer } from '@lexical/react/LexicalComposer';
+import { LexicalExtensionComposer } from '@lexical/react/LexicalExtensionComposer';
 import { useAuth } from '@repo/auth/tanstack/hooks';
+import { defineExtension } from 'lexical';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Y from 'yjs';
 
@@ -17,15 +18,15 @@ import {
 } from './textHydrationState';
 import theme from './theme';
 
-const editorConfig = {
-    editorState: null,
+const editorExtension = defineExtension({
+    name: 'VizzyStudioText',
+    $initialEditorState: null,
     namespace: 'Vizzy Studio Text Bonanza',
-    nodes: [],
     onError(error: Error) {
         throw error;
     },
     theme
-};
+});
 
 export function CollaborativeEditor({
     layerId,
@@ -93,7 +94,7 @@ export function CollaborativeEditor({
     return (
         <div ref={containerRef}>
             <LexicalCollaboration>
-                <LexicalComposer initialConfig={editorConfig}>
+                <LexicalExtensionComposer extension={editorExtension} contentEditable={null}>
                     <CollaborationPlugin
                         key={`${textEditScope}:${attempt}`}
                         id={textEditScope}
@@ -114,7 +115,7 @@ export function CollaborativeEditor({
                             onMeasuredHeight?.(height);
                         }}
                     />
-                </LexicalComposer>
+                </LexicalExtensionComposer>
             </LexicalCollaboration>
         </div>
     );

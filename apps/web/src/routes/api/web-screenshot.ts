@@ -3,6 +3,7 @@ import { stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { createFileRoute } from '@tanstack/react-router';
+import { ObjectId } from 'mongodb';
 
 import { publishAsset, publishVariants, objectStore, assetKey } from '~/lib/assetStorage';
 import { computeBlurhash, generateVariants } from '~/lib/serverAssetUtils';
@@ -340,7 +341,7 @@ export const Route = createFileRoute('/api/web-screenshot')({
                     }
                     const previousAsset = await dbCol.assets.findOne({
                         url: `${candidateBaseId}.png`,
-                        projectId
+                        projectId: { $in: [new ObjectId(projectId), projectId] }
                     });
                     if (previousAsset) {
                         await Promise.all([
@@ -355,7 +356,7 @@ export const Route = createFileRoute('/api/web-screenshot')({
                                     ?.remove(assetKey(name))
                                     .catch(() => {})
                             ),
-                            dbCol.assets.hardDeleteByUrl(`${candidateBaseId}.png`)
+                            dbCol.assets.delete(previousAsset.id)
                         ]);
                     }
                 }
