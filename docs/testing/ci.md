@@ -39,3 +39,31 @@ before extraction, including on a cache hit.
 Run `node --test tooling/ci/*.test.mjs` to verify the selector and
 `actionlint -config-file tooling/ci/actionlint.yml .github/workflows/ci.yml .github/workflows/workspace-acceptance.yml`
 to validate these workflows.
+
+## Reading a green run
+
+Start with the assurance summary in the CI run. It reports job outcomes for the selected scope.
+A green incremental run only covers the selected changes. Check the scope log, the unit summary,
+each browser shard and the separate Workspace acceptance workflow before assessing a release.
+
+| Area                                               | Evidence on a full run                                                                                                                                       |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Account identity                                   | The integration suite checks that each seeded account resolves to its expected platform role. Project access is tested separately in Playwright.             |
+| Role migration, audit retention and working copies | The quality job supplies the same disposable replica set to both MongoDB test conventions. The JUnit report rejects missing or skipped required suites.      |
+| Cluster state                                      | Unit tests exercise heartbeat expiry, editing holds and timing archives. Workspace acceptance checks changes across two gateways.                            |
+| Publishing and media                               | The browser summaries list skipped and flaky scenarios by file and line. Open the shard report for the failed attempt and trace, even when its retry passed. |
+| Deployment and recovery                            | The Debian job verifies the signed package lifecycle. Replacement tests upgrades. See [recovery drills](recovery.md) for failover and restore exercises.     |
+| Unit coverage                                      | See [coverage reporting](coverage.md) for the measured code, changed lines, and baseline rules.                                                              |
+
+Some Bun suites run a second process to isolate module state. The parent marks the inner cases
+skipped and checks the child result. The summary reports parent counts only. Investigate new
+skips before adding exceptions. Keep the required database file list in `tooling/ci/unit-report.mjs`
+in sync with any file splits or renames.
+
+## Dependency review
+
+Review outstanding updates weekly and before a release. Run `bun outdated --recursive` with the
+pinned Bun version. Check the Actions tags, container tags, runtime pins and archive checksums
+alongside the package catalog. Record any holds with the peer or runtime constraint and the
+condition for revisiting it. Update the lockfile and matching build and test pins together.
+Confirm a frozen install, full CI, workspace acceptance and the relevant recovery drills before release.

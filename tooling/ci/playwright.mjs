@@ -53,7 +53,14 @@ function run(env) {
     }
     const result = spawnSync(
         process.execPath,
-        [...args, `--shard=${shard}`, ...(filter ? [filter] : [])],
+        [
+            ...args,
+            `--shard=${shard}`,
+            ...(env.GITHUB_STEP_SUMMARY
+                ? ['--reporter=dot,html,./tooling/ci/browser-report.mjs']
+                : []),
+            ...(filter ? [filter] : [])
+        ],
         { stdio: 'inherit' }
     );
     if (result.error) throw result.error;

@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 
 interface SeedManifest {
     baseUrl: string;
-    actors: Record<string, { cookieHeader: string }>;
+    actors: Record<string, { email: string; role: string; cookieHeader: string }>;
 }
 
 function readManifest(): SeedManifest {
@@ -14,6 +14,36 @@ function readManifest(): SeedManifest {
 }
 
 describe('test harness smoke', () => {
+    test('the seeded gateway reports fresh cluster and storage readiness', async () => {
+        const response = await fetch(`${readManifest().baseUrl}/api/ready`);
+        expect(response.status).toBe(200);
+        expect(response.headers.get('cache-control')).toContain('no-store');
+        expect(await response.json()).toMatchObject({ status: 'ready' });
+    });
+
+    test('the running gateway reports its build metadata', async () => {
+        const response = await fetch(`${readManifest().baseUrl}/api/version`);
+        expect(response.status).toBe(200);
+        const info = (await response.json()) as { name: string; builtAt: string; commit: string };
+        expect(info.name).toBe('Vizzy Studio');
+        expect(Number.isFinite(Date.parse(info.builtAt))).toBe(true);
+        expect(info.commit).toMatch(/^(unknown|[0-9a-f]{7,8})$/);
+    });
+
+    for (const actor of ['user_admin', 'user_operator', 'user_editor', 'user_viewer']) {
+        test(`the seeded ${actor} session resolves to the expected account and platform role`, async () => {
+            const { baseUrl, actors } = readManifest();
+            const { email, role, cookieHeader } = actors[actor]!;
+            const response = await fetch(`${baseUrl}/api/auth/get-session`, {
+                headers: { cookie: cookieHeader }
+            });
+            expect(response.status).toBe(200);
+            const session = (await response.json()) as { user: { email: string; role: string } };
+            expect(session?.user?.email).toBe(email);
+            expect(session?.user?.role).toBe(role);
+        });
+    }
+
     test('seed manifest exists with expected actors', () => {
         const manifest = readManifest();
         expect(typeof manifest.baseUrl).toBe('string');

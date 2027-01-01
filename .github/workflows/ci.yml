@@ -96,7 +96,7 @@ jobs:
             - name: Checkout
               uses: actions/checkout@v7
               with:
-                  fetch-depth: ${{ needs.scope.outputs.mode == 'docs' && '2' || '1' }}
+                  fetch-depth: ${{ needs.scope.outputs.mode == 'full' && '0' || '2' }}
 
             - uses: ./.github/actions/fetch-ci-baseline
               id: baseline
@@ -166,16 +166,27 @@ jobs:
               run: sudo apt-get update && sudo apt-get install -y ffmpeg
 
             - name: Run unit and migration compatibility suites
+              id: unit
               if: needs.scope.outputs.mode != 'docs'
               env:
                   LIBRARY_TEST_MONGO: mongodb://127.0.0.1:37017/?replicaSet=rs0&directConnection=true
                   BASELINE: ${{ steps.baseline.outputs.ref }}
               run: |
+                  export VIZZY_TEST_MONGO="$LIBRARY_TEST_MONGO"
+                  report=(--reporter=junit --reporter-outfile="$RUNNER_TEMP/unit.xml")
                   if [[ -n "$BASELINE" ]]; then
-                      bun test --conditions=production --changed="$BASELINE" apps/web/src apps/web/tests/unit packages/db/src
+                      bun test --conditions=production --changed="$BASELINE" "${report[@]}" apps/web/src apps/web/tests/unit packages/db/src
                   else
-                      bun run test:unit
+                      bun run test:unit "${report[@]}" --coverage --coverage-reporter=lcov --coverage-dir=coverage
                   fi
+
+            - name: Report unit skips and verify database coverage
+              if: ${{ !cancelled() && steps.unit.outcome == 'success' }}
+              run: node tooling/ci/unit-report.mjs "$RUNNER_TEMP/unit.xml" "${{ needs.scope.outputs.mode }}" >> "$GITHUB_STEP_SUMMARY"
+
+            - name: Measure unit coverage
+              if: needs.scope.outputs.mode == 'full'
+              uses: ./.github/actions/report-coverage
 
             - name: Stop test MongoDB
               if: ${{ always() && needs.scope.outputs.mode != 'docs' }}
@@ -355,10 +366,43 @@ jobs:
               run: docker compose -f docker-compose.test.yml down -v --remove-orphans
 
     security-harness:
-        needs: [scope, harness-image, harness-integration, playwright]
+        needs:
+            [
+                scope,
+                quality-and-build,
+                debian,
+                replacement,
+                harness-image,
+                harness-integration,
+                playwright
+            ]
         if: ${{ always() && !cancelled() }}
         runs-on: ubuntu-latest
         steps:
+            - name: Summarise assurance checks
+              env:
+                  MODE: ${{ needs.scope.outputs.mode }}
+                  QUALITY: ${{ needs.quality-and-build.result }}
+                  AGENT: ${{ needs.debian.result }}
+                  UPGRADE: ${{ needs.replacement.result }}
+                  IMAGE: ${{ needs.harness-image.result }}
+                  INTEGRATION: ${{ needs.harness-integration.result }}
+                  BROWSER: ${{ needs.playwright.result }}
+              run: |
+                  {
+                      echo "### Assurance checks ($MODE)"
+                      echo
+                      echo "| Job scope | Result |"
+                      echo "| --- | --- |"
+                      echo "| Quality, migrations, audit retention and role conversion | $QUALITY |"
+                      echo "| Deployment agent and signed package lifecycle | $AGENT |"
+                      echo "| Container replacement | $UPGRADE |"
+                      echo "| Gateway image | $IMAGE |"
+                      echo "| Integration, session identity and readiness | $INTEGRATION |"
+                      echo "| Browser scenarios | $BROWSER |"
+                      echo
+                      echo "Job results reflect the selected scope. See the unit and shard summaries for skips and retries. Workspace acceptance reports separately."
+                  } >> "$GITHUB_STEP_SUMMARY"
             - name: Check all required harness jobs
               env:
                   SCOPE: ${{ needs.scope.result }}

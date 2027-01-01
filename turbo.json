@@ -55,6 +55,7 @@
         "APP_COMMIT_SHA",
         "GIT_COMMIT",
         "GITHUB_SHA",
+        "GITHUB_STEP_SUMMARY",
         "GITHUB_HEAD_SHA",
         "CI_COMMIT_SHA",
         "CI_COMMIT_SHORT_SHA",
