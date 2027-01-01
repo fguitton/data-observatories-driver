@@ -77,10 +77,15 @@ function AttentionCount(attention: Attention) {
                 tone === 'err' ? 'text-err' : 'text-warn',
                 'group-data-compact/rail:absolute group-data-compact/rail:top-0.5 group-data-compact/rail:right-0'
             )}
-            role="img"
-            aria-label={attentionName(attention)}
         >
-            <IconComponent className="size-3.5" aria-hidden />
+            <svg
+                viewBox="0 0 16 16"
+                className="size-3.5"
+                role="img"
+                aria-label={attentionName(attention)}
+            >
+                <IconComponent size="100%" aria-hidden />
+            </svg>
             {'failed' in attention ? null : (
                 <span className="group-data-compact/rail:hidden" aria-hidden>
                     {attention.count}

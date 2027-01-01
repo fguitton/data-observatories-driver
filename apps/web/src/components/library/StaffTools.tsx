@@ -681,8 +681,13 @@ export function ProjectDrawer({
                                     Staff only
                                     <Tooltip>
                                         <TooltipTrigger
-                                            render={<span tabIndex={0} className="rounded-sm" />}
-                                            aria-label="Only staff see this"
+                                            render={
+                                                <button
+                                                    type="button"
+                                                    className="rounded-sm"
+                                                    aria-label="Only staff see this"
+                                                />
+                                            }
                                         >
                                             <LockSimpleIcon aria-hidden />
                                         </TooltipTrigger>

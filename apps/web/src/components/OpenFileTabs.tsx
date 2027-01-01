@@ -48,11 +48,14 @@ export function OpenFileTabs({
                         >
                             {active ? path : name}
                             {dirty && (
-                                <span
-                                    className="size-1.5 rounded-full bg-accent"
+                                <svg
+                                    viewBox="0 0 6 6"
+                                    className="size-1.5 fill-accent"
                                     aria-label="Unsaved edits"
                                     role="img"
-                                />
+                                >
+                                    <circle cx="3" cy="3" r="3" />
+                                </svg>
                             )}
                         </button>
                         <button

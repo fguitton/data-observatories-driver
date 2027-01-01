@@ -2,7 +2,7 @@ import { Button } from '@repo/ui/components/button';
 import { Checkbox } from '@repo/ui/components/checkbox';
 import { Input } from '@repo/ui/components/input';
 import { useQuery } from '@tanstack/react-query';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import { NewTabAnchor } from '~/components/NewTabLink';
 import { useEditorStore } from '~/lib/editorStore';
@@ -199,6 +199,12 @@ export function NewScreenFile({
 }) {
     const [name, setName] = useState('');
     const [busy, setBusy] = useState(false);
+    const inputRef = useRef<HTMLInputElement>(null);
+    const focusOnOpen = Boolean(onCancel);
+    useEffect(() => {
+        if (focusOnOpen) inputRef.current?.focus();
+    }, [focusOnOpen]);
+
     return (
         <form
             className="flex items-center gap-2"
@@ -211,8 +217,8 @@ export function NewScreenFile({
             }}
         >
             <Input
+                ref={inputRef}
                 aria-label="Name of the new live background"
-                autoFocus={!!onCancel}
                 value={name}
                 onKeyDown={(e) => {
                     if (e.key === 'Escape' && onCancel) onCancel();

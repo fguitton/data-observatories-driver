@@ -65,17 +65,6 @@ export function ProjectImage({
     const loaded = loadedSrc === selectedSrc;
 
     const handleLoad = useCallback(() => setLoadedSrc(selectedSrc), [selectedSrc]);
-    const handleKeyDown = useCallback(
-        (e: React.KeyboardEvent<HTMLImageElement>) => {
-            if (!onClick) return;
-            if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onClick(e as unknown as React.MouseEvent);
-            }
-        },
-        [onClick]
-    );
-
     useEffect(() => {
         const el = imgRef.current;
         if (!el) return;
@@ -92,6 +81,23 @@ export function ProjectImage({
         }
     }, [selectedSrc]);
 
+    const image = (
+        <img
+            ref={imgRef}
+            src={selectedSrc}
+            alt={alt}
+            loading={loading}
+            fetchPriority={fetchPriority}
+            className={cn(
+                'bg-checkerboard absolute inset-0 z-10 block h-full w-full object-cover transition-opacity duration-300',
+                loaded ? 'opacity-100' : 'opacity-0',
+                imgClassName
+            )}
+            style={isSvg ? { objectFit: 'contain' } : undefined}
+            onLoad={handleLoad}
+        />
+    );
+
     return (
         // Isolated, so the image's z-index orders it above the blurhash only: a caller's overlay (a
         // formats chip on a project card) stays on top whether or not the art is transformed.
@@ -107,24 +113,17 @@ export function ProjectImage({
                     className="pointer-events-none absolute inset-0 h-full! w-full! opacity-100"
                 />
             ) : null}
-            <img
-                ref={imgRef}
-                src={selectedSrc}
-                alt={alt}
-                loading={loading}
-                fetchPriority={fetchPriority}
-                className={cn(
-                    'bg-checkerboard absolute inset-0 z-10 block h-full w-full object-cover transition-opacity duration-300',
-                    loaded ? 'opacity-100' : 'opacity-0',
-                    imgClassName
-                )}
-                style={isSvg ? { objectFit: 'contain' } : undefined}
-                onLoad={handleLoad}
-                onClick={onClick}
-                onKeyDown={handleKeyDown}
-                role={onClick ? 'button' : undefined}
-                tabIndex={onClick ? 0 : undefined}
-            />
+            {onClick ? (
+                <button
+                    type="button"
+                    className="absolute inset-0 z-10 h-full w-full"
+                    onClick={onClick}
+                >
+                    {image}
+                </button>
+            ) : (
+                image
+            )}
         </div>
     );
 }

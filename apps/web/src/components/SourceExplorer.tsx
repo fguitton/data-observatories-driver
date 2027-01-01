@@ -74,6 +74,12 @@ export function NewSource({
             input.current?.focus();
         }
     }
+    function handleEscape(e: KeyboardEvent<HTMLElement>) {
+        if (e.key === 'Escape' && !blocked) {
+            e.preventDefault();
+            cancel();
+        }
+    }
     return (
         <form
             aria-label="New file"
@@ -82,12 +88,6 @@ export function NewSource({
                 e.preventDefault();
                 void submit();
             }}
-            onKeyDown={(e) => {
-                if (e.key === 'Escape' && !blocked) {
-                    e.preventDefault();
-                    cancel();
-                }
-            }}
         >
             {!folder && (
                 <select
@@ -95,6 +95,7 @@ export function NewSource({
                     aria-label="File type"
                     value={kind}
                     disabled={blocked}
+                    onKeyDown={handleEscape}
                     onChange={(e) => {
                         setKind(e.target.value as typeof kind);
                         report('');
@@ -120,6 +121,7 @@ export function NewSource({
                         autoComplete="off"
                         spellCheck={false}
                         value={value}
+                        onKeyDown={handleEscape}
                         onChange={(e) => {
                             setValue(e.target.value);
                             report('');
@@ -133,6 +135,7 @@ export function NewSource({
                     title="Create file (Enter)"
                     aria-label="Create file"
                     disabled={blocked || !filename}
+                    onKeyDown={handleEscape}
                 >
                     <CheckIcon />
                 </Button>
@@ -144,6 +147,7 @@ export function NewSource({
                     aria-label="Cancel new file"
                     disabled={blocked}
                     onClick={cancel}
+                    onKeyDown={handleEscape}
                 >
                     <XIcon />
                 </Button>

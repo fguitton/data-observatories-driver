@@ -1,6 +1,6 @@
 import { BroadcastIcon, UserIcon } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { takeoverLeft } from '~/lib/takeoverClock';
 
@@ -36,6 +36,11 @@ export function TakeoverRequest({
     onDecide: (allow: boolean) => void;
 }) {
     const [now, setNow] = useState(() => Date.now());
+    const keepButtonRef = useRef<HTMLButtonElement>(null);
+    useEffect(() => {
+        keepButtonRef.current?.focus();
+    }, []);
+
     useEffect(() => {
         const id = window.setInterval(() => setNow(Date.now()), 250);
         return () => window.clearInterval(id);
@@ -133,7 +138,7 @@ export function TakeoverRequest({
                         : ''}
                 </p>
                 <div className="mt-6 grid grid-cols-2 gap-3">
-                    <Button size="touch" autoFocus onClick={() => onDecide(false)}>
+                    <Button ref={keepButtonRef} size="touch" onClick={() => onDecide(false)}>
                         Keep the display
                     </Button>
                     <Button size="touch" variant="secondary" onClick={() => onDecide(true)}>

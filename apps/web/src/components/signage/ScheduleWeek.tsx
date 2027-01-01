@@ -130,79 +130,85 @@ export function ScheduleWeek({
                     <CaretRightIcon />
                 </Button>
             </div>
-            <div
-                role="img"
-                aria-label={`${wallName} schedule for the week, listed below`}
-                className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5"
-            >
-                {days.map((day) => (
-                    <div key={day.date} className="contents">
-                        <span
-                            className={cn(
-                                'font-mono text-ui text-text-2',
-                                day.date === today && 'font-semibold text-text'
-                            )}
-                        >
-                            {DAY_NAMES[weekday(day.date)].slice(0, 3)} {Number(day.date.slice(8))}
-                        </span>
-                        <div className="relative h-6 overflow-hidden rounded-[3px] bg-hover">
-                            {day.parts.map((part) =>
-                                part.loopId ? (
+            <figure aria-label={`${wallName} schedule for the week, listed below`}>
+                <div
+                    aria-hidden
+                    className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5"
+                >
+                    {days.map((day) => (
+                        <div key={day.date} className="contents">
+                            <span
+                                className={cn(
+                                    'font-mono text-ui text-text-2',
+                                    day.date === today && 'font-semibold text-text'
+                                )}
+                            >
+                                {DAY_NAMES[weekday(day.date)].slice(0, 3)}{' '}
+                                {Number(day.date.slice(8))}
+                            </span>
+                            <div className="relative h-6 overflow-hidden rounded-[3px] bg-hover">
+                                {day.parts.map((part) =>
+                                    part.loopId ? (
+                                        <span
+                                            key={part.start}
+                                            title={`${label(part)}, ${times(part)}`}
+                                            className={cn(
+                                                'absolute inset-y-0 truncate rounded-[3px] px-1.5 text-ui leading-6',
+                                                part.loopId === highlight
+                                                    ? 'bg-accent-bg text-accent-text ring-1 ring-accent ring-inset'
+                                                    : 'bg-text-3/35',
+                                                part.overlaps.length &&
+                                                    'ring-2 ring-warn ring-inset'
+                                            )}
+                                            style={{
+                                                left: pct(part.start - day.from, day.to - day.from),
+                                                width: pct(
+                                                    part.end - part.start,
+                                                    day.to - day.from
+                                                ),
+                                                ...(part.overlaps.length
+                                                    ? {
+                                                          backgroundImage:
+                                                              'repeating-linear-gradient(135deg, var(--warn-bg) 0 4px, transparent 4px 8px)'
+                                                      }
+                                                    : {})
+                                            }}
+                                        >
+                                            {names.get(part.loopId)}
+                                        </span>
+                                    ) : null
+                                )}
+                                {now >= day.from && now < day.to ? (
                                     <span
-                                        key={part.start}
-                                        title={`${label(part)}, ${times(part)}`}
-                                        className={cn(
-                                            'absolute inset-y-0 truncate rounded-[3px] px-1.5 text-ui leading-6',
-                                            part.loopId === highlight
-                                                ? 'bg-accent-bg text-accent-text ring-1 ring-accent ring-inset'
-                                                : 'bg-text-3/35',
-                                            part.overlaps.length && 'ring-2 ring-warn ring-inset'
-                                        )}
-                                        style={{
-                                            left: pct(part.start - day.from, day.to - day.from),
-                                            width: pct(part.end - part.start, day.to - day.from),
-                                            ...(part.overlaps.length
-                                                ? {
-                                                      backgroundImage:
-                                                          'repeating-linear-gradient(135deg, var(--warn-bg) 0 4px, transparent 4px 8px)'
-                                                  }
-                                                : {})
-                                        }}
-                                    >
-                                        {names.get(part.loopId)}
-                                    </span>
-                                ) : null
-                            )}
-                            {now >= day.from && now < day.to ? (
-                                <span
-                                    aria-hidden
-                                    className="absolute inset-y-0 w-0.5 bg-err"
-                                    style={{ left: pct(now - day.from, day.to - day.from) }}
-                                />
-                            ) : null}
+                                        aria-hidden
+                                        className="absolute inset-y-0 w-0.5 bg-err"
+                                        style={{ left: pct(now - day.from, day.to - day.from) }}
+                                    />
+                                ) : null}
+                            </div>
                         </div>
-                    </div>
-                ))}
-                <span />
-                <div className="relative h-4 font-mono text-ui text-text-2">
-                    {[0, 6, 12, 18, 24].map((hour) => (
-                        <span
-                            key={hour}
-                            className={cn(
-                                'absolute',
-                                hour === 0
-                                    ? ''
-                                    : hour === 24
-                                      ? '-translate-x-full'
-                                      : '-translate-x-1/2'
-                            )}
-                            style={{ left: pct(hour, 24) }}
-                        >
-                            {String(hour).padStart(2, '0')}:00
-                        </span>
                     ))}
+                    <span />
+                    <div className="relative h-4 font-mono text-ui text-text-2">
+                        {[0, 6, 12, 18, 24].map((hour) => (
+                            <span
+                                key={hour}
+                                className={cn(
+                                    'absolute',
+                                    hour === 0
+                                        ? ''
+                                        : hour === 24
+                                          ? '-translate-x-full'
+                                          : '-translate-x-1/2'
+                                )}
+                                style={{ left: pct(hour, 24) }}
+                            >
+                                {String(hour).padStart(2, '0')}:00
+                            </span>
+                        ))}
+                    </div>
                 </div>
-            </div>
+            </figure>
             <ul aria-label="Scheduled blocks" className="flex flex-col text-ui">
                 {days.flatMap((day) =>
                     day.parts.map((part) => (

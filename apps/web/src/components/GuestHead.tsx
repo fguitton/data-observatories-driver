@@ -1,6 +1,7 @@
 import { Logo } from '@repo/ui/components/logo';
 import { Link } from '@tanstack/react-router';
 import { motion } from 'motion/react';
+import { useEffect, useRef } from 'react';
 
 /*
  * Pieces shared by the sign-in and first-run screens: the heading, the sliding step panel and the
@@ -71,6 +72,11 @@ export function CodeInput({
     length: number;
     disabled?: boolean;
 }) {
+    const inputRef = useRef<HTMLInputElement>(null);
+    useEffect(() => {
+        inputRef.current?.focus();
+    }, []);
+
     return (
         <div className="relative flex gap-2">
             {Array.from({ length }).map((_, i) => (
@@ -84,6 +90,7 @@ export function CodeInput({
                 </div>
             ))}
             <input
+                ref={inputRef}
                 aria-label="Sign-in code"
                 name="code"
                 type="text"
@@ -91,7 +98,6 @@ export function CodeInput({
                 autoComplete="one-time-code"
                 pattern="[0-9]*"
                 maxLength={length}
-                autoFocus
                 disabled={disabled}
                 value={value}
                 onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, length))}

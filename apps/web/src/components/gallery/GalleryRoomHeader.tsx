@@ -193,12 +193,19 @@ export function GalleryRoomHeader({
             </DropdownMenu>
             <span className="flex-1" />
             {user && name ? (
-                <span
-                    role="img"
-                    aria-label={`Signed in as ${name}`}
-                    className="grid size-touch place-items-center"
-                >
-                    <span className="grid size-9 place-items-center rounded-full border border-line-2 bg-hover text-ui font-semibold text-text-2">
+                <span className="grid size-touch place-items-center">
+                    <svg
+                        viewBox="0 0 36 36"
+                        role="img"
+                        aria-label={`Signed in as ${name}`}
+                        className="col-start-1 row-start-1 size-9"
+                    >
+                        <circle cx="18" cy="18" r="17.5" className="fill-hover stroke-line-2" />
+                    </svg>
+                    <span
+                        aria-hidden
+                        className="col-start-1 row-start-1 text-ui font-semibold text-text-2"
+                    >
                         {initials(name)}
                     </span>
                 </span>

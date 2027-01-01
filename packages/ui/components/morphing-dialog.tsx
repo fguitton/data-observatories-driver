@@ -398,7 +398,7 @@ function MorphingDialogContent({
 }: MorphingDialogContentProps) {
     const { state, close, fullscreen, minimize, isOpen, uniqueId } = useMorphingDialog();
     const reduceMotion = useReducedMotion();
-    const containerRef = useRef<HTMLDivElement>(null!);
+    const containerRef = useRef<HTMLDialogElement>(null!);
     const [firstFocusableElement, setFirstFocusableElement] = useState<HTMLElement | null>(null);
     const [lastFocusableElement, setLastFocusableElement] = useState<HTMLElement | null>(null);
 
@@ -474,14 +474,18 @@ function MorphingDialogContent({
     const minimizedRingPathId = `dialog-minimized-ring-${uniqueId}`;
 
     return (
-        <motion.div
+        <motion.dialog
             ref={containerRef}
+            open
             layout
             layoutId={state === 'minimized' ? undefined : `dialog-${uniqueId}`}
-            className={cn('overflow-hidden', className, stateClassName)}
+            className={cn(
+                'static inset-auto m-0 h-auto w-auto overflow-hidden bg-transparent text-inherit',
+                className,
+                stateClassName
+            )}
             style={mergedStyle}
             id={`motion-ui-morphing-dialog-content-${uniqueId}`}
-            role="dialog"
             aria-modal="true"
             aria-labelledby={`motion-ui-morphing-dialog-title-${uniqueId}`}
             aria-describedby={`motion-ui-morphing-dialog-description-${uniqueId}`}
@@ -579,7 +583,7 @@ function MorphingDialogContent({
                     </span>
                 </button>
             ) : null}
-        </motion.div>
+        </motion.dialog>
     );
 }
 
