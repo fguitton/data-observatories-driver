@@ -451,8 +451,10 @@ function ProjectCardDialogBody({
     };
 
     useEffect(() => {
-        onActiveWallIdChange(activeWallId);
-    }, [activeWallId, onActiveWallIdChange]);
+        // Child effects run first. The parent's close handler needs the last open
+        // wall to end the presentation and clears its own ref after reading it.
+        if (state !== 'closed') onActiveWallIdChange(activeWallId);
+    }, [activeWallId, onActiveWallIdChange, state]);
 
     const controllerUrl = useMemo(() => {
         if (!activeWallId) return '';
