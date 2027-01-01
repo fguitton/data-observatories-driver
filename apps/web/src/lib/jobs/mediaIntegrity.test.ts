@@ -9,7 +9,15 @@ import { classifyMediaError } from '../mediaFailure';
 import { checkImage, checkTranscode } from './mediaIntegrity';
 
 const dir = await mkdtemp(join(tmpdir(), 'media-integrity-'));
-afterAll(() => rm(dir, { recursive: true, force: true }));
+afterAll(async () => {
+    // libvips can retain open fixture handles on Windows after decoding.
+    if (process.platform === 'win32') {
+        const { memory, files, items } = sharp.cache();
+        sharp.cache(false);
+        sharp.cache({ memory: memory.max, files: files.max, items: items.max });
+    }
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+});
 
 const picture = sharp({
     create: { width: 320, height: 240, channels: 3, background: '#3a6' }
