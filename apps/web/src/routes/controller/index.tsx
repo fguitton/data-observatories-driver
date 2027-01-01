@@ -95,6 +95,12 @@ interface RenderState {
     customRenderUrl?: string;
 }
 
+function activeSlideOf(slides: SlideEntry[], boundId?: string) {
+    return boundId && slides.some((slide) => slide.id === boundId)
+        ? boundId
+        : (slides[0]?.id ?? null);
+}
+
 interface ControllerEraseTarget {
     layer: LayerWithEditorState;
     paths: number[][];
@@ -185,7 +191,6 @@ function Controller() {
     const [wholeWall, setWholeWall] = useState(false);
     const [stageLayout, setStageLayout] = useState<StageLayout>({ ...DEFAULT_STAGE_LAYOUT });
     const { columns, rows, screenWidth, screenHeight } = stageLayout;
-    const [activeSlideId, setActiveSlideId] = useState<string | null>(null);
     const [requestedSlideId, setRequestedSlideId] = useState<string | null>(null);
     const searchStr = useLocation({
         select: (location) => location.searchStr
@@ -271,15 +276,13 @@ function Controller() {
     }, [embedded, wallId]);
     const [deviceEnrollmentId, setDeviceEnrollmentId] = useState<string | null>(null);
     const [renderState, setRenderState] = useState<RenderState>({ hydrationReady: false });
-    const [hasBindingSignal, setHasBindingSignal] = useState(false);
+    const [bindingEngine, setBindingEngine] = useState<ControllerEngine | null>(null);
+    const hasBindingSignal = engine !== null && bindingEngine === engine;
     const [slides, setSlides] = useState<SlideEntry[]>([]);
     const [pendingSlideId, setPendingSlideId] = useState<string | null>(null);
     const slidesRef = useRef<SlideEntry[]>([]);
     const eraserGestureRef = useRef<ControllerEraseGesture | null>(null);
     const lastRequestedBindRef = useRef<string | null>(null);
-    const lastBoundScopeRef = useRef<string | null>(null);
-    const boundSlideIdRef = useRef<string | null>(null);
-    const pendingSlideIdRef = useRef<string | null>(null);
     const pendingSlideTimeoutRef = useRef<number | null>(null);
     const {
         isDrawing,
@@ -338,73 +341,59 @@ function Controller() {
 
     useEffect(() => {
         if (!engine) return;
-        setHasBindingSignal(false);
+        let previousBinding: BindingStatus | undefined;
+        let previousActive: string | null = null;
         return engine.onSnapshot((snapshot) => {
             // Before the wall's state arrives, the page waits rather than call the wall idle.
-            setHasBindingSignal(snapshot.bindingKnown);
-            if (!snapshot.bindingKnown) return;
-            setStageLayout(snapshot.layout);
-            boundSlideIdRef.current = snapshot.binding.slideId ?? null;
-            setBinding((prev) => {
-                if (
-                    prev.bound === snapshot.binding.bound &&
-                    prev.projectId === snapshot.binding.projectId &&
-                    prev.commitId === snapshot.binding.commitId &&
-                    prev.slideId === snapshot.binding.slideId &&
-                    prev.customRenderUrl === snapshot.binding.customRenderUrl &&
-                    prev.boundSource === snapshot.binding.boundSource
-                ) {
-                    return prev;
-                }
-                return snapshot.binding;
-            });
-            setSlides(snapshot.slides as SlideEntry[]);
-            if (snapshot.binding.bound && snapshot.binding.customRenderUrl) {
-                setRenderState({
-                    hydrationReady: true,
-                    customRenderUrl: snapshot.binding.customRenderUrl
-                });
-            } else if (!snapshot.binding.bound) {
-                setRenderState({ hydrationReady: true, customRenderUrl: undefined });
-            } else if (snapshot.hasHydration) {
-                setRenderState({ hydrationReady: true, customRenderUrl: undefined });
+            setBindingEngine(snapshot.bindingKnown ? engine : null);
+            if (!snapshot.bindingKnown) {
+                setRenderState({ hydrationReady: false });
+                return;
             }
+            const next = snapshot.binding;
+            const scopeChanged =
+                previousBinding?.bound !== next.bound ||
+                previousBinding.projectId !== next.projectId ||
+                previousBinding.commitId !== next.commitId;
+            const slideChanged = previousBinding?.slideId !== next.slideId;
+            previousBinding = next;
+            let nextSlides: SlideEntry[] = next.bound ? snapshot.slides : [];
+            if (next.slideId && nextSlides.some((slide) => slide.id === TEMP_BOUND_SLIDE_ID)) {
+                const id = next.slideId;
+                nextSlides = nextSlides.some((slide) => slide.id === id)
+                    ? nextSlides.filter((slide) => slide.id !== TEMP_BOUND_SLIDE_ID)
+                    : nextSlides.map((slide) =>
+                          slide.id === TEMP_BOUND_SLIDE_ID ? { ...slide, id } : slide
+                      );
+            }
+            const nextActive = activeSlideOf(nextSlides, next.slideId);
+            if (scopeChanged || slideChanged || nextActive !== previousActive)
+                setRequestedSlideId(nextActive);
+            previousActive = nextActive;
+            setPendingSlideId((pending) =>
+                scopeChanged || pending === next.slideId ? null : pending
+            );
+            if (scopeChanged || slideChanged) {
+                // A server-side move supersedes the local request signature.
+                lastRequestedBindRef.current =
+                    next.bound && next.projectId && next.commitId && next.slideId
+                        ? `${next.projectId}:${next.commitId}:${next.slideId}`
+                        : null;
+            }
+            setStageLayout(snapshot.layout);
+            setBinding(next);
+            setSlides(nextSlides);
+            const customRenderUrl = next.bound ? next.customRenderUrl : undefined;
+            setRenderState((previous) => ({
+                customRenderUrl,
+                hydrationReady:
+                    !next.bound ||
+                    Boolean(customRenderUrl) ||
+                    snapshot.hasHydration ||
+                    (!previous.customRenderUrl && previous.hydrationReady)
+            }));
         });
     }, [engine]);
-
-    // Until the wall's state arrives the page says "Connecting to display…": guessing it idle would
-    // contradict a Gallery that is presenting (the server answers every controller at once).
-    // Hydrate metadata from bus is authoritative for custom render config.
-    // Reset readiness when binding changes so we don't flash stale content.
-    useEffect(() => {
-        setRenderState((prev) => {
-            if (!hasBindingSignal) {
-                return { hydrationReady: false };
-            }
-
-            if (!binding.bound) {
-                return { hydrationReady: true, customRenderUrl: undefined };
-            }
-
-            if (binding.customRenderUrl) {
-                return { hydrationReady: true, customRenderUrl: binding.customRenderUrl };
-            }
-
-            // Non-custom controller mode:
-            // keep hydrationReady stable across slide changes and normal scope sync.
-            // Only force a new hydrate cycle when switching away from custom render.
-            if (prev.customRenderUrl) {
-                return { hydrationReady: false, customRenderUrl: undefined };
-            }
-            return prev;
-        });
-    }, [
-        hasBindingSignal,
-        binding.bound,
-        binding.projectId,
-        binding.commitId,
-        binding.customRenderUrl
-    ]);
 
     // If bound but hydrate never arrives (network/proxy hiccup), fail open to avoid infinite spinner.
     useEffect(() => {
@@ -418,47 +407,8 @@ function Controller() {
     }, [hasBindingSignal, binding.bound, renderState.hydrationReady]);
 
     useEffect(() => {
-        const nextScope =
-            binding.bound && binding.projectId && binding.commitId
-                ? `${binding.projectId}:${binding.commitId}`
-                : null;
-        const prevScope = lastBoundScopeRef.current;
-        const scopeChanged = prevScope !== nextScope;
-        lastBoundScopeRef.current = nextScope;
-
-        if (!binding.bound) {
-            setSlides([]);
-            setActiveSlideId(null);
-            setRequestedSlideId(null);
-            setPendingSlideId(null);
-            lastRequestedBindRef.current = null;
-            return;
-        }
-
-        if (scopeChanged) {
-            // The engine has already reconciled slides for this binding. Clearing
-            // that snapshot here would lose a deduplicated reconnect replay.
-            setActiveSlideId(null);
-            setRequestedSlideId(binding.slideId ?? null);
-            setPendingSlideId(null);
-        }
-
-        if (binding.projectId && binding.commitId && binding.slideId) {
-            // Keep dedupe signature aligned with authoritative server state.
-            // This prevents stale local signatures from blocking legitimate rebinds
-            // after another controller has moved the wall.
-            lastRequestedBindRef.current = `${binding.projectId}:${binding.commitId}:${binding.slideId}`;
-        } else {
-            lastRequestedBindRef.current = null;
-        }
-    }, [binding.bound, binding.projectId, binding.commitId, binding.slideId]);
-
-    useEffect(() => {
         slidesRef.current = slides;
     }, [slides]);
-    useEffect(() => {
-        pendingSlideIdRef.current = pendingSlideId;
-    }, [pendingSlideId]);
 
     useEffect(() => {
         if (pendingSlideTimeoutRef.current !== null) {
@@ -521,56 +471,7 @@ function Controller() {
         }
     }, [engine]);
 
-    // Default to first slide
-    useEffect(() => {
-        if (!activeSlideId && slides.length > 0) {
-            setActiveSlideId(slides[0].id);
-            setRequestedSlideId(slides[0].id);
-        }
-    }, [activeSlideId, slides]);
-
-    useEffect(() => {
-        const authoritativeSlideId = binding.slideId;
-        if (!authoritativeSlideId) return;
-
-        setSlides((prev) => {
-            const tempIndex = prev.findIndex((slide) => slide.id === TEMP_BOUND_SLIDE_ID);
-            if (tempIndex < 0) return prev;
-            if (prev.some((slide) => slide.id === authoritativeSlideId)) {
-                // Real slide entry already exists; drop temporary shell.
-                return prev.filter((slide) => slide.id !== TEMP_BOUND_SLIDE_ID);
-            }
-
-            const next = [...prev];
-            next[tempIndex] = { ...next[tempIndex], id: authoritativeSlideId };
-            return next;
-        });
-
-        setActiveSlideId((prev) => (prev === TEMP_BOUND_SLIDE_ID ? authoritativeSlideId : prev));
-        setRequestedSlideId((prev) => (prev === TEMP_BOUND_SLIDE_ID ? authoritativeSlideId : prev));
-    }, [binding.slideId]);
-
-    useEffect(() => {
-        if (!activeSlideId) return;
-        const hasActiveSlide = slides.some((slide) => slide.id === activeSlideId);
-        if (hasActiveSlide) return;
-
-        const preferredSlideId =
-            (binding.slideId && slides.some((slide) => slide.id === binding.slideId)
-                ? binding.slideId
-                : null) ??
-            slides[0]?.id ??
-            null;
-        setActiveSlideId(preferredSlideId);
-        setRequestedSlideId(preferredSlideId);
-    }, [activeSlideId, slides, binding.slideId]);
-
-    useEffect(() => {
-        const boundSlideId = binding.slideId;
-        if (!boundSlideId) return;
-        setActiveSlideId((prev) => (prev === boundSlideId ? prev : boundSlideId));
-        setRequestedSlideId((prev) => (prev === boundSlideId ? prev : boundSlideId));
-    }, [binding.slideId]);
+    const activeSlideId = activeSlideOf(slides, binding.slideId);
 
     useEffect(() => {
         clearCurrentLine();
@@ -582,12 +483,6 @@ function Controller() {
         setDrawing(false);
         setErasing(false);
     }, [binding.bound, setDrawing, setErasing]);
-
-    useEffect(() => {
-        if (!pendingSlideId) return;
-        if (binding.slideId !== pendingSlideId) return;
-        setPendingSlideId(null);
-    }, [binding.slideId, pendingSlideId]);
 
     const activeLayers = useMemo(() => {
         const slide = slides.find((s) => s.id === activeSlideId);
@@ -617,7 +512,7 @@ function Controller() {
             // Re-click on currently selected slide triggers a refresh bind,
             // but only when no slide change is already in flight.
             if (isSelectedSlide && !isLoadingSlide) {
-                setPendingSlideId(slideId);
+                if (!isAlreadyBound) setPendingSlideId(slideId);
                 if (!engine || !binding.projectId || !binding.commitId) return;
                 lastRequestedBindRef.current = null;
                 engine.bindSlide(binding.projectId, binding.commitId, slideId);
@@ -625,7 +520,6 @@ function Controller() {
             }
 
             if (isAlreadyBound) {
-                setActiveSlideId((prev) => (prev === slideId ? prev : slideId));
                 setPendingSlideId(null);
                 return;
             }

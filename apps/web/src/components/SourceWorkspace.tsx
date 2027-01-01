@@ -619,12 +619,16 @@ function CodeWorkspace({
         return link.watchPreview(() => void refreshRuntime());
     }, [link, hasBackend, refreshRuntime]);
     const [checkpoints] = useState(() => new Map<string, unknown>());
-    const [session, setSession] = useState<Session>();
+    const [selection, setSelection] = useState<{ session?: Session; at: number }>();
+    const selectSession = useCallback((session: Session | undefined, at: number) => {
+        setSelection({ session, at });
+    }, []);
+    const session = selection?.session;
     const [startedPreview, setStartedPreview] = useState<string>();
     const live = useLiveSessions(
         embedded ? undefined : link,
         preview ? preview.kind + '/' + preview.name : undefined,
-        setSession,
+        selectSession,
         search
     );
     const [auto, setAuto] = useState(true);
@@ -702,42 +706,61 @@ function CodeWorkspace({
             open(pathRef.current);
         }
     });
-    // Act on the address's request once: open the file (after the open one has saved), or start
-    // a new element in the explorer; then drop it from the address so asking again works.
+    // Consume the address's request once, after the open file has saved if switching files.
     const [newElement, startElement] = useState(0);
+    const pendingRequest = useRef<string | undefined>(undefined);
+    const workspaceMounted = useRef(false);
     useEffect(() => {
-        if (!request || !tree) return;
-        if ('create' in request) {
-            // The explorer starts it, or the first-file form before there is a first version.
-            startElement((n) => n + 1);
-            startFile(true);
-        } else {
-            if (blocked) return;
-            const file =
-                'entry' in request
-                    ? sourceFileOf(tree.entries, request.entry)
-                    : tree.files.some((f) => f.path === request.file)
-                      ? request.file
-                      : null;
-            if (file && file !== path) open(file);
-            else if (!file)
-                toast.error(
-                    'This source file is no longer on this branch. Choose a file from the explorer.'
-                );
-        }
-        void router.navigate({
-            to: '.',
-            search: (prev: Record<string, unknown>) => ({
-                ...prev,
-                file: undefined,
-                entry: undefined,
-                create: undefined
-            }),
-            replace: true
-        } as never);
-        // `open` is redeclared each render; the request leaves the address once handled.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [requestKey, tree, blocked, path]);
+        workspaceMounted.current = true;
+        return () => {
+            workspaceMounted.current = false;
+        };
+    }, []);
+    const acceptRequest = useEffectEvent(() => {
+        if (!request || !tree || pendingRequest.current === requestKey) return;
+        const create = 'create' in request;
+        if (!create && blocked) return;
+        const file = create
+            ? null
+            : 'entry' in request
+              ? sourceFileOf(tree.entries, request.entry)
+              : tree.files.some((f) => f.path === request.file)
+                ? request.file
+                : null;
+        pendingRequest.current = requestKey;
+        // Apply the request once its one-shot address has been consumed by the router.
+        void router
+            .navigate({
+                to: '.',
+                search: (prev: Record<string, unknown>) => ({
+                    ...prev,
+                    file: undefined,
+                    entry: undefined,
+                    create: undefined
+                }),
+                replace: true
+            } as never)
+            .then(() => {
+                if (!workspaceMounted.current || pendingRequest.current !== requestKey) return;
+                if (create) {
+                    // The explorer starts it, or the first-file form before there is a version.
+                    startElement((n) => n + 1);
+                    startFile(true);
+                } else if (file && file !== pathRef.current) {
+                    open(file);
+                } else if (!file) {
+                    toast.error(
+                        'This source file is no longer on this branch. Choose a file from the explorer.'
+                    );
+                }
+            })
+            .finally(() => {
+                if (pendingRequest.current === requestKey) pendingRequest.current = undefined;
+            });
+    });
+    useEffect(() => {
+        acceptRequest();
+    }, [requestKey, tree, blocked]);
     const current = tree?.refName ?? 'main';
     if (!tree)
         return problem ? (
@@ -1331,6 +1354,7 @@ function CodeWorkspace({
                                                 hide: () => setAuto(false)
                                             }}
                                             session={session}
+                                            sessionAt={selection?.at}
                                             focusLayer={search.focusLayer}
                                             paired={
                                                 preview.kind === 'controller'

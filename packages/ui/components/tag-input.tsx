@@ -17,6 +17,28 @@ type TagInputProps = {
 
 const DEFAULT_STORAGE_KEY = 'gemma.tags.history';
 const TAG_DELIMITER_KEYS = new Set(['.', ',', ';', '/']);
+const historyChanges = new EventTarget();
+
+function subscribeToHistory(onChange: () => void) {
+    window.addEventListener('storage', onChange);
+    historyChanges.addEventListener('change', onChange);
+    return () => {
+        window.removeEventListener('storage', onChange);
+        historyChanges.removeEventListener('change', onChange);
+    };
+}
+
+function readHistory(raw: string | null): string[] {
+    if (!raw) return [];
+    try {
+        const parsed: unknown = JSON.parse(raw);
+        return Array.isArray(parsed)
+            ? parsed.filter((value): value is string => typeof value === 'string')
+            : [];
+    } catch {
+        return [];
+    }
+}
 
 function normalizeTag(raw: string): string {
     return raw.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -33,46 +55,38 @@ export function TagInput({
 }: TagInputProps) {
     const [inputValue, setInputValue] = React.useState('');
     const [isFocused, setIsFocused] = React.useState(false);
-    const [historySuggestions, setHistorySuggestions] = React.useState<string[]>([]);
     const [activeIndex, setActiveIndex] = React.useState<number>(-1);
     const inputId = React.useId();
     const containerRef = React.useRef<HTMLLabelElement | null>(null);
     const inputRef = React.useRef<HTMLInputElement | null>(null);
 
-    React.useEffect(() => {
-        if (typeof window === 'undefined') return;
-        try {
-            const raw = browserState.getItem(storageKey);
-            if (!raw) return;
-            const parsed = JSON.parse(raw);
-            if (!Array.isArray(parsed)) return;
-            setHistorySuggestions(parsed.filter((v): v is string => typeof v === 'string'));
-        } catch {
-            // ignore malformed storage values
-        }
-    }, [storageKey]);
+    const history = React.useSyncExternalStore(
+        subscribeToHistory,
+        () => browserState.getItem(storageKey),
+        () => null
+    );
 
     React.useEffect(() => {
-        if (typeof window === 'undefined') return;
+        const stored = browserState.getItem(storageKey);
         const next = Array.from(
-            new Set([...value.map(normalizeTag), ...historySuggestions.map(normalizeTag)])
+            new Set([...value.map(normalizeTag), ...readHistory(stored).map(normalizeTag)])
         ).filter(Boolean);
-        try {
-            browserState.setItem(storageKey, JSON.stringify(next.slice(0, 200)));
-            setHistorySuggestions(next.slice(0, 200));
-        } catch {
-            // ignore storage quota errors
+        const encoded = JSON.stringify(next.slice(0, 200));
+        if (encoded !== stored) {
+            browserState.setItem(storageKey, encoded);
+            historyChanges.dispatchEvent(new Event('change'));
         }
-        // intentionally excludes historySuggestions to avoid writing repeatedly
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [value, storageKey]);
 
     const allSuggestions = React.useMemo(
         () =>
             Array.from(
-                new Set([...suggestions.map(normalizeTag), ...historySuggestions.map(normalizeTag)])
+                new Set([
+                    ...suggestions.map(normalizeTag),
+                    ...readHistory(history).map(normalizeTag)
+                ])
             ).filter(Boolean),
-        [suggestions, historySuggestions]
+        [suggestions, history]
     );
 
     const filteredSuggestions = React.useMemo(() => {

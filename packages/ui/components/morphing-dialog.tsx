@@ -593,14 +593,15 @@ export type MorphingDialogContainerProps = {
     style?: React.CSSProperties;
 };
 
+const subscribeToHydration = () => () => {};
+
 function MorphingDialogContainer({ children }: MorphingDialogContainerProps) {
     const { isOpen, state, uniqueId } = useMorphingDialog();
-    const [mounted, setMounted] = useState(false);
-
-    useEffect(() => {
-        setMounted(true);
-        return () => setMounted(false);
-    }, []);
+    const mounted = React.useSyncExternalStore(
+        subscribeToHydration,
+        () => true,
+        () => false
+    );
 
     if (!mounted) return null;
 
@@ -762,9 +763,7 @@ export function RotatingProjectImages({
         let timeoutId: number | null = null;
         let cancelled = false;
         let order = buildRandomOrder(images.length);
-        let cursor = 0;
-
-        setActiveIndex(order[0] ?? 0);
+        let cursor = -1;
 
         const scheduleNext = () => {
             const delayMs = 5000 + Math.floor(Math.random() * 5001);
@@ -795,7 +794,9 @@ export function RotatingProjectImages({
                     key={`${image.src}:${index}`}
                     className={cn(
                         'absolute inset-0 transition-opacity duration-700',
-                        index === activeIndex ? 'opacity-100' : 'pointer-events-none opacity-0'
+                        index === (activeIndex < images.length ? activeIndex : 0)
+                            ? 'opacity-100'
+                            : 'pointer-events-none opacity-0'
                     )}
                 >
                     <ProjectImage

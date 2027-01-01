@@ -25,12 +25,19 @@ export function EditorBarActions({ canEdit }: { canEdit: boolean }) {
             boundWallId: s.boundWallId
         }))
     );
-    const [savedAt, setSavedAt] = useState<Date | null>(null);
+    const [savedAt, setSavedAt] = useState<Date | null>(() =>
+        saveStatus === 'saved' ? new Date() : null
+    );
     const engine = typeof window === 'undefined' ? null : EditorEngine.getInstance();
 
-    useEffect(() => {
-        if (saveStatus === 'saved') setSavedAt(new Date());
-    }, [saveStatus]);
+    useEffect(
+        () =>
+            useEditorStore.subscribe((current, previous) => {
+                if (current.saveStatus === 'saved' && previous.saveStatus !== 'saved')
+                    setSavedAt(new Date());
+            }),
+        []
+    );
 
     // Before the version is made, this editor's edits must have reached the server.
     useVersionSaveStep({

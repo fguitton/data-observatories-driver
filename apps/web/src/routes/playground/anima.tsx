@@ -81,11 +81,8 @@ function PlaygroundAnima() {
         toHex6(search.get('m2'), '#0a2a3a')
     );
     const [seed, setSeed] = useState<number>(() => parseIntParam(search.get('n'), 0));
-    const [mountedCount, setMountedCount] = useState(1);
-    const [readyCount, setReadyCount] = useState(0);
     const [poppedTileId, setPoppedTileId] = useState<string | null>(null);
-    const [isInteracting, setIsInteracting] = useState(false);
-    const readyIdsRef = useRef<Set<string>>(new Set());
+    const [heldMounts, holdMounts] = useState<{ key: string; count: number }>();
     const interactionTimerRef = useRef<number | null>(null);
 
     const loadKey = useMemo(
@@ -151,11 +148,17 @@ function PlaygroundAnima() {
         ]
     );
 
-    useEffect(() => {
-        readyIdsRef.current.clear();
-        setReadyCount(0);
-        setMountedCount(1);
-    }, [loadKey]);
+    const [ready, setReady] = useState({ key: loadKey, ids: new Set<string>() });
+    if (ready.key !== loadKey) setReady({ key: loadKey, ids: new Set() });
+    const readyCount = ready.key === loadKey ? ready.ids.size : 0;
+    const nextTile = ready.key === loadKey ? tiles.findIndex((tile) => !ready.ids.has(tile.id)) : 0;
+    const mountedCount = heldMounts
+        ? heldMounts.key === loadKey
+            ? heldMounts.count
+            : 1
+        : nextTile < 0
+          ? tiles.length
+          : nextTile + 1;
 
     useEffect(
         () => () => {
@@ -168,12 +171,12 @@ function PlaygroundAnima() {
     );
 
     const bumpInteraction = () => {
-        setIsInteracting(true);
+        holdMounts({ key: loadKey, count: mountedCount });
         if (interactionTimerRef.current !== null) {
             window.clearTimeout(interactionTimerRef.current);
         }
         interactionTimerRef.current = window.setTimeout(() => {
-            setIsInteracting(false);
+            holdMounts(undefined);
             interactionTimerRef.current = null;
         }, 220);
     };
@@ -183,35 +186,18 @@ function PlaygroundAnima() {
             if (event.origin !== window.location.origin) return;
             const payload = event.data as { type?: string; id?: string; k?: string } | null;
             if (!payload || payload.type !== 'playground:bg_ready') return;
-            if (payload.k !== loadKey) return;
-            if (!payload.id) return;
-            if (readyIdsRef.current.has(payload.id)) return;
-
-            readyIdsRef.current.add(payload.id);
-            setReadyCount(readyIdsRef.current.size);
-
-            if (isInteracting) return;
-
-            setMountedCount((current) => {
-                const expectedId = tiles[current - 1]?.id;
-                if (payload.id !== expectedId) return current;
-                return Math.min(current + 1, tiles.length);
-            });
+            const id = payload.id;
+            if (payload.k !== loadKey || !id) return;
+            setReady((current) =>
+                current.key === loadKey && !current.ids.has(id)
+                    ? { key: loadKey, ids: new Set([...current.ids, id]) }
+                    : current
+            );
         };
 
         window.addEventListener('message', onMessage);
         return () => window.removeEventListener('message', onMessage);
-    }, [isInteracting, loadKey, tiles]);
-
-    useEffect(() => {
-        if (isInteracting) return;
-        setMountedCount((current) => {
-            if (current >= tiles.length) return current;
-            const expectedId = tiles[current - 1]?.id;
-            if (!expectedId || !readyIdsRef.current.has(expectedId)) return current;
-            return Math.min(current + 1, tiles.length);
-        });
-    }, [isInteracting, tiles]);
+    }, [loadKey]);
 
     return (
         <main className="min-h-screen bg-bg text-text">
@@ -401,10 +387,11 @@ type ColorControlProps = {
 
 function ColorControl({ label, value, onColorChange }: ColorControlProps) {
     const [draft, setDraft] = useState(value);
-
-    useEffect(() => {
+    const [previousValue, setPreviousValue] = useState(value);
+    if (value !== previousValue) {
+        setPreviousValue(value);
         setDraft(value);
-    }, [value]);
+    }
 
     return (
         <label className="space-y-1 text-xs">

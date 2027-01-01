@@ -1,6 +1,6 @@
 import { PresentationIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useEffectEvent, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from 'react';
 
 import { NewTabAnchor } from '~/components/NewTabLink';
 import { getDeterministicCursorColor } from '~/lib/cursorColor';
@@ -53,22 +53,48 @@ export function useDraft(source: string, version?: number) {
         retry: () => setRetry((n) => n + 1)
     };
 }
+const offline: { link?: StudioLink; people: Collaborator[] } = { people: [] };
+
+function studioConnection(id: string) {
+    let snapshot = offline;
+    return {
+        getSnapshot: () => snapshot,
+        subscribe: (notify: () => void) => {
+            const link = new StudioLink(id);
+            snapshot = { link, people: [] };
+            link.onPeers = (people) => {
+                snapshot = { link, people };
+                notify();
+            };
+            notify();
+            return () => {
+                link.onPeers = undefined;
+                link.destroy();
+                snapshot = offline;
+            };
+        },
+        watchChanges: (refresh: () => void) => {
+            const link = snapshot.link;
+            if (!link) return;
+            link.onChange = refresh;
+            window.addEventListener('focus', refresh);
+            return () => {
+                window.removeEventListener('focus', refresh);
+                link.onChange = undefined;
+            };
+        }
+    };
+}
+
 export function useStudioLink(id: string, refresh: () => void) {
-    const [link, setLink] = useState<StudioLink>();
-    const [people, setPeople] = useState<Collaborator[]>([]);
+    const connection = useMemo(() => studioConnection(id), [id]);
+    const { link, people } = useSyncExternalStore(
+        connection.subscribe,
+        connection.getSnapshot,
+        () => offline
+    );
     const onRefresh = useEffectEvent(refresh);
-    useEffect(() => {
-        const client = new StudioLink(id);
-        client.onChange = () => onRefresh();
-        client.onPeers = setPeople;
-        setLink(client);
-        const focus = () => onRefresh();
-        window.addEventListener('focus', focus);
-        return () => {
-            window.removeEventListener('focus', focus);
-            client.destroy();
-        };
-    }, [id]);
+    useEffect(() => connection.watchChanges(() => onRefresh()), [connection]);
     return { link, people };
 }
 export function People({ list }: { list: Collaborator[] }) {
@@ -97,7 +123,7 @@ export function People({ list }: { list: Collaborator[] }) {
 export function useLiveSessions(
     link: StudioLink | undefined,
     entry: string | undefined,
-    onSelect: (session?: Session) => void,
+    onSelect: (session: Session | undefined, at: number) => void,
     origin?: { returnFormat?: string; returnSlide?: string }
 ) {
     const id = link?.source ?? '';
@@ -128,7 +154,7 @@ export function useLiveSessions(
     useEffect(() => {
         if (!link) return;
         link.select(active);
-        onSelect(active);
+        onSelect(active, Date.now());
     }, [link, active, onSelect]);
     return { sessions: link ? data : [], active, choose: setSelected };
 }

@@ -59,22 +59,30 @@ export function ColorPicker({
     const [inputValue, setInputValue] = useState(() => normalizeIncomingColor(value));
     const [isTyping, setIsTyping] = useState(false);
     const [isInputInvalid, setIsInputInvalid] = useState(false);
-    const lastUserEditAtRef = useRef(0);
+    const [editLocked, setEditLocked] = useState(false);
+    const editLockTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     const lastTypingLiveCommitRef = useRef<string | null>(null);
     const typingStartValueRef = useRef(localValue);
     const pendingCommitKeyRef = useRef<'Enter' | 'Tab' | null>(null);
     const typingLiveCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    useEffect(() => {
-        if (isTyping) return;
-        // While the user is actively dragging/typing, parent echoes can be stale
-        // (due to debounced/throttled upstream updates). Hold local color briefly.
-        const withinUserEditLock = Date.now() - lastUserEditAtRef.current < 200;
-        if (withinUserEditLock) return;
-        const normalized = normalizeIncomingColor(value);
-        if (normalized !== localValue) setLocalValue(normalized);
-        if (normalized !== inputValue) setInputValue(normalized);
-    }, [value, localValue, inputValue, isTyping]);
+    const [previousInput, setPreviousInput] = useState({ value, isTyping });
+    if (previousInput.value !== value || previousInput.isTyping !== isTyping) {
+        setPreviousInput({ value, isTyping });
+        if (!isTyping && !editLocked) {
+            const normalized = normalizeIncomingColor(value);
+            setLocalValue(normalized);
+            setInputValue(normalized);
+        }
+    }
+
+    // Drag and typing updates can echo back after being throttled upstream.
+    const holdLocalColor = useCallback(() => {
+        clearTimeout(editLockTimer.current);
+        setEditLocked(true);
+        editLockTimer.current = setTimeout(() => setEditLocked(false), 200);
+    }, []);
+    useEffect(() => () => clearTimeout(editLockTimer.current), []);
 
     /**
      * Remember only the colour the picker was left on.
@@ -103,25 +111,25 @@ export function ColorPicker({
     const commitColor = useCallback(
         (next: string, options?: { syncInput?: boolean }) => {
             const syncInput = options?.syncInput ?? true;
-            lastUserEditAtRef.current = Date.now();
+            holdLocalColor();
             setLocalValue(next);
             if (syncInput) setInputValue(next);
             onChange(next);
             pendingRecordRef.current = next;
         },
-        [onChange]
+        [holdLocalColor, onChange]
     );
 
     const commitColorFromTyping = useCallback(
         (next: string) => {
             // While typing, only emit upstream for live propagation.
             // Avoid local picker state updates that can cause focus churn.
-            lastUserEditAtRef.current = Date.now();
+            holdLocalColor();
             lastTypingLiveCommitRef.current = next;
             onChange(next);
             pendingRecordRef.current = next;
         },
-        [onChange]
+        [holdLocalColor, onChange]
     );
 
     const clearTypingLiveCommit = useCallback(() => {
@@ -151,7 +159,7 @@ export function ColorPicker({
     const commitTypedColor = useCallback(
         (next: string) => {
             clearTypingLiveCommit();
-            lastUserEditAtRef.current = Date.now();
+            holdLocalColor();
             setLocalValue(next);
             setInputValue(next);
             setIsTyping(false);
@@ -166,7 +174,7 @@ export function ColorPicker({
             pendingRecordRef.current = next;
             onTextCommit?.(next);
         },
-        [clearTypingLiveCommit, onChange, onTextCommit]
+        [clearTypingLiveCommit, holdLocalColor, onChange, onTextCommit]
     );
 
     const handleEyeDropper = async () => {

@@ -2,7 +2,7 @@
 
 import type Konva from 'konva';
 import type { KonvaEventObject } from 'konva/lib/Node';
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { Group, Image, Rect, Text } from 'react-konva';
 
 import { EditorEngine } from '~/lib/editorEngine';
@@ -32,7 +32,15 @@ export function KonvaVideo({
 }) {
     const imageRef = useRef<Konva.Image>(null);
     const [imgElement, setImgElement] = useState<HTMLImageElement | null>(null);
-    const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null);
+    const videoSource = useMemo(
+        () => (layer.isUploading ? null : { url: layer.url, id: layer.numericId }),
+        [layer.isUploading, layer.url, layer.numericId]
+    );
+    const [loadedVideo, setLoadedVideo] = useState<{
+        source: typeof videoSource;
+        element: HTMLVideoElement;
+    }>();
+    const videoElement = loadedVideo?.source === videoSource ? loadedVideo?.element : undefined;
 
     useEffect(() => {
         // Only the optimistic upload URL is an image. Don't download the MP4
@@ -53,31 +61,37 @@ export function KonvaVideo({
     }, [layer.isUploading, layer.url, layer.numericId]);
 
     useEffect(() => {
-        if (layer.isUploading) return;
+        if (!videoSource) return;
 
         const vid = document.createElement('video');
-        if (!layer.url.startsWith('blob:') && !layer.url.startsWith('data:')) {
+        if (!videoSource.url.startsWith('blob:') && !videoSource.url.startsWith('data:')) {
             vid.crossOrigin = 'anonymous';
         }
         vid.muted = true;
         vid.preload = 'auto';
         vid.playsInline = true;
 
+        const loaded = () => {
+            setLoadedVideo({ source: videoSource, element: vid });
+        };
         // Force a canvas paint the exact millisecond the browser has a frame ready
-        vid.addEventListener('canplay', () => {
+        const drawable = () => {
             setImgElement(null);
             imageRef.current?.getLayer()?.batchDraw();
-        });
+        };
+        vid.addEventListener('loadedmetadata', loaded);
+        vid.addEventListener('canplay', drawable);
 
-        vid.src = layer.url;
-        setVideoElement(vid);
+        vid.src = videoSource.url;
 
         return () => {
+            vid.removeEventListener('loadedmetadata', loaded);
+            vid.removeEventListener('canplay', drawable);
             vid.pause();
             vid.removeAttribute('src');
             vid.load();
         };
-    }, [layer.isUploading, layer.url, layer.numericId]);
+    }, [videoSource]);
 
     // Seamlessly toggle loop without unmounting the video
     useEffect(() => {

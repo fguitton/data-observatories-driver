@@ -29,6 +29,7 @@ export function StudioPreview({
     focusLayer,
     preview,
     session,
+    sessionAt,
     continuous,
     toolbar,
     waiting,
@@ -43,6 +44,7 @@ export function StudioPreview({
     /** The panel's own header: build status, which presentation receives live edits, and hide. */
     toolbar?: { status: ReactNode; session?: ReactNode; hide: () => void };
     session?: Session;
+    sessionAt?: number;
     /** What the panel says while there is no build to show (see `previewWaiting`). */
     waiting?: string;
     /** The build's code has mounted in the frame: only then is the preview ready. */
@@ -50,17 +52,16 @@ export function StudioPreview({
 }) {
     const [together, pair] = useState(false);
     const [grid, showGrid] = useState(false);
-    const [simulated, simulate] = useState('');
-    const { data: choices = [] } = useQuery({
+    const [simulated, simulate] = useState<{ slide: string; at: number }>();
+    const { data: choices = [], dataUpdatedAt } = useQuery({
         queryKey: ['studio-sessions', project],
         queryFn: () => workspace<Session[]>(project, 'sessions'),
         enabled: entry.startsWith('controller/') || together
     });
     const slides = choices.filter((s) => s.commit === session?.commit);
     const selected =
-        slides.find((s) => s.slide === simulated && s.commit === session?.commit) ?? session;
+        slides.find((s) => s.slide === simulated?.slide && s.commit === session?.commit) ?? session;
     const [tile, setTile] = useState(0);
-    const [placement, place] = useState<Placement>();
     const box = useRef<HTMLDivElement>(null);
     const [scale, resize] = useState(0);
     const controller = entry.startsWith('controller/');
@@ -75,25 +76,35 @@ export function StudioPreview({
     const col = index % columns,
         row = Math.floor(index / columns);
     const { commit, slide, program } = selected ?? {};
-    useEffect(() => {
-        if (!commit || !slide) {
-            place(undefined);
-            return;
-        }
-        const effectiveAt = Date.now();
-        place((last) =>
-            navigateSlide(last, {
+    const [position, place] = useState<{
+        commit?: string;
+        slide?: string;
+        program: typeof program;
+        placement?: Placement;
+    }>();
+    if (
+        !position ||
+        position.commit !== commit ||
+        position.slide !== slide ||
+        position.program !== program
+    ) {
+        place({
+            commit,
+            slide,
+            program,
+            placement: navigateSlide(position?.placement, {
                 commitId: commit,
                 slideId: slide,
                 program,
                 navigation: {
-                    launchId: commit,
-                    sequence: (last?.event.sequence ?? 0) + 1,
-                    effectiveAt
+                    launchId: commit ?? '',
+                    sequence: (position?.placement?.event.sequence ?? 0) + 1,
+                    effectiveAt: Math.max(sessionAt ?? 0, dataUpdatedAt, simulated?.at ?? 0)
                 }
             })
-        );
-    }, [commit, slide, program]);
+        });
+    }
+    const placement = position?.placement;
     const companion = together && paired;
     const screen = controller ? companion : entry;
     const remote = controller ? entry : companion;
@@ -147,7 +158,7 @@ export function StudioPreview({
                 active: slide ?? '',
                 sequence: placement?.event.sequence ?? 0,
                 slides: slides.map((s) => ({ id: s.slide, name: s.name })),
-                goTo: slides.length ? (id) => simulate(id) : undefined
+                goTo: slides.length ? (id) => simulate({ slide: id, at: Date.now() }) : undefined
             }}
             slide={placement?.event}
         />

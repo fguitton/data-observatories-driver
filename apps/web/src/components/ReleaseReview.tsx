@@ -3,7 +3,7 @@ import type { ProjectStage } from '@repo/db/documents';
 import { Button } from '@repo/ui/components/button';
 import { DialogBody, DialogFooter } from '@repo/ui/components/dialog';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { toCssFilterString } from '~/lib/layerFilters';
 import {
@@ -45,19 +45,41 @@ type Plan = {
     services?: import('~/lib/workspace').Settings['services'];
     boundTasks?: string[];
 };
-export function ComposedPreview({
-    plan,
-    project,
-    stage,
-    select
-}: {
+type ComposedPreviewProps = {
+    effectiveAt?: number;
     select: (id: string) => void;
     plan: Pick<Plan, 'content' | 'commit' | 'artifact' | 'programs'>;
     project: string;
     stage: ProjectStage;
-}) {
+};
+
+export function ComposedPreview(props: ComposedPreviewProps) {
+    return <ComposedPreviewContent key={props.plan.commit} {...props} />;
+}
+
+function ComposedPreviewContent({
+    effectiveAt = 0,
+    plan,
+    project,
+    stage,
+    select
+}: ComposedPreviewProps) {
     const slides = plan.content.slides;
-    const [placement, setPlacement] = useState<Placement>();
+    function placeSlide(target: (typeof slides)[number], effectiveAt: number, last?: Placement) {
+        return navigateSlide(last, {
+            slideId: target.id,
+            commitId: plan.commit,
+            program: target.program,
+            navigation: {
+                launchId: plan.artifact,
+                sequence: (last?.event.sequence ?? 0) + 1,
+                effectiveAt
+            }
+        });
+    }
+    const [placement, setPlacement] = useState<Placement | undefined>(() =>
+        slides[0] ? placeSlide(slides[0], effectiveAt) : undefined
+    );
     const ref = useRef<HTMLDivElement>(null);
     const [scale, setScale] = useState(0);
     const layout = stage.layout;
@@ -84,29 +106,10 @@ export function ComposedPreview({
         observer.observe(el);
         return () => observer.disconnect();
     }, [width, height]);
-    function jump(id: string) {
-        const target = slides.find((s) => s.id === id);
-        if (!target) return;
-        select(id);
-        setPlacement((last) =>
-            navigateSlide(last, {
-                slideId: id,
-                commitId: plan.commit,
-                program: target.program,
-                navigation: {
-                    launchId: plan.artifact,
-                    sequence: (last?.event.sequence ?? 0) + 1,
-                    effectiveAt: Date.now()
-                }
-            })
-        );
+    function jump(target: (typeof slides)[number], effectiveAt: number) {
+        select(target.id);
+        setPlacement((last) => placeSlide(target, effectiveAt, last));
     }
-    const firstSlide = useEffectEvent(() => {
-        if (slides.length) jump(slides[0].id);
-    });
-    useEffect(() => {
-        firstSlide();
-    }, [plan.commit]);
     const slide = slides.find((s) => s.id === placement?.event.current.id);
     const context = {
         layout: overview
@@ -145,7 +148,7 @@ export function ComposedPreview({
                         key={s.id}
                         size="xs"
                         variant={slide === s ? 'default' : 'outline'}
-                        onClick={() => jump(s.id)}
+                        onClick={(event) => jump(s, performance.timeOrigin + event.timeStamp)}
                     >
                         {index + 1} · {s.name}
                     </Button>
@@ -284,18 +287,7 @@ export function ComposedPreview({
  * screen on the left, and beside it the checks, what changes for whom and the code in the release.
  * It fills the Publish dialog's body and footer, so publishing stays in one dialog.
  */
-export function ReleaseReview({
-    project,
-    stage,
-    commit,
-    branch,
-    versionName,
-    releaseNumber,
-    current,
-    onBack,
-    onBusy,
-    onClose
-}: {
+type ReleaseReviewProps = {
     branch?: string;
     project: string;
     stage: ProjectStage;
@@ -308,42 +300,73 @@ export function ReleaseReview({
     /** Whether a step is running, so the dialog isn't closed in the middle of it. */
     onBusy: (busy: boolean) => void;
     onClose: () => void;
-}) {
+};
+
+export function ReleaseReview(props: ReleaseReviewProps) {
+    return (
+        <ReleaseReviewContent
+            key={JSON.stringify([props.project, props.branch, props.commit])}
+            {...props}
+        />
+    );
+}
+
+function ReleaseReviewContent({
+    project,
+    stage,
+    commit,
+    branch,
+    versionName,
+    releaseNumber,
+    current,
+    onBack,
+    onBusy,
+    onClose
+}: ReleaseReviewProps) {
     const source = branch ? project + ':' + branch : project;
     type Target = { wall: string; name: string; revision: number; occupied: boolean };
     const queryClient = useQueryClient();
     const [targets, setTargets] = useState<Target[]>([]);
     const [wall, setWall] = useState(''),
-        [active, setActive] = useState(''),
+        [selectedSlide, setActive] = useState(''),
         [token, setToken] = useState('');
-    const [plan, setPlan] = useState<Plan>(),
-        [step, setStep] = useState('Opening the project’s code'),
+    const [review, setReview] = useState<{ plan: Plan; at: number }>(),
+        [step, setStep] = useState('Checking source and presentation'),
         [error, setError] = useState('');
     const [pinned, setPinned] = useState(false);
+    const [attempt, retry] = useState(0);
 
-    const load = useCallback(async () => {
-        setError('');
-        setPlan(undefined);
-        setStep('Checking source and presentation');
-        try {
-            const tree = await workspace<Tree>(source, 'tree');
-            setStep('Preparing the code on your slides');
-            const next = await workspace<Plan>(source, 'review', 'POST', {
-                version: tree.version,
-                stageCommit: commit
-            });
-            setTargets(await workspace<Target[]>(source, 'preview-walls').catch(() => []));
-            setPlan(next);
-            setPinned(next.pinned);
-        } catch (e) {
-            setError((e as Error).message);
-        } finally {
-            setStep('');
-        }
-    }, [commit, source]);
+    const plan = review?.plan;
+    const active = selectedSlide || plan?.content.slides[0]?.id || '';
     useEffect(() => {
+        let cancelled = false;
+        async function load() {
+            try {
+                const tree = await workspace<Tree>(source, 'tree');
+                if (cancelled) return;
+                setStep('Preparing the code on your slides');
+                const next = await workspace<Plan>(source, 'review', 'POST', {
+                    version: tree.version,
+                    stageCommit: commit
+                });
+                if (cancelled) return;
+                const walls = await workspace<Target[]>(source, 'preview-walls').catch(() => []);
+                if (cancelled) return;
+                setTargets(walls);
+                setReview({ plan: next, at: Date.now() });
+                setActive('');
+                setPinned(next.pinned);
+            } catch (e) {
+                if (!cancelled) setError((e as Error).message);
+            } finally {
+                if (!cancelled) setStep('');
+            }
+        }
         void load();
-    }, [load]);
+        return () => {
+            cancelled = true;
+        };
+    }, [attempt, commit, source]);
     useEffect(() => onBusy(!!step), [step, onBusy]);
     async function preview() {
         const target = targets.find((t) => t.wall === wall);
@@ -451,6 +474,7 @@ export function ReleaseReview({
                     </p>
                     {plan && (
                         <ComposedPreview
+                            effectiveAt={review?.at}
                             select={setActive}
                             plan={plan}
                             project={project}
@@ -640,7 +664,16 @@ export function ReleaseReview({
                     Back
                 </Button>
                 {error && (
-                    <Button variant="outline" disabled={!!step || !!token} onClick={load}>
+                    <Button
+                        variant="outline"
+                        disabled={!!step || !!token}
+                        onClick={() => {
+                            setError('');
+                            setReview(undefined);
+                            setStep('Checking source and presentation');
+                            retry((count) => count + 1);
+                        }}
+                    >
                         Check again
                     </Button>
                 )}

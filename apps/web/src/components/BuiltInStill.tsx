@@ -1,5 +1,6 @@
 import type { StageLayout } from '@repo/db/schema';
-import { memo, useEffect, useMemo, useState } from 'react';
+import type Konva from 'konva';
+import { memo, useLayoutEffect, useMemo, useRef } from 'react';
 import { Image } from 'react-konva';
 
 import { BACKGROUND_T_SPEED } from '~/lib/backgroundNoise';
@@ -19,7 +20,7 @@ interface BuiltInStillProps {
  * wall shows when its settings last changed. Non-interactive; clicks pass to the layers.
  */
 function BuiltInStillInner({ background, previewScale, layout, clock }: BuiltInStillProps) {
-    const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
+    const image = useRef<Konva.Image>(null);
     const wallWidth = layout.columns * layout.screenWidth;
     const wallHeight = layout.rows * layout.screenHeight;
 
@@ -28,17 +29,22 @@ function BuiltInStillInner({ background, previewScale, layout, clock }: BuiltInS
         return resolveBackgroundRasterSize(wallWidth, wallHeight, previewScale, dpr);
     }, [previewScale, wallHeight, wallWidth]);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
+        const node = image.current;
+        if (!node) return;
+        const canvas = node.image();
+        const key = JSON.stringify(background);
         if (
-            canvas &&
+            canvas instanceof HTMLCanvasElement &&
             raster.width <= canvas.width &&
-            canvas.dataset.key === JSON.stringify(background)
+            raster.height <= canvas.height &&
+            canvas.dataset.key === key
         )
             return;
         const offscreen = document.createElement('canvas');
         offscreen.width = raster.width;
         offscreen.height = raster.height;
-        offscreen.dataset.key = JSON.stringify(background);
+        offscreen.dataset.key = key;
         const t =
             ((clock?.getServerTime() ?? Date.now()) / 1000) *
             BACKGROUND_T_SPEED *
@@ -49,11 +55,19 @@ function BuiltInStillInner({ background, previewScale, layout, clock }: BuiltInS
             { col: 0, row: 0, columns: layout.columns, rows: layout.rows, t },
             layout
         );
-        setCanvas(offscreen);
-    }, [background, canvas, clock, layout, raster]);
+        node.image(offscreen);
+        node.getLayer()?.batchDraw();
+    }, [background, clock, layout, raster]);
 
-    if (!canvas) return null;
-    return <Image image={canvas} width={wallWidth} height={wallHeight} listening={false} />;
+    return (
+        <Image
+            ref={image}
+            image={undefined}
+            width={wallWidth}
+            height={wallHeight}
+            listening={false}
+        />
+    );
 }
 
 export const BuiltInStill = memo(

@@ -205,20 +205,20 @@ export function useControllerGrant(
     onControllerTokenRequest: ProjectCardProps['onControllerTokenRequest']
 ) {
     // Never lend the previous wall's grant while effects catch up with a new selection.
-    const [held, setHeld] = useState<{
-        wall: string;
-        token: string;
-        request: typeof onControllerTokenRequest;
-    }>();
-    const [grantFailed, setGrantFailed] = useState(false);
     // Bumped by Try again to request the controller's grant afresh after it failed.
     const [grantAttempt, setGrantAttempt] = useState(0);
+    const scope = useMemo(
+        () => ({ wall: activeWallId, request: onControllerTokenRequest, attempt: grantAttempt }),
+        [activeWallId, onControllerTokenRequest, grantAttempt]
+    );
+    const [result, setResult] = useState<{
+        scope: typeof scope;
+        token: string | null;
+        failed?: boolean;
+    }>();
     useEffect(() => {
-        if (!activeWallId || !onControllerTokenRequest) {
-            setHeld(undefined);
-            setGrantFailed(false);
-            return;
-        }
+        if (!scope.wall || !scope.request) return;
+        const requestToken = scope.request;
 
         let cancelled = false;
         let timer: ReturnType<typeof setTimeout>;
@@ -227,31 +227,25 @@ export function useControllerGrant(
         let detach: (() => void) | undefined;
         let attempt = 0;
         let requestedRevision = 0;
-        setHeld(undefined);
-        setGrantFailed(false);
         const request = async () => {
             if (cancelled) return;
             clearTimeout(timer);
             const current = ++attempt;
             try {
-                const grant = await onControllerTokenRequest(launchId);
+                const grant = await requestToken(launchId);
                 if (cancelled || current !== attempt) return;
                 const next = afterGrant(grant, revision !== undefined);
                 if (next === 'stop') {
                     cancelled = true;
                     detach?.();
                     detach = undefined;
-                    setHeld(undefined);
+                    setResult({ scope, token: null });
                     return;
                 }
                 if (!grant || (typeof grant === 'object' && 'refused' in grant))
                     throw Error('Grant unavailable');
                 if (typeof grant === 'string') {
-                    setHeld({
-                        wall: activeWallId,
-                        token: grant,
-                        request: onControllerTokenRequest
-                    });
+                    setResult({ scope, token: grant });
                     return;
                 }
                 if (
@@ -261,14 +255,10 @@ export function useControllerGrant(
                     cancelled = true;
                     detach?.();
                     detach = undefined;
-                    setHeld(undefined);
+                    setResult({ scope, token: null });
                     return;
                 }
-                setHeld({
-                    wall: activeWallId,
-                    token: grant.token,
-                    request: onControllerTokenRequest
-                });
+                setResult({ scope, token: grant.token });
                 revision = grant.revision;
                 launchId = grant.launchId;
                 if (launchId)
@@ -283,7 +273,7 @@ export function useControllerGrant(
                 if (cancelled || current !== attempt) return;
                 if (afterGrant(null, revision !== undefined) === 'retry')
                     timer = setTimeout(request, 30000);
-                else setGrantFailed(true);
+                else setResult({ scope, token: null, failed: true });
             }
         };
         void request();
@@ -292,15 +282,13 @@ export function useControllerGrant(
             detach?.();
             clearTimeout(timer);
         };
-    }, [activeWallId, grantAttempt, onControllerTokenRequest]);
+    }, [scope]);
 
     const retry = useCallback(() => setGrantAttempt((n) => n + 1), []);
+    const current = result?.scope === scope ? result : undefined;
     return {
-        token:
-            held && held.wall === activeWallId && held.request === onControllerTokenRequest
-                ? held.token
-                : null,
-        failed: grantFailed,
+        token: current?.token ?? null,
+        failed: current?.failed ?? false,
         retry
     };
 }
@@ -407,11 +395,31 @@ function ProjectCardDialogBody({
     const [isShowing, setIsShowing] = useState(false);
     const [wait, setWait] = useState<ShowWait | null>(null);
     const [showError, setShowError] = useState<string | null>(null);
-    const [activeWallId, setActiveWallId] = useState<string | null>(null);
-    const [aboutOpen, setAboutOpen] = useState(false);
-
-    const hasController = Boolean(activeWallId);
     const isFullscreen = state === 'fullscreen';
+    const [activeWallId, setActiveWallId] = useState<string | null>(
+        state !== 'closed' && wallId && (isFullscreen || autoOpenSignal) ? wallId : null
+    );
+    const [aboutOpen, setAboutOpen] = useState(false);
+    const [lastWallInputs, setLastWallInputs] = useState({
+        state,
+        wallId,
+        autoOpenSignal,
+        releaseWallSignal
+    });
+    const autoOpened =
+        !Object.is(lastWallInputs.autoOpenSignal, autoOpenSignal) ||
+        lastWallInputs.wallId !== wallId;
+    const released = !Object.is(lastWallInputs.releaseWallSignal, releaseWallSignal);
+    if (autoOpened || released || lastWallInputs.state !== state) {
+        setLastWallInputs({ state, wallId, autoOpenSignal, releaseWallSignal });
+        // Closing or losing the wall ends this card's presentation.
+        if (state === 'closed' || (released && releaseWallSignal != null)) {
+            setActiveWallId(null);
+        } else if (wallId && (isFullscreen || (autoOpened && autoOpenSignal))) {
+            setActiveWallId(wallId);
+        }
+    }
+    const hasController = Boolean(activeWallId);
     const customController = Boolean(project.customControlUrl?.trim());
 
     const {
@@ -441,29 +449,6 @@ function ProjectCardDialogBody({
             showInFlightRef.current = false;
         }
     };
-
-    useEffect(() => {
-        if (!autoOpenSignal || !wallId) return;
-        setActiveWallId(wallId);
-    }, [autoOpenSignal, wallId]);
-
-    useEffect(() => {
-        if (!isFullscreen || !wallId || activeWallId === wallId) return;
-        setActiveWallId(wallId);
-    }, [isFullscreen, wallId, activeWallId]);
-
-    // A closed card has ended its presentation; the next Show on wall starts a new one, so
-    // ending that one ends it on the wall too.
-    useEffect(() => {
-        if (state === 'closed') setActiveWallId(null);
-    }, [state]);
-
-    const lastReleaseWallSignal = useRef(releaseWallSignal);
-    useEffect(() => {
-        if (Object.is(lastReleaseWallSignal.current, releaseWallSignal)) return;
-        lastReleaseWallSignal.current = releaseWallSignal;
-        if (releaseWallSignal !== null && releaseWallSignal !== undefined) setActiveWallId(null);
-    }, [releaseWallSignal]);
 
     useEffect(() => {
         onActiveWallIdChange(activeWallId);

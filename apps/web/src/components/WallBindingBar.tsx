@@ -7,7 +7,7 @@ import {
 import { Button } from '@repo/ui/components/button';
 import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import {
@@ -105,7 +105,19 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
     const [announcement, setAnnouncement] = useState('');
     const ignoredBindRequestIdsRef = useRef<Set<string>>(new Set());
     /** A request whose bar the wall's binding closed before its answer came. */
-    const overtakenRef = useRef<typeof bindPending>(null);
+    const [overtaken, setOvertaken] = useState<typeof bindPending>(null);
+    const [previousBoundWallId, setPreviousBoundWallId] = useState(boundWallId);
+    if (boundWallId !== previousBoundWallId) {
+        setPreviousBoundWallId(boundWallId);
+        if (boundWallId) {
+            // Keep the pending request so its eventual answer can still be announced.
+            if (bindPending) setOvertaken(bindPending);
+            setBindPending(null);
+            setLastBindAttempt((previous) =>
+                previous ? { ...previous, denied: false } : previous
+            );
+        }
+    }
 
     const handleWallSelect = (wallId: string) => {
         if (!engine) return;
@@ -174,7 +186,7 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
         if (!engine) return;
         return engine.onBindOverride((result) => {
             if (ignoredBindRequestIdsRef.current.has(result.requestId)) return;
-            const request = answeredRequest(result.requestId, bindPending, overtakenRef.current);
+            const request = answeredRequest(result.requestId, bindPending, overtaken);
             if (!request) return;
             if (result.type === 'bind_takeover_confirm') {
                 setBindPending(null);
@@ -209,7 +221,7 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                 return;
             }
 
-            overtakenRef.current = null;
+            setOvertaken(null);
             const approver = request.approver ?? 'room';
             const say = (outcome: Parameters<typeof bindOutcomeAnnouncement>[0]) => {
                 const message = bindOutcomeAnnouncement(outcome, approver, request.loopName);
@@ -235,17 +247,7 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                 toast.error('This display no longer exists.');
             else toast.error(say('failed'));
         });
-    }, [engine, bindPending, lastBindAttempt, walls]);
-
-    const acceptBinding = useEffectEvent(() => {
-        // The answer to this request may still be on its way: keep it to say how it ended.
-        if (bindPending) overtakenRef.current = bindPending;
-        setBindPending(null);
-        setLastBindAttempt((prev) => (prev ? { ...prev, denied: false } : prev));
-    });
-    useEffect(() => {
-        if (boundWallId) acceptBinding();
-    }, [boundWallId]);
+    }, [engine, bindPending, lastBindAttempt, overtaken, walls]);
 
     // Visibility deliberately does not depend on `boundWallId`, which only arrives once
     // the socket has hydrated and the slide is in place. Gating on it made the button
