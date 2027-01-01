@@ -34,7 +34,8 @@ import type { $adminListWalls } from '~/server/admin.fns';
 import { adminWallBindingMetaQueryOptions, adminWallsQueryOptions } from '~/server/admin.queries';
 
 export const Route = createFileRoute('/admin/walls/')({
-    loader: ({ context }) => context.queryClient.ensureQueryData(adminWallsQueryOptions()),
+    loader: ({ context }) =>
+        context.queryClient.query({ ...adminWallsQueryOptions(), staleTime: 'static' }),
     component: Facility,
     head: () => ({ meta: [{ title: 'Facility · Operations · Vizzy Studio' }] })
 });

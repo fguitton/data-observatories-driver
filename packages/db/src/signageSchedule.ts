@@ -226,7 +226,10 @@ export function scheduleOverlaps(
                 const walls = mine.wallIds.filter((wallId) => theirs.wallIds.includes(wallId));
                 if (!walls.length) continue;
                 // Both repeat every week, so a week and a day from where both can play shows them all.
-                const first = [mine.firstDate, theirs.firstDate].filter(Boolean).sort().at(-1);
+                const first = [mine.firstDate, theirs.firstDate]
+                    .filter((date): date is string => !!date)
+                    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+                    .at(-1);
                 const from = Math.max(at, first ? zonedInstant(first, 0, mine.timeZone) : at);
                 const to = from + 8 * DAY_MS;
                 const mineAt = occurrences(subject.id, mine, from, to);
@@ -246,7 +249,7 @@ export function scheduleOverlaps(
                     ...new Set(
                         meetings.map(({ start }) => weekday(localDate(start, mine.timeZone)))
                     )
-                ].sort();
+                ].sort((a, b) => a - b);
                 for (const wallId of walls) {
                     const key = `${wallId}\0${other.id}\0${mine.id}\0${theirs.id}`;
                     found.set(key, {
@@ -285,7 +288,7 @@ export function parseMinute(text: string): number | null {
 
 /** Days of the week in words: "Every day", "Monday to Friday", "Monday and Thursday". */
 export function dayList(days: readonly number[]) {
-    const sorted = [...new Set(days)].sort();
+    const sorted = [...new Set(days)].sort((a, b) => a - b);
     if (sorted.length === 7) return 'Every day';
     const consecutive = sorted.every((day, index) => index === 0 || day === sorted[index - 1] + 1);
     if (consecutive && sorted.length >= 3)
@@ -348,7 +351,7 @@ const entryKey = (entry: SignageScheduleEntry) =>
     [
         entry.id,
         [...entry.wallIds].sort().join(','),
-        [...entry.days].sort().join(','),
+        [...entry.days].sort((a, b) => a - b).join(','),
         entry.fromMinute,
         entry.toMinute,
         entry.firstDate ?? '',

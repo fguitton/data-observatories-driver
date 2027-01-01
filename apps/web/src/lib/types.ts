@@ -192,7 +192,7 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
                 (proof) =>
                     (typeof proof.signature === 'string' && proof.signature.length > 0) ||
                     (typeof proof.portalToken === 'string' && proof.portalToken.length > 0),
-                { message: 'hello_auth.proof requires at least one auth credential' }
+                { error: 'hello_auth.proof requires at least one auth credential' }
             )
     }),
     z.object({
@@ -206,7 +206,7 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     }),
     z.object({
         type: z.literal('switch_scope'),
-        historyId: z.string().uuid().optional(),
+        historyId: z.uuid().optional(),
         projectId: z.string(),
         commitId: z.string(),
         slideId: z.string()
@@ -250,7 +250,7 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     z.object({
         type: z.literal('upsert_layer'),
         entityId: z.string().optional(),
-        gesture: z.string().uuid().optional(),
+        gesture: z.uuid().optional(),
         origin: z.string().regex(/^(editor|controller|yjs):[a-z0-9_]+$/),
         layer: LayerSchema,
         /** Set when creating a layer, to correlate the persistence acknowledgement. */
@@ -288,7 +288,7 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     z.object({
         type: z.literal('delete_layer'),
         entityId: z.string().optional(),
-        gesture: z.string().uuid().optional(),
+        gesture: z.uuid().optional(),
         numericId: z.number(),
         origin: z
             .string()

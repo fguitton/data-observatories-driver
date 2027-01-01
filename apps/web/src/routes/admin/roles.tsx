@@ -18,7 +18,8 @@ import { adminUsersQueryOptions } from '~/server/admin.queries';
 const people = (n: number) => (n === 1 ? '1 person' : `${n} people`);
 
 export const Route = createFileRoute('/admin/roles')({
-    loader: ({ context }) => context.queryClient.ensureQueryData(adminUsersQueryOptions()),
+    loader: ({ context }) =>
+        context.queryClient.query({ ...adminUsersQueryOptions(), staleTime: 'static' }),
     component: Roles,
     head: () => ({ meta: [{ title: 'Roles · Operations · Vizzy Studio' }] })
 });

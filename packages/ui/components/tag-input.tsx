@@ -88,16 +88,13 @@ export function TagInput({
     const offerCreate = !!typed && !value.includes(typed) && !filteredSuggestions.includes(typed);
     const rows = offerCreate ? [...filteredSuggestions, typed] : filteredSuggestions;
 
-    React.useEffect(() => {
-        setActiveIndex(-1);
-    }, [inputValue]);
-
     const addTag = React.useCallback(
         (raw: string) => {
             const tag = normalizeTag(raw);
             if (!tag || value.includes(tag)) return;
             onValueChange([...value, tag]);
             setInputValue('');
+            setActiveIndex(-1);
         },
         [onValueChange, value]
     );
@@ -170,7 +167,10 @@ export function TagInput({
                     ref={inputRef}
                     value={inputValue}
                     disabled={disabled}
-                    onChange={(e) => setInputValue(e.target.value)}
+                    onChange={(e) => {
+                        setInputValue(e.target.value);
+                        setActiveIndex(-1);
+                    }}
                     onFocus={() => setIsFocused(true)}
                     onBlur={() => {
                         setIsFocused(false);

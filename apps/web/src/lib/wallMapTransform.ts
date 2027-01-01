@@ -108,8 +108,9 @@ export function configureWallMapTransform(map: MapLibreMap) {
             style = current;
             if (!current) return;
             // Share the collision grid across crops unless it would be too large.
-            const placement = current._updatePlacement;
-            current._updatePlacement = function (view, ...args) {
+            const original = Object.getOwnPropertyDescriptor(current, '_updatePlacement');
+            const placement = current._updatePlacement.bind(current);
+            current._updatePlacement = (view, ...args) => {
                 const full = cached?.full;
                 const shared =
                     full &&
@@ -117,10 +118,11 @@ export function configureWallMapTransform(map: MapLibreMap) {
                     full.width <= 8192 &&
                     full.height <= 8192 &&
                     full.width * full.height <= 16_000_000;
-                return placement.call(this, shared ? full : view, ...args);
+                return placement(shared ? full : view, ...args);
             };
             unhook = () => {
-                current._updatePlacement = placement;
+                if (original) Object.defineProperty(current, '_updatePlacement', original);
+                else Reflect.deleteProperty(current, '_updatePlacement');
             };
         },
         restore() {

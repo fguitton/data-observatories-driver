@@ -49,7 +49,8 @@ import {
 import { adminUsersQueryOptions } from '~/server/admin.queries';
 
 export const Route = createFileRoute('/admin/users')({
-    loader: ({ context }) => context.queryClient.ensureQueryData(adminUsersQueryOptions()),
+    loader: ({ context }) =>
+        context.queryClient.query({ ...adminUsersQueryOptions(), staleTime: 'static' }),
     component: People,
     head: () => ({ meta: [{ title: 'People · Operations · Vizzy Studio' }] })
 });

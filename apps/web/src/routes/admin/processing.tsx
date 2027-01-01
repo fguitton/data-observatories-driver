@@ -261,10 +261,9 @@ function JobList() {
                         : 'Job returned to the queue.'}
                 </output>
             )}
-            <div
-                role="group"
+            <fieldset
                 aria-label="Jobs by status"
-                className="grid grid-cols-2 overflow-hidden rounded-box border border-line sm:grid-cols-5 sm:divide-x sm:divide-line"
+                className="grid min-w-0 grid-cols-2 overflow-hidden rounded-box border border-line sm:grid-cols-5 sm:divide-x sm:divide-line"
             >
                 {data.counts.map(({ status, count }) => (
                     <button
@@ -287,7 +286,7 @@ function JobList() {
                         />
                     </button>
                 ))}
-            </div>
+            </fieldset>
             <StorageHealth manage={admin} account={user?.email} />
             <div className="grid gap-4 md:grid-cols-2">
                 <section className="flex flex-col gap-3 rounded-box border border-line p-4">

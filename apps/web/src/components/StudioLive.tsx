@@ -1,6 +1,6 @@
 import { PresentationIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 
 import { NewTabAnchor } from '~/components/NewTabLink';
 import { getDeterministicCursorColor } from '~/lib/cursorColor';
@@ -56,14 +56,13 @@ export function useDraft(source: string, version?: number) {
 export function useStudioLink(id: string, refresh: () => void) {
     const [link, setLink] = useState<StudioLink>();
     const [people, setPeople] = useState<Collaborator[]>([]);
-    const callback = useRef(refresh);
-    callback.current = refresh;
+    const onRefresh = useEffectEvent(refresh);
     useEffect(() => {
         const client = new StudioLink(id);
-        client.onChange = () => callback.current();
+        client.onChange = () => onRefresh();
         client.onPeers = setPeople;
         setLink(client);
-        const focus = () => callback.current();
+        const focus = () => onRefresh();
         window.addEventListener('focus', focus);
         return () => {
             window.removeEventListener('focus', focus);
@@ -122,12 +121,9 @@ export function useLiveSessions(
         : undefined;
     useEffect(() => {
         if (!link) return;
-        link.onSessions = () => {
+        return link.watchSessions(() => {
             void refetch();
-        };
-        return () => {
-            link.onSessions = undefined;
-        };
+        });
     }, [link, refetch]);
     useEffect(() => {
         if (!link) return;
@@ -193,7 +189,7 @@ export function StudioLive({ link, active }: { link: StudioLink; active?: Sessio
     const [targetWall, setTargetWall] = useState('');
     useEffect(() => {
         const timers = new Map<string, ReturnType<typeof setTimeout>>();
-        link.onProgress = (p) => {
+        const unwatch = link.watchProgress((p) => {
             clearTimeout(timers.get(p.wall));
             if (!p.done)
                 timers.set(
@@ -209,10 +205,10 @@ export function StudioLive({ link, active }: { link: StudioLink; active?: Sessio
                     )
                 );
             setProgress((old) => ((old[p.wall]?.at ?? 0) > p.at ? old : { ...old, [p.wall]: p }));
-        };
+        });
         return () => {
             timers.forEach((timer) => clearTimeout(timer));
-            link.onProgress = undefined;
+            unwatch();
         };
     }, [link]);
     if (!active) return null;

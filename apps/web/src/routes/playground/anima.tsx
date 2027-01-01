@@ -17,12 +17,17 @@ const WALL_COLS = 16;
 const WALL_ROWS = 4;
 
 function parseIntParam(value: unknown, fallback: number): number {
-    const n = Number.parseInt(String(value ?? ''), 10);
+    const n = Number.parseInt(
+        typeof value === 'string' || typeof value === 'number' ? String(value) : '',
+        10
+    );
     return Number.isFinite(n) ? n : fallback;
 }
 
 function parseFloatParam(value: unknown, fallback: number): number {
-    const n = Number.parseFloat(String(value ?? ''));
+    const n = Number.parseFloat(
+        typeof value === 'string' || typeof value === 'number' ? String(value) : ''
+    );
     return Number.isFinite(n) ? n : fallback;
 }
 
@@ -32,7 +37,7 @@ function parsePattern(value: unknown): BackgroundPattern {
 }
 
 function parseHex(value: unknown, fallback: string): string {
-    const v = String(value ?? '').trim();
+    const v = typeof value === 'string' ? value.trim() : '';
     return /^#[0-9a-fA-F]{6,8}$/.test(v) ? v : fallback;
 }
 
@@ -306,7 +311,7 @@ function PlaygroundAnima() {
                         onColorChange={setMotifColor2}
                     />
 
-                    <label className="space-y-1 text-xs">
+                    <div className="space-y-1 text-xs">
                         <span className="text-text-2">Open current config</span>
                         <a
                             href={`/playground/bg?${new URLSearchParams({
@@ -327,7 +332,7 @@ function PlaygroundAnima() {
                         >
                             /playground/bg
                         </a>
-                    </label>
+                    </div>
                 </div>
             </div>
 

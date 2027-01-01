@@ -55,10 +55,9 @@ export function DisplayControls({
     }
     return (
         <div className="flex items-center gap-1">
-            <div
-                role="group"
+            <fieldset
                 aria-label="Layout"
-                className="inline-flex rounded-ctl border border-line-2 p-0.5"
+                className="inline-flex min-w-0 rounded-ctl border border-line-2 p-0.5"
             >
                 {(['table', 'compact', 'grid'] as const).map((layout, i) => {
                     const Icon = [RowsIcon, ListIcon, SquaresFourIcon][i]!;
@@ -76,7 +75,7 @@ export function DisplayControls({
                         </Button>
                     );
                 })}
-            </div>
+            </fieldset>
             {state.layout !== 'grid' && (
                 <details className="relative">
                     <summary className="flex h-control cursor-pointer items-center gap-1.5 rounded-ctl border border-line-2 px-3 text-ui hover:bg-hover">

@@ -116,7 +116,12 @@ export async function backup(db: Db, env: Env, dir: string) {
             const collection = db.collection(c.name);
             const indexes = (await collection.listIndexes().toArray())
                 .filter((idx) => idx.name !== '_id_')
-                .map(({ v: _, ns: __, ...index }) => index);
+                .map((original) => {
+                    const index = { ...original };
+                    delete index.v;
+                    delete index.ns;
+                    return index;
+                });
             if (indexes.some((i) => i.key._fts))
                 throw Error('Explicit text index restore required');
             const metadata = Buffer.from(

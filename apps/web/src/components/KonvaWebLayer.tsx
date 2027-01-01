@@ -30,7 +30,10 @@ export function KonvaWebLayer({
     onTransform: (e: KonvaEventObject<Event>) => void;
     onTransformEnd: (e: KonvaEventObject<Event>) => void;
 }) {
-    const [img, setImg] = useState<HTMLImageElement | null>(null);
+    const [loadedImage, setLoadedImage] = useState<{
+        url: string;
+        image: HTMLImageElement;
+    } | null>(null);
     const imageRef = useRef<Konva.Image>(null);
     const rectRef = useRef<Konva.Rect>(null);
 
@@ -43,19 +46,20 @@ export function KonvaWebLayer({
             targetWidth: displayWidth
         });
     }, [layer.stillImage, layer.stillImageSizes, layer.config.width, layer.config.scaleX]);
+    const img = loadedImage?.url === variantUrl ? loadedImage.image : null;
 
     useEffect(() => {
-        if (!variantUrl) {
-            setImg(null);
-            return;
-        }
+        if (!variantUrl) return;
         const i = new window.Image();
         i.crossOrigin = 'anonymous';
         i.onload = () => {
-            setImg(i);
+            setLoadedImage({ url: variantUrl, image: i });
             imageRef.current?.getLayer()?.batchDraw();
         };
         i.src = variantUrl;
+        return () => {
+            i.onload = null;
+        };
     }, [variantUrl]);
 
     useEffect(() => {

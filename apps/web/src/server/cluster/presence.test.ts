@@ -101,7 +101,11 @@ test('the wall page and Run counts see screens and controllers on every gateway'
             expect(full.screens).toHaveLength(64);
             for (const { col, row, timing } of full.screens)
                 expect(timing?.max).toBe(20 + row * 16 + col);
-            expect(lobby.screens.map((s) => s.deviceId).sort()).toEqual(['a0', 'a1', 'b2', 'b3']);
+            expect(
+                lobby.screens
+                    .map((s) => s.deviceId)
+                    .sort((a, b) => String(a).localeCompare(String(b)))
+            ).toEqual(['a0', 'a1', 'b2', 'b3']);
             expect(lobby.screens.find((s) => s.deviceId === 'b3')).toEqual({
                 col: 3,
                 row: 0,
@@ -123,12 +127,11 @@ test('the wall page and Run counts see screens and controllers on every gateway'
                 const { reports: remote, complete } = peersOf(i, [...members, absent]);
                 expect(complete).toBe(false);
                 const lobby = mergeWallPresence('lobby', local, remote, complete);
-                expect(lobby.screens.map((s) => s.deviceId).sort()).toEqual([
-                    'a0',
-                    'a1',
-                    'b2',
-                    'b3'
-                ]);
+                expect(
+                    lobby.screens
+                        .map((s) => s.deviceId)
+                        .sort((a, b) => String(a).localeCompare(String(b)))
+                ).toEqual(['a0', 'a1', 'b2', 'b3']);
                 expect(lobby.complete).toBe(false);
             }
         }

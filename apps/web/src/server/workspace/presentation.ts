@@ -24,7 +24,7 @@ export async function localPresentation(
     const format = query.get('format') ?? project.defaultStageId;
     const stage = project.stages.find((s) => s.id === format);
     const version = query.has('version')
-        ? z.coerce.number().int().positive().safe().parse(query.get('version'))
+        ? z.coerce.number().int().positive().parse(query.get('version'))
         : null;
     if (!stage || (!version && stage.archivedAt) || (version && repo.branch)) throw missing();
     const resolve = async () => {
@@ -94,7 +94,7 @@ export async function localPresentation(
             upload.public
         )
             throw missing();
-        const num = z.coerce.number().int().nonnegative().safe();
+        const num = z.coerce.number().int().nonnegative();
         const input = {
             path,
             version: query.get('revision') ?? undefined,

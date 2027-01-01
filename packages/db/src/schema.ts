@@ -91,10 +91,10 @@ export const SignageScheduleEntry = z
         timeZone: z.string().min(1).max(100)
     })
     .refine((entry) => entry.fromMinute !== entry.toMinute, {
-        message: 'A time must end after it starts.'
+        error: 'A time must end after it starts.'
     })
     .refine((entry) => !entry.firstDate || !entry.lastDate || entry.firstDate <= entry.lastDate, {
-        message: 'The last date must not be before the first.'
+        error: 'The last date must not be before the first.'
     });
 export type SignageScheduleEntry = z.infer<typeof SignageScheduleEntry>;
 

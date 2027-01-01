@@ -31,9 +31,7 @@ export class Canvas {
     readonly layers = this.doc.getMap<RecordMap>('layers');
     readonly meta = this.doc.getMap<string>('identity');
     readonly version = 1;
-    private readonly address: string;
     constructor(address: string, seed: Layer[], checkpoint?: string) {
-        this.address = address;
         if (checkpoint) this.merge(checkpoint);
         else {
             // Replicas opening a legacy HEAD independently must allocate identical seed structs.

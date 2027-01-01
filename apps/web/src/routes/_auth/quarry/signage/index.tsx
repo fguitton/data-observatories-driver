@@ -16,7 +16,8 @@ import { managesAllSignage } from '~/lib/signageAccess';
 import { signageSlideshowsQueryOptions } from '~/server/signage.queries';
 
 export const Route = createFileRoute('/_auth/quarry/signage/')({
-    loader: ({ context }) => context.queryClient.ensureQueryData(signageSlideshowsQueryOptions()),
+    loader: ({ context }) =>
+        context.queryClient.query({ ...signageSlideshowsQueryOptions(), staleTime: 'static' }),
     component: SignageLoops,
     head: () => ({ meta: [{ title: 'Signage loops · Studio · Vizzy Studio' }] })
 });

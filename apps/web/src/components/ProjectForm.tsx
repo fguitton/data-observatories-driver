@@ -21,7 +21,7 @@ import { TagInput } from '@repo/ui/components/tag-input';
 import { Textarea } from '@repo/ui/components/textarea';
 import { useForm } from '@tanstack/react-form';
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useId, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { AssetLibrary } from '~/components/AssetLibrary';
 import { AssetPreviewPortal, downloadAsset, isVideoAsset } from '~/components/AssetPreviewOverlay';
@@ -103,6 +103,7 @@ export function ProjectForm({
     autoSaveDelayMs = 1200,
     actions
 }: ProjectFormProps) {
+    const labelId = useId();
     const [assetPickerOpen, setAssetPickerOpen] = useState(false);
     const [heroSelectionDraft, setHeroSelectionDraft] = useState<string[] | null>(null);
     const [heroPreview, setHeroPreview] = useState<{
@@ -347,8 +348,12 @@ export function ProjectForm({
                             scheduleAutoSave();
                         }}
                     >
-                        <label className="flex items-start gap-3">
-                            <RadioGroupItem value="public" className="mt-0.5" />
+                        <label htmlFor={labelId + '-listed'} className="flex items-start gap-3">
+                            <RadioGroupItem
+                                id={labelId + '-listed'}
+                                value="public"
+                                className="mt-0.5"
+                            />
                             <span>
                                 <span className="block font-medium">Listed</span>
                                 <span className="block text-text-2">
@@ -356,8 +361,12 @@ export function ProjectForm({
                                 </span>
                             </span>
                         </label>
-                        <label className="flex items-start gap-3">
-                            <RadioGroupItem value="private" className="mt-0.5" />
+                        <label htmlFor={labelId + '-unlisted'} className="flex items-start gap-3">
+                            <RadioGroupItem
+                                id={labelId + '-unlisted'}
+                                value="private"
+                                className="mt-0.5"
+                            />
                             <span>
                                 <span className="block font-medium">Not listed</span>
                                 <span className="block text-text-2">
@@ -409,8 +418,12 @@ export function ProjectForm({
                                 <div className="flex flex-col gap-2 pl-1">
                                     <form.Field name="customRenderProxy">
                                         {(proxy) => (
-                                            <label className="flex items-center gap-3">
+                                            <label
+                                                htmlFor={labelId + '-proxy'}
+                                                className="flex items-center gap-3"
+                                            >
                                                 <Switch
+                                                    id={labelId + '-proxy'}
                                                     checked={proxy.state.value}
                                                     onCheckedChange={(checked) => {
                                                         proxy.handleChange(checked);
@@ -424,8 +437,12 @@ export function ProjectForm({
                                     </form.Field>
                                     <form.Field name="customRenderCompat">
                                         {(compat) => (
-                                            <label className="flex items-center gap-3">
+                                            <label
+                                                htmlFor={labelId + '-compatibility'}
+                                                className="flex items-center gap-3"
+                                            >
                                                 <Switch
+                                                    id={labelId + '-compatibility'}
                                                     checked={compat.state.value}
                                                     onCheckedChange={(checked) => {
                                                         compat.handleChange(checked);
@@ -506,12 +523,18 @@ export function ProjectForm({
                                     setStart(value === 'git' ? 'git' : 'blank')
                                 }
                             >
-                                <label className="flex items-center gap-3">
-                                    <RadioGroupItem value="blank" />
+                                <label
+                                    htmlFor={labelId + '-blank-start'}
+                                    className="flex items-center gap-3"
+                                >
+                                    <RadioGroupItem id={labelId + '-blank-start'} value="blank" />
                                     Blank
                                 </label>
-                                <label className="flex items-center gap-3">
-                                    <RadioGroupItem value="git" />
+                                <label
+                                    htmlFor={labelId + '-git-start'}
+                                    className="flex items-center gap-3"
+                                >
+                                    <RadioGroupItem id={labelId + '-git-start'} value="git" />
                                     Start from code on your computer
                                 </label>
                             </RadioGroup>

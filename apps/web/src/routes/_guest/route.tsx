@@ -1,4 +1,4 @@
-import { authQueryOptions } from '@repo/auth/tanstack/queries';
+import { loadUserWithRevalidation } from '@repo/auth/tanstack/queries';
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router';
 
 import { returnTo, signInLanding } from '~/lib/returnTo';
@@ -14,10 +14,7 @@ export const Route = createFileRoute('/_guest')({
             };
         }
 
-        const user = await context.queryClient.ensureQueryData({
-            ...authQueryOptions(),
-            revalidateIfStale: true
-        });
+        const user = await loadUserWithRevalidation(context.queryClient);
         if (user) {
             throw redirect({
                 href: returnTo(

@@ -65,8 +65,14 @@ export const Route = createFileRoute('/admin/walls/$wallId/')({
         // Settle both initial queries before streaming the page. Otherwise the server
         // can send a skeleton while the browser already has the device list.
         const [wall] = await Promise.all([
-            context.queryClient.ensureQueryData(adminWallQueryOptions(params.wallId)),
-            context.queryClient.prefetchQuery(adminDevicesForWallQueryOptions(params.wallId))
+            context.queryClient.query({
+                ...adminWallQueryOptions(params.wallId),
+                staleTime: 'static'
+            }),
+            context.queryClient.query(adminDevicesForWallQueryOptions(params.wallId)).then(
+                () => {},
+                () => {}
+            )
         ]);
         return { wallName: wall?.name || wall?.wallId || 'Display' };
     },

@@ -80,7 +80,7 @@ export function startWorkerPresence(kind: 'media' | 'tiles', pool: string, slots
             )
             .catch(() => console.warn('[Worker] Presence update failed'));
     void workers
-        .createIndex({ seen: 1 }, { expireAfterSeconds: 86400 })
+        .createIndex({ seen: 1 }, { expireAfterSeconds: 86400 }, {})
         .catch(() => console.warn('[Worker] Cannot expire presence'));
     pulse();
     const timer = setInterval(pulse, 10000);

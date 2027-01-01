@@ -59,7 +59,7 @@ export class StudioLink {
     private nextPeer = 0;
     private roster = '';
     private identity = new Map<string, number>();
-    onProgress?: (progress: {
+    private onProgress?: (progress: {
         wall: string;
         at: number;
         ready: number;
@@ -73,10 +73,28 @@ export class StudioLink {
             if (this.onPreview === listener) this.onPreview = undefined;
         };
     }
+    watchProgress(listener: NonNullable<StudioLink['onProgress']>) {
+        this.onProgress = listener;
+        return () => {
+            if (this.onProgress === listener) this.onProgress = undefined;
+        };
+    }
+    watchSessions(listener: () => void) {
+        this.onSessions = listener;
+        return () => {
+            if (this.onSessions === listener) this.onSessions = undefined;
+        };
+    }
+    watchDocument(listener: () => void) {
+        this.onDocument = listener;
+        return () => {
+            if (this.onDocument === listener) this.onDocument = undefined;
+        };
+    }
     onChange?: () => void;
-    onSessions?: () => void;
+    private onSessions?: () => void;
     onPeers?: (list: Collaborator[]) => void;
-    onDocument?: () => void;
+    private onDocument?: () => void;
     constructor(readonly source: string) {
         this.bus = new BusClient({
             auth: { kind: 'editor' },

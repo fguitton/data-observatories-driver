@@ -139,9 +139,7 @@ export function VersionFigures({
                         No layout preview available for this version and format.
                     </span>
                 ) : (
-                    <span role="status" className="block">
-                        Loading slide layouts…
-                    </span>
+                    <output className="block">Loading slide layouts…</output>
                 ))}
         </span>
     );

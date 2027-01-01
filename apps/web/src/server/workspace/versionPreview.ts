@@ -16,10 +16,13 @@ const num = (v: unknown, fallback = 0) =>
 const color = (s: unknown, fallback: string) =>
     typeof s === 'string' && /^#(?:[\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(s) ? s : fallback;
 const text = (value: unknown) =>
-    String(value ?? '')
+    (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+        ? String(value)
+        : ''
+    )
         .slice(0, 2048)
         .replace(/<[^>]*>/g, ' ')
-        .replace(/[\u0000-\u001f]/g, ' ')
+        .replace(/\p{Cc}/gu, (character) => (character.charCodeAt(0) < 32 ? ' ' : character))
         .replace(/\s+/g, ' ')
         .trim()
         .slice(0, 100)

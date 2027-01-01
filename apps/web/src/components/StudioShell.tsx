@@ -253,6 +253,7 @@ function SaveVersionDialog({
     onClose: () => void;
 }) {
     const queryClient = useQueryClient();
+    const noteInput = useRef<HTMLInputElement>(null);
     const [note, setNote] = useState('');
     const [decision, setDecision] = useState<{
         token: string;
@@ -260,7 +261,7 @@ function SaveVersionDialog({
         dirty: boolean;
     }>();
     const [accepted, setAccepted] = useState(false);
-    const save = useMutation({
+    const saveVersion = useMutation({
         mutationFn: async () => {
             for (const step of steps) await step.current.before?.();
             return workspace<SavedVersion>(
@@ -298,14 +299,14 @@ function SaveVersionDialog({
             for (const step of steps) step.current.after?.({ failed: e.message });
         }
     });
-    const saving = save.isPending;
+    const saving = saveVersion.isPending;
     return (
         <Dialog open onOpenChange={(next) => !next && !saving && onClose()}>
-            <DialogContent size="sm">
+            <DialogContent size="sm" initialFocus={noteInput}>
                 <form
                     onSubmit={(e) => {
                         e.preventDefault();
-                        save.mutate();
+                        saveVersion.mutate();
                     }}
                 >
                     <DialogHeader>
@@ -342,11 +343,11 @@ function SaveVersionDialog({
                             id="version-note"
                             label="What changed"
                             optional
-                            error={decision ? undefined : save.error?.message}
+                            error={decision ? undefined : saveVersion.error?.message}
                         >
                             <Input
                                 id="version-note"
-                                autoFocus
+                                ref={noteInput}
                                 maxLength={200}
                                 value={note}
                                 disabled={saving}
@@ -364,7 +365,7 @@ function SaveVersionDialog({
                                 ? 'Saving…'
                                 : decision
                                   ? 'Save version'
-                                  : save.isError
+                                  : saveVersion.isError
                                     ? 'Try again'
                                     : 'Save version'}
                         </Button>
@@ -449,7 +450,7 @@ export function StudioShell({
     const [slot, setSlot] = useState<HTMLElement | null>(null);
     const [save, setSave] = useState<MenuSave | null>(null);
     const [saving, setSaving] = useState(false);
-    const steps = useRef<Steps>(new Set()).current;
+    const [steps] = useState<Steps>(() => new Set());
     const bar = useMemo<Bar>(
         () => ({ slot, save: setSave, open: () => setSaving(true), steps }),
         [slot, steps]

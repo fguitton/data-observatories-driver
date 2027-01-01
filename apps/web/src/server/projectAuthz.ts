@@ -1,5 +1,5 @@
 import '@tanstack/react-start/server-only';
-import type { AuthContext, ProjectDocument } from '@repo/db/documents';
+import type { AuthContext } from '@repo/db/documents';
 
 import { isAdmin, evaluateAssetReadAccess } from '~/lib/authz';
 import { hasPermission } from '~/lib/permissions';

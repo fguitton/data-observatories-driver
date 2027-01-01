@@ -47,9 +47,10 @@ import { projectQueryOptions } from '~/server/projects.queries';
 
 export const Route = createFileRoute('/_auth/quarry/projects/$projectId/settings')({
     loader: async ({ context, params }) => {
-        const project = await context.queryClient.ensureQueryData(
-            projectQueryOptions(params.projectId)
-        );
+        const project = await context.queryClient.query({
+            ...projectQueryOptions(params.projectId),
+            staleTime: 'static'
+        });
         return { projectName: project?.name ?? 'Project' };
     },
     head: ({ loaderData }) => ({

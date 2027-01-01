@@ -1,7 +1,7 @@
 import { XIcon } from '@phosphor-icons/react';
 import { normalizeAssetSrc, selectAssetVariantSrc } from '@repo/ui/lib/assetVariants';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Blurhash } from 'react-blurhash';
 import { createPortal } from 'react-dom';
 
@@ -30,30 +30,34 @@ function AssetPreviewOverlayInner({
         width: typeof window !== 'undefined' ? window.innerWidth : 1920,
         height: typeof window !== 'undefined' ? window.innerHeight : 1080
     }));
+    const dialogRef = useRef<HTMLDialogElement>(null);
+    const closeButton = useRef<HTMLButtonElement>(null);
     const [mediaLoaded, setMediaLoaded] = useState(false);
-    const [imageSrc, setImageSrc] = useState(src);
-
-    useEffect(() => {
+    const [media, setMedia] = useState({ src, isVideo });
+    const [failedVariant, setFailedVariant] = useState<string>();
+    if (media.src !== src || media.isVideo !== isVideo) {
+        setMedia({ src, isVideo });
         setMediaLoaded(false);
-    }, [src, isVideo]);
+        setFailedVariant(undefined);
+    }
 
     useEffect(() => {
-        const handleKey = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') onClose();
-        };
+        const dialog = dialogRef.current;
+        const previousOverflow = document.body.style.overflow;
+        dialog?.showModal();
+        closeButton.current?.focus();
         const handleResize = () => {
             setViewport({ width: window.innerWidth, height: window.innerHeight });
         };
 
-        window.addEventListener('keydown', handleKey);
         window.addEventListener('resize', handleResize);
         document.body.style.overflow = 'hidden';
         return () => {
-            window.removeEventListener('keydown', handleKey);
+            dialog?.close();
             window.removeEventListener('resize', handleResize);
-            document.body.style.overflow = '';
+            document.body.style.overflow = previousOverflow;
         };
-    }, [onClose]);
+    }, []);
 
     const selectedImageSrc = useMemo(() => {
         if (isVideo) return src;
@@ -66,31 +70,34 @@ function AssetPreviewOverlayInner({
         });
     }, [isVideo, src, viewport.height, viewport.width]);
 
-    useEffect(() => {
-        setImageSrc(selectedImageSrc);
-    }, [selectedImageSrc]);
-
     const fallbackSrc = normalizeAssetSrc(src);
+    const imageSrc = failedVariant === selectedImageSrc ? fallbackSrc : selectedImageSrc;
     const frameStyle = {
         width: Math.max(320, Math.floor(viewport.width * 0.92)),
         height: Math.max(180, Math.floor(viewport.height * 0.92))
     };
 
     return createPortal(
-        <div
-            className="fixed inset-0 z-10000 flex items-center justify-center bg-black/80 p-6 backdrop-blur-sm"
-            onClick={onClose}
-            onKeyDown={(e) => {
-                if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') onClose();
+        <dialog
+            ref={dialogRef}
+            className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none bg-black/80 p-6 backdrop-blur-sm open:flex open:items-center open:justify-center"
+            onCancel={(e) => {
+                e.preventDefault();
+                onClose();
             }}
-            role="dialog"
             aria-modal="true"
             aria-label={`Preview ${name}`}
             tabIndex={-1}
         >
+            <button
+                type="button"
+                className="absolute inset-0"
+                aria-label="Close preview backdrop"
+                tabIndex={-1}
+                onClick={onClose}
+            />
             <motion.div
                 className="relative flex items-center justify-center"
-                onClick={(e) => e.stopPropagation()}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
@@ -98,6 +105,7 @@ function AssetPreviewOverlayInner({
             >
                 <div className="relative overflow-hidden rounded-lg" style={frameStyle}>
                     <button
+                        ref={closeButton}
                         type="button"
                         onClick={onClose}
                         className="absolute top-5 right-5 z-30 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-white/20 bg-black/70 text-white transition-colors hover:bg-black/90"
@@ -139,7 +147,7 @@ function AssetPreviewOverlayInner({
                             onLoad={() => setMediaLoaded(true)}
                             onError={() => {
                                 if (imageSrc !== fallbackSrc) {
-                                    setImageSrc(fallbackSrc);
+                                    setFailedVariant(selectedImageSrc);
                                     setMediaLoaded(false);
                                 }
                             }}
@@ -148,7 +156,7 @@ function AssetPreviewOverlayInner({
                 </div>
             </motion.div>
             <motion.div
-                className="absolute bottom-6 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-4 py-1.5 text-xs text-white/70"
+                className="pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-4 py-1.5 text-xs text-white/70"
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 10 }}
@@ -156,7 +164,7 @@ function AssetPreviewOverlayInner({
             >
                 Click or tap anywhere to close
             </motion.div>
-        </div>,
+        </dialog>,
         document.body
     );
 }

@@ -105,11 +105,11 @@ const ARRANGE: ActionId[] = ['bring-to-front', 'bring-forward', 'send-backward',
 function Arrange() {
     return (
         <Row label="Arrange">
-            <div role="group" aria-label="Arrange" className="flex gap-1">
+            <fieldset aria-label="Arrange" className="flex min-w-0 gap-1">
                 {ARRANGE.map((id) => (
                     <ActionButton key={id} id={id} />
                 ))}
-            </div>
+            </fieldset>
         </Row>
     );
 }
@@ -136,15 +136,14 @@ function ElementPane({ projectId }: { projectId: string }) {
                 <h2 className="font-semibold">{ids.length} selected</h2>
                 <div className="flex flex-col gap-1">
                     <Row label="Align">
-                        <div
-                            role="group"
+                        <fieldset
                             aria-label="Align selected"
-                            className="flex flex-wrap gap-1"
+                            className="flex min-w-0 flex-wrap gap-1"
                         >
                             {[...ALIGN, ...(ids.length > 2 ? DISTRIBUTE : [])].map((id) => (
                                 <ActionButton key={id} id={id} />
                             ))}
-                        </div>
+                        </fieldset>
                     </Row>
                     <Arrange />
                 </div>

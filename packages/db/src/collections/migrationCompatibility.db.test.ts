@@ -50,12 +50,12 @@ rehearsal(
             { ...event, _version: 2 }
         ]);
         const name = 'audits_expireAt_ttl';
-        await audits.createIndex({ expireAt: 1 }, { name, expireAfterSeconds: 1800 });
+        await audits.createIndex({ expireAt: 1 }, { name, expireAfterSeconds: 1800 }, {});
         const original = await bytes(db, 'audits');
         await assert.rejects(apply(db), /Unexpected audit expiry/);
         expect(await bytes(db, 'audits')).toEqual(original);
         await audits.dropIndex(name);
-        await audits.createIndex({ expireAt: 1 }, { name, expireAfterSeconds: 0 });
+        await audits.createIndex({ expireAt: 1 }, { name, expireAfterSeconds: 0 }, {});
         expect((await planUpgrade(db)).retireAuditExpiry).toBe(true);
         expect(await audits.indexExists(name)).toBe(true);
         await assert.rejects(
@@ -79,11 +79,11 @@ rehearsal(
         await apply(db);
         expect(await bytes(db, 'audits')).toEqual(restored);
         await coordinateUpgrade(db, fixtureRuntime);
-        await audits.createIndex({ expireAt: 1 }, { name, expireAfterSeconds: 0 });
+        await audits.createIndex({ expireAt: 1 }, { name, expireAfterSeconds: 0 }, {});
         await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /Legacy audit expiry/);
         await coordinateUpgrade(db, fixtureRuntime, { force: true });
         expect(await audits.indexExists(name)).toBe(false);
-        await audits.createIndex({ createdAt: 1 }, { name: 'custom', expireAfterSeconds: 10 });
+        await audits.createIndex({ createdAt: 1 }, { name: 'custom', expireAfterSeconds: 10 }, {});
         await assert.rejects(coordinateUpgrade(db, fixtureRuntime), /custom audit expiry/);
         expect(await audits.indexExists('custom')).toBe(true);
     }

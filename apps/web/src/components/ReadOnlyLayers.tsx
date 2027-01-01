@@ -17,7 +17,10 @@ function LegacyReadOnlyMediaLayer({
 }: {
     layer: Extract<LayerWithEditorState, { type: 'image' | 'video' | 'web' }>;
 }) {
-    const [img, setImg] = useState<HTMLImageElement | null>(null);
+    const [loadedImage, setLoadedImage] = useState<{
+        url: string;
+        image: HTMLImageElement;
+    } | null>(null);
     const imageRef = useRef<Konva.Image>(null);
 
     const mediaUrl = useMemo(() => {
@@ -29,19 +32,21 @@ function LegacyReadOnlyMediaLayer({
         const stillName = layer.stillImage;
         return stillName ? `/api/assets/${stillName}` : null;
     }, [layer]);
+    const img = loadedImage?.url === mediaUrl ? loadedImage.image : null;
 
     useEffect(() => {
-        if (!mediaUrl) {
-            setImg(null);
-            return;
-        }
+        if (!mediaUrl) return;
         const i = new window.Image();
         if (!mediaUrl.startsWith('blob:') && !mediaUrl.startsWith('data:')) {
             i.crossOrigin = 'anonymous';
         }
-        i.onload = () => setImg(i);
-        i.onerror = () => setImg(null);
+        i.onload = () => setLoadedImage({ url: mediaUrl, image: i });
+        i.onerror = () => setLoadedImage(null);
         i.src = mediaUrl;
+        return () => {
+            i.onload = null;
+            i.onerror = null;
+        };
     }, [mediaUrl]);
 
     useEffect(() => {

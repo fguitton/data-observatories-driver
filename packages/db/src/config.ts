@@ -39,7 +39,8 @@ export async function recoveryKeys(scope: string) {
                 unique: true,
                 partialFilterExpression: { scope: 'recovery' },
                 name: 'studio_recovery'
-            }
+            },
+            {}
         )
         .catch((e) => {
             recoveryIndex = undefined;
@@ -101,7 +102,8 @@ async function ensureWorkspaceIndex(database: Db) {
                     unique: true,
                     partialFilterExpression: { scope: 'workspace' },
                     name: 'workspace_config'
-                }
+                },
+                {}
             )
             .catch((error) => {
                 indexes.delete(database);

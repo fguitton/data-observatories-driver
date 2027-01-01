@@ -1203,7 +1203,7 @@ async function handleRequest(
                         commit: base.commit,
                         lastPush: base.lastPush,
                         version: base.version,
-                        text: doc.getText('source').toString(),
+                        text: doc.getText('source').toJSON(),
                         update: Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64')
                     });
                 } finally {

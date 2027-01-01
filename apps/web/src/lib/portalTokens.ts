@@ -69,7 +69,7 @@ export async function createPortalToken(
         throw new WallBindingChanged();
     const grants = collections.portalGrants;
     await (index ??= grants
-        .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
+        .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }, {})
         .catch((error) => {
             index = undefined;
             throw error;

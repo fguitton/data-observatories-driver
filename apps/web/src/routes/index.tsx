@@ -13,7 +13,10 @@ export const Route = createFileRoute('/')({
         // A kiosk opened at `/?w=` with no session goes straight to that wall's Gallery.
         const { w } = search as { w?: string };
         if (w) {
-            const user = await context.queryClient.ensureQueryData(authQueryOptions());
+            const user = await context.queryClient.query({
+                ...authQueryOptions(),
+                staleTime: 'static'
+            });
             if (!user) {
                 throw redirect({ to: '/gallery', search: { w } });
             }
@@ -21,10 +24,14 @@ export const Route = createFileRoute('/')({
     },
     component: HomePage,
     loader: async ({ context }) => {
-        const viewer = await context.queryClient.ensureQueryData(authQueryOptions());
-        void context.queryClient.ensureQueryData(
-            publishedProjectsQueryOptions(viewer?.email ?? null)
-        );
+        const viewer = await context.queryClient.query({
+            ...authQueryOptions(),
+            staleTime: 'static'
+        });
+        void context.queryClient.query({
+            ...publishedProjectsQueryOptions(viewer?.email ?? null),
+            staleTime: 'static'
+        });
     },
     head: () => ({
         meta: [{ title: 'Vizzy Studio · Data Observatory' }]

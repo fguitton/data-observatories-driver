@@ -252,7 +252,9 @@ export function studioEditor(path: string) {
     }
     return {
         extensions,
-        attach: look.attach,
+        attach(view: EditorView) {
+            look.attach(view);
+        },
         close() {
             look.close();
             stop();

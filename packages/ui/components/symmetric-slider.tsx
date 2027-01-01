@@ -29,12 +29,8 @@ export function SymmetricSlider({
     className
 }: SymmetricSliderProps) {
     const clampedValue = Math.min(max, Math.max(min, value));
-    const [windowCenter, setWindowCenter] = React.useState(clampedValue);
-    const [isInteracting, setIsInteracting] = React.useState(false);
-
-    React.useEffect(() => {
-        if (!isInteracting) setWindowCenter(clampedValue);
-    }, [clampedValue, isInteracting]);
+    const [interactionCenter, setInteractionCenter] = React.useState<number | null>(null);
+    const windowCenter = interactionCenter ?? clampedValue;
 
     const halfRange = Math.max(step * 10, windowCenter - min);
     const dynamicMin = Math.max(min, Math.round(windowCenter - halfRange));
@@ -43,17 +39,15 @@ export function SymmetricSlider({
     return (
         <div
             onPointerDownCapture={() => {
-                setIsInteracting(true);
+                setInteractionCenter(clampedValue);
                 onInteractionChange?.(true);
             }}
             onPointerUpCapture={() => {
-                setIsInteracting(false);
-                setWindowCenter(clampedValue);
+                setInteractionCenter(null);
                 onInteractionChange?.(false);
             }}
             onPointerCancelCapture={() => {
-                setIsInteracting(false);
-                setWindowCenter(clampedValue);
+                setInteractionCenter(null);
                 onInteractionChange?.(false);
             }}
         >
@@ -64,11 +58,8 @@ export function SymmetricSlider({
                 max={dynamicMax}
                 step={step}
                 onValueChange={(next) => onValueChange(Array.isArray(next) ? next[0] : next)}
-                onValueCommitted={(next) => {
-                    const committed = Array.isArray(next) ? next[0] : next;
-                    const clampedCommitted = Math.min(max, Math.max(min, committed));
-                    setIsInteracting(false);
-                    setWindowCenter(clampedCommitted);
+                onValueCommitted={() => {
+                    setInteractionCenter(null);
                     onInteractionChange?.(false);
                 }}
             />

@@ -448,8 +448,9 @@ function commands(input: Buffer) {
             .subarray(offset + 4, offset + length)
             .toString()
             .split('\0');
-        const m = /^([a-f0-9]{40}) ([a-f0-9]{40}) (refs\/[^\s\x00-\x1f]+)$/.exec(line.trimEnd());
-        if (!m) throw new WorkspaceError('Invalid ref command');
+        const m = /^([a-f0-9]{40}) ([a-f0-9]{40}) (refs\/\S+)$/.exec(line.trimEnd());
+        if (!m || Array.from(m[3]!).some((character) => character.charCodeAt(0) < 32))
+            throw new WorkspaceError('Invalid ref command');
         if (!offset) capabilities = caps?.trim().split(' ') ?? [];
         refs.push({ old: m[1], next: m[2], ref: m[3] });
         offset += length;

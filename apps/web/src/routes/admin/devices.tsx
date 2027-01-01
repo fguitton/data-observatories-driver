@@ -17,8 +17,8 @@ export const Route = createFileRoute('/admin/devices')({
     validateSearch: z.object({ status: z.enum(['pending', 'active', 'revoked']).optional() }),
     loader: ({ context }) =>
         Promise.all([
-            context.queryClient.ensureQueryData(adminDevicesQueryOptions()),
-            context.queryClient.ensureQueryData(adminWallsQueryOptions())
+            context.queryClient.query({ ...adminDevicesQueryOptions(), staleTime: 'static' }),
+            context.queryClient.query({ ...adminWallsQueryOptions(), staleTime: 'static' })
         ]),
     component: AllDevices,
     head: () => ({ meta: [{ title: 'Screens and controllers · Operations · Vizzy Studio' }] })
@@ -52,7 +52,7 @@ function AllDevices() {
     );
     useEffect(() => {
         if (status) set({ Status: STATUS_NAME[status] });
-    }, [status]);
+    }, [status, set]);
     const pending = devices.filter((d) => d.status === 'pending').length;
     return (
         <>

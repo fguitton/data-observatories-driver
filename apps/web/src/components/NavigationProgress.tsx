@@ -12,22 +12,19 @@ export function NavigationProgress() {
             s.status === 'pending' ||
             (!!s.resolvedLocation && s.location.href !== s.resolvedLocation.href)
     });
+    return pending ? <PendingNavigationProgress /> : null;
+}
+
+function PendingNavigationProgress() {
     const [shown, setShown] = useState(false);
     useEffect(() => {
-        if (!pending) {
-            setShown(false);
-            return;
-        }
         const timer = setTimeout(() => setShown(true), 150);
         return () => clearTimeout(timer);
-    }, [pending]);
+    }, []);
     if (!shown) return null;
     return (
-        <div
-            role="progressbar"
-            aria-label="Loading page"
-            className="pointer-events-none fixed inset-x-0 top-0 z-[100] h-0.5 overflow-hidden"
-        >
+        <div className="pointer-events-none fixed inset-x-0 top-0 z-[100] h-0.5 overflow-hidden">
+            <progress className="sr-only" aria-label="Loading page" />
             <div className="h-full w-1/4 animate-[navigation-progress_1.1s_ease-in-out_infinite] bg-accent motion-reduce:w-full motion-reduce:animate-none" />
         </div>
     );

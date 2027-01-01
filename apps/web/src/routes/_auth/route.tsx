@@ -1,14 +1,11 @@
-import { authQueryOptions } from '@repo/auth/tanstack/queries';
+import { authQueryOptions, loadUserWithRevalidation } from '@repo/auth/tanstack/queries';
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router';
 
 import { $finalizeFirstAdminForCurrentUser } from '~/server/bootstrap.fns';
 
 export const Route = createFileRoute('/_auth')({
     beforeLoad: async ({ context, location }) => {
-        let user = await context.queryClient.ensureQueryData({
-            ...authQueryOptions(),
-            revalidateIfStale: true
-        });
+        let user = await loadUserWithRevalidation(context.queryClient);
         if (!user) {
             throw redirect({ to: '/login', search: { redirect: location.href } });
         }
@@ -16,9 +13,7 @@ export const Route = createFileRoute('/_auth')({
         const promotion = await $finalizeFirstAdminForCurrentUser();
         if (promotion.promoted) {
             await context.queryClient.invalidateQueries({ queryKey: authQueryOptions().queryKey });
-            user = await context.queryClient.fetchQuery({
-                ...authQueryOptions()
-            });
+            user = await context.queryClient.query(authQueryOptions());
         }
 
         // return context for use in child routes & loaders

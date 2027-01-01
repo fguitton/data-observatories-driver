@@ -145,7 +145,7 @@ export async function projection(db: Db, refs: Map<string, Ref>) {
         .toArray();
     if (stale.length) {
         // Expire orphaned projections without hooking into commit or cluster writes.
-        await search.createIndex({ indexedAt: 1 }, { expireAfterSeconds: 7 * 86400 });
+        await search.createIndex({ indexedAt: 1 }, { expireAfterSeconds: 7 * 86400 }, {});
         const writes: AnyBulkWriteOperation<Document>[] = [];
         const source = commits.aggregate<Header & { content: { slides: Slide[] } }>(
             [

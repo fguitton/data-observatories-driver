@@ -17,7 +17,10 @@ export const Route = createFileRoute('/_auth/quarry/editor/$projectId/')({
         // Opening makes the working copy, so a hover's preload must not: only a visit opens it.
         if (preload) return;
         const { projectId } = params;
-        const project = await context.queryClient.ensureQueryData(projectQueryOptions(projectId));
+        const project = await context.queryClient.query({
+            ...projectQueryOptions(projectId),
+            staleTime: 'static'
+        });
         if (!project) throw notFound();
         const headCommitId = !canEditIn(project, context.user)
             ? viewerCommit(project, search.format)

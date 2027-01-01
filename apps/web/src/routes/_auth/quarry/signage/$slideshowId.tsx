@@ -81,8 +81,14 @@ import {
 export const Route = createFileRoute('/_auth/quarry/signage/$slideshowId')({
     loader: async ({ context, params }) => {
         const [loop] = await Promise.all([
-            context.queryClient.ensureQueryData(signageSlideshowQueryOptions(params.slideshowId)),
-            context.queryClient.ensureQueryData(signageEntryStatusQueryOptions(params.slideshowId))
+            context.queryClient.query({
+                ...signageSlideshowQueryOptions(params.slideshowId),
+                staleTime: 'static'
+            }),
+            context.queryClient.query({
+                ...signageEntryStatusQueryOptions(params.slideshowId),
+                staleTime: 'static'
+            })
         ]);
         return { name: loop.name };
     },

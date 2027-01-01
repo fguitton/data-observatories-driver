@@ -73,7 +73,8 @@ type Kind = 'media' | 'font';
 type Sort = 'name' | 'size' | 'createdAt';
 
 export const Route = createFileRoute('/admin/shared-media')({
-    loader: ({ context }) => context.queryClient.ensureQueryData(adminPublicAssetsQueryOptions()),
+    loader: ({ context }) =>
+        context.queryClient.query({ ...adminPublicAssetsQueryOptions(), staleTime: 'static' }),
     component: SharedMedia,
     head: () => ({ meta: [{ title: 'Shared media · Operations · Vizzy Studio' }] })
 });

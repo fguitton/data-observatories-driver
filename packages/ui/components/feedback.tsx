@@ -160,14 +160,13 @@ function Progress({
                     {note ? <span className="shrink-0 tabular-nums">{note}</span> : null}
                 </div>
             ) : null}
-            <div
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={value ?? undefined}
-                aria-label={typeof label === 'string' ? label : undefined}
-                className="relative h-1 overflow-hidden rounded-[2px] bg-line-2"
-            >
+            <div className="relative h-1 overflow-hidden rounded-[2px] bg-line-2">
+                <progress
+                    className="sr-only"
+                    max={100}
+                    value={value ?? undefined}
+                    aria-label={typeof label === 'string' ? label : undefined}
+                />
                 <span
                     className={cn(
                         'absolute inset-y-0 left-0 rounded-[2px] transition-[width] duration-(--dur)',

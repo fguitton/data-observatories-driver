@@ -11,7 +11,7 @@ import {
 import { Button } from '@repo/ui/components/button';
 import { ProjectImage } from '@repo/ui/components/project-image';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react';
 
 import { assetForUrl, revealPlace, shownIn, useMediaReveal } from '~/lib/mediaReveal';
 import {
@@ -85,17 +85,17 @@ export function AssetLibrary({
     // moment. The view stays unless it does not list the file; then the file's folder opens.
     const revealRequest = useMediaReveal((s) => s.request);
     const [revealed, setRevealed] = useState<{ asset: string; request: number }>();
-    const shown = useRef(0);
-    useEffect(() => {
-        if (isPicker || !revealRequest || shown.current === revealRequest.id) return;
+    const [shown, setShown] = useState(0);
+    if (!isPicker && revealRequest && shown !== revealRequest.id) {
         const asset = assetForUrl(assets, revealRequest.url, revealRequest.name);
-        if (!asset) return;
-        shown.current = revealRequest.id;
-        setShowFolders(false);
-        setTrashOpen(false);
-        setFolder(revealPlace(place, asset, projectId));
-        setRevealed({ asset: asset.id, request: revealRequest.id });
-    }, [assets, isPicker, place, projectId, revealRequest]);
+        if (asset) {
+            setShown(revealRequest.id);
+            setShowFolders(false);
+            setTrashOpen(false);
+            setFolder(revealPlace(place, asset, projectId));
+            setRevealed({ asset: asset.id, request: revealRequest.id });
+        }
+    }
     useEffect(() => {
         if (!revealed) return;
         const tile = document.querySelector<HTMLElement>(

@@ -66,7 +66,12 @@ test('the wall light reaches the landing without re-rendering it', async () => {
         view.render(
             createElement(
                 Profiler,
-                { id: 'landing', onRender: () => void commits++ },
+                {
+                    id: 'landing',
+                    onRender: () => {
+                        commits++;
+                    }
+                },
                 createElement(LandingRoom, {
                     covers: [],
                     onOpen: async () => {},

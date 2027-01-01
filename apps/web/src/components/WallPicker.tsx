@@ -111,11 +111,10 @@ function WallList({
                 );
                 if (!held) return pick;
                 return (
-                    <div
+                    <fieldset
                         key={wall.id}
-                        role="group"
                         aria-label={wall.name}
-                        className="flex flex-col"
+                        className="flex min-w-0 flex-col"
                     >
                         {pick}
                         <button
@@ -125,7 +124,7 @@ function WallList({
                         >
                             Stop the presentation…
                         </button>
-                    </div>
+                    </fieldset>
                 );
             })}
         </div>

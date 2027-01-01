@@ -140,7 +140,7 @@ export function createPreviewRuntime(available: () => boolean) {
                 guests.delete(id);
             }
     };
-    void rows.createIndex({ expires: 1 }, { expireAfterSeconds: 0 }).catch(() => {});
+    void rows.createIndex({ expires: 1 }, { expireAfterSeconds: 0 }, {}).catch(() => {});
     async function tick(
         source: string,
         targets: Target[],

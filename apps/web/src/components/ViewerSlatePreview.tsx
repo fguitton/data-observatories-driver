@@ -71,7 +71,7 @@ export function ViewerSlatePreview({
         e.evt.preventDefault();
         const slot = stageSlot.current;
         if (!slot) return;
-        slot.scrollLeft += e.evt.deltaX + e.evt.deltaY;
+        slot.scrollBy({ left: e.evt.deltaX + e.evt.deltaY, behavior: 'instant' });
     };
 
     return (

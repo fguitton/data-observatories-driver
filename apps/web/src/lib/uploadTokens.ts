@@ -11,7 +11,7 @@ const tokens = () => uploadCollections(db).grants;
 let ready: Promise<string> | undefined;
 export async function createUploadToken(projectId: string, userEmail: string) {
     await (ready ??= tokens()
-        .createIndex({ expires: 1 }, { expireAfterSeconds: 0 })
+        .createIndex({ expires: 1 }, { expireAfterSeconds: 0 }, {})
         .catch((e) => {
             ready = undefined;
             throw e;

@@ -185,13 +185,14 @@ test.skipIf(!uri)(
         try {
             const loops = db.collection('signageSlideshows');
             const name = 'enabled_target_wall_unique';
-            await loops.createIndex({ name: 1 }, { name });
+            await loops.createIndex({ name: 1 }, { name }, {});
             await assert.rejects(applyUpgrade(db), /Unexpected enabled/);
             expect(await loops.indexExists(name)).toBe(true);
             await loops.dropIndex(name);
             await loops.createIndex(
                 { targetWallIds: 1 },
-                { name, unique: true, partialFilterExpression: { enabled: true, deletedAt: null } }
+                { name, unique: true, partialFilterExpression: { enabled: true, deletedAt: null } },
+                {}
             );
             await loops.insertMany(
                 ['a', 'b', 'a', 'a'].map((wall, i) => ({

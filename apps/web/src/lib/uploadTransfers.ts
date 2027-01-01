@@ -22,7 +22,7 @@ export class UploadTransfers {
     async accept(id: string, grant: string, owner: Owner) {
         const { accepted, grants } = this.collections;
         await (this.indexes ??= Promise.all([
-            accepted.createIndex({ expires: 1 }, { expireAfterSeconds: 0 }),
+            accepted.createIndex({ expires: 1 }, { expireAfterSeconds: 0 }, {}),
             accepted.createIndex({ grant: 1 })
         ]).catch((error) => {
             this.indexes = undefined;

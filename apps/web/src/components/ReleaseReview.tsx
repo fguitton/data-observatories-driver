@@ -3,7 +3,7 @@ import type { ProjectStage } from '@repo/db/documents';
 import { Button } from '@repo/ui/components/button';
 import { DialogBody, DialogFooter } from '@repo/ui/components/dialog';
 import { useQueryClient } from '@tanstack/react-query';
-import { useState, useRef, useEffect } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import { toCssFilterString } from '~/lib/layerFilters';
 import {
@@ -101,8 +101,11 @@ export function ComposedPreview({
             })
         );
     }
-    useEffect(() => {
+    const firstSlide = useEffectEvent(() => {
         if (slides.length) jump(slides[0].id);
+    });
+    useEffect(() => {
+        firstSlide();
     }, [plan.commit]);
     const slide = slides.find((s) => s.id === placement?.event.current.id);
     const context = {
@@ -318,7 +321,7 @@ export function ReleaseReview({
         [error, setError] = useState('');
     const [pinned, setPinned] = useState(false);
 
-    async function load() {
+    const load = useCallback(async () => {
         setError('');
         setPlan(undefined);
         setStep('Checking source and presentation');
@@ -337,10 +340,10 @@ export function ReleaseReview({
         } finally {
             setStep('');
         }
-    }
+    }, [commit, source]);
     useEffect(() => {
         void load();
-    }, []);
+    }, [load]);
     useEffect(() => onBusy(!!step), [step, onBusy]);
     async function preview() {
         const target = targets.find((t) => t.wall === wall);

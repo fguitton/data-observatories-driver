@@ -96,7 +96,7 @@ export async function merge(repo: Repository, base: Head, path: string, update: 
                 'This file is too large to edit here. Save a version, then open it again.',
                 413
             );
-        return await editFile(repo, base, path, doc.getText('source').toString(), draft);
+        return await editFile(repo, base, path, doc.getText('source').toJSON(), draft);
     } finally {
         doc.destroy();
     }

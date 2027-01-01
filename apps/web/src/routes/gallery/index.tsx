@@ -37,17 +37,24 @@ import { wallsQueryOptions } from '~/server/walls.queries';
 
 export const Route = createFileRoute('/gallery/')({
     loader: async ({ context, location }) => {
-        const viewer = await context.queryClient.ensureQueryData(authQueryOptions());
+        const viewer = await context.queryClient.query({
+            ...authQueryOptions(),
+            staleTime: 'static'
+        });
         // The initial filter count and cards must come from the same snapshot
         // as the dehydrated query cache, including on a direct page load.
         const params = new URLSearchParams(location.searchStr);
         // The wall's name and format come with the feed, so the first paint is already this
         // wall's Gallery (decision 12).
         await Promise.all([
-            context.queryClient.ensureQueryData(
-                publishedProjectsQueryOptions(viewer?.email ?? null)
-            ),
-            context.queryClient.ensureQueryData(galleryWallQueryOptions(params.get('w') || null))
+            context.queryClient.query({
+                ...publishedProjectsQueryOptions(viewer?.email ?? null),
+                staleTime: 'static'
+            }),
+            context.queryClient.query({
+                ...galleryWallQueryOptions(params.get('w') || null),
+                staleTime: 'static'
+            })
         ]);
         if (typeof window !== 'undefined') {
             initGalleryStore({

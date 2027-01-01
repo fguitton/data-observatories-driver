@@ -72,7 +72,10 @@ try {
         nodeId: pool,
         payload: { sourceFilename: 'source.png', sourceExt: '.png', uploadId: 'source' }
     });
-    assert.deepEqual((await Promise.all([worker('A'), worker('B')])).sort(), [0, 3]);
+    assert.deepEqual(
+        (await Promise.all([worker('A'), worker('B')])).sort((a, b) => a - b),
+        [0, 3]
+    );
     const job = await collections.jobs.findOneAndUpdate(
         { _id },
         { $set: { leaseUntil: new Date(0) } }

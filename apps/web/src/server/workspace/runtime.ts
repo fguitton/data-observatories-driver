@@ -35,7 +35,7 @@ function runWorkspaceRuntime() {
         .createIndex({ project: 1, claimed: -1 })
         .catch(() => console.warn('[Workspace] Runtime activity index unavailable'));
     void db.journal
-        .createIndex({ expires: 1 }, { expireAfterSeconds: 0 })
+        .createIndex({ expires: 1 }, { expireAfterSeconds: 0 }, {})
         .catch(() => console.warn('[Workspace] Log expiry index unavailable'));
     const runner = scheduler(
         db.runs,

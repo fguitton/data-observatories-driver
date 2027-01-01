@@ -10,7 +10,7 @@ import {
     SheetTitle
 } from '@repo/ui/components/sheet';
 import { useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import {
@@ -65,6 +65,7 @@ export function BulkActions({
     change: (ids: Set<string>) => void;
     finish: () => void;
 }) {
+    const labelId = useId();
     const [mode, setMode] = useState<Mode | undefined>(
         initialCollection ? 'collection' : undefined
     );
@@ -160,8 +161,7 @@ export function BulkActions({
         setAction(undefined);
     }
     return (
-        <div
-            role="region"
+        <section
             aria-label="Selection"
             className="sticky top-3 z-20 flex flex-wrap items-center gap-3 rounded-box border border-line-2 bg-raised px-3 py-2 text-ui shadow-pop"
         >
@@ -301,8 +301,15 @@ export function BulkActions({
                                                     onChange={setCollection}
                                                 />
                                             )}
-                                            <label className="flex items-center gap-3">
-                                                <Checkbox name="remove" /> Remove instead of adding
+                                            <label
+                                                htmlFor={labelId + '-remove-label'}
+                                                className="flex items-center gap-3"
+                                            >
+                                                <Checkbox
+                                                    id={labelId + '-remove-label'}
+                                                    name="remove"
+                                                />{' '}
+                                                Remove instead of adding
                                             </label>
                                         </>
                                     )}
@@ -436,6 +443,6 @@ export function BulkActions({
                     </SheetContent>
                 </Sheet>
             )}
-        </div>
+        </section>
     );
 }

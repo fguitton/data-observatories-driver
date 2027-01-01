@@ -19,7 +19,7 @@ import { Switch } from '@repo/ui/components/switch';
 import { Textarea } from '@repo/ui/components/textarea';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { toast } from 'sonner';
 
 import { field } from '~/components/library/ProjectLibrary';
@@ -47,10 +47,19 @@ import {
 export const Route = createFileRoute('/admin/signage/$slideshowId')({
     loader: ({ context, params }) =>
         Promise.all([
-            context.queryClient.ensureQueryData(signageSlideshowQueryOptions(params.slideshowId)),
-            context.queryClient.ensureQueryData(signageEntryStatusQueryOptions(params.slideshowId)),
-            context.queryClient.ensureQueryData(signageSchedulingQueryOptions(params.slideshowId)),
-            context.queryClient.ensureQueryData(wallLayoutTemplatesQueryOptions())
+            context.queryClient.query({
+                ...signageSlideshowQueryOptions(params.slideshowId),
+                staleTime: 'static'
+            }),
+            context.queryClient.query({
+                ...signageEntryStatusQueryOptions(params.slideshowId),
+                staleTime: 'static'
+            }),
+            context.queryClient.query({
+                ...signageSchedulingQueryOptions(params.slideshowId),
+                staleTime: 'static'
+            }),
+            context.queryClient.query({ ...wallLayoutTemplatesQueryOptions(), staleTime: 'static' })
         ]),
     component: SignageDetail,
     head: () => ({ meta: [{ title: 'Signage loop · Operations · Vizzy Studio' }] })
@@ -84,6 +93,7 @@ function SignageEditor({
 }: {
     initial: Awaited<ReturnType<typeof import('~/server/signage.fns').$getSignageSlideshow>>;
 }) {
+    const labelId = useId();
     const navigate = useNavigate();
     const queryClient = useQueryClient();
     const { data: user } = useSuspenseQuery(authQueryOptions());
@@ -609,8 +619,12 @@ function SignageEditor({
                         pending={scheduleMutation.isPending}
                         onChange={(schedule) => scheduleMutation.mutate(schedule)}
                     />
-                    <label className="flex items-center gap-3 font-medium">
+                    <label
+                        htmlFor={labelId + '-enabled'}
+                        className="flex items-center gap-3 font-medium"
+                    >
                         <Switch
+                            id={labelId + '-enabled'}
                             checked={draft.enabled}
                             onCheckedChange={(enabled) =>
                                 setDraft((current) => ({ ...current, enabled }))

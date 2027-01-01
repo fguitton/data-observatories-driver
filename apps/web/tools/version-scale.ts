@@ -98,6 +98,7 @@ const measure = async (name: string, fn: () => Promise<unknown>) => {
         result: value
     });
 };
+const errors: unknown[] = [];
 try {
     let previous = '';
     await measure('commit 100', async () => {
@@ -122,6 +123,8 @@ try {
         );
         await measure('history', async () => (await history(repo, main)).length);
     }
+} catch (error) {
+    errors.push(error);
 } finally {
     if (s3) {
         const failed: string[] = [];
@@ -131,6 +134,8 @@ try {
             } catch {
                 failed.push(hash);
             }
-        if (failed.length) throw Error('Check remaining test objects in ' + prefix);
+        if (failed.length) errors.push(Error('Check remaining test objects in ' + prefix));
     }
 }
+if (errors.length === 1) throw errors[0];
+if (errors.length) throw new AggregateError(errors, 'Benchmark and cleanup failed');

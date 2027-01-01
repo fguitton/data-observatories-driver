@@ -220,8 +220,9 @@ test.skipIf(!uri)(
             await assert.rejects(local.checkLocalTiles!(db), /Mount the original/);
             const archive = new Database(file);
             try {
-                archive.exec(
-                    'CREATE TABLE metadata (name TEXT,value TEXT); CREATE TABLE tiles (zoom_level INTEGER,tile_column INTEGER,tile_row INTEGER,tile_data BLOB)'
+                archive.run('CREATE TABLE metadata (name TEXT,value TEXT)');
+                archive.run(
+                    'CREATE TABLE tiles (zoom_level INTEGER,tile_column INTEGER,tile_row INTEGER,tile_data BLOB)'
                 );
                 archive.prepare("INSERT INTO metadata VALUES('name',?)").run(sourceId);
             } finally {
@@ -501,7 +502,7 @@ test.skipIf(!uri)(
                 // oxlint-disable-next-line repo/no-direct-db-collection -- Exercise physical audit index metadata.
                 const audits = db.collection('audits');
                 const ttl = 'audits_expireAt_ttl';
-                await audits.createIndex({ expireAt: 1 }, { name: ttl, expireAfterSeconds: 0 });
+                await audits.createIndex({ expireAt: 1 }, { name: ttl, expireAfterSeconds: 0 }, {});
                 await assert.rejects(
                     backup(db, runtime.settings, join(root, 'expiry')),
                     /legacy audit expiry/
@@ -568,7 +569,9 @@ test.skipIf(!uri)(
                 expect(objects.get('/restored/' + storageMarkerKey)).toEqual(savedIdentity);
                 const restored = operationsCollections(target).jobs;
                 expect(
-                    (await restored.distinct('nodeId', { type: 'process_image_tiles' })).sort()
+                    (await restored.distinct('nodeId', { type: 'process_image_tiles' })).sort(
+                        (a, b) => a.localeCompare(b)
+                    )
                 ).toEqual(['new', 'retained']);
                 expect(await restored.countDocuments({ nodeId: sourcePool })).toBe(0);
                 expect(

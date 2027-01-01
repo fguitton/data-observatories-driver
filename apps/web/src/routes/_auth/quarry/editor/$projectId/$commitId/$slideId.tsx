@@ -39,8 +39,14 @@ import { commitQueryOptions, projectQueryOptions } from '~/server/projects.queri
 export const Route = createFileRoute('/_auth/quarry/editor/$projectId/$commitId/$slideId')({
     loader: async ({ context, params }) => {
         const [project, commit] = await Promise.all([
-            context.queryClient.ensureQueryData(projectQueryOptions(params.projectId)),
-            context.queryClient.ensureQueryData(commitQueryOptions(params.commitId))
+            context.queryClient.query({
+                ...projectQueryOptions(params.projectId),
+                staleTime: 'static'
+            }),
+            context.queryClient.query({
+                ...commitQueryOptions(params.commitId),
+                staleTime: 'static'
+            })
         ]);
         if (!project || commit.projectId !== params.projectId) {
             throw new Error(
@@ -190,7 +196,7 @@ function SlideEditorInner({
             search: (prev: Record<string, unknown>) => ({ ...prev, entry: selectedEntry }),
             replace: true
         } as never);
-    }, [mode, selected, selectedEntry, navigate]);
+    }, [mode, selected, selectedEntry, navigate, search.file, search.create]);
 
     // Resolve only against this working copy after hydration. IDs can be reused
     // on another slide or after a merge, so also verify the entry name.

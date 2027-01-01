@@ -1,4 +1,4 @@
-import { authQueryOptions } from '@repo/auth/tanstack/queries';
+import { authQueryOptions, loadUserWithRevalidation } from '@repo/auth/tanstack/queries';
 import { SideRail, SideRailItem, SideRailSubItem } from '@repo/ui/components/side-rail';
 import { SkeletonRows } from '@repo/ui/components/skeleton';
 import { useSuspenseQuery } from '@tanstack/react-query';
@@ -19,17 +19,12 @@ import { $finalizeFirstAdminForCurrentUser } from '~/server/bootstrap.fns';
 
 export const Route = createFileRoute('/admin')({
     beforeLoad: async ({ context, location }) => {
-        let user = await context.queryClient.ensureQueryData({
-            ...authQueryOptions(),
-            revalidateIfStale: true
-        });
+        let user = await loadUserWithRevalidation(context.queryClient);
         if (!user) throw redirect({ to: '/login', search: { redirect: location.href } });
         const promotion = await $finalizeFirstAdminForCurrentUser();
         if (promotion.promoted) {
             await context.queryClient.invalidateQueries({ queryKey: authQueryOptions().queryKey });
-            user = await context.queryClient.fetchQuery({
-                ...authQueryOptions()
-            });
+            user = await context.queryClient.query(authQueryOptions());
         }
         const groups = opsGroupsFor(user);
         if (!groups.length) throw redirect({ to: '/quarry' });
@@ -60,7 +55,7 @@ function railAttention(
 }
 
 /** A rail link whose current state the layout decides (a group opens on its first page). */
-function RailLink({ to, ...props }: ComponentProps<'a'> & { to: string }) {
+function RailLink({ to, children, ...props }: ComponentProps<'a'> & { to: string }) {
     const navigate = useNavigate();
     return (
         <a
@@ -80,7 +75,9 @@ function RailLink({ to, ...props }: ComponentProps<'a'> & { to: string }) {
                 event.preventDefault();
                 void navigate({ to });
             }}
-        />
+        >
+            {children}
+        </a>
     );
 }
 

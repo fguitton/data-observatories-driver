@@ -141,7 +141,7 @@ try {
     assert(bytes);
     const decoded = new Y.Doc();
     Y.applyUpdate(decoded, bytes.buffer);
-    assert.equal(decoded.getText('caption').toString(), 'Welcome · Opening slide 🎥');
+    assert.equal(decoded.getText('caption').toJSON(), 'Welcome · Opening slide 🎥');
     assert.deepEqual(Y.encodeStateVector(decoded), Y.encodeStateVector(document));
     assert.equal((await scratch('ydocs').findOne({ scope }))?.revision, 9);
     const show = await repos.signageSlideshows.findById(playlist._id.toHexString());

@@ -181,8 +181,9 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
             },
             { sort: { createdAt: -1 } }
         );
+        if (!snapshot) throw Error('Expected a published snapshot');
         const layers = (
-            snapshot?.content.slides as {
+            snapshot.content.slides as {
                 id: string;
                 layers: { numericId: number; config: { cx: number } }[];
             }[]

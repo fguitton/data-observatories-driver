@@ -204,7 +204,9 @@ fixture: try {
                 encrypted: true,
                 secret: encryptValue(env, 'test')
             });
-            await sourceDb.collection('releases').createIndex({ revision: 1 }, { unique: true });
+            await sourceDb
+                .collection('releases')
+                .createIndex({ revision: 1 }, { unique: true }, {});
             await sourceDb
                 .collection('releases')
                 .insertOne({ _id: release, revision: 1, object: assetKey('test.mp4') });

@@ -8,7 +8,7 @@ import { PageHead } from '@repo/ui/components/page-head';
 import { Status } from '@repo/ui/components/status';
 import { useDebouncedValue } from '@tanstack/react-pacer';
 import { useQueryClient, useSuspenseInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute, Link } from '@tanstack/react-router';
+import { createFileRoute } from '@tanstack/react-router';
 import { useDeferredValue } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -32,10 +32,11 @@ export const Route = createFileRoute('/admin/audit')({
     }),
     loader: async ({ context: { queryClient } }) => {
         await Promise.all([
-            queryClient.ensureQueryData(adminProjectsQueryOptions()),
-            queryClient.ensureInfiniteQueryData(
-                adminAuditsInfiniteQueryOptions({ outcomes: NON_SUCCESS_AUDIT_OUTCOMES })
-            )
+            queryClient.query({ ...adminProjectsQueryOptions(), staleTime: 'static' }),
+            queryClient.infiniteQuery({
+                ...adminAuditsInfiniteQueryOptions({ outcomes: NON_SUCCESS_AUDIT_OUTCOMES }),
+                staleTime: 'static'
+            })
         ]);
     },
     component: AdminAudits,

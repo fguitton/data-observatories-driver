@@ -86,10 +86,14 @@ type Asset = Omit<AssetDocument, '_id' | '_version'>;
 
 export const Route = createFileRoute('/_auth/quarry/projects/$projectId/media')({
     loader: async ({ context, params }) => {
-        void context.queryClient.ensureQueryData(projectAssetsQueryOptions(params.projectId));
-        const project = await context.queryClient.ensureQueryData(
-            projectQueryOptions(params.projectId)
-        );
+        void context.queryClient.query({
+            ...projectAssetsQueryOptions(params.projectId),
+            staleTime: 'static'
+        });
+        const project = await context.queryClient.query({
+            ...projectQueryOptions(params.projectId),
+            staleTime: 'static'
+        });
         return { projectName: project?.name ?? 'Project' };
     },
     component: MediaPage,

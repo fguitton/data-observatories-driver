@@ -2,7 +2,7 @@ import { Button } from '@repo/ui/components/button';
 import { Checkbox } from '@repo/ui/components/checkbox';
 import { Input } from '@repo/ui/components/input';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 
 import { NewTabAnchor } from '~/components/NewTabLink';
 import { useEditorStore } from '~/lib/editorStore';
@@ -104,6 +104,7 @@ export function ScreenProgramFields({
     used: string[];
     onChange: (next: ScreenProgram) => void;
 }) {
+    const labelId = useId();
     return (
         <>
             <div className="flex justify-between gap-3 text-text-2">
@@ -125,8 +126,9 @@ export function ScreenProgramFields({
                     onChange={(e) => onChange({ ...value, cue: e.target.value })}
                 />
             </Row>
-            <label className="flex items-center gap-2">
+            <label htmlFor={labelId + '-restart-background'} className="flex items-center gap-2">
                 <Checkbox
+                    id={labelId + '-restart-background'}
                     checked={!!value.restart}
                     onCheckedChange={(restart) => onChange({ ...value, restart })}
                 />

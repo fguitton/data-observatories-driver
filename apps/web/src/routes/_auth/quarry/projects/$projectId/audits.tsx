@@ -27,15 +27,19 @@ import {
 
 export const Route = createFileRoute('/_auth/quarry/projects/$projectId/audits')({
     loader: async ({ context, params }) => {
-        const user = await context.queryClient.ensureQueryData(authQueryOptions());
+        const user = await context.queryClient.query({
+            ...authQueryOptions(),
+            staleTime: 'static'
+        });
         if (!canViewProjectAudits(user)) {
             throw new Response('You don’t have access to this project’s activity.', {
                 status: 401
             });
         }
-        const project = await context.queryClient.ensureQueryData(
-            projectQueryOptions(params.projectId)
-        );
+        const project = await context.queryClient.query({
+            ...projectQueryOptions(params.projectId),
+            staleTime: 'static'
+        });
         return {
             projectName: project?.name ?? 'Project'
         };

@@ -11,7 +11,11 @@ test('renaming and archiving send the tree version the person loaded, so a later
     const sent: { url: string; method?: string; body?: unknown }[] = [];
     // The server's tree has moved on to version 8 since the page loaded version 7.
     globalThis.fetch = (async (url: string, init?: RequestInit) => {
-        sent.push({ url, method: init?.method, body: init?.body && JSON.parse(String(init.body)) });
+        sent.push({
+            url,
+            method: init?.method,
+            body: typeof init?.body === 'string' && init.body ? JSON.parse(init.body) : init?.body
+        });
         const conflict = init?.method === 'PUT';
         return Response.json(conflict ? { error: 'Changed since loaded' } : { version: 8 }, {
             status: conflict ? 409 : 200

@@ -62,7 +62,6 @@ export function KonvaVideo({
         vid.muted = true;
         vid.preload = 'auto';
         vid.playsInline = true;
-        vid.loop = layer.loop ?? true;
 
         // Force a canvas paint the exact millisecond the browser has a frame ready
         vid.addEventListener('canplay', () => {
@@ -141,7 +140,7 @@ export function KonvaVideo({
             unsubscribe();
             cancelAnimationFrame(frameId);
         };
-    }, [videoElement, layer.numericId, layer.loop, layer.duration]);
+    }, [videoElement, layer.numericId, layer.loop, layer.duration, layer.playback]);
 
     return (
         <Group

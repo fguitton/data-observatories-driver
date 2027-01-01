@@ -24,8 +24,7 @@ export const TEXT_BASE_STYLE = {
  * We intentionally use Y scale to match vertical glyph sizing on wall/editor.
  * Alternative considered: sqrt(scaleX * scaleY) for isotropic averaging.
  */
-export function getCanonicalTextScale(scaleX: number, scaleY: number): number {
-    void scaleX;
+export function getCanonicalTextScale(_scaleX: number, scaleY: number): number {
     return Math.max(0.01, Number.isFinite(scaleY) ? scaleY : 1);
 }
 

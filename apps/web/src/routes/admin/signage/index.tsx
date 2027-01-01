@@ -16,7 +16,8 @@ import { scheduledWalls } from '~/lib/signageSchedule';
 import { signageSlideshowsQueryOptions } from '~/server/signage.queries';
 
 export const Route = createFileRoute('/admin/signage/')({
-    loader: ({ context }) => context.queryClient.ensureQueryData(signageSlideshowsQueryOptions()),
+    loader: ({ context }) =>
+        context.queryClient.query({ ...signageSlideshowsQueryOptions(), staleTime: 'static' }),
     component: SignageIndex,
     head: () => ({ meta: [{ title: 'Signage · Operations · Vizzy Studio' }] })
 });

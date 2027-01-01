@@ -66,10 +66,12 @@ if (before) {
                   );
         const old = names(before),
             current = names(tag);
-        for (const [action, set, other] of [
+        /** @type {[string, Set<string>, Set<string>][]} */
+        const comparisons = [
             ['Added', current, old],
             ['Removed', old, current]
-        ]) {
+        ];
+        for (const [action, set, other] of comparisons) {
             const diff = [...set].filter((name) => !other.has(name));
             if (diff.length)
                 lines.push('- ' + action + ' in ' + code(file) + ' — ' + diff.map(code).join(', '));

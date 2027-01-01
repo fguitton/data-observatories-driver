@@ -428,7 +428,7 @@ function dispatchJsonMessage(
                 sendJSON(peer, {
                     type: 'bind_wall_result',
                     requestId: data.requestId,
-                    wallId: String(data.wallId ?? ''),
+                    wallId: typeof data.wallId === 'string' ? data.wallId : '',
                     ok: false,
                     reason: 'not_allowed'
                 });

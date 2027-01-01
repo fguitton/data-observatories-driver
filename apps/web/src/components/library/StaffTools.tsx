@@ -35,7 +35,7 @@ import { Textarea } from '@repo/ui/components/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@repo/ui/components/tooltip';
 import { WallGlyph } from '@repo/ui/components/wall-glyph';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { toast } from 'sonner';
 
 import { NewTabLink } from '~/components/NewTabLink';
@@ -302,6 +302,7 @@ export function DefinitionDialog({
     items,
     set
 }: Common & { editor: Editor; close: () => void }) {
+    const labelId = useId();
     const [current, choose] = useState(typeof editor === 'string' ? undefined : editor);
     const existing = current;
     const kind = typeof editor === 'string' ? editor : editor.kind;
@@ -371,10 +372,9 @@ export function DefinitionDialog({
                 >
                     <DialogBody className="flex flex-col gap-5">
                         {kind === 'collection' && !remove && (
-                            <div
-                                role="group"
+                            <fieldset
                                 aria-label="Collection"
-                                className="flex max-h-44 flex-col gap-0.5 overflow-y-auto rounded-ctl border border-line-2 p-1"
+                                className="flex max-h-44 min-w-0 flex-col gap-0.5 overflow-y-auto rounded-ctl border border-line-2 p-1"
                             >
                                 <button
                                     type="button"
@@ -403,7 +403,7 @@ export function DefinitionDialog({
                                             </span>
                                         </button>
                                     ))}
-                            </div>
+                            </fieldset>
                         )}
                         {remove ? (
                             <p>
@@ -423,14 +423,25 @@ export function DefinitionDialog({
                                     />
                                 </Field>
                                 {!existing && kind === 'view' && (
-                                    <label className="flex items-start gap-3">
-                                        <Checkbox name="shared" className="mt-0.5" />
+                                    <label
+                                        htmlFor={labelId + '-share-with-staff'}
+                                        className="flex items-start gap-3"
+                                    >
+                                        <Checkbox
+                                            id={labelId + '-share-with-staff'}
+                                            name="shared"
+                                            className="mt-0.5"
+                                        />
                                         <span>Share with staff</span>
                                     </label>
                                 )}
                                 {!existing && kind === 'collection' && (
-                                    <label className="flex items-start gap-3">
+                                    <label
+                                        htmlFor={labelId + '-smart-collection'}
+                                        className="flex items-start gap-3"
+                                    >
                                         <Checkbox
+                                            id={labelId + '-smart-collection'}
                                             className="mt-0.5"
                                             checked={smart}
                                             onCheckedChange={(v) => toggleSmart(v)}

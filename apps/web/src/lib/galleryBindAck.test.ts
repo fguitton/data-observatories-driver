@@ -196,7 +196,11 @@ test('a Gallery waits for an operator on a signage display and says how it ended
             loopName: 'Lobby'
         });
         assert.deepEqual(
-            waits.map(({ cancel: _, ...wait }) => wait),
+            waits.map(({ approver, remainingMs, loopName }) => ({
+                approver,
+                remainingMs,
+                loopName
+            })),
             [{ approver: 'operator', remainingMs: 50, loopName: 'Lobby' }]
         );
         assert.equal(

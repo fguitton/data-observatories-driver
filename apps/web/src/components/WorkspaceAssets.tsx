@@ -43,11 +43,13 @@ function LocalPreview({ id }: { id: string }) {
     const [connected, setConnected] = useState(false);
     const [busy, setBusy] = useState(false);
     const disconnect = useRef<() => void>(() => {});
-    useEffect(() => {
+    const [preview, setPreview] = useState({ id, format });
+    if (preview.id !== id || preview.format !== format) {
+        setPreview({ id, format });
         setConnected(false);
         setHash('');
-        return () => disconnect.current();
-    }, [id, format]);
+    }
+    useEffect(() => () => disconnect.current(), [id, format]);
     function open() {
         const target = URL.parse(url);
         if (
@@ -162,7 +164,7 @@ function LocalPreview({ id }: { id: string }) {
     return (
         <div className="space-y-2 border-t pt-3">
             <h4 className="font-semibold">Local preview</h4>
-            {connected && <p role="status">Connected · Only on this computer</p>}
+            {connected && <output className="block">Connected · Only on this computer</output>}
             <p>
                 Run <code>bun run vizzy dev</code> in your clone. Only connect a trusted project. It
                 can read every linked file while this panel is open.

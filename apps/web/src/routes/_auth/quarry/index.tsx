@@ -63,7 +63,7 @@ type View = 'grid' | 'table';
 
 export const Route = createFileRoute('/_auth/quarry/')({
     loader: ({ context }) => {
-        void context.queryClient.ensureQueryData(projectsQueryOptions());
+        void context.queryClient.query({ ...projectsQueryOptions(), staleTime: 'static' });
     },
     component: ProjectList,
     head: () => ({

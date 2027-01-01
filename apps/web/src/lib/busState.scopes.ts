@@ -11,7 +11,6 @@ import {
     controllerTransientByWallId,
     EMPTY_HYDRATE,
     editorsByScope,
-    invalidateHydrateCache,
     removeFromIndex,
     scopedState,
     previewWalls,

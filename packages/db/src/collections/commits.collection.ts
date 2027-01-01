@@ -379,7 +379,8 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
                         workspaceBranch: { $type: 'string' }
                     },
                     name: 'one_working_copy_per_branch'
-                }
+                },
+                {}
             )
             .catch((error) => {
                 this.workingCopyIndex = undefined;

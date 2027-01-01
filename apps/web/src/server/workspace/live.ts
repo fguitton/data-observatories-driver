@@ -187,6 +187,7 @@ export async function sessions(repo: Repository) {
                 footprints: slide.layers.flatMap((layer) => {
                     if (
                         layer.type !== 'web' ||
+                        typeof layer.numericId !== 'number' ||
                         typeof layer.url !== 'string' ||
                         !layer.url.startsWith('vizzy:element/')
                     )

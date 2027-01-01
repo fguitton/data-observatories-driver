@@ -28,7 +28,7 @@ import {
 } from '@repo/ui/components/resizable';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { Link, useBlocker, useRouter, useSearch } from '@tanstack/react-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
@@ -121,14 +121,14 @@ function Editor({
     const scope = vault?.scope;
     const host = useRef<HTMLDivElement>(null);
     const onChange = useRef(changed);
-    onChange.current = changed;
     const keep = useRef(remember);
-    keep.current = remember;
     const start = useRef(initialView);
     const notify = useRef(refresh);
     useEffect(() => {
+        onChange.current = changed;
+        keep.current = remember;
         notify.current = refresh;
-    }, [refresh]);
+    }, [changed, remember, refresh]);
     useEffect(() => {
         let disposed = false,
             local = 0,
@@ -156,7 +156,7 @@ function Editor({
             clearTimeout(timeout);
             timeout = setTimeout(sync, 90);
         }
-        link.onDocument = queue;
+        const unwatch = link.watchDocument(queue);
         const warn = (e: BeforeUnloadEvent) => {
             if (local !== saved) e.preventDefault();
         };
@@ -176,7 +176,7 @@ function Editor({
                         data.pristine &&
                         seed.split(':')[1] === data.seed.split(':')[1];
                     if (data.unavailable || (seed && seed !== data.seed && !compatible)) {
-                        const text = doc.getText('source').toString();
+                        const text = doc.getText('source').toJSON();
                         const pending = local !== saved && text !== data.text && text !== before;
                         // Stop accepting input before handing the snapshot to React.
                         close?.();
@@ -232,7 +232,7 @@ function Editor({
                     const tools = studioEditor(path);
                     const view = new EditorView({
                         parent: host.current,
-                        doc: text.toString(),
+                        doc: text.toJSON(),
                         extensions: [
                             keymap.of(yUndoManagerKeymap),
                             tools.extensions,
@@ -287,7 +287,7 @@ function Editor({
                                     key: draftKey,
                                     path,
                                     before,
-                                    local: text.toString()
+                                    local: text.toJSON()
                                 }).catch(storageFailure);
                             queue();
                             status('Saving');
@@ -297,7 +297,7 @@ function Editor({
                 if (local !== saved) {
                     const batch = local;
                     const count = updates.length;
-                    const submitted = doc.getText('source').toString();
+                    const submitted = doc.getText('source').toJSON();
                     const tree = await link.save(path, version, Y.mergeUpdates(updates));
                     updates.splice(0, count);
                     if (disposed) {
@@ -317,7 +317,7 @@ function Editor({
                                 key: draftKey,
                                 path,
                                 before,
-                                local: doc.getText('source').toString()
+                                local: doc.getText('source').toJSON()
                             }).catch(storageFailure);
                     }
                     version = tree.version;
@@ -346,7 +346,7 @@ function Editor({
             disposed = true;
             window.removeEventListener('beforeunload', warn);
             clearTimeout(timeout);
-            link.onDocument = undefined;
+            unwatch();
             detach?.();
             close?.();
             awareness.destroy();
@@ -450,7 +450,9 @@ function CodeWorkspace({
     const [tree, setTree] = useState<Tree>();
     const [path, setPath] = useState('');
     const pathRef = useRef(path);
-    pathRef.current = path;
+    useEffect(() => {
+        pathRef.current = path;
+    }, [path]);
     const files = useOpenFiles(id);
     const [startingFile, startFile] = useState(false);
     const [sync, setSync] = useState<Sync>('Opening');
@@ -531,14 +533,18 @@ function CodeWorkspace({
         enableBeforeUnload: resolving
     });
 
-    const load = async (saved?: Tree) => {
-        const next = saved ?? (await workspace<Tree>(id, 'tree'));
-        setTree((old) => (!old || old.version <= next.version ? next : old));
-    };
+    const load = useCallback(
+        async (saved?: Tree) => {
+            const next = saved ?? (await workspace<Tree>(id, 'tree'));
+            setTree((old) => (!old || old.version <= next.version ? next : old));
+        },
+        [id]
+    );
+    const lockDrafts = useEffectEvent(lock);
     useEffect(() => {
         void workspace<Tree & { scope?: string }>(id, 'tree?recovery=1')
             .then((tree) => {
-                if (tree.scope) setVault(new DraftVault(id, tree.scope, lock));
+                if (tree.scope) setVault(new DraftVault(id, tree.scope, () => lockDrafts()));
                 else
                     setRecoveryProblem('This browser won’t keep a backup of your edits this time.');
                 setTree((old) => (old && old.version > tree.version ? old : tree));
@@ -599,7 +605,7 @@ function CodeWorkspace({
             if (!document.hidden) void load().catch(() => {});
         }, 5500);
         return () => clearInterval(timer);
-    }, [id, path, resolving]);
+    }, [load, path, resolving]);
     const draft = useDraft(id, tree?.entries.length ? tree.version : undefined);
     const [hiddenError, hideError] = useState<number>();
     const diagnostic = draftProblem(draft.error, tree?.files ?? []);
@@ -1048,8 +1054,7 @@ function CodeWorkspace({
                     // Side by side gives the starter a short pane under the slide: it starts at the
                     // top and scrolls there. While a new file is being named, only that form shows,
                     // so its name input fits the pane (a centred full page was cut off there).
-                    <div
-                        role="region"
+                    <section
                         aria-label="Add code"
                         className="flex min-h-0 flex-1 flex-col items-start gap-3 overflow-y-auto px-4 py-3"
                     >
@@ -1069,7 +1074,7 @@ function CodeWorkspace({
                             </>
                         )}
                         {startRow}
-                    </div>
+                    </section>
                 ) : starter ? (
                     <div className="mx-auto my-auto w-full max-w-3xl px-6 py-8">
                         <h2 className="text-title font-semibold">Add code to your presentation</h2>

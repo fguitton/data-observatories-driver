@@ -5,6 +5,7 @@ import { Button } from '@repo/ui/components/button';
 import { Input } from '@repo/ui/components/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@repo/ui/components/popover';
 import { TipButton } from '@repo/ui/components/tip-button';
+import { useHydrated } from '@tanstack/react-router';
 import {
     createContext,
     PropsWithChildren,
@@ -53,7 +54,7 @@ export function ColorPicker({
     liveTextChange = true
 }: ColorPickerProps) {
     const palette = useContext(ColourPaletteContext);
-    const [hasEyeDropper, setHasEyeDropper] = useState(false);
+    const hasEyeDropper = useHydrated() && 'EyeDropper' in window;
     const [localValue, setLocalValue] = useState(() => normalizeIncomingColor(value));
     const [inputValue, setInputValue] = useState(() => normalizeIncomingColor(value));
     const [isTyping, setIsTyping] = useState(false);
@@ -63,10 +64,6 @@ export function ColorPicker({
     const typingStartValueRef = useRef(localValue);
     const pendingCommitKeyRef = useRef<'Enter' | 'Tab' | null>(null);
     const typingLiveCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-    useEffect(() => {
-        setHasEyeDropper('EyeDropper' in window);
-    }, []);
 
     useEffect(() => {
         if (isTyping) return;

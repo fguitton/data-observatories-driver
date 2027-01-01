@@ -23,17 +23,22 @@ export const Route = createFileRoute('/playground/bg')({
 type BackgroundPattern = 'i-pattern' | 'waves' | 'particle';
 
 function parseIntParam(value: unknown, fallback: number): number {
-    const n = Number.parseInt(String(value ?? ''), 10);
+    const n = Number.parseInt(
+        typeof value === 'string' || typeof value === 'number' ? String(value) : '',
+        10
+    );
     return Number.isFinite(n) ? n : fallback;
 }
 
 function parseFloatParam(value: unknown, fallback: number): number {
-    const n = Number.parseFloat(String(value ?? ''));
+    const n = Number.parseFloat(
+        typeof value === 'string' || typeof value === 'number' ? String(value) : ''
+    );
     return Number.isFinite(n) ? n : fallback;
 }
 
 function parseHex(value: unknown, fallback: string): string {
-    const v = String(value ?? '').trim();
+    const v = typeof value === 'string' ? value.trim() : '';
     return /^#[0-9a-fA-F]{6,8}$/.test(v) ? v : fallback;
 }
 
@@ -120,7 +125,7 @@ function PlaygroundBackgroundTile() {
         const tickMs = Math.max(minTickMs, baseTickMs / Math.max(speed, 0.1));
         const id = setInterval(draw, tickMs);
         return () => clearInterval(id);
-    }, [c, layer, pattern, r, speed]);
+    }, [c, layer, pattern, r, speed, frameId, loadKey]);
 
     return (
         <canvas

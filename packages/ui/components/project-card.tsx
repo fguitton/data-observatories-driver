@@ -372,10 +372,10 @@ export function ControllerFrame({
                 className="h-full w-full border-0 bg-bg"
             />
             {waiting && (
-                <p role="status" className="absolute inset-x-0 bottom-0 bg-bg p-3 text-ui">
+                <output className="absolute inset-x-0 bottom-0 bg-bg p-3 text-ui">
                     Controller access is waiting for a secure connection. Check the controller’s
                     Gallery origin and SDK integration.
-                </p>
+                </output>
             )}
         </>
     );
@@ -647,25 +647,19 @@ function ProjectCardDialogBody({
                             isShowing && wait ? (
                                 // In the card, so cancelling never closes it (decision 112).
                                 <>
-                                    <p
-                                        role="status"
-                                        className="flex flex-1 items-start gap-3 text-ui text-text-2"
-                                    >
+                                    <output className="flex flex-1 items-start gap-3 text-ui text-text-2">
                                         <CircleNotchIcon className="mt-0.5 size-5 shrink-0 animate-spin" />
                                         {wait.message}
-                                    </p>
+                                    </output>
                                     <Button variant="secondary" size="touch" onClick={wait.cancel}>
                                         Cancel request
                                     </Button>
                                 </>
                             ) : isShowing ? (
-                                <p
-                                    role="status"
-                                    className="flex flex-1 items-center gap-3 text-ui text-text-2"
-                                >
+                                <output className="flex flex-1 items-center gap-3 text-ui text-text-2">
                                     <CircleNotchIcon className="size-5 animate-spin" />
                                     Showing on {wallName ?? 'the display'}…
-                                </p>
+                                </output>
                             ) : showError ? (
                                 <>
                                     <div role="alert" className="flex flex-1 items-start gap-3">

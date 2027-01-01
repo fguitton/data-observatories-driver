@@ -214,14 +214,13 @@ export function ProjectReport({ section, account }: { section: Section; account:
 function Share({ part, whole }: { part: number; whole: number }) {
     const share = whole ? Math.min(1, part / whole) : 0;
     return (
-        <span
-            role="meter"
-            aria-label="Storage share"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(share * 100)}
-            className="block h-1.5 w-28 overflow-hidden rounded-full bg-line"
-        >
+        <span className="block h-1.5 w-28 overflow-hidden rounded-full bg-line">
+            <meter
+                className="sr-only"
+                aria-label="Storage share"
+                max={100}
+                value={Math.round(share * 100)}
+            />
             <span className="block h-full bg-text-2" style={{ width: share * 100 + '%' }} />
         </span>
     );

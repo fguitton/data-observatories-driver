@@ -169,7 +169,7 @@ export const migrateLegacyLayers = <T>(layers: T[]): T[] =>
 const ProgramValuesSchema = z
     .record(
         z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/),
-        z.union([z.string().max(4096), z.number().finite(), z.boolean()])
+        z.union([z.string().max(4096), z.number(), z.boolean()])
     )
     .refine((v) => Object.keys(v).length <= 64)
     .optional();

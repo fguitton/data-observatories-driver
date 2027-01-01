@@ -22,7 +22,7 @@ import {
 import { Skeleton } from '@repo/ui/components/skeleton';
 import { Switch } from '@repo/ui/components/switch';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { toast } from 'sonner';
 
 import type { Settings } from '~/lib/workspace';
@@ -171,6 +171,7 @@ function ServiceModesForm({
     services: string[];
     close: () => void;
 }) {
+    const labelId = useId();
     const settings = useSettings(project);
     const [draft, setDraft] = useState<ServiceDraft>();
     const save = useSaveSettings(project, () => {
@@ -265,8 +266,12 @@ function ServiceModesForm({
                                 onChange={(e) => set(name, { version: Number(e.target.value) })}
                             />
                         </Field>
-                        <label className="flex items-start gap-2.5">
+                        <label
+                            htmlFor={labelId + '-' + name + '-warm'}
+                            className="flex items-start gap-2.5"
+                        >
                             <Checkbox
+                                id={labelId + '-' + name + '-warm'}
                                 className="mt-0.5"
                                 checked={current[name].warm}
                                 onCheckedChange={(warm) => set(name, { warm })}
@@ -305,6 +310,7 @@ export function TaskSchedules({
     tasks: string[];
     close: () => void;
 }) {
+    const labelId = useId();
     const settings = useSettings(project);
     const [draft, setDraft] = useState<TaskDraft>();
     const save = useSaveSettings(project, () => {
@@ -369,9 +375,13 @@ export function TaskSchedules({
                             className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3"
                         >
                             <span className="min-w-40 flex-1 truncate font-mono">{name}</span>
-                            <label className="flex items-center gap-2">
+                            <label
+                                htmlFor={labelId + '-' + name + '-frequency'}
+                                className="flex items-center gap-2"
+                            >
                                 Every
                                 <Input
+                                    id={labelId + '-' + name + '-frequency'}
                                     type="number"
                                     min={60}
                                     max={31536000}
@@ -384,8 +394,12 @@ export function TaskSchedules({
                                 />
                                 seconds
                             </label>
-                            <label className="flex items-center gap-2.5">
+                            <label
+                                htmlFor={labelId + '-' + name + '-while-bound'}
+                                className="flex items-center gap-2.5"
+                            >
                                 <Checkbox
+                                    id={labelId + '-' + name + '-while-bound'}
                                     checked={current[name].bound}
                                     onCheckedChange={(bound) => set(name, { bound })}
                                 />

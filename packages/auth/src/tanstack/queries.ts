@@ -1,4 +1,4 @@
-import { queryOptions } from '@tanstack/react-query';
+import { queryOptions, type QueryClient } from '@tanstack/react-query';
 
 import { $getAuthSession, $getUser } from './functions';
 
@@ -10,6 +10,16 @@ export const authQueryOptions = () =>
     });
 
 export type AuthQueryResult = Awaited<ReturnType<typeof $getUser>>;
+
+export function loadUserWithRevalidation(client: QueryClient): Promise<AuthQueryResult> {
+    const options = authQueryOptions();
+    const cachedUser = client.getQueryData(options.queryKey);
+    const request = client.query(options);
+    if (cachedUser === undefined) return request;
+
+    void request.catch(() => {});
+    return Promise.resolve(cachedUser);
+}
 
 export const authSessionQueryOptions = () =>
     queryOptions({

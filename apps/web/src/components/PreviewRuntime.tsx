@@ -126,11 +126,11 @@ export function PreviewRuntime({
                     </PopoverDescription>
                 </PopoverHeader>
                 {!data ? (
-                    <p role="status">
+                    <output className="block">
                         {runtime.failed
                             ? 'Couldn’t check the test run. Reopen this menu to try again.'
                             : 'Checking for a running test…'}
-                    </p>
+                    </output>
                 ) : running ? (
                     <>
                         <p>
@@ -241,10 +241,10 @@ export function PreviewRuntime({
                                 <p>{choices['last-known'][1]}</p>
                             )}
                             {disabled && (
-                                <p role="status">
+                                <output className="block">
                                     Save your changes and wait for a working preview before
                                     starting.
-                                </p>
+                                </output>
                             )}
                             <Button
                                 size="sm"

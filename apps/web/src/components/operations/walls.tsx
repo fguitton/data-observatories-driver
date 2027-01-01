@@ -141,6 +141,7 @@ export function AddWallDialog({
     open: boolean;
     onOpenChange: (open: boolean) => void;
 }) {
+    const labelId = useId();
     const id = useId();
     const queryClient = useQueryClient();
     const navigate = useNavigate();
@@ -224,14 +225,21 @@ export function AddWallDialog({
                                 />
                             </Field>
                         </div>
-                        <label className="flex items-center justify-between gap-4">
+                        <label
+                            htmlFor={labelId + '-allow-drafts'}
+                            className="flex items-center justify-between gap-4"
+                        >
                             <span className="flex flex-col">
                                 <span className="font-medium">Allow drafts</span>
                                 <span className="text-text-2">
                                     Authors may show unpublished drafts on this display.
                                 </span>
                             </span>
-                            <Switch checked={drafts} onCheckedChange={setDrafts} />
+                            <Switch
+                                id={labelId + '-allow-drafts'}
+                                checked={drafts}
+                                onCheckedChange={setDrafts}
+                            />
                         </label>
                         <section aria-labelledby={`${id}-screens`} className="flex flex-col gap-3">
                             <h3 id={`${id}-screens`} className="font-medium">

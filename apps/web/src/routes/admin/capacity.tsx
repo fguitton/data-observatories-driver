@@ -16,7 +16,8 @@ import { $programRuns } from '~/server/operations.fns';
 import { $retryCapture, $refreshPublishedStills, $captureProjects } from '~/server/operations.fns';
 
 export const Route = createFileRoute('/admin/capacity')({
-    loader: ({ context }) => context.queryClient.ensureQueryData(adminStatsQueryOptions()),
+    loader: ({ context }) =>
+        context.queryClient.query({ ...adminStatsQueryOptions(), staleTime: 'static' }),
     component: Capacity,
     head: () => ({ meta: [{ title: 'Capacity · Operations · Vizzy Studio' }] })
 });

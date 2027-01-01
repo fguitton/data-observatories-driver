@@ -46,7 +46,7 @@ export function clusterRegistry({ members, monitors }: ClusterCollections, ttlMs
     const expires = { $add: ['$$NOW', ttlMs] };
     return {
         async initialize() {
-            await members.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
+            await members.createIndex({ expires: 1 }, { expireAfterSeconds: 0 }, {});
         },
         async heartbeat(member: Omit<Member, 'seen' | 'expires'>) {
             await members.updateOne(

@@ -15,7 +15,6 @@ import {
     hydrateWallNodes,
     internScope,
     notifyControllers,
-    peers,
     scopedState,
     seedScopeFromDb,
     sendJSON,

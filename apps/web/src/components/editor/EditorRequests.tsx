@@ -166,9 +166,9 @@ function ReplaceMedia({
                         />
                     </div>
                     {busy === 'uploaded' && (
-                        <p role="status" className="mt-2 text-text-2">
+                        <output className="mt-2 block text-text-2">
                             Uploaded. It replaces the {kind} as soon as it’s ready.
-                        </p>
+                        </output>
                     )}
                 </DialogBody>
             </DialogContent>

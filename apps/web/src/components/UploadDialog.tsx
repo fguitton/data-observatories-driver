@@ -540,14 +540,13 @@ function ProjectUploadDialog({
                                             </output>
                                         )}
                                         {f.status === 'uploading' && f.progress < 100 && (
-                                            <div
-                                                role="progressbar"
-                                                aria-label={f.name}
-                                                aria-valuemin={0}
-                                                aria-valuemax={100}
-                                                aria-valuenow={f.progress}
-                                                className="h-1.5 w-16 overflow-hidden rounded-full bg-field"
-                                            >
+                                            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-field">
+                                                <progress
+                                                    className="sr-only"
+                                                    aria-label={f.name}
+                                                    max={100}
+                                                    value={f.progress}
+                                                />
                                                 <div
                                                     className="h-full rounded-full bg-accent transition-all"
                                                     style={{ width: `${f.progress}%` }}

@@ -100,9 +100,10 @@ export const Route = createFileRoute('/_auth/quarry/projects/$projectId/versions
             .catch(undefined)
     }),
     loader: async ({ context, params }) => {
-        const project = await context.queryClient.ensureQueryData(
-            projectQueryOptions(params.projectId)
-        );
+        const project = await context.queryClient.query({
+            ...projectQueryOptions(params.projectId),
+            staleTime: 'static'
+        });
         return { projectName: project?.name ?? 'Project' };
     },
     component: Versions,
@@ -1553,7 +1554,7 @@ function LocalDevelopment({ projectId }: { projectId: string }) {
     return (
         <>
             {refusal.data && (
-                <aside className="rounded-lg border p-4" role="status">
+                <aside className="rounded-lg border p-4" aria-live="polite" aria-atomic="true">
                     <h3 className="font-medium wrap-anywhere">
                         Your last rejected push
                         {refusal.data.branch ? ' to ' + refusal.data.branch : ''} ·{' '}

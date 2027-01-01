@@ -7,7 +7,7 @@ import {
 import { Button } from '@repo/ui/components/button';
 import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import {
@@ -237,13 +237,14 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
         });
     }, [engine, bindPending, lastBindAttempt, walls]);
 
+    const acceptBinding = useEffectEvent(() => {
+        // The answer to this request may still be on its way: keep it to say how it ended.
+        if (bindPending) overtakenRef.current = bindPending;
+        setBindPending(null);
+        setLastBindAttempt((prev) => (prev ? { ...prev, denied: false } : prev));
+    });
     useEffect(() => {
-        if (boundWallId) {
-            // The answer to this request may still be on its way: keep it to say how it ended.
-            if (bindPending) overtakenRef.current = bindPending;
-            setBindPending(null);
-            setLastBindAttempt((prev) => (prev ? { ...prev, denied: false } : prev));
-        }
+        if (boundWallId) acceptBinding();
     }, [boundWallId]);
 
     // Visibility deliberately does not depend on `boundWallId`, which only arrives once
@@ -266,10 +267,7 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
         return (
             <>
                 {announcer}
-                <div
-                    role="status"
-                    className="flex min-w-0 items-center gap-2 rounded-ctl border border-signal-frame bg-signal-bg py-1 pr-1 pl-3 text-signal"
-                >
+                <output className="flex min-w-0 items-center gap-2 rounded-ctl border border-signal-frame bg-signal-bg py-1 pr-1 pl-3 text-signal">
                     <BroadcastIcon className="size-4 shrink-0" aria-hidden />
                     <span className="truncate font-semibold">LIVE on {wallName(boundWallId)}</span>
                     <span className="truncate max-xl:hidden">The room sees your edits</span>
@@ -290,7 +288,7 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                     >
                         Stop live
                     </Button>
-                </div>
+                </output>
                 <ConfirmDialog
                     open={stopping}
                     onOpenChange={setStopping}
@@ -334,7 +332,7 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
         <div className="flex min-w-0 items-center gap-2">
             {announcer}
             {lastBindAttempt?.denied ? (
-                <span role="status" className="flex min-w-0 items-center gap-1.5 text-warn">
+                <output className="flex min-w-0 items-center gap-1.5 text-warn">
                     <WarningCircleIcon className="size-4 shrink-0" aria-hidden />
                     <span className="truncate">
                         Not shown on {wallName(lastBindAttempt.wallId)}
@@ -343,7 +341,7 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                     <Button variant="ghost" size="sm" className="shrink-0" onClick={retryWallBind}>
                         Ask again
                     </Button>
-                </span>
+                </output>
             ) : null}
             <WallPickerPopover
                 layout={target?.layout}

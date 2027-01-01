@@ -37,7 +37,7 @@ type BindOverride =
           type: 'bind_override_result';
           requestId: string;
           allow: boolean;
-          reason?: 'approved' | 'denied' | 'timeout' | 'withdrawn' | string;
+          reason?: string;
       };
 
 interface WithdrawMessage {

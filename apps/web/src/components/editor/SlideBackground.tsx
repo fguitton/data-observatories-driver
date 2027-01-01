@@ -177,7 +177,7 @@ export function SlideBackground({ projectId, slide }: { projectId: string; slide
                     }}
                 />
             )}
-            <div role="group" aria-label="Background settings" className="flex flex-col gap-2">
+            <fieldset aria-label="Background settings" className="flex min-w-0 flex-col gap-2">
                 {!draft && (
                     <p className="text-text-2">
                         Nothing behind the layers. Choose a built-in pattern or a live background
@@ -206,7 +206,7 @@ export function SlideBackground({ projectId, slide }: { projectId: string; slide
                         it.
                     </p>
                 )}
-            </div>
+            </fieldset>
             {(problem || entry?.error || (error && !catalog)) && (
                 <p role="alert" className="text-err">
                     {problem || entry?.error || error}

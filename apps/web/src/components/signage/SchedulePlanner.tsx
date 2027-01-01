@@ -247,7 +247,7 @@ function TimeDialog({
                             wallIds: displays
                                 .map((d) => d.wallId)
                                 .filter((wallId) => wallIds.includes(wallId)),
-                            days: [...days].sort(),
+                            days: [...days].sort((a, b) => a - b),
                             fromMinute,
                             toMinute,
                             firstDate: firstDate || null,

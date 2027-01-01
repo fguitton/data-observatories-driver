@@ -11,11 +11,13 @@ export async function indexContentSignals(db: Db) {
     const assets = projectLibraryCollections(db).assets;
     await assets.createIndex(
         { 'mediaFailure.at': 1 },
-        { name: 'failedMedia', partialFilterExpression: { mediaFailure: { $type: 'object' } } }
+        { name: 'failedMedia', partialFilterExpression: { mediaFailure: { $type: 'object' } } },
+        {}
     );
     await assets.createIndex(
         { deletedAt: 1 },
-        { name: 'trashed', partialFilterExpression: { deletedAt: { $gt: 0 } } }
+        { name: 'trashed', partialFilterExpression: { deletedAt: { $gt: 0 } } },
+        {}
     );
 }
 

@@ -1070,7 +1070,7 @@ export const $copySlideInCommit = createServerFn({ method: 'POST' })
             commitId: z.string(),
             sourceSlideId: z.string(),
             newSlideId: z.string(),
-            historyId: z.string().uuid().optional(),
+            historyId: z.uuid().optional(),
             newSlideName: z.string()
         })
     )
@@ -1118,7 +1118,7 @@ export const $copySlideInCommit = createServerFn({ method: 'POST' })
 export const $deleteSlideFromCommit = createServerFn({ method: 'POST' })
     .validator(
         z.object({
-            historyId: z.string().uuid().optional(),
+            historyId: z.uuid().optional(),
             commitId: z.string(),
             slideId: z.string()
         })

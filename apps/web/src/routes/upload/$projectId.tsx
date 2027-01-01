@@ -235,12 +235,12 @@ function MobileUpload() {
 
             {files.length > 0 && (
                 <section aria-label="Uploads" className="flex flex-col gap-2">
-                    <p role="status" className="flex items-baseline justify-between gap-2">
+                    <output className="flex items-baseline justify-between gap-2">
                         <span className="font-semibold">
                             {totalComplete} of {files.length} uploaded
                         </span>
                         {busy && <span className="text-text-2">Keep this page open</span>}
-                    </p>
+                    </output>
                     <ul className="flex flex-col gap-2">
                         {files.map((f, i) => (
                             <li
@@ -287,14 +287,13 @@ function MobileUpload() {
                                         </span>
                                     )}
                                     {f.status === 'uploading' && (
-                                        <div
-                                            role="progressbar"
-                                            aria-label={f.name}
-                                            aria-valuemin={0}
-                                            aria-valuemax={100}
-                                            aria-valuenow={f.progress}
-                                            className="h-1.5 overflow-hidden rounded-full bg-field"
-                                        >
+                                        <div className="h-1.5 overflow-hidden rounded-full bg-field">
+                                            <progress
+                                                className="sr-only"
+                                                aria-label={f.name}
+                                                max={100}
+                                                value={f.progress}
+                                            />
                                             <div
                                                 className="h-full rounded-full bg-accent transition-all"
                                                 style={{ width: `${f.progress}%` }}

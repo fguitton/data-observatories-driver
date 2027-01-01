@@ -15,7 +15,7 @@ export const Route = createFileRoute('/admin/media')({
     loader: ({ context: { queryClient, user } }) =>
         Promise.all(
             reports([user?.email, user?.role === 'admin']).map((query) =>
-                queryClient.ensureQueryData(query)
+                queryClient.query({ ...query, staleTime: 'static' })
             )
         ),
     component: MediaAndStorage,

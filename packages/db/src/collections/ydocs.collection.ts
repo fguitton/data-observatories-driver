@@ -23,7 +23,7 @@ export class YDocsCollection extends BaseCollection<YDocDocument> {
 
     /** Ensure the unique index on `scope`. Call once at startup. */
     async ensureScopeIndex(): Promise<void> {
-        await this.raw.createIndex({ scope: 1 }, { unique: true, name: 'scope_unique' });
+        await this.raw.createIndex({ scope: 1 }, { unique: true, name: 'scope_unique' }, {});
     }
 
     async findByScope(scope: string): Promise<PublicDoc<YDocDocument> | null> {

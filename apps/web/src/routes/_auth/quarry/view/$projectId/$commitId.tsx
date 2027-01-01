@@ -31,10 +31,11 @@ const DEFAULT_STAGE_SCALE_FACTOR = 0.15;
 
 export const Route = createFileRoute('/_auth/quarry/view/$projectId/$commitId')({
     loader: async ({ context, params }) => {
-        context.queryClient.ensureQueryData(commitQueryOptions(params.commitId));
-        const project = await context.queryClient.ensureQueryData(
-            projectQueryOptions(params.projectId)
-        );
+        context.queryClient.query({ ...commitQueryOptions(params.commitId), staleTime: 'static' });
+        const project = await context.queryClient.query({
+            ...projectQueryOptions(params.projectId),
+            staleTime: 'static'
+        });
         return {
             projectName: project?.name ?? 'Project'
         };

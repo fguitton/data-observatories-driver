@@ -9,7 +9,7 @@ export const definitions = z
         z
             .object({
                 label: z.string().max(80).optional(),
-                default: z.union([z.string().max(4096), z.number().finite(), z.boolean()]),
+                default: z.union([z.string().max(4096), z.number(), z.boolean()]),
                 min: z.number().optional(),
                 max: z.number().optional()
             })

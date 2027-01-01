@@ -25,7 +25,7 @@ import {
 import { SideRail, SideRailItem } from '@repo/ui/components/side-rail';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { toast } from 'sonner';
 
 import { AccessTokenTable, day } from '~/components/AccessTokens';
@@ -226,6 +226,7 @@ function NewToken({
     onOpenChange: (open: boolean) => void;
     onMade: (made: { token: string; row: NamedAccessToken }) => void;
 }) {
+    const labelId = useId();
     const [name, setName] = useState('');
     const [project, setProject] = useState(ALL);
     const [scope, setScope] = useState<TokenScope>('push');
@@ -320,8 +321,15 @@ function NewToken({
                                 value={scope}
                                 onValueChange={(value) => setScope(value as TokenScope)}
                             >
-                                <label className="flex items-start gap-3">
-                                    <RadioGroupItem value="push" className="mt-0.5" />
+                                <label
+                                    htmlFor={labelId + '-push'}
+                                    className="flex items-start gap-3"
+                                >
+                                    <RadioGroupItem
+                                        id={labelId + '-push'}
+                                        value="push"
+                                        className="mt-0.5"
+                                    />
                                     <span>
                                         <span className="block font-medium">Push to branches</span>
                                         <span className="block text-text-2">
@@ -329,8 +337,15 @@ function NewToken({
                                         </span>
                                     </span>
                                 </label>
-                                <label className="flex items-start gap-3">
-                                    <RadioGroupItem value="read" className="mt-0.5" />
+                                <label
+                                    htmlFor={labelId + '-read'}
+                                    className="flex items-start gap-3"
+                                >
+                                    <RadioGroupItem
+                                        id={labelId + '-read'}
+                                        value="read"
+                                        className="mt-0.5"
+                                    />
                                     <span>
                                         <span className="block font-medium">Read</span>
                                         <span className="block text-text-2">
