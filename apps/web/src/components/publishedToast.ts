@@ -2,6 +2,7 @@ import type { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 
 import { publishedNotice } from '~/lib/publishNotice';
+import type { PublicationResult } from '~/server/projects';
 import { $publishCommit } from '~/server/projects.fns';
 
 /**
@@ -10,10 +11,15 @@ import { $publishCommit } from '~/server/projects.fns';
  */
 export function showPublished(
     queryClient: ReturnType<typeof useQueryClient>,
-    published: Parameters<typeof publishedNotice>[0]
+    target: { projectId: string; stageId: string },
+    published: PublicationResult
 ) {
     void queryClient.invalidateQueries({ queryKey: ['projects'] });
-    const notice = publishedNotice(published);
+    if (!published.changed) {
+        toast.success('Already published to the Gallery');
+        return;
+    }
+    const notice = publishedNotice({ ...target, now: published.now, before: published.before });
     const id = toast.success(notice.title, {
         description: notice.description,
         action: published.now

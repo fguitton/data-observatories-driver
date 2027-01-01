@@ -406,7 +406,7 @@ export function ReleaseReview({
                 setPinned(true);
             }
             setStep('Publishing');
-            await $publishCommit({
+            const result = await $publishCommit({
                 data: {
                     projectId: project,
                     stageId: stage.id,
@@ -416,12 +416,7 @@ export function ReleaseReview({
                 }
             });
             // Releases and every other view of the project show the new release at once.
-            showPublished(queryClient, {
-                projectId: project,
-                stageId: stage.id,
-                now: commit,
-                before: plan.published ?? null
-            });
+            showPublished(queryClient, { projectId: project, stageId: stage.id }, result);
             onClose();
         } catch (e) {
             setError((e as Error).message);

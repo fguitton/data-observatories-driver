@@ -441,16 +441,8 @@ function usePublish(projectId: string, stageId: string) {
                 }
             });
         },
-        onSuccess: (_done, input) => {
-            const stage = queryClient
-                .getQueryData(projectQueryOptions(projectId).queryKey)
-                ?.stages.find((s) => s.id === stageId);
-            showPublished(queryClient, {
-                projectId,
-                stageId,
-                now: 'custom' in input ? (stage?.publishedCommitId ?? null) : input.commitId,
-                before: 'custom' in input ? null : input.expected
-            });
+        onSuccess: (result) => {
+            showPublished(queryClient, { projectId, stageId }, result);
         }
     });
     const confirm = ask ? (

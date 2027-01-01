@@ -623,6 +623,10 @@ export async function restoreProject(
     process.__BROADCAST_PROJECTS_CHANGED__?.(id);
 }
 
+export type PublicationResult =
+    | { changed: false }
+    | { changed: true; now: string | null; before: string | null };
+
 export async function publishCommit(
     projectId: string,
     stageId: string,
@@ -631,14 +635,16 @@ export async function publishCommit(
     auditContext?: ProjectAuditContext,
     expectedPublished?: string | null,
     expectedPrimary?: boolean
-) {
+): Promise<PublicationResult> {
     const existing = await dbCol.projects.findById(projectId);
     if (!existing) throw new Error('Project not found');
     const stage = getProjectStage(existing, stageId);
     if (stage.archivedAt)
         throw new Error('This presentation is archived, so it can’t be published.');
-    if (expectedPublished !== undefined && (stage.publishedCommitId ?? null) === commitId)
-        return commitId !== null;
+    const published = stage.publishedCommitId ?? null;
+    if (published === commitId) return { changed: false };
+    // The compare-and-set confirms which release this request replaced.
+    const before = expectedPublished === undefined ? published : expectedPublished;
 
     let sourceCommit: string | null = null;
     if (commitId) {
@@ -677,7 +683,6 @@ export async function publishCommit(
         sourceCommit = version.sourceCommit;
     }
 
-    const isPublishing = commitId !== null;
     let releaseNumber: number | undefined;
 
     if (commitId) {
@@ -703,7 +708,7 @@ export async function publishCommit(
             projectId,
             stageId,
             commitId,
-            expectedPublished === undefined ? (stage.publishedCommitId ?? null) : expectedPublished,
+            before,
             expectedPrimary ?? existing.defaultStageId === stageId,
             session
         );
@@ -713,7 +718,7 @@ export async function publishCommit(
         project: projectId,
         format: stageId,
         by: userEmail,
-        before: stage.publishedCommitId ?? null
+        before
     };
     if (commitId) releaseNumber = await dbCol.commits.publishRelease(commitId, publish, change);
     else {
@@ -766,7 +771,7 @@ export async function publishCommit(
         }).catch((error) => console.warn('[Publish] Could not answer publish requests', error));
     }
 
-    return isPublishing;
+    return { changed: true, now: commitId, before };
 }
 
 /**
@@ -805,7 +810,7 @@ export async function publishCustomRenderProject(
     expectedStage: string,
     userEmail: string,
     auditContext?: ProjectAuditContext
-) {
+): Promise<PublicationResult> {
     const existing = await dbCol.projects.findById(projectId);
     if (!existing) throw new Error('Project not found');
     if (!existing.customRenderUrl)
@@ -815,8 +820,7 @@ export async function publishCustomRenderProject(
 
     if (stage.id !== expectedStage)
         throw new Error('The Gallery presentation changed. Reload, then publish again.');
-    // If already published, no-op
-    if (stage.publishedCommitId) return true;
+    if (stage.publishedCommitId) return { changed: false };
 
     // The web page is what shows, so the saved version holds one empty slide and no code. Only
     // saved versions are published (decision 91): it is saved as one, as Save version would.

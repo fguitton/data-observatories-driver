@@ -1,14 +1,107 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
+import { createInterface } from 'node:readline';
 
 import { makeUniqueMediaLayerName } from '../../src/lib/mediaUtils';
+import type { Settings } from '../../src/lib/workspace';
+import { workspaceUrl } from '../../src/lib/workspaceClient';
 import { layerRow, saveVersion } from '../support/harness';
-import { expect, test } from '../support/test';
+import { expect, test as base } from '../support/test';
+
+function previewUrl(child: ChildProcessWithoutNullStreams) {
+    const lines = createInterface({ input: child.stdout });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => {
+        stderr = (stderr + String(chunk)).slice(-4000);
+    });
+    return new Promise<string>((ready, reject) => {
+        const fail = (reason: string) => {
+            clearTimeout(timer);
+            reject(Error(`Local SDK preview ${reason}\n${stderr}`.trimEnd()));
+        };
+        const timer = setTimeout(() => fail('did not start within 15 seconds'), 15_000);
+        child.once('error', (error) => fail(`could not start: ${error.message}`));
+        child.once('close', (code, signal) => fail(`exited before startup (${code ?? signal})`));
+        lines.on('line', (line) => {
+            const url = /^Vizzy playground (http:\/\/127\.0\.0\.1:\d+\/)$/.exec(line)?.[1];
+            if (url) {
+                clearTimeout(timer);
+                ready(url);
+            }
+        });
+    });
+}
+
+const test = base.extend<{
+    mediaLink: { path: string; settingsUrl?: string };
+    sdkPreview: { dir: string; start: (file: string) => Promise<string> };
+}>({
+    mediaLink: [
+        async ({ context }, use) => {
+            const link: { path: string; settingsUrl?: string } = { path: 'test/' + randomUUID() };
+            await use(link);
+            if (!link.settingsUrl) return;
+
+            // Read the latest settings, then remove only this test's link.
+            const headers = { 'x-vizzy-workspace': '1' };
+            const response = await context.request.get(link.settingsUrl, {
+                headers,
+                timeout: 5000
+            });
+            await expect(response).toBeOK();
+            const { version, value } = (await response.json()) as {
+                version: number;
+                value: Settings;
+            };
+            const library = { ...value.library };
+            const key = 'library/' + link.path;
+            if (!(key in library)) return;
+            delete library[key];
+            const saved = await context.request.put(link.settingsUrl, {
+                headers,
+                data: { version, value: { ...value, library } },
+                timeout: 5000
+            });
+            await expect(saved).toBeOK();
+        },
+        { timeout: 15_000 }
+    ],
+    sdkPreview: [
+        // This fixture only owns a temporary directory and a subprocess.
+        // oxlint-disable-next-line no-empty-pattern
+        async ({}, use) => {
+            const dir = await mkdtemp(resolve(tmpdir(), 'vizzy-library-'));
+            let child: ChildProcessWithoutNullStreams | undefined;
+            try {
+                await use({
+                    dir,
+                    start: (file) => {
+                        child = spawn('bun', ['packages/sdk/cli.ts', 'dev', file], {
+                            windowsHide: true
+                        });
+                        return previewUrl(child);
+                    }
+                });
+            } finally {
+                try {
+                    if (child?.pid && child.exitCode === null && child.signalCode === null) {
+                        const closed = once(child, 'close', { signal: AbortSignal.timeout(5000) });
+                        child.kill();
+                        await closed;
+                    }
+                } finally {
+                    await rm(dir, { force: true, recursive: true, maxRetries: 3 });
+                }
+            }
+        },
+        { timeout: 15_000 }
+    ]
+});
 
 interface SeedManifest {
     fixtures: {
@@ -117,7 +210,12 @@ test.describe('media asset persistence', () => {
         await show('Not in a folder');
         await expect(more).toBeVisible();
     });
-    test('local SDK reads a linked upload and Git data in the same sandbox', async ({ page }) => {
+    test('local SDK reads a linked upload and Git data in the same sandbox', async ({
+        page,
+        mediaLink,
+        sdkPreview
+    }) => {
+        test.setTimeout(90_000);
         const { privateProjectId } = readManifest().fixtures;
         const project = '/quarry/projects/' + privateProjectId;
         const name = 'Preview-' + randomUUID() + '.png';
@@ -150,15 +248,19 @@ test.describe('media asset persistence', () => {
         if (await start.isVisible()) await start.click();
         await linked.click();
         const field = page.getByLabel('Media file');
-        const path = 'test/' + randomUUID();
+        const { path } = mediaLink;
         await page.getByLabel('Library path').fill(path);
         const option = field.locator('option').filter({ hasText: name });
         await expect(option).toHaveCount(1);
         await field.selectOption((await option.getAttribute('value'))!);
+        mediaLink.settingsUrl = workspaceUrl(privateProjectId) + 'settings';
         await page.getByRole('button', { name: 'Link file' }).click();
+        await expect(
+            page.getByRole('button', { name: 'library/' + path, exact: true })
+        ).toBeVisible();
         const prepare = page.getByRole('button', { name: 'Prepare preview' });
         await expect(prepare).toBeVisible();
-        const dir = await mkdtemp(resolve(tmpdir(), 'vizzy-library-'));
+        const { dir } = sdkPreview;
         const file = resolve(dir, 'project/screen.tsx');
         await mkdir(resolve(dir, 'project'));
         await mkdir(resolve(dir, 'assets'));
@@ -183,39 +285,25 @@ test.describe('media asset persistence', () => {
                 return <main>Linked {file.width} <Asset src="library/${path}" alt="Resolved" /></main>;
             }`
         );
-        const child = spawn('bun', ['packages/sdk/cli.ts', 'dev', file], { windowsHide: true });
-        try {
-            const [chunk] = await once(child.stdout, 'data');
-            const url = String(chunk).match(/http:\/\/127\.0\.0\.1:\d+\//)?.[0];
-            expect(url).toBeTruthy();
-            await page.getByRole('checkbox', { name: /Include draft slide names/ }).check();
-            await prepare.click();
-            await page.getByLabel('Local preview URL').fill(url!);
-            const pending = page.waitForEvent('popup');
-            await page.getByRole('button', { name: 'Open local preview' }).click();
-            const local = await pending;
-            try {
-                await expect(page.getByText(/Connected · Only on this computer/)).toBeVisible();
-                await expect(local.locator('#log')).toContainText('Studio slides connected');
-                const frame = local.locator('#wall iframe').first().contentFrame();
-                await expect(frame.getByText('Linked 96')).toBeVisible();
-                await expect
-                    .poll(() =>
-                        frame
-                            .getByAltText('Resolved')
-                            .evaluate((img: HTMLImageElement) => img.naturalWidth)
-                    )
-                    .toBeGreaterThan(0);
-            } finally {
-                await local.close();
-            }
-        } finally {
-            child.kill();
-            await rm(dir, { force: true, recursive: true });
-            const row = page.getByRole('button', { name: 'library/' + path }).locator('..');
-            await row.getByRole('button', { name: 'Unlink' }).click();
-            await expect(row).toHaveCount(0);
-        }
+        const url = await sdkPreview.start(file);
+        await page.getByRole('checkbox', { name: /Include draft slide names/ }).check();
+        await prepare.click();
+        await page.getByLabel('Local preview URL').fill(url);
+        const [local] = await Promise.all([
+            page.waitForEvent('popup', { timeout: 10_000 }),
+            page.getByRole('button', { name: 'Open local preview' }).click({ timeout: 10_000 })
+        ]);
+        await expect(page.getByText(/Connected · Only on this computer/)).toBeVisible();
+        await expect(local.locator('#log')).toContainText('Studio slides connected');
+        const frame = local.locator('#wall iframe').first().contentFrame();
+        await expect(frame.getByText('Linked 96')).toBeVisible();
+        await expect
+            .poll(() =>
+                frame
+                    .getByAltText('Resolved')
+                    .evaluateAll((images: HTMLImageElement[]) => images[0]?.naturalWidth ?? 0)
+            )
+            .toBeGreaterThan(0);
     });
     test('media filename label survives upload, save, and reload', async ({ page }) => {
         const { privateProjectId, privateCommitId, privateSlideId } = readManifest().fixtures;

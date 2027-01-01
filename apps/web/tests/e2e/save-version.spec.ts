@@ -383,7 +383,7 @@ test('a refused publish or withdrawal says why in the dialog that asked for it',
     expect(await published()).toBe(version!.snapshots[0].commitId);
 });
 
-test('a project that shows a web page is published as a saved version, and a refusal says why', async ({
+test('publishing a web page saves a version and offers Undo only for a new publication', async ({
     page,
     harnessDatabase: db
 }) => {
@@ -416,7 +416,17 @@ test('a project that shows a web page is published as a saved version, and a ref
     await stored(db, 'projects').updateOne(project, {
         $set: { customRenderUrl: 'https://example.org/display' }
     });
-    await publish.click();
+    const [publication] = await Promise.all([
+        page.waitForRequest(
+            (request) =>
+                request.method() === 'POST' &&
+                request.url().includes('/_serverFn/') &&
+                (request.postData() ?? '').includes(p.project) &&
+                (request.postData() ?? '').includes('stageId'),
+            { timeout: 15_000 }
+        ),
+        publish.click()
+    ]);
     await expect(chooser).toBeHidden();
     const live = String((await stage()).publishedCommitId);
     const snapshot = await stored(db, 'commits').findOne({ _id: new ObjectId(live) });
@@ -431,4 +441,33 @@ test('a project that shows a web page is published as a saved version, and a ref
         build: { status: 'passed' },
         snapshots: [{ stageId: (await stage()).id, commitId: live }]
     });
+
+    const toasts = page.locator('[data-sonner-toast]');
+    await toasts
+        .filter({ hasText: 'Published to the Gallery' })
+        .getByRole('button', { name: 'Undo' })
+        .click();
+    await expect(toasts.getByText('Withdrawn from the Gallery.', { exact: true })).toBeVisible();
+    expect((await stage()).publishedCommitId ?? null).toBeNull();
+
+    // A separate request wins after the impact check and before this browser's publish reaches the server.
+    await bar.getByRole('button', { name: 'Publish…', exact: true }).click();
+    await expect(chooser).toContainText('Not in the Gallery yet');
+    await page.route(
+        publication.url(),
+        async (route) => {
+            await route.fetch({ timeout: 10_000 });
+            await route.continue();
+        },
+        { times: 1 }
+    );
+    await publish.click();
+    await expect(chooser).toBeHidden();
+    const noOp = toasts.filter({ hasText: 'Already published to the Gallery' });
+    await expect(noOp).toBeVisible();
+    await expect(noOp.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+    const current = String((await stage()).publishedCommitId);
+    expect(current).toMatch(/^[a-f0-9]{24}$/);
+    expect(current).not.toBe(live);
+    expect(await stored(db, 'versions').countDocuments({ projectId: p.project })).toBe(2);
 });

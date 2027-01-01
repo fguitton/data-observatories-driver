@@ -770,8 +770,12 @@ run('unpublishing ends the Gallery’s presentations of that format, and nothing
     const email = 'owner@example.test';
     expect(
         await publishCommit(id, 'main', second.toHexString(), email, undefined, first.toHexString())
-    ).toBe(true);
+    ).toEqual({ changed: true, now: second.toHexString(), before: first.toHexString() });
     expect(await sources()).toEqual(['gallery', 'live', 'gallery']);
+
+    expect(
+        await publishCommit(id, 'main', second.toHexString(), email, undefined, first.toHexString())
+    ).toEqual({ changed: false });
 
     // Interrupt the withdrawal after the binding write. Neither pointer nor binding can escape.
     const activity = spyOn(collections.dbCol.audits, 'insertLog').mockRejectedValueOnce(
@@ -789,9 +793,11 @@ run('unpublishing ends the Gallery’s presentations of that format, and nothing
         second.toHexString()
     );
     // Unpublished: only the Gallery's presentation of this project ends, and Activity says so.
-    expect(await publishCommit(id, 'main', null, email, undefined, second.toHexString())).toBe(
-        false
-    );
+    expect(await publishCommit(id, 'main', null, email, undefined, second.toHexString())).toEqual({
+        changed: true,
+        now: null,
+        before: second.toHexString()
+    });
     expect(await sources()).toEqual([null, 'live', 'gallery']);
     const stopped = await collections.dbCol.audits.find({
         action: 'WALL_PRESENTATION_STOPPED',
