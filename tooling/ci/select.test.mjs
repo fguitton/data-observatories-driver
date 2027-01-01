@@ -1,18 +1,20 @@
 import { deepEqual, equal, match, throws } from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { browserFileFilter } from './playwright.mjs';
 import { classifyChanges, parseDiff, previousRun, select as selectForEvent } from './select.mjs';
 
-const specs = [
-    'editor-input-regressions.spec.ts',
-    'editor-workflow.spec.ts',
-    'media-upload.spec.ts',
-    'multi-wall.visual.spec.ts',
-    'sign-in-flow.spec.ts',
-    'status-pages.spec.ts',
-    'workspace-roles.spec.ts'
-];
+const browserRoot = 'apps/web/tests/e2e/';
+const specs = readdirSync(new URL('../../' + browserRoot, import.meta.url), {
+    withFileTypes: true
+})
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.spec.ts'))
+    .map((entry) => entry.name);
 const select = (...paths) =>
     classifyChanges(
         paths.map((path) => ({ status: 'M', path })),
@@ -38,14 +40,18 @@ test('feature areas add browser tests that exercise source through the server', 
     const editor = select('apps/web/src/components/editor/TextEditor.tsx');
     equal(editor.mode, 'incremental');
     equal(editor.integration, true);
-    equal(editor.workspace, false);
+    equal(editor.workspace, true);
     equal(editor.browser, true);
     deepEqual(editor.shards, [1]);
-    deepEqual(editor.specs, [
+    for (const spec of [
+        'editor-convergence.spec.ts',
         'editor-input-regressions.spec.ts',
         'editor-workflow.spec.ts',
-        'workspace-roles.spec.ts'
-    ]);
+        'save-version.spec.ts'
+    ]) {
+        equal(editor.specs.includes(spec), true, spec);
+    }
+    equal(editor.specs.includes('status-pages.spec.ts'), false);
     const all = select(
         'apps/web/src/routes/api/auth/$.ts',
         'apps/web/src/components/media/MediaLayout.tsx',
@@ -54,10 +60,32 @@ test('feature areas add browser tests that exercise source through the server', 
     equal(all.workspace, true);
     for (const spec of [
         'media-upload.spec.ts',
+        'mixed-slides.spec.ts',
         'multi-wall.visual.spec.ts',
         'sign-in-flow.spec.ts'
     ]) {
         equal(all.specs.includes(spec), true);
+    }
+});
+
+test('workspace-only specs stay out of portable feature selections', () => {
+    const workspaceOnly = specs.filter(
+        (spec) => spec.startsWith('workspace-') || spec === 'code-diff.spec.ts'
+    );
+    equal(workspaceOnly.includes('workspace-restored.spec.ts'), true);
+    for (const path of [
+        'apps/web/src/components/editor/TextEditor.tsx',
+        'apps/web/src/routes/api/auth/$.ts',
+        'apps/web/src/components/media/MediaLayout.tsx',
+        'apps/web/src/lib/wallEngine.ts'
+    ]) {
+        const plan = select(path);
+        equal(plan.workspace, true, path);
+        deepEqual(
+            plan.specs.filter((spec) => workspaceOnly.includes(spec)),
+            [],
+            path
+        );
     }
 });
 
@@ -68,10 +96,73 @@ test('direct specs and screenshots select the corresponding browser files', () =
     );
     equal(direct.integration, false);
     deepEqual(direct.specs, ['multi-wall.visual.spec.ts', 'status-pages.spec.ts']);
-    const workspace = select('apps/web/tests/e2e/workspace-roles.spec.ts');
-    equal(workspace.workspace, true);
-    equal(workspace.browser, false);
+    for (const spec of [
+        'code-diff.spec.ts',
+        'workspace-application.spec.ts',
+        'workspace-roles.spec.ts'
+    ]) {
+        const workspace = select(browserRoot + spec);
+        equal(workspace.workspace, true, spec);
+        equal(workspace.browser, false, spec);
+    }
+    for (const spec of [
+        'editor-convergence.spec.ts',
+        'mixed-slides.spec.ts',
+        'save-version.spec.ts'
+    ]) {
+        const shared = select(browserRoot + spec);
+        equal(shared.workspace, true, spec);
+        deepEqual(shared.specs, [spec]);
+    }
     equal(select('apps/web/src/components/editor/CollaborativeEditor.tsx').workspace, true);
+});
+
+test('full PR runs flag a changed restore spec independently of draft selection', (t) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'workspace-selector-'));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    const git = (...args) =>
+        execFileSync(
+            'git',
+            [
+                '-c',
+                'user.name=Fixture',
+                '-c',
+                'user.email=fixture@example.test',
+                '-c',
+                'commit.gpgsign=false',
+                ...args
+            ],
+            { cwd }
+        );
+    git('init', '--quiet', '-b', 'main');
+    git('commit', '--allow-empty', '--quiet', '-m', 'Base');
+    git('commit', '--allow-empty', '--quiet', '-m', 'Unrelated update');
+    const eventPath = join(cwd, 'event.json');
+    const outputPath = join(cwd, 'output');
+    writeFileSync(eventPath, JSON.stringify({ pull_request: { draft: false } }));
+    const outputForPR = () => {
+        writeFileSync(outputPath, '');
+        execFileSync(process.execPath, [fileURLToPath(new URL('./select.mjs', import.meta.url))], {
+            cwd,
+            env: {
+                ...process.env,
+                CI_WORKFLOW: 'workspace-acceptance.yml',
+                GITHUB_EVENT_NAME: 'pull_request',
+                GITHUB_EVENT_PATH: eventPath,
+                GITHUB_OUTPUT: outputPath
+            }
+        });
+        return readFileSync(outputPath, 'utf8');
+    };
+    match(outputForPR(), /^restore=false$/m);
+    const spec = browserRoot + 'workspace-restored.spec.ts';
+    mkdirSync(join(cwd, dirname(spec)), { recursive: true });
+    writeFileSync(join(cwd, spec), '');
+    git('add', spec);
+    git('commit', '--quiet', '-m', 'Change the restore spec');
+    const output = outputForPR();
+    match(output, /^mode=full$/m);
+    match(output, /^restore=true$/m);
 });
 
 test('shared, unsafe or uncovered changes use the full gates', () => {

@@ -8,9 +8,10 @@ if [[ "${1:-}" == --outage ]]; then
     [[ "$outage_mongo" =~ ^[0-9a-f]{64}$ ]]
     remove_drill_db(){
         docker unpause "$outage_mongo" >/dev/null 2>&1 || true
+        if (($1)); then docker logs --tail 200 "$outage_mongo" >&2 || true; fi
         docker stop --time 5 "$outage_mongo" >/dev/null
     }
-    trap remove_drill_db EXIT
+    trap 'remove_drill_db "$?"' EXIT
     for attempt in {1..30}; do
         if docker exec "$outage_mongo" mongosh --quiet --eval 'db.adminCommand({ping:1})' >/dev/null 2>&1; then break; fi
         sleep 1
@@ -62,8 +63,8 @@ stop_servers(){
     return "$failed"
 }
 cleanup(){
+    local status=$? failed=0
     for proxy in "${proxies[@]}"; do kill "$proxy" 2>/dev/null || true; wait "$proxy" || true; done
-    local failed=0
     if [[ -n "$outage_mongo" ]]; then
         docker unpause "$outage_mongo" >/dev/null 2>&1 || true
         if [[ -n "$weed_pid" ]]; then kill -CONT "$weed_pid" 2>/dev/null || true; fi
@@ -71,16 +72,17 @@ cleanup(){
     stop_servers || failed=1
     if [[ -n "$weed_pid" ]]; then kill "$weed_pid" 2>/dev/null || true; wait "$weed_pid" || true; fi
     if [[ -n "$outage_mongo" ]]; then
-        remove_drill_db || failed=1
+        remove_drill_db "$((status || failed))" || failed=1
     else
     for uri in "$initial" "$SERVER_DATABASE_URL"; do
     SERVER_DATABASE_URL="$uri" bun --no-env-file -e '
     import {MongoClient} from "mongodb";
     const c=await MongoClient.connect(process.env.SERVER_DATABASE_URL);
-    try {if(/^vizzy_ui_disposable_[a-f0-9]{32}$/.test(c.db().databaseName))await c.db().dropDatabase()}finally{await c.close()}'
+    try {if(/^vizzy_ui_disposable_[a-f0-9]{32}$/.test(c.db().databaseName))await c.db().dropDatabase()}finally{await c.close()}' || failed=1
     if [[ "$initial" == "$SERVER_DATABASE_URL" ]]; then break; fi
     done
     fi
+    if ((status || failed)) && [[ -f "$tmp/weed.log" ]]; then tail -n 200 "$tmp/weed.log" >&2; fi
     rm -rf -- "$tmp"
     if ((failed)); then exit 1; fi
 }
@@ -88,7 +90,14 @@ trap cleanup EXIT
 export APP_DATA_DIR="$tmp/files"
 mkdir "$APP_DATA_DIR"
 run(){ bun --no-env-file --conditions=production "apps/web/tools/$1.ts" "${@:2}"; }
-specs=(workspace-roles workspace-release editor-convergence mixed-slides workspace-debug workspace-push workspace-live workspace-views workspace-continuous)
+run_browser(){
+    bun run test:e2e --project=chromium --retries=0 --reporter=list "$@" | tee "$tmp/report"
+    if ! grep -Eq '[1-9][0-9]* passed' "$tmp/report" || grep -Eq '[1-9][0-9]* skipped' "$tmp/report"; then
+        echo "Expected passing Playwright tests with no skips: $*" >&2
+        return 1
+    fi
+}
+specs=(workspace-roles workspace-release editor-convergence mixed-slides workspace-debug workspace-push workspace-live workspace-views workspace-continuous code-diff)
 if [[ "${1:-}" == --application ]]; then
     : "${VIZZY_PORT_PATH:?set a local application checkout}"
     : "${VIZZY_PORT_COMMAND:?set a JSON command}"
@@ -278,16 +287,15 @@ if [[ "${1:-}" == --application && -n "${VIZZY_PORT_SERVICE:-}" ]]; then
 fi
 if [[ "${1:-}" == --balanced && "${VIZZY_TEST_CONCURRENT:-}" == 1 ]]; then
     # Separate seeded projects for live binding, service failover and Git conflicts.
-    bun run test:e2e --project=chromium --retries=0 --reporter=list --workers=3 \
-        workspace-live.spec.ts workspace-continuous.spec.ts workspace-push.spec.ts | tee "$tmp/concurrent"
-    grep -Eq '[1-9][0-9]* passed' "$tmp/concurrent"
-    if grep -Eq '[1-9][0-9]* skipped' "$tmp/concurrent"; then exit 1; fi
+    run_browser --workers=3 workspace-live.spec.ts workspace-continuous.spec.ts workspace-push.spec.ts
 fi
 for spec in "${specs[@]}"; do
-    bun run test:e2e --project=chromium --retries=0 --reporter=list "$spec.spec.ts" | tee "$tmp/report"
-    grep -Eq '[1-9][0-9]* passed' "$tmp/report"
-    if grep -Eq '[1-9][0-9]* skipped' "$tmp/report"; then exit 1; fi
+    run_browser "$spec.spec.ts"
 done
+if [[ -z "${1:-}" ]]; then
+    # Run the Save version case that requires the real Linux compiler.
+    run_browser save-version.spec.ts --grep 'a version whose code didn’t build is saved and says so'
+fi
 if [[ -n "$monitor" ]]; then test -f "$tmp/resumed"; fi
 if [[ "${1:-}" == --restore ]]; then
     # The second authenticated request is inside the throttle window.
@@ -347,6 +355,5 @@ JS
     mkdir "$APP_DATA_DIR"
     VIZZY_WRITERS_STOPPED=yes run storage-archive restore "$tmp/archive" "$digest"
     start_servers
-    bun run test:e2e --project=chromium --retries=0 --reporter=list workspace-restored.spec.ts | tee "$tmp/recovered-report"
-    grep -Eq '1 passed' "$tmp/recovered-report"
+    run_browser workspace-restored.spec.ts
 fi

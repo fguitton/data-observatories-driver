@@ -7,8 +7,9 @@ const runTitle = /^PR (\d+) base ([a-f0-9]{40}) merge ([a-f0-9]{40})$/;
 const browserRoot = 'apps/web/tests/e2e/';
 const specPattern = /^[\w.-]+\.spec\.ts$/;
 const workspaceOnlySpecs =
-    /^workspace-(?:application|continuous|debug|live|push|release|roles|views)\.spec\.ts$/;
-const multiGatewaySpecs = /^(?:editor-convergence|mixed-slides)\.spec\.ts$/;
+    /^(?:code-diff|workspace-(?:application|continuous|debug|live|push|release|roles|views))\.spec\.ts$/;
+const workspaceAndBrowserSpecs = /^(?:editor-convergence|mixed-slides|save-version)\.spec\.ts$/;
+const restoredSpec = 'workspace-restored.spec.ts';
 const clusteredEditor =
     /^apps\/web\/src\/(?:components\/editor\/CollaborativeEditor\.|lib\/(?:editorEngine\.|editorStore\.engine\.))/;
 const docs = /^(?:docs\/.+|README|CONTRIBUTING|CHANGELOG)\.(?:md|mdx)$/;
@@ -72,6 +73,12 @@ export function classifyChanges(changes, browserSpecs) {
     };
     const specs = new Set();
     const knownSpecs = new Set(browserSpecs);
+    const includeSpec = (spec) => {
+        if (spec === restoredSpec) return;
+        const workspaceOnly = workspaceOnlySpecs.test(spec);
+        plan.workspace ||= workspaceOnly || workspaceAndBrowserSpecs.test(spec);
+        if (!workspaceOnly) specs.add(spec);
+    };
     for (const { status, path } of sourceChanges) {
         // The affected-test graphs may omit dependencies removed in this revision.
         if (status !== 'A' && status !== 'M') return full('non-additive source change');
@@ -80,14 +87,8 @@ export function classifyChanges(changes, browserSpecs) {
         const snapshotSpec = directSpec.match(/^__screenshots__\/([^/]+\.spec\.ts)\/[^/]+$/)?.[1];
         const spec = snapshotSpec ?? directSpec;
         if (specPattern.test(spec) && knownSpecs.has(spec)) {
-            if (workspaceOnlySpecs.test(spec)) {
-                plan.workspace = true;
-                continue;
-            }
-            if (spec === 'workspace-restored.spec.ts')
-                return full('workspace restore drill change');
-            plan.workspace ||= multiGatewaySpecs.test(spec);
-            specs.add(spec);
+            if (spec === restoredSpec) return full('workspace restore drill change');
+            includeSpec(spec);
             continue;
         }
         const mapped = features.filter(({ source }) => source.test(path));
@@ -95,7 +96,7 @@ export function classifyChanges(changes, browserSpecs) {
         for (const feature of mapped) {
             const matches = browserSpecs.filter((file) => feature.specs.test(file));
             if (!matches.length) return full('missing mapped browser tests');
-            for (const file of matches) specs.add(file);
+            for (const file of matches) includeSpec(file);
             plan.workspace ||= feature.workspace || clusteredEditor.test(path);
         }
         plan.integration = true;
@@ -228,8 +229,24 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const env = process.env;
     const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
     const plan = await select(env, event);
+    // Check the entire PR against the merge's base parent, even on full runs and
+    // when the last successful draft run already included this spec.
+    const restore =
+        env.CI_WORKFLOW === 'workspace-acceptance.yml' &&
+        env.GITHUB_EVENT_NAME === 'pull_request' &&
+        Boolean(
+            git(
+                'diff',
+                '--name-only',
+                'HEAD^1',
+                'HEAD',
+                '--',
+                browserRoot + restoredSpec,
+                browserRoot + '__screenshots__/' + restoredSpec + '/'
+            )
+        );
     console.log(`CI scope: ${plan.mode} (${plan.reason})`);
-    for (const [key, value] of Object.entries(plan)) {
+    for (const [key, value] of Object.entries({ ...plan, restore })) {
         appendFileSync(
             env.GITHUB_OUTPUT,
             `${key}=${Array.isArray(value) ? JSON.stringify(value) : value}\n`

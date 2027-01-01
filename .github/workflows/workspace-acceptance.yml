@@ -12,6 +12,15 @@ on:
 permissions:
     contents: read
 
+defaults:
+    run:
+        shell: bash
+
+env:
+    VIZZY_TEST_MONGO: mongodb://127.0.0.1:37017/vizzy?replicaSet=rs0&directConnection=true
+    SEAWEEDFS_VERSION: '4.60'
+    SEAWEEDFS_SHA256: d1c8c636b15d227ef60415f4814586cd534b841b1685215a3ea4a6dc40573650
+
 concurrency:
     group: workspace-acceptance-${{ github.event.pull_request.number || github.run_id }}
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -26,10 +35,11 @@ jobs:
             actions: read
         outputs:
             workspace: ${{ steps.select.outputs.workspace }}
+            restore: ${{ steps.select.outputs.restore }}
         steps:
             - uses: actions/checkout@v7
               with:
-                  fetch-depth: ${{ github.event.pull_request.draft && '0' || '1' }}
+                  fetch-depth: ${{ github.event.pull_request.draft && '0' || (github.event_name == 'pull_request' && '2' || '1') }}
             - name: Select checks for this revision
               id: select
               env:
@@ -41,36 +51,63 @@ jobs:
         needs: scope
         if: ${{ always() && !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.workspace == 'true') }}
         runs-on: ubuntu-26.04
-        timeout-minutes: 25
-        env:
-            VIZZY_TEST_MONGO: mongodb://127.0.0.1:37017/vizzy?replicaSet=rs0&directConnection=true
-            SEAWEEDFS_VERSION: '4.60'
-            SEAWEEDFS_SHA256: d1c8c636b15d227ef60415f4814586cd534b841b1685215a3ea4a6dc40573650
+        timeout-minutes: 35
         steps:
             - name: Require a valid workspace scope
               if: needs.scope.result != 'success'
               run: exit 1
-            - uses: actions/checkout@v7
+            - &checkout
+              uses: actions/checkout@v7
               id: checkout
-            - uses: actions/setup-node@v7
+            - &setup-node
+              uses: actions/setup-node@v7
               with:
                   node-version: '26'
-            - uses: ./.github/actions/setup-ci-bun
-            - uses: ./.github/actions/setup-ci-playwright
+            - &setup-bun
+              uses: ./.github/actions/setup-ci-bun
+            - &setup-playwright
+              uses: ./.github/actions/setup-ci-playwright
+              timeout-minutes: 10
               with:
                   browsers: chromium
-            - run: sudo apt-get update && sudo apt-get install -y bubblewrap ffmpeg
-            - run: |
+            - &system-tools
+              name: Install missing workspace tools
+              timeout-minutes: 7
+              run: |
+                  packages=()
+                  command -v bwrap >/dev/null || packages+=(bubblewrap)
+                  if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+                      packages+=(ffmpeg)
+                  fi
+                  if [[ "${DRILL:-}" == balanced ]] && ! command -v haproxy >/dev/null; then
+                      packages+=(haproxy)
+                  fi
+                  if ((${#packages[@]})); then
+                      apt=(sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o DPkg::Lock::Timeout=60)
+                      # Playwright already refreshed the apt index.
+                      if ! "${apt[@]}" install -y --no-install-recommends "${packages[@]}"; then
+                          "${apt[@]}" -o APT::Update::Error-Mode=any update
+                          "${apt[@]}" install -y --no-install-recommends "${packages[@]}"
+                      fi
+                  fi
+            - &start-mongo
+              name: Start a disposable MongoDB replica set
+              if: env.DRILL != 'outage'
+              run: |
                   docker compose -f docker-compose.test.yml up -d --wait mongo
                   docker compose -f docker-compose.test.yml run --rm mongo-init
             - run: bun test --conditions=production apps/agent/tests/storage.test.ts packages/db/src/collections/walls.binding.test.ts
-            - name: Restore SeaweedFS release archive
+            - &restore-seaweed-cache
+              name: Restore SeaweedFS release archive
+              if: env.DRILL == '' || env.DRILL == 'restore' || env.DRILL == 'outage'
               id: seaweed-cache
               uses: actions/cache/restore@v6
               with:
                   path: ${{ runner.temp }}/seaweedfs-linux-amd64.tar.gz
                   key: seaweedfs-linux-amd64-${{ env.SEAWEEDFS_VERSION }}-${{ env.SEAWEEDFS_SHA256 }}
-            - name: Verify the cached or downloaded SeaweedFS archive
+            - &verify-seaweed
+              name: Verify the cached or downloaded SeaweedFS archive
+              if: env.DRILL == '' || env.DRILL == 'restore' || env.DRILL == 'outage'
               run: |
                   verify() { printf '%s  %s\n' "$SEAWEEDFS_SHA256" "$1" | sha256sum --check --status; }
                   archive="$RUNNER_TEMP/seaweedfs-linux-amd64.tar.gz"
@@ -78,9 +115,10 @@ jobs:
                       download=$(mktemp)
                       trap 'rm -f "$download"' EXIT
                       curl --fail --silent --show-error --location --retry 3 \
+                          --connect-timeout 20 --max-time 90 --retry-max-time 240 \
                           "https://github.com/seaweedfs/seaweedfs/releases/download/$SEAWEEDFS_VERSION/linux_amd64.tar.gz" \
                           --output "$download"
-                      verify "$download"
+                      verify "$download" || { echo 'SeaweedFS archive checksum mismatch' >&2; exit 1; }
                       mv "$download" "$archive"
                   fi
             - uses: actions/cache/save@v6
@@ -96,7 +134,7 @@ jobs:
                   bun --no-env-file --conditions=production apps/web/tools/seaweed-smoke.ts "$tmp/weed" --archive-only
             - run: bash tooling/testing/workspace-acceptance.sh
             # The external-application contract, against the committed fixture application with a
-            # persistent service and a loopback feed. It adds about five minutes, inside the timeout.
+            # persistent service and a loopback feed.
             - run: bash tooling/testing/application-rehearsal.sh
             # The script reports with the list reporter, so keep the failure output: screenshots,
             # snapshot actuals and diffs, traces.
@@ -108,5 +146,55 @@ jobs:
                   path: apps/web/test-results
                   overwrite: true
                   if-no-files-found: ignore
-            - if: ${{ always() && steps.checkout.outcome == 'success' }}
+            - &diagnose-mongo
+              name: Diagnose the MongoDB replica set
+              if: ${{ failure() && steps.checkout.outcome == 'success' && env.DRILL != 'outage' }}
+              run: docker compose -f docker-compose.test.yml logs --no-color --tail=200 mongo
+            - &stop-mongo
+              name: Remove the disposable MongoDB replica set
+              if: ${{ always() && steps.checkout.outcome == 'success' && env.DRILL != 'outage' }}
               run: docker compose -f docker-compose.test.yml down -v
+
+    recovery:
+        name: Recovery drill (${{ matrix.drill }})
+        needs: scope
+        if: ${{ always() && !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.scope.outputs.restore == 'true') }}
+        runs-on: ubuntu-26.04
+        timeout-minutes: 35
+        strategy:
+            fail-fast: false
+            matrix:
+                drill: ${{ fromJSON(github.event_name == 'pull_request' && '["restore"]' || '["balanced","handover","restore","outage"]') }}
+        env:
+            DRILL: ${{ matrix.drill }}
+        steps:
+            - *checkout
+            - *setup-node
+            - *setup-bun
+            - *setup-playwright
+            - *system-tools
+            - *start-mongo
+            - *restore-seaweed-cache
+            - *verify-seaweed
+            - name: Install verified SeaweedFS
+              if: env.DRILL == 'restore' || env.DRILL == 'outage'
+              run: |
+                  bin=$(mktemp -d "$RUNNER_TEMP/seaweedfs-bin.XXXXXX")
+                  tar -xzf "$RUNNER_TEMP/seaweedfs-linux-amd64.tar.gz" -C "$bin" weed
+                  test -x "$bin/weed"
+                  echo "$bin" >> "$GITHUB_PATH"
+            - name: Run the recovery drill
+              timeout-minutes: 20
+              run: bash tooling/testing/workspace-acceptance.sh "--$DRILL" 2>&1 | tee "$RUNNER_TEMP/workspace-drill.log"
+            - name: Upload recovery failure logs and Playwright results
+              if: failure()
+              uses: actions/upload-artifact@v7
+              with:
+                  name: workspace-recovery-${{ matrix.drill }}
+                  path: |
+                      ${{ runner.temp }}/workspace-drill.log
+                      apps/web/test-results
+                  overwrite: true
+                  if-no-files-found: ignore
+            - *diagnose-mongo
+            - *stop-mongo
