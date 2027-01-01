@@ -79,13 +79,11 @@ async function checkDiff(page: Page, review: Locator, layout: 'split' | 'unified
         return result;
     });
     expect(hue(await background(added.first()))).toEqual(hue(tokens.ok));
-    expect(
-        hue(
-            await background(
-                layout === 'split' ? removed.first() : diff.locator('.cm-deletedChunk')
-            )
-        )
-    ).toEqual(hue(tokens.err));
+    // An insertion can also produce an empty deletion block in unified mode.
+    const deletion = layout === 'split' ? removed : diff.locator('.cm-deletedChunk');
+    const original = deletion.filter({ hasText: "'Ocean currents'" });
+    await expect(original).toHaveCount(1);
+    expect(hue(await background(original))).toEqual(hue(tokens.err));
     // Syntax colours from the editor theme, on both sides.
     expect(await colours(added.filter({ hasText: 'const added' }))).toContain(tokens.keyword);
     expect(await colours(removed.filter({ hasText: "'Ocean currents'" }))).toContain(tokens.string);
