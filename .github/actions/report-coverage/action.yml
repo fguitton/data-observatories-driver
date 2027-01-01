@@ -1,0 +1,28 @@
+name: Report unit coverage
+description: Summarize full Bun unit coverage and check for regressions against main.
+runs:
+    using: composite
+    steps:
+        - name: Restore main coverage baseline
+          id: baseline
+          uses: actions/cache/restore@v6
+          continue-on-error: true
+          with:
+              path: ${{ runner.temp }}/studio-unit-coverage-baseline.json
+              key: studio-unit-coverage-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.event.pull_request.base.sha || github.sha }}
+              restore-keys: studio-unit-coverage-v1-${{ runner.os }}-${{ runner.arch }}-
+
+        - name: Report unit line coverage
+          shell: bash
+          env:
+              COVERAGE_BASELINE: ${{ runner.temp }}/studio-unit-coverage-baseline.json
+              COVERAGE_SNAPSHOT: ${{ github.ref == 'refs/heads/main' && contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && format('{0}/studio-unit-coverage-baseline.json', runner.temp) || '' }}
+          run: node tooling/ci/coverage.mjs
+
+        - name: Save main coverage baseline
+          if: github.ref == 'refs/heads/main' && contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) && steps.baseline.outputs.cache-hit != 'true'
+          uses: actions/cache/save@v6
+          continue-on-error: true
+          with:
+              path: ${{ runner.temp }}/studio-unit-coverage-baseline.json
+              key: studio-unit-coverage-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
