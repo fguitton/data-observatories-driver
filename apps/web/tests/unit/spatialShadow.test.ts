@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 
 import type { Pose } from '../../src/lib/layerWindow';
 import { SpatialShadow } from '../../src/lib/spatialShadow';
+import { MOVE_DURATION } from '../../src/lib/wallMotion';
 
 const tile = { x: 0, y: 0, w: 1920, h: 1080 };
 const far = { cx: 7000, cy: 540, width: 120, height: 260, rotation: 0, scaleX: 1, scaleY: 1 };
@@ -48,7 +49,7 @@ test('a leap over the viewport still intersects the swept movement envelope', ()
 function tween(a: Pose, b: Pose, t: number) {
     const out = { ...b };
     for (const key of Object.keys(b) as (keyof Pose)[])
-        out[key] = a[key] + (b[key] - a[key]) * Math.min(1, t / 100);
+        out[key] = a[key] + (b[key] - a[key]) * Math.min(1, t / MOVE_DURATION);
     return out;
 }
 test('16 by 4 replay measures a drag, rotation, resize, reversal, jitter and reconnect', () => {

@@ -306,7 +306,7 @@ function PersonMenu({ person, self }: { person: Person; self: boolean }) {
                                 onValueChange={(value) => setConfirm(value as PlatformRole)}
                             >
                                 {ROLE_LADDER.map((r) => (
-                                    <DropdownMenuRadioItem key={r.id} value={r.id}>
+                                    <DropdownMenuRadioItem key={r.id} value={r.id} closeOnClick>
                                         {r.name}
                                     </DropdownMenuRadioItem>
                                 ))}

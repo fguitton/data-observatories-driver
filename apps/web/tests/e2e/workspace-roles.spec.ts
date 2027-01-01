@@ -91,12 +91,12 @@ test('a role change propagates across gateways while editing and enrolled displa
         await page.getByRole('searchbox').fill('editor@test.local');
         await projects.bringToFront();
         closed.length = 0;
+        // The search filters as it is typed; act on the matching person's row only.
+        const actions = page
+            .getByRole('row', { name: /editor@test\.local/ })
+            .getByRole('button', { name: /^Actions for / });
         for (const grant of [true, false]) {
-            // The search filters as it is typed; act on the matching person's row only.
-            await page
-                .getByRole('row', { name: /editor@test\.local/ })
-                .getByRole('button', { name: /^Actions for / })
-                .click();
+            await actions.click();
             await page.getByRole('menuitem', { name: 'Change role' }).press('ArrowRight'); // opens the role submenu
             await page
                 .getByRole('menuitemradio', { name: grant ? 'Operator' : 'User', exact: true })
@@ -105,6 +105,7 @@ test('a role change propagates across gateways while editing and enrolled displa
                 .getByRole('alertdialog')
                 .getByRole('button', { name: 'Change role', exact: true })
                 .click();
+            await expect(actions).toHaveAttribute('aria-expanded', 'false');
             await expect(admin).toHaveCount(grant ? 1 : 0, { timeout: 45000 });
             const check = await author.newPage();
             await check.goto('/admin/processing');
