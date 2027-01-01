@@ -3,15 +3,8 @@
 FROM docker.io/node:26.15.1-bookworm-slim AS image-worker-node
 
 FROM docker.io/oven/bun:1.5.0 AS source
-ARG BUILD_SOURCEMAPS=false
-ARG VITE_GIT_SHA=
-ARG APP_COMMIT_SHA=
 WORKDIR /workspace
 ENV TURBO_TELEMETRY_DISABLED=1
-ENV BUILD_SOURCEMAPS=${BUILD_SOURCEMAPS}
-ENV VITE_GIT_SHA=${VITE_GIT_SHA}
-ENV APP_COMMIT_SHA=${APP_COMMIT_SHA}
-
 # Install dependencies first for better cache reuse.
 COPY package.json bun.lock bunfig.toml turbo.json ./
 COPY apps/web/package.json apps/web/package.json
@@ -34,6 +27,13 @@ RUN bun tooling/scripts/prepare-image-worker.mjs
 
 # Build the web app (Nitro output in apps/web/.output).
 FROM source AS build
+ARG BUILD_SOURCEMAPS=false
+ARG VITE_GIT_SHA=
+ARG APP_COMMIT_SHA=
+ENV BUILD_SOURCEMAPS=${BUILD_SOURCEMAPS}
+ENV VITE_GIT_SHA=${VITE_GIT_SHA}
+ENV APP_COMMIT_SHA=${APP_COMMIT_SHA}
+
 RUN NITRO_PRESET=bun bun run faviconize --filter=@repo/web
 RUN NITRO_PRESET=bun bun run build --filter=@repo/web
 # The mounted Node executable needs its shared library in the Bun build stage too.
@@ -70,25 +70,6 @@ ENTRYPOINT ["tini", "--", "sh", "-ec", \
 
 FROM docker.io/oven/bun:1.5.0 AS runtime
 LABEL io.vizzy.installation-version="7"
-ARG KEEP_SOURCE_MAPS=false
-
-ARG OCI_CREATED=unknown
-ARG OCI_VERSION=dev
-ARG OCI_REVISION=unknown
-ARG OCI_SOURCE=https://github.com/dsi-icl/vizzy-studio
-
-LABEL org.opencontainers.image.title="vizzy-studio" \
-      org.opencontainers.image.description="Collaborative multi-tenant presentation system for large video walls" \
-      org.opencontainers.image.url="https://github.com/dsi-icl/vizzy-studio" \
-      org.opencontainers.image.source="${OCI_SOURCE}" \
-      org.opencontainers.image.documentation="https://github.com/dsi-icl/vizzy-studio#readme" \
-      org.opencontainers.image.licenses="MIT" \
-      org.opencontainers.image.version="${OCI_VERSION}" \
-      org.opencontainers.image.revision="${OCI_REVISION}" \
-      org.opencontainers.image.created="${OCI_CREATED}" \
-      org.opencontainers.image.vendor="florian-guitton" \
-      org.opencontainers.image.base.name="docker.io/oven/bun:1.5.0"
-
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000 \
@@ -133,13 +114,6 @@ RUN set -eux; \
 RUN groupadd --system --gid 10001 app && \
     useradd --system --uid 10001 --gid 10001 --home /app --shell /usr/sbin/nologin app
 
-# Only copy Nitro runtime artifacts (not source tree/public dev files).
-COPY --from=build --chown=app:app /workspace/apps/web/.output/server ./.output/server
-COPY --from=build --chown=app:app /workspace/apps/web/.output/public ./.output/public
-COPY --from=build --chown=app:app /workspace/apps/web/.output/capture ./.output/capture
-COPY --from=build --chown=app:app /workspace/apps/web/.output/capture-worker ./.output/capture-worker
-COPY --from=build --chown=app:app /workspace/apps/web/.output/nitro.json ./.output/nitro.json
-
 RUN set -eux; \
     PW_VERSION="$(cat /app/.playwright-version)"; \
     mkdir -p /tmp/pw && \
@@ -148,11 +122,19 @@ RUN set -eux; \
     cp -r /tmp/pw/node_modules/. /app/node_modules/ && \
     rm -rf /tmp/pw
 
+# Only copy Nitro runtime artifacts (not source tree/public dev files).
+COPY --from=build --chown=app:app /workspace/apps/web/.output/server ./.output/server
+COPY --from=build --chown=app:app /workspace/apps/web/.output/public ./.output/public
+COPY --from=build --chown=app:app /workspace/apps/web/.output/capture ./.output/capture
+COPY --from=build --chown=app:app /workspace/apps/web/.output/capture-worker ./.output/capture-worker
+COPY --from=build --chown=app:app /workspace/apps/web/.output/nitro.json ./.output/nitro.json
+
 # Nitro bundles sharp's JavaScript into the server output but cannot inline its native addon,
 # which sharp loads at runtime through a bare "@img/sharp-<platform>" specifier. Ship the
 # platform binaries so the resolver finds them in /app/node_modules (same idea as Playwright).
 COPY --from=build --chown=app:app /workspace/node_modules/@img /app/node_modules/@img
 
+ARG KEEP_SOURCE_MAPS=false
 # Source maps are not needed in production runtime image.
 RUN if [ "${KEEP_SOURCE_MAPS}" = "true" ] || [ "${KEEP_SOURCE_MAPS}" = "1" ]; then \
       echo "Keeping sourcemaps in runtime image"; \
@@ -167,5 +149,22 @@ EXPOSE 3000
 
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["tini", "-g", "--", "/usr/local/bin/container-start.sh"]
+
+ARG OCI_CREATED=unknown
+ARG OCI_VERSION=dev
+ARG OCI_REVISION=unknown
+ARG OCI_SOURCE=https://github.com/dsi-icl/vizzy-studio
+
+LABEL org.opencontainers.image.title="vizzy-studio" \
+      org.opencontainers.image.description="Collaborative multi-tenant presentation system for large video walls" \
+      org.opencontainers.image.url="https://github.com/dsi-icl/vizzy-studio" \
+      org.opencontainers.image.source="${OCI_SOURCE}" \
+      org.opencontainers.image.documentation="https://github.com/dsi-icl/vizzy-studio#readme" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.version="${OCI_VERSION}" \
+      org.opencontainers.image.revision="${OCI_REVISION}" \
+      org.opencontainers.image.created="${OCI_CREATED}" \
+      org.opencontainers.image.vendor="florian-guitton" \
+      org.opencontainers.image.base.name="docker.io/oven/bun:1.5.0"
 
 FROM runtime AS production
