@@ -1,0 +1,33 @@
+name: Set up CI Bun
+description: Install the CI Bun runtime and restore its package download cache.
+inputs:
+    scope:
+        description: Install scope. Use agent for the filtered agent install.
+        default: workspace
+runs:
+    using: composite
+    steps:
+        - uses: oven-sh/setup-bun@v2
+          with:
+              bun-version: 1.5.0
+        - uses: actions/cache/restore@v6
+          id: bun-cache
+          with:
+              path: ~/.bun/install/cache
+              key: bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-${{ inputs.scope }}-${{ hashFiles('bun.lock') }}
+              restore-keys: |
+                  bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-${{ inputs.scope }}-
+                  bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-workspace-
+        - name: Install workspace dependencies
+          if: inputs.scope == 'workspace'
+          shell: bash
+          run: bun install --frozen-lockfile
+        - name: Install agent dependencies
+          if: inputs.scope == 'agent'
+          shell: bash
+          run: bun install --frozen-lockfile --ignore-scripts --filter @repo/agent
+        - uses: actions/cache/save@v6
+          if: steps.bun-cache.outputs.cache-hit != 'true'
+          with:
+              path: ~/.bun/install/cache
+              key: ${{ steps.bun-cache.outputs.cache-primary-key }}

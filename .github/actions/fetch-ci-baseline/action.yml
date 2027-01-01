@@ -1,0 +1,24 @@
+name: Fetch CI baseline
+description: Make the previously verified merge available to native test selectors.
+inputs:
+    baseline:
+        description: SHA of the previously successful pull request merge.
+        required: true
+outputs:
+    ref:
+        description: Available baseline, or empty to select the full test suite.
+        value: ${{ steps.fetch.outputs.ref }}
+runs:
+    using: composite
+    steps:
+        - id: fetch
+          shell: bash
+          env:
+              BASELINE: ${{ inputs.baseline }}
+          run: |
+              if [[ "$BASELINE" =~ ^[a-f0-9]{40}$ ]] &&
+                  (git cat-file -e "$BASELINE^{commit}" || git fetch --no-tags --depth=1 origin "$BASELINE"); then
+                  echo "ref=$BASELINE" >> "$GITHUB_OUTPUT"
+              else
+                  echo "::warning::Verified baseline is unavailable. Running the full test suite."
+              fi

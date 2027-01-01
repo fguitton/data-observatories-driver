@@ -1,0 +1,19 @@
+name: Start CI harness
+description: Load the workflow image and prepare an isolated Compose stack on this runner.
+runs:
+    using: composite
+    steps:
+        - uses: actions/download-artifact@v8
+          with:
+              name: ci-harness-image
+              path: ${{ runner.temp }}/ci-harness
+        - name: Start the harness with the shared image
+          shell: bash
+          run: |
+              archive="$RUNNER_TEMP/ci-harness/harness.tar.zst"
+              zstd -dc "$archive" | docker load
+              rm "$archive"
+              docker compose -f docker-compose.test.yml up -d --no-build
+        - name: Prepare harness fixtures
+          shell: bash
+          run: bun run test:harness:prepare

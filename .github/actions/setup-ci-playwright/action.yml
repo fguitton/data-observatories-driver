@@ -1,0 +1,45 @@
+name: Set up CI Playwright
+description: Install browser system packages and restore the installed Playwright version's browsers.
+inputs:
+    browsers:
+        description: Space-separated Playwright browser names.
+        required: true
+runs:
+    using: composite
+    steps:
+        - name: Read installed Playwright version and runner distribution
+          id: version
+          shell: bash
+          env:
+              BROWSERS: ${{ inputs.browsers }}
+          run: |
+              version=$(node -p "require(require.resolve('playwright/package.json', {paths: ['./apps/web']})).version")
+              . /etc/os-release
+              echo "key=${ID}-${VERSION_ID}-${version}-${BROWSERS// /-}" >> "$GITHUB_OUTPUT"
+        - name: Cache Playwright browsers
+          id: browsers
+          uses: actions/cache/restore@v6
+          with:
+              path: ~/.cache/ms-playwright
+              key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.version.outputs.key }}
+        - name: Install Playwright browsers and system dependencies
+          if: steps.browsers.outputs.cache-hit != 'true'
+          shell: bash
+          env:
+              BROWSERS: ${{ inputs.browsers }}
+          run: |
+              read -ra browsers <<< "$BROWSERS"
+              bunx --no-install playwright install --with-deps "${browsers[@]}"
+        - uses: actions/cache/save@v6
+          if: steps.browsers.outputs.cache-hit != 'true'
+          with:
+              path: ~/.cache/ms-playwright
+              key: ${{ steps.browsers.outputs.cache-primary-key }}
+        - name: Install Playwright system dependencies
+          if: steps.browsers.outputs.cache-hit == 'true'
+          shell: bash
+          env:
+              BROWSERS: ${{ inputs.browsers }}
+          run: |
+              read -ra browsers <<< "$BROWSERS"
+              bunx --no-install playwright install-deps "${browsers[@]}"

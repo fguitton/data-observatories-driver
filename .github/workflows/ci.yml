@@ -1,29 +1,63 @@
 name: CI
+run-name: ${{ github.event_name == 'pull_request' && format('PR {0} base {1} merge {2}', github.event.pull_request.number, github.event.pull_request.base.sha, github.sha) || format('CI · {0} · {1}', github.event_name, github.ref_name) }}
 
 on:
     pull_request:
+        types: [opened, synchronize, reopened, ready_for_review]
     push:
         branches:
             - develop
             - main
+    workflow_dispatch:
+    schedule:
+        - cron: '17 2 * * *'
 
 permissions:
     contents: read
+
+concurrency:
+    group: ci-${{ github.event.pull_request.number || github.run_id }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
     FORCE_JAVASCRIPT_ACTIONS_TO_NODE26: 'true'
 
 jobs:
+    scope:
+        name: Select CI scope
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            contents: read
+            actions: read
+        outputs:
+            mode: ${{ steps.select.outputs.mode }}
+            baseline: ${{ steps.select.outputs.baseline }}
+            integration: ${{ steps.select.outputs.integration }}
+            browser: ${{ steps.select.outputs.browser }}
+            specs: ${{ steps.select.outputs.specs }}
+            shards: ${{ steps.select.outputs.shards }}
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: ${{ github.event.pull_request.draft && '0' || '1' }}
+            - name: Select checks for this revision
+              id: select
+              env:
+                  CI_ACTIONS_TOKEN: ${{ github.token }}
+                  CI_WORKFLOW: ci.yml
+              run: node tooling/ci/select.mjs
+
     debian:
         name: debian (ubuntu-26.04)
+        needs: scope
+        if: needs.scope.outputs.mode == 'full'
         runs-on: ubuntu-26.04
         steps:
             - uses: actions/checkout@v7
-            - uses: oven-sh/setup-bun@v2
+            - uses: ./.github/actions/setup-ci-bun
               with:
-                  bun-version: 1.5.0
-            - name: Install agent dependencies
-              run: bun install --frozen-lockfile --ignore-scripts --filter @repo/agent
+                  scope: agent
             - run: bun test apps/agent/tests
             - run: sudo apt-get update && sudo apt-get install -y apt-utils podman
             - name: Check the real rootless guest handshake and session lifecycle
@@ -36,6 +70,8 @@ jobs:
               run: QUADLET=/usr/libexec/podman/quadlet bash deploy/debian/test.sh --install-on-disposable-runner
 
     replacement:
+        needs: scope
+        if: needs.scope.outputs.mode == 'full'
         runs-on: ubuntu-26.04
         timeout-minutes: 30
         steps:
@@ -47,6 +83,7 @@ jobs:
                   ENGINE=podman bash tooling/testing/container-upgrade.sh localhost/vizzy-studio:replacement
 
     quality-and-build:
+        needs: scope
         runs-on: ubuntu-latest
         env:
             CI: true
@@ -58,71 +95,154 @@ jobs:
         steps:
             - name: Checkout
               uses: actions/checkout@v7
+              with:
+                  fetch-depth: ${{ needs.scope.outputs.mode == 'docs' && '2' || '1' }}
+
+            - uses: ./.github/actions/fetch-ci-baseline
+              id: baseline
+              if: needs.scope.outputs.baseline != ''
+              with:
+                  baseline: ${{ needs.scope.outputs.baseline }}
+
+            - name: Check documentation diff
+              if: needs.scope.outputs.mode == 'docs'
+              env:
+                  BASELINE: ${{ steps.baseline.outputs.ref }}
+              run: |
+                  if [[ -n "$BASELINE" ]]; then
+                      git diff --check "$BASELINE" HEAD
+                  else
+                      git diff --check HEAD^1 HEAD
+                  fi
 
             - name: Setup Node
+              if: needs.scope.outputs.mode != 'docs'
               uses: actions/setup-node@v7
               with:
                   node-version: '26'
 
             - name: Setup Bun
-              uses: oven-sh/setup-bun@v2
+              if: needs.scope.outputs.mode != 'docs'
+              uses: ./.github/actions/setup-ci-bun
+
+            - name: Cache Turbo tasks
+              if: needs.scope.outputs.mode != 'docs'
+              uses: actions/cache@v6
               with:
-                  bun-version: 1.5.0
+                  path: .turbo/cache
+                  key: turbo-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}-${{ github.sha }}
+                  restore-keys: |
+                      turbo-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}-
+                      turbo-v1-${{ runner.os }}-${{ runner.arch }}-
 
-            - name: Install dependencies
-              run: bun install --frozen-lockfile
-
-            - run: bash deploy/test-oci-channel.sh
+            - name: Check OCI channels
+              if: needs.scope.outputs.mode == 'full'
+              run: bash deploy/test-oci-channel.sh
+            - name: Verify CI selector
+              if: needs.scope.outputs.mode != 'docs'
+              run: node --test tooling/ci/*.test.mjs
             - name: Lint
-              run: bun run lint
+              if: needs.scope.outputs.mode != 'docs'
+              run: bunx --no-install turbo run lint
             - name: Check deployment agent types
+              if: needs.scope.outputs.mode != 'docs'
               working-directory: apps/agent
               run: bun run typecheck
 
             - name: Format check
-              run: bun run format:check
+              if: needs.scope.outputs.mode != 'docs'
+              run: bunx --no-install turbo run format:check
 
             # The project library, OCR and governance tests need a replica set. Reuse the test
             # stack's MongoDB; the tests fail rather than skip in CI without it.
             - name: Start test MongoDB
+              if: needs.scope.outputs.mode != 'docs'
               run: |
                   docker compose -f docker-compose.test.yml run --rm mongo-init
-                  until docker compose -f docker-compose.test.yml exec -T mongo mongosh --quiet --eval 'db.hello().isWritablePrimary' | grep -q true; do sleep 1; done
+                  timeout 120 bash -c 'until docker compose -f docker-compose.test.yml exec -T mongo mongosh --quiet --eval "db.hello().isWritablePrimary" | grep -q true; do sleep 1; done'
 
             - name: Install FFmpeg
+              if: needs.scope.outputs.mode != 'docs'
               run: sudo apt-get update && sudo apt-get install -y ffmpeg
 
             - name: Run unit and migration compatibility suites
+              if: needs.scope.outputs.mode != 'docs'
               env:
                   LIBRARY_TEST_MONGO: mongodb://127.0.0.1:37017/?replicaSet=rs0&directConnection=true
-              run: bun run test:unit
+                  BASELINE: ${{ steps.baseline.outputs.ref }}
+              run: |
+                  if [[ -n "$BASELINE" ]]; then
+                      bun test --conditions=production --changed="$BASELINE" apps/web/src apps/web/tests/unit packages/db/src
+                  else
+                      bun run test:unit
+                  fi
 
             - name: Stop test MongoDB
-              if: ${{ always() }}
+              if: ${{ always() && needs.scope.outputs.mode != 'docs' }}
               run: docker compose -f docker-compose.test.yml down -v --remove-orphans
 
             - name: Verify the SDK as an external dependency
+              if: needs.scope.outputs.mode == 'full'
               run: |
                   bash tooling/testing/sdk-package.sh
                   bash tooling/testing/sdk-release-test.sh
 
             - name: Save SDK for staging
+              if: needs.scope.outputs.mode == 'full'
               uses: actions/upload-artifact@v7
               with:
                   name: vizzy-sdk
                   path: packages/sdk/dist/*.tgz
+                  overwrite: true
                   if-no-files-found: error
 
             - name: Build web app
+              if: needs.scope.outputs.mode == 'full'
+              env:
+                  # VITE_* participates in Turbo's build hash and supplies the app's revision.
+                  VITE_GIT_SHA: ${{ github.sha }}
               run: bun run build --filter=@repo/web
 
             - name: Build standalone image worker
+              if: needs.scope.outputs.mode == 'full'
               run: bun run image-worker:build
 
-    security-harness:
+    harness-image:
+        needs: scope
+        if: needs.scope.outputs.integration == 'true' || needs.scope.outputs.browser == 'true'
         runs-on: ubuntu-latest
-        needs: quality-and-build
-        env:
+        permissions:
+            contents: read
+            actions: read
+        steps:
+            - uses: actions/checkout@v7
+            - uses: docker/setup-buildx-action@v4
+            - name: Build the Compose web image
+              uses: docker/build-push-action@v7
+              with:
+                  context: .
+                  target: production
+                  tags: vizzy-studio-test-web:latest
+                  cache-from: type=gha,scope=ci-harness-web
+                  cache-to: type=gha,scope=ci-harness-web,mode=max,ignore-error=true
+                  outputs: type=docker,dest=${{ runner.temp }}/harness.tar
+            - name: Compress image for isolated test runners
+              run: zstd -T0 --rm "$RUNNER_TEMP/harness.tar"
+            - name: Share the image with this run's harness jobs
+              uses: actions/upload-artifact@v7
+              with:
+                  name: ci-harness-image
+                  path: ${{ runner.temp }}/harness.tar.zst
+                  retention-days: 7
+                  compression-level: 0
+                  overwrite: true
+                  if-no-files-found: error
+
+    harness-integration:
+        runs-on: ubuntu-latest
+        needs: [scope, harness-image]
+        if: needs.scope.outputs.integration == 'true'
+        env: &harness-env
             CI: true
             TURBO_TELEMETRY_DISABLED: '1'
             NODE_ENV: test
@@ -144,46 +264,16 @@ jobs:
                   node-version: '26'
 
             - name: Setup Bun
-              uses: oven-sh/setup-bun@v2
+              uses: ./.github/actions/setup-ci-bun
+
+            - uses: ./.github/actions/setup-ci-playwright
               with:
-                  bun-version: 1.5.0
-
-            - name: Cache Playwright Browsers
-              id: playwright-cache
-              uses: actions/cache@v6
-              with:
-                  path: ~/.cache/ms-playwright
-                  key: ${{ runner.os }}-playwright-${{ hashFiles('**/bun.lock') }}
-                  restore-keys: |
-                      ${{ runner.os }}-playwright-
-
-            - name: Install dependencies
-              run: bun install --frozen-lockfile
-
-            - name: Install Playwright browsers
-              if: steps.playwright-cache.outputs.cache-hit != 'true'
-              run: bunx playwright install chromium firefox webkit
-
-            - name: Install Playwright system dependencies
-              run: bunx playwright install-deps chromium firefox webkit
-              # run: |
-              #   sudo apt-get update
-              #   sudo apt-get install -y libnss3 libatk-bridge2.0-0 libdrm2 libxcomposite1 libxdamage1 libxrandr2 libgbm1
+                  browsers: chromium
 
             - name: Compare adjacent MapLibre screens with the full frame
               run: node apps/web/tools/wall-map-smoke.mjs
 
-            - name: Start test stack
-              run: bun run test:harness:up
-
-            - name: Diagnose test stack startup
-              if: ${{ failure() }}
-              run: |
-                  docker compose -f docker-compose.test.yml ps --all
-                  docker compose -f docker-compose.test.yml logs --no-color --tail=200
-
-            - name: Prepare harness fixtures
-              run: bun run test:harness:prepare
+            - uses: ./.github/actions/start-ci-harness
 
             - name: Check media retention, Git branches, named inputs and installed SDK
               env:
@@ -199,19 +289,92 @@ jobs:
             - name: Run integration suite
               run: bun run test:integration
 
-            - name: Run end-to-end suite
-              run: bun run test:e2e
-
-            - name: Upload Playwright report
-              if: ${{ failure() && (hashFiles('playwright-report/**') != '' || hashFiles('apps/web/playwright-report/**') != '') }}
-              uses: actions/upload-artifact@v7
-              with:
-                  name: playwright-report
-                  path: |
-                      playwright-report
-                      apps/web/playwright-report
-                  if-no-files-found: ignore
+            - name: Diagnose test stack
+              if: ${{ failure() }}
+              run: |
+                  docker compose -f docker-compose.test.yml ps --all
+                  docker compose -f docker-compose.test.yml logs --no-color --tail=200
 
             - name: Stop test stack
               if: ${{ always() }}
-              run: bun run test:harness:down
+              run: docker compose -f docker-compose.test.yml down -v --remove-orphans
+
+    playwright:
+        name: Playwright shard ${{ matrix.shard }}
+        needs: [scope, harness-image]
+        if: needs.scope.outputs.browser == 'true'
+        runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                shard: ${{ fromJSON(needs.scope.outputs.shards) }}
+        env: *harness-env
+        steps:
+            - uses: actions/checkout@v7
+            - uses: ./.github/actions/fetch-ci-baseline
+              id: baseline
+              if: needs.scope.outputs.baseline != ''
+              with:
+                  baseline: ${{ needs.scope.outputs.baseline }}
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '26'
+            - uses: ./.github/actions/setup-ci-bun
+            - uses: ./.github/actions/setup-ci-playwright
+              with:
+                  browsers: chromium firefox webkit
+            - uses: ./.github/actions/start-ci-harness
+
+            - name: Run end-to-end suite
+              env:
+                  BASELINE: ${{ steps.baseline.outputs.ref }}
+                  CI_BROWSER_SPECS: ${{ needs.scope.outputs.specs }}
+                  CI_BROWSER_SHARD: ${{ matrix.shard }}/${{ needs.scope.outputs.mode == 'full' && '3' || '1' }}
+                  PLAYWRIGHT_HTML_OUTPUT_DIR: ${{ runner.temp }}/playwright-report-${{ matrix.shard }}
+              run: node tooling/ci/playwright.mjs
+
+            - name: Upload Playwright report
+              if: ${{ !cancelled() }}
+              uses: actions/upload-artifact@v7
+              with:
+                  name: playwright-report-${{ matrix.shard }}
+                  path: |
+                      ${{ runner.temp }}/playwright-report-${{ matrix.shard }}
+                      apps/web/test-results
+                  overwrite: true
+                  if-no-files-found: ignore
+
+            - name: Diagnose test stack
+              if: ${{ failure() }}
+              run: |
+                  docker compose -f docker-compose.test.yml ps --all
+                  docker compose -f docker-compose.test.yml logs --no-color --tail=200
+
+            - name: Stop test stack
+              if: ${{ always() }}
+              run: docker compose -f docker-compose.test.yml down -v --remove-orphans
+
+    security-harness:
+        needs: [scope, harness-image, harness-integration, playwright]
+        if: ${{ always() && !cancelled() }}
+        runs-on: ubuntu-latest
+        steps:
+            - name: Check all required harness jobs
+              env:
+                  SCOPE: ${{ needs.scope.result }}
+                  INTEGRATION_REQUIRED: ${{ needs.scope.outputs.integration }}
+                  BROWSER_REQUIRED: ${{ needs.scope.outputs.browser }}
+                  IMAGE: ${{ needs.harness-image.result }}
+                  INTEGRATION: ${{ needs.harness-integration.result }}
+                  BROWSER: ${{ needs.playwright.result }}
+              run: |
+                  [[ "$SCOPE" == success ]]
+                  if [[ "$INTEGRATION_REQUIRED" == true || "$BROWSER_REQUIRED" == true ]]; then
+                      [[ "$IMAGE" == success ]]
+                  fi
+                  if [[ "$INTEGRATION_REQUIRED" == true ]]; then
+                      [[ "$INTEGRATION" == success ]]
+                  fi
+                  if [[ "$BROWSER_REQUIRED" == true ]]; then
+                      [[ "$BROWSER" == success ]]
+                  fi

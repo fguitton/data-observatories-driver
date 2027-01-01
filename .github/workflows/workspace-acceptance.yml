@@ -1,39 +1,98 @@
 name: Workspace acceptance
+run-name: ${{ github.event_name == 'pull_request' && format('PR {0} base {1} merge {2}', github.event.pull_request.number, github.event.pull_request.base.sha, github.sha) || format('Workspace acceptance · {0} · {1}', github.event_name, github.ref_name) }}
 on:
     pull_request:
+        types: [opened, synchronize, reopened, ready_for_review]
+    push:
+        branches: [main, develop]
     workflow_dispatch:
+    schedule:
+        - cron: '43 2 * * *'
 
 permissions:
     contents: read
 
+concurrency:
+    group: workspace-acceptance-${{ github.event.pull_request.number || github.run_id }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+    scope:
+        name: Select workspace scope
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            contents: read
+            actions: read
+        outputs:
+            workspace: ${{ steps.select.outputs.workspace }}
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: ${{ github.event.pull_request.draft && '0' || '1' }}
+            - name: Select checks for this revision
+              id: select
+              env:
+                  CI_ACTIONS_TOKEN: ${{ github.token }}
+                  CI_WORKFLOW: workspace-acceptance.yml
+              run: node tooling/ci/select.mjs
+
     linux-workspace:
+        needs: scope
+        if: ${{ always() && !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.workspace == 'true') }}
         runs-on: ubuntu-26.04
         timeout-minutes: 25
         env:
             VIZZY_TEST_MONGO: mongodb://127.0.0.1:37017/vizzy?replicaSet=rs0&directConnection=true
+            SEAWEEDFS_VERSION: '4.60'
+            SEAWEEDFS_SHA256: d1c8c636b15d227ef60415f4814586cd534b841b1685215a3ea4a6dc40573650
         steps:
+            - name: Require a valid workspace scope
+              if: needs.scope.result != 'success'
+              run: exit 1
             - uses: actions/checkout@v7
+              id: checkout
             - uses: actions/setup-node@v7
               with:
                   node-version: '26'
-            - uses: oven-sh/setup-bun@v2
+            - uses: ./.github/actions/setup-ci-bun
+            - uses: ./.github/actions/setup-ci-playwright
               with:
-                  bun-version: 1.5.0
-            - run: bun install --frozen-lockfile
-            - run: bunx playwright install --with-deps chromium
-            - run: sudo apt-get install -y bubblewrap ffmpeg
+                  browsers: chromium
+            - run: sudo apt-get update && sudo apt-get install -y bubblewrap ffmpeg
             - run: |
                   docker compose -f docker-compose.test.yml up -d --wait mongo
                   docker compose -f docker-compose.test.yml run --rm mongo-init
             - run: bun test --conditions=production apps/agent/tests/storage.test.ts packages/db/src/collections/walls.binding.test.ts
+            - name: Restore SeaweedFS release archive
+              id: seaweed-cache
+              uses: actions/cache/restore@v6
+              with:
+                  path: ${{ runner.temp }}/seaweedfs-linux-amd64.tar.gz
+                  key: seaweedfs-linux-amd64-${{ env.SEAWEEDFS_VERSION }}-${{ env.SEAWEEDFS_SHA256 }}
+            - name: Verify the cached or downloaded SeaweedFS archive
+              run: |
+                  verify() { printf '%s  %s\n' "$SEAWEEDFS_SHA256" "$1" | sha256sum --check --status; }
+                  archive="$RUNNER_TEMP/seaweedfs-linux-amd64.tar.gz"
+                  if [[ ! -f "$archive" ]] || ! verify "$archive"; then
+                      download=$(mktemp)
+                      trap 'rm -f "$download"' EXIT
+                      curl --fail --silent --show-error --location --retry 3 \
+                          "https://github.com/seaweedfs/seaweedfs/releases/download/$SEAWEEDFS_VERSION/linux_amd64.tar.gz" \
+                          --output "$download"
+                      verify "$download"
+                      mv "$download" "$archive"
+                  fi
+            - uses: actions/cache/save@v6
+              if: steps.seaweed-cache.outputs.cache-hit != 'true'
+              with:
+                  path: ${{ runner.temp }}/seaweedfs-linux-amd64.tar.gz
+                  key: ${{ steps.seaweed-cache.outputs.cache-primary-key }}
             - name: Verify backup and restore against replicated SeaweedFS
               run: |
                   tmp=$(mktemp -d)
                   trap 'rm -rf "$tmp"' EXIT
-                  curl --fail --silent --show-error --location --retry 3 https://github.com/seaweedfs/seaweedfs/releases/download/4.60/linux_amd64.tar.gz -o "$tmp/weed.tar.gz"
-                  echo "d1c8c636b15d227ef60415f4814586cd534b841b1685215a3ea4a6dc40573650  $tmp/weed.tar.gz" | sha256sum --check
-                  tar -xzf "$tmp/weed.tar.gz" -C "$tmp" weed
+                  tar -xzf "$RUNNER_TEMP/seaweedfs-linux-amd64.tar.gz" -C "$tmp" weed
                   bun --no-env-file --conditions=production apps/web/tools/seaweed-smoke.ts "$tmp/weed" --archive-only
             - run: bash tooling/testing/workspace-acceptance.sh
             # The external-application contract, against the committed fixture application with a
@@ -47,6 +106,7 @@ jobs:
               with:
                   name: workspace-test-results
                   path: apps/web/test-results
+                  overwrite: true
                   if-no-files-found: ignore
-            - if: always()
+            - if: ${{ always() && steps.checkout.outcome == 'success' }}
               run: docker compose -f docker-compose.test.yml down -v
