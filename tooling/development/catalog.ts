@@ -1,4 +1,4 @@
-export const guestImage = 'oven/bun:1.4.5';
+export const guestImage = 'oven/bun:1.5.0';
 // Studio's port before dev:port moves it. Its current value lives in its origin (port.ts).
 export const defaultPort = 3670;
 export function portOf(origin: string) {

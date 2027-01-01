@@ -85,14 +85,14 @@ BIN_PATH="$(dirname "$FFMPEG_BIN")"
 PW_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$DEPS_ROOT/playwright}"
 
 # A static GPL build of FFmpeg and FFprobe, pinned by checksum. BtbN keeps month-end builds.
-FFMPEG_RELEASE=https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45
+FFMPEG_RELEASE=https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-31-12-43
 case "$(uname -m)" in
   x86_64)
-    FFMPEG_ARCHIVE=ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1.tar.xz
-    FFMPEG_SHA256=3bd3f0fbc19de29dc1ab395ca8539cd4f202d6a95be6a7ff7a8e2ddb966f92da ;;
+    FFMPEG_ARCHIVE=ffmpeg-n8.1.4-54-gc9f829d653-linux64-gpl-8.1.tar.xz
+    FFMPEG_SHA256=6c59f665cfd0ecb0c02bb6946464ce1f8b197899480c6de2a39073e5346a1832 ;;
   aarch64)
-    FFMPEG_ARCHIVE=ffmpeg-n8.1.3-1018-g945159fc5b-linuxarm64-gpl-8.1.tar.xz
-    FFMPEG_SHA256=ecc3b94e08441bbb1d1ed4e1d27c6000d8f8e7069a74661db639b8228fce6fdd ;;
+    FFMPEG_ARCHIVE=ffmpeg-n8.1.4-54-gc9f829d653-linuxarm64-gpl-8.1.tar.xz
+    FFMPEG_SHA256=90625b09cee8947ccaa2c636c58043b66bf3159743c33f56fe140a65ac1665a5 ;;
   *)
     FFMPEG_ARCHIVE=""
     FFMPEG_SHA256="" ;;

@@ -16,7 +16,6 @@
         "@repo/tsconfig": "workspace:*",
         "@types/bun": "catalog:",
         "@types/node": "catalog:",
-        "@types/nodemailer": "catalog:",
         "typescript": "catalog:"
     },
     "peerDependencies": {

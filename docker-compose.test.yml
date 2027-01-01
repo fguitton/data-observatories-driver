@@ -11,7 +11,7 @@ services:
             - '127.0.0.1:29655:8025'
 
     external-site:
-        image: oven/bun:1.4.5
+        image: oven/bun:1.5.0
         command: ['bun', 'run', '/fixture/server.mjs']
         networks:
             external_fixture_network:

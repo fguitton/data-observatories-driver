@@ -19,7 +19,7 @@ jobs:
                   node-version: '26'
             - uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1.4.5
+                  bun-version: 1.5.0
             - run: bun install --frozen-lockfile
             - run: bunx playwright install --with-deps chromium
             - run: sudo apt-get install -y bubblewrap ffmpeg
@@ -31,8 +31,8 @@ jobs:
               run: |
                   tmp=$(mktemp -d)
                   trap 'rm -rf "$tmp"' EXIT
-                  curl --fail --silent --show-error --location --retry 3 https://github.com/seaweedfs/seaweedfs/releases/download/4.58/linux_amd64.tar.gz -o "$tmp/weed.tar.gz"
-                  echo "3cb3b788cd8fee3405599af32ac06a47f19d9087b4beed57239befe765f2b7d7  $tmp/weed.tar.gz" | sha256sum --check
+                  curl --fail --silent --show-error --location --retry 3 https://github.com/seaweedfs/seaweedfs/releases/download/4.60/linux_amd64.tar.gz -o "$tmp/weed.tar.gz"
+                  echo "d1c8c636b15d227ef60415f4814586cd534b841b1685215a3ea4a6dc40573650  $tmp/weed.tar.gz" | sha256sum --check
                   tar -xzf "$tmp/weed.tar.gz" -C "$tmp" weed
                   bun --no-env-file --conditions=production apps/web/tools/seaweed-smoke.ts "$tmp/weed" --archive-only
             - run: bash tooling/testing/workspace-acceptance.sh

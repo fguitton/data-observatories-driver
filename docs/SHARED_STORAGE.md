@@ -89,7 +89,7 @@ The optional read-only upgrade report includes `mediaImport` counts. The standal
 
 ## Repeatable test
 
-Use a verified [SeaweedFS release](https://github.com/seaweedfs/seaweedfs/releases) with the full weed executable. Tested with 4.58. The tool starts a single master, three volume processes and a filer with S3 on loopback, using temporary storage. Reserve ports 29330, 29333, 29336, 29337, 29801–29803, 29888 and corresponding gRPC ports offset by 10000.
+Use a verified [SeaweedFS release](https://github.com/seaweedfs/seaweedfs/releases) with the full weed executable. CI uses 4.60. The tool starts a single master, three volume processes and a filer with S3 on loopback, using temporary storage. Reserve ports 29330, 29333, 29336, 29337, 29801–29803, 29888 and corresponding gRPC ports offset by 10000.
 
 ```sh
 bun --conditions=production apps/web/tools/seaweed-smoke.ts /path/to/weed
@@ -120,13 +120,13 @@ By default the test issues raw requests and reports failures without retrying. S
 
 ## Restoring a programmable project in a disposable fixture
 
-Set `VIZZY_TEST_MONGO` to a disposable replica set, then run from the checkout root with a verified SeaweedFS 4.58 binary and Git installed.
+Set `VIZZY_TEST_MONGO` to a disposable replica set, then run from the checkout root with a verified SeaweedFS 4.60 binary and Git installed.
 
 ```sh
 bun --no-env-file --conditions=production apps/web/tools/seaweed-smoke.ts /path/to/weed --archive-only
 ```
 
-The Linux workspace CI job runs this check with the checksum-pinned SeaweedFS 4.58 binary. This starts a local master, filer and three volumes, creates separate source and destination databases and buckets, and checks a named branch and its Git history, a release pointer, stored media manifest, original bytes, one tile and a wall partition. It checks an invalid digest, a mismatched configuration key and attempts to restore over existing data. The release record and media sample are fixture data. Rehearse actual Gallery playback and pending schedules on an isolated restored installation before relying on the procedure in production.
+The Linux workspace CI job runs this check with the checksum-pinned SeaweedFS 4.60 binary. This starts a local master, filer and three volumes, creates separate source and destination databases and buckets, and checks a named branch and its Git history, a release pointer, stored media manifest, original bytes, one tile and a wall partition. It checks an invalid digest, a mismatched configuration key and attempts to restore over existing data. The release record and media sample are fixture data. Rehearse actual Gallery playback and pending schedules on an isolated restored installation before relying on the procedure in production.
 
 ## Worker checks and pending tiles
 
@@ -171,7 +171,7 @@ This is a logical offline backup of ordinary application collections and current
 
 ## Restart a disposable installation
 
-Run from an isolated Linux checkout with the [workspace acceptance prerequisites](WORKSPACE_STAGING.md) and SeaweedFS 4.58 with `weed mini` on PATH. Use the local replica set URI for your disposable test host.
+Run from an isolated Linux checkout with the [workspace acceptance prerequisites](WORKSPACE_STAGING.md) and SeaweedFS 4.60 with `weed mini` on PATH. Use the local replica set URI for your disposable test host.
 
 ```sh
 VIZZY_TEST_MONGO='mongodb://127.0.0.1:37018/?directConnection=true' bash tooling/testing/workspace-acceptance.sh --restore

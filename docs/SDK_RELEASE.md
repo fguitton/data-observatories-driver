@@ -18,7 +18,7 @@ The integration branch also pins the Studio archive supplied via `VIZZY_SDK_SOUR
 
 The playground HTML is excluded from automatic formatting because its exact contents are pinned in the SDK installer. When intentionally updating the playground, review its formatting and update the digest as part of a new SDK release.
 
-1. Merge the reviewed SDK changes into `main`. Update the version, lockfile, example commands and setup pins together. Test from the repository root with Bun 1.4.5, Node 26 and Chromium installed.
+1. Merge the reviewed SDK changes into `main`. Update the version, lockfile, example commands and setup pins together. Test from the repository root with Bun 1.5.0, Node 26 and Chromium installed.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts

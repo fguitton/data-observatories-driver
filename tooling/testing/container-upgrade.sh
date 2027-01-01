@@ -103,7 +103,7 @@ database=legacyS3
 mount=()
 "$engine" run -d --name "$name-s3" --network "container:$db" \
     -e AWS_ACCESS_KEY_ID=fixture -e AWS_SECRET_ACCESS_KEY=fixture-secret \
-    docker.io/chrislusf/seaweedfs:4.58 mini -dir=/data -ip.bind=0.0.0.0 -admin.ui=false -bucket=vizzy-audit >/dev/null
+    docker.io/chrislusf/seaweedfs:4.60 mini -dir=/data -ip.bind=0.0.0.0 -admin.ui=false -bucket=vizzy-audit >/dev/null
 for i in {1..60}; do
     if "$engine" exec "$db" bash -c 'echo > /dev/tcp/127.0.0.1/8333' 2>/dev/null; then break;fi
     sleep 1
